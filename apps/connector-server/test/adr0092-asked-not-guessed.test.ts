@@ -122,7 +122,7 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
   const pull = async () => applyDownSync({ server: base, deviceSecret, vault: device, approve: {} });
   const live = (content: string) => device.list().find((e) => e.content === content);
   const row = (id: string) => device.list({ includeSuperseded: true, includeForgotten: true }).find((e) => e.id === id)!;
-  const pendingAnswers = async () => (await storage.listAnswers(account)).filter((a) => a.origin === 'connector');
+  const pendingAnswers = async () => (await storage.readReports(account)).records.filter((a) => a.origin === 'connector');
   const record = (cloudId: string) => device.questionRecords({ cloudId })[0];
   const savedId = (reply: Reply) => reply.structured?.stored?.id as string;
 
@@ -196,7 +196,7 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
     expect([stillBoth.blocks[0]!.includes(BAY), stillBoth.blocks[0]!.includes(FRONT)]).toEqual([true, true]);
 
     // 7
-    const raw = (await storage.listAnswers(account)).map((a) => `${a.answerId} ${a.origin} ${a.content}`);
+    const raw = (await storage.readReports(account)).records.map((a) => `${a.answerId} ${a.origin} ${a.content}`);
     const key = await pairKey('harbor', BAY, FRONT);
     show('7', 'every stored shared_answers value, raw', raw);
     expect(raw.length).toBeGreaterThan(0);
@@ -240,7 +240,7 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
     const dek = await testAccountDek(storage, account, connToken);
     const p2Row = (await storage.listEntries(account)).find((e) => e.entryId === p2.id)!;
     const envelope = await decryptRow(p2Row.content, account, dek);
-    const vaultSet = (await storage.listAnswers(account)).find((a) => a.origin === 'vault')!;
+    const vaultSet = (await storage.readReports(account)).records.find((a) => a.origin === 'vault')!;
     const states = await decryptAnswer(vaultSet.content, account, dek);
     show('11', "device push; the connector's P2 row and the vault's pair states, decrypted", { envelope, states });
     expect(envelope.chat).toEqual({ app: 'Cloud Two', at: (p2.metadata?.confirmed as { at: string }).at });
@@ -329,13 +329,13 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
     device.save();
     await push();
     const doc = device.list({ scope: 'project:dock', type: 'working' })[0] as MemoryEntry;
-    const before = (await storage.listAnswers(account)).length;
+    const before = (await storage.readReports(account)).records.length;
     const crossScope = await one('memory_resolve', { first: live(BAY)!.id, second: boat.id, answer: 'first', said: 'Bay Street.' });
     const paperwork = await one('memory_resolve', { first: doc.id, second: dockNote.id, answer: 'second', said: 'The crane is shared.' });
     show('16', 'Cloud One memory_resolve across collections, and on a project document', [crossScope.text, paperwork.text]);
     expect([crossScope.isError, paperwork.isError]).toEqual([true, true]);
     expect(crossScope.text).toContain('different collections');
     expect(paperwork.text).toContain('project paperwork');
-    expect((await storage.listAnswers(account)).length).toBe(before);
+    expect((await storage.readReports(account)).records.length).toBe(before);
   }, 120_000);
 });

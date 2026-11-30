@@ -84,6 +84,7 @@ export {
   discardPending,
   ackCloudReplaces,
   ackHeldAfterPush,
+  ackTidiesAfterPush,
   chatMarkOf,
   ackPending,
   applyPendingToVault,

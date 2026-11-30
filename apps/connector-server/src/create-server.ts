@@ -58,8 +58,9 @@ import type { ClientSecretBinder } from './client-secrets.js';
 import { maintenanceConfigFromEnv, runMaintenance, type MaintenanceConfig } from './maintenance.js';
 import { ipRateLimitKey } from './ip-key.js';
 import { createMcpServer } from './mcp.js';
-import { isCloudAnswer, parsePushedAnswers, type VaultAnswerState } from './answers.js';
+import { parsePushedAnswers, type VaultAnswerState } from './answers.js';
 import { tameAppName } from './text-safe.js';
+import { sweepReports } from './reports.js';
 import { CONSENT_PAGE_HEADERS, renderConsentPage } from './consent.js';
 import { createRateLimiter, rateLimitFromEnv, type RateLimiter } from './rate-limit.js';
 import { sha256hex, generatePairingCode } from './hash.js';
@@ -77,7 +78,6 @@ import {
   KEK_LABEL_PAIRING_CODE,
   KEK_LABEL_TOKEN,
   chatMark,
-  decryptAnswer,
   deriveKek,
   decryptRow,
   encryptAnswer,
@@ -884,6 +884,8 @@ export function createConnectorServer(
         content: await encryptRow({ accountHash, type: e.type, content: e.content, confirmed, archive, chat }, dek),
       })),
     );
+    // ADR 0099 D3: before this push can clear a tombstone, so a re-share never brings an old report back.
+    await sweepReports(storage, accountHash, { open: () => resolveAccountDek(accountHash, connToken) });
     const sharedAt = parseSharedAtMap(body.shared_at);
     const enforce = tombstoneEnforce();
     const refuseStale = async (): Promise<void> => {
@@ -1109,19 +1111,11 @@ export function createConnectorServer(
     let answersOut: Array<Record<string, unknown>> | null = null;
     if (version >= 4) {
       answersOut = [];
-      const dead: string[] = [];
       try {
-        const dek = await resolveAccountDek(accountHash, connToken);
-        for (const a of await storage.listAnswers(accountHash)) {
-          if (a.origin !== 'connector') continue;
-          const plain = await decryptAnswer(a.content, accountHash, dek);
-          // Unshare is the revoke: an answer about a revoked scope goes with it.
-          if (!isCloudAnswer(plain) || tombstonedScopes.has(plain.scope)) {
-            dead.push(a.answerId);
-            continue;
-          }
+        const { live } = await sweepReports(storage, accountHash, { open: () => resolveAccountDek(accountHash, connToken) });
+        for (const { answerId, plain } of live) {
           answersOut.push({
-            answer_id: a.answerId,
+            answer_id: answerId,
             scope: plain.scope,
             first_id: plain.first_id,
             second_id: plain.second_id,
@@ -1143,7 +1137,6 @@ export function createConnectorServer(
         }
         throw err;
       }
-      if (dead.length > 0) await storage.dropAnswers(accountHash, dead);
     }
     res.status(200).json({
       entries: entriesOut,
