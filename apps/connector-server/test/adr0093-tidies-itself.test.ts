@@ -124,7 +124,7 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect((await one('fetch', { id: paint.id })).value.text).toBe(paint.content);
       expect(live()).toHaveLength(2);
       const pulled = await sync();
-      expect(pulled.cloud_tidies).toEqual({ applied: 1, refused: 0, undone: 0, deferred: 0 });
+      expect(pulled.cloud_tidies).toEqual({ applied: 1, refused: 0, undone: 0, undo_refused: 0, deferred: 0 });
       expect(pulled.needs_review).toMatchObject({ forgets: [], replacements: [] });
       expect(live()).toEqual([paint.content]);
       expect(await waiting()).toEqual([]);
@@ -176,7 +176,7 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect(undo.value.results).toMatchObject([{ record: first, undone: true }]);
       expect((await one('memory_tidy_undo', { records: [first], said: 'Again.' })).value.results[0].refused).toBe('it is already being undone');
       expect(await list()).toContain(gate.content);
-      expect((await sync()).cloud_tidies).toEqual({ applied: 1, refused: 0, undone: 1, deferred: 0 });
+      expect((await sync()).cloud_tidies).toEqual({ applied: 1, refused: 0, undone: 1, undo_refused: 0, deferred: 0 });
       expect(live()).toEqual([gate.content, paint.content]);
       expect(device.list({ scope: 'harbor' }).map((e) => e.id)).toContain(gate.id);
       expect(await waiting()).toEqual([]);
