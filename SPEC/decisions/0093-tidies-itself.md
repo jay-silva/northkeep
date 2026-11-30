@@ -3,7 +3,7 @@
 Status: Proposed 2026-11-30 (milestone 6) · Replaces the draft on PR 95 (never accepted) · Review: see the design record
 
 ## Context
-Vaults fill with repeats, stale facts and old notes. The November draft merged exact repeats and shelved unused memories unasked: zero pairs on the bench, Shared scopes skipped, a schema step phone build 36 refuses.. Jay, 2026-11-30: "I want this built so that it just works off answers in chat." "I want to be able to open an agent, regardless of who it is (you, Claude, Grok bot, etc.), and be able to run through the questions, answer them, and have it changed. I don't then want to have to approve myself again."
+Vaults fill with repeats, stale facts and old notes. The November draft merged exact repeats and shelved unused memories unasked: zero pairs on the bench, Shared scopes skipped, a schema step phone build 36 refuses. Jay, 2026-11-30: "I want this built so that it just works off answers in chat." "I want to be able to open an agent, regardless of who it is (you, Claude, Grok bot, etc.), and be able to run through the questions, answer them, and have it changed. I don't then want to have to approve myself again."
 
 ## Decision
 - D1: The Mac's server and Cloud Connect both get `memory_tidy_scan`, `memory_tidy_apply` (with the user's words) and `memory_tidy_undo`. No step waits for a tap.
