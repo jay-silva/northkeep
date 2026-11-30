@@ -212,4 +212,4 @@ Recheck of that round, 2026-11-30, on f11ff36: CLEARED WITH WOUNDS, no kill shot
 
 Noted, as before this round: a memory a removed combined text had replaced stays hidden until that cleanup is undone in Review; the question does not say which memories come back when the combined text was already replaced or confirmed.
 
-Accepted, Jay, 2026-11-30: asked to reply "Accept three", he wrote "Except three.", read as accept. It covers R1 to R3, the cleanup section of KNOWN-LIMITS as it stood on 54223ef, and ADR 0093. It does not cover the Cloud part opening the account key on `DELETE /client/scope`, which ADR 0020 D5 does not list. That waits for its own decision record.
+Accepted, Jay, 2026-11-30: asked to reply "Accept three", he wrote "Except three.", then "accept". It covers R1 to R3, the cleanup section of KNOWN-LIMITS as it stood on 54223ef, and ADR 0093. It does not cover the Cloud part opening the account key on `DELETE /client/scope`, which ADR 0020 D5 does not list. That waits for its own decision record.

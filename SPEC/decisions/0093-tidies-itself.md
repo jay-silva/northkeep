@@ -1,6 +1,6 @@
 # ADR 0093: Tidies itself: any AI app walks the user through a cleanup in chat, and the answer applies it
 
-Status: Accepted 2026-11-30 (Jay: "Except three.", read as accept) · Replaces PR 95's draft · Review and exclusions: design record
+Status: Accepted 2026-11-30 (Jay: "Except three.", then "accept") · Replaces PR 95's draft · Review and exclusions: design record
 
 ## Context
 Vaults fill with repeats, stale facts and old notes. The November draft merged exact repeats and shelved unused memories unasked: zero pairs on the bench, and a schema step phone build 36 refuses. Jay, 2026-11-30: "I want this built so that it just works off answers in chat." "I want to be able to open an agent, regardless of who it is (you, Claude, Grok bot, etc.), and be able to run through the questions, answer them, and have it changed. I don't then want to have to approve myself again."
