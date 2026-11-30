@@ -200,4 +200,14 @@ Fresh review of both parts, 2026-11-30, on 9020048: CLEARED WITH WOUNDS, no kill
 
 Scar tissue offered: after a yes to a forget, an undone combined text stays in history and exports; the number check passes lookalike separators, "1e500" and circled digits; a Mac clock running fast can refuse a cleanup made right after sharing.
 
-Jay, 2026-11-30: "Fix 6." Built: F1 to F3 with one rule, `forgetReach` (section 6), which also erases the combined text from history; F4 by refusing (section 7); F5 by a listed line (section 6); F6 by queueing the forget before anything else is opened. One recheck follows.
+Jay, 2026-11-30: "Fix 6." Built: F1 to F3 with one rule, `forgetReach` (section 6), which also erases the combined text from history; F4 by refusing (section 7); F5 by a listed line (section 6); F6 by queueing the forget before anything else is opened. The recheck is next.
+
+Recheck of that round, 2026-11-30, on f11ff36: CLEARED WITH WOUNDS, no kill shot, unverified against the hosted connector. F1 and F3 to F6 are closed; F2 is closed except for R1. Open:
+
+| Finding | Where |
+|---|---|
+| R1: a Cloud forget of a set-aside copy the user had confirmed or edited is dropped by Undo without asking | Mac pull |
+| R2: a yes to a forget leaves a set-aside copy the user moved to another collection, and counts it as forgotten (this round) | Mac pull |
+| R3: a yes can erase a second combined text made from the memory that the question did not name; its other memories come back (this round) | Mac pull |
+
+Noted, as before this round: a memory a removed combined text had replaced stays hidden until that cleanup is undone in Review; the question does not say which memories come back when the combined text was already replaced or confirmed.
