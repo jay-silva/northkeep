@@ -1,6 +1,6 @@
 # Design record: ADR 0099, unshare without the key
 
-Status: Proposed 2026-11-30, third draft. Nothing is built. Code references are to main at ad259b5, under `apps/connector-server/src` unless named. Facts marked (0098) were measured for ADR 0098 (`claude/unshare-deletes-answers-adr`, PR 114) and are not re-run here.
+Status: Proposed 2026-11-30, fourth draft. Nothing is built. Code references are to main at ad259b5, under `apps/connector-server/src` unless named. Facts marked (0098) were measured for ADR 0098 (`claude/unshare-deletes-answers-adr`, PR 114) and are not re-run here.
 
 ## 1. What happens to each thing on an unshare
 
@@ -16,11 +16,13 @@ Who pays changes nothing here. The payment check is built to fail closed for acc
 
 ## 2. "Nothing left shared"
 
-Decided inside the unshare statement, after its own delete and tombstone: no `shared_entries` row is left for the account in any collection other than the one being unshared and those with a tombstone. Counters (`scope_seq`) are not read: a refused project call makes one, and nothing on a device can remove it. A stray row in an unshared collection does not count either.
+Decided inside the unshare statement, after its own delete and tombstone. Leaving out the collection being unshared and every collection with a tombstone, the account must have no `shared_entries` row and no `scope_seq` counter above 0.
 
-A collection shared but with no row stored does not count as shared. An answer or cleanup about it names memories that are gone, so nothing is lost. A row waiting for a device does count, so an app's first saves into an empty collection keep its reports.
+- A counter at 0 comes only from a project call that was refused, so it does not count.
+- A counter above 0 means a device pushed there or a row was written there. It keeps the reports of a collection that is shared but empty, since a waiting undo or answer can still apply to what the vault holds.
+- A stray row in an unshared collection does not count.
 
-The limit of this: a row no device takes in (a project an app made, held for review) counts as shared. While it waits, unsharing the rest hides the reports but does not delete them. Discarding that project, or the wipe, ends it.
+It fails toward keeping. A project an app made, held or since discarded, leaves a counter above 0, and so does a collection whose unshare got no tombstone (section 5). Until that name is unshared, or the next sync runs, unsharing the rest hides the reports and does not delete them. The device does not list such a name, so a lapsed account in this state needs the wipe, or to ask.
 
 The statement deletes the report origins this build knows (`connector`, and `tidy` with PR 113), never the pairs record (`vault`). The check runs on every unshare, so a repeat of one clears what an earlier one could not. The in-memory store matches. CTEs in one statement see the snapshot from before it, so the check excludes the collection being unshared by name rather than reading its own writes.
 
@@ -44,7 +46,7 @@ Each reads the sealed records and the tombstones in one statement, then opens ea
 - The same, overtaken by a deliberate re-share: lands in the newly shared collection. ADR 0098 accepted this too.
 - A push from a device whose clock is ahead can clear a tombstone written after its sweep (ADR 0038's skew limit). The old report then shows again.
 - A report that lands after "nothing left shared" deleted the rest: hidden until a Mac pull. Automatic sync stops when nothing is shared, so it can wait for the next share, or the wipe.
-- A collection with no memories gets no tombstone past 1,000 of them, when its name is over 1,024 bytes, or on an account that has never paid and does not pay now (the guard from ADR 0050). Reports about it are not hidden. They are deleted once nothing is left shared.
+- A collection with no memories gets no tombstone past 1,000 of them, when its name is over 1,024 bytes, or on an account with no payment stamp that does not pay now (the guard in `unshareScope`). Reports about it are not hidden, and its counter keeps counting as shared.
 - Two devices that unshare the last two collections at the same instant each see the other's as shared. The reports are hidden and stay until any later unshare or sync. PGlite has one connection and cannot show this; it was measured on Postgres 17.
 
 ## 6. What stays until something else happens
@@ -52,7 +54,7 @@ Each reads the sealed records and the tombstones in one statement, then opens ea
 | State | Hidden reports go when |
 |---|---|
 | Paying, something still shared | the Mac syncs, any device pushes, or an app files a report |
-| Paying, nothing shared | already gone (section 2), unless an app's own project is waiting for review |
+| Paying, nothing shared | already gone (section 2), unless section 2's exception holds |
 | Not paying, something still shared | it unshares the rest, pays again and syncs, is wiped, or asks |
 | Not paying, nothing shared | already gone, with the same exception |
 
@@ -64,13 +66,15 @@ First draft, fresh adversarial review, 2026-11-30, at 82bc19e: NOT CLEARED. Kill
 
 Second draft, fresh adversarial review, 2026-11-30, at 45fd809: CLEARED WITH WOUNDS. W1: a counter from a refused project call, a held project, or a stray row made "unshare everything" delete nothing, though the text promised it. W2: deleting the pairs record on the last unshare was not undone by the next sync after a phone re-share. Closed here: rows decide, counters do not, unshared collections' rows do not count, and the held project is stated (section 2, 6, 9); the pairs record is never deleted (D5). Its two scars are in section 5. From its notes: a push whose sweep fails on storage fails before it clears a tombstone; a pull at v1 to v3 runs no sweep even when it opens the key; a record of a known kind whose shape is not understood counts as malformed.
 
+Recheck, 2026-11-30, at 23db1e5: every earlier finding closed or recorded; a new wound, W3. Letting stored rows alone decide lost a waiting undo, or an answer an owner Undo brings back, about a shared collection emptied of memories. Closed here: a counter above 0 counts as shared again; only a counter at 0 does not.
+
 ## 8. What is different from ADR 0098
 
 Gone: the key at unshare, the opener, the account lock in unshare, push and saves, the retry, the Neon check of that lock (its test 19). Kept: one read of records and tombstones, delete by exact bytes, dropping one bad record. Given up: deletion at the moment of unshare when something else is still shared.
 
 ## 9. Draft privacy wording (not adopted; Jay approves it with the code)
 
-"Unshare a scope and we delete its memories from the connector immediately, whether or not your subscription is active. Answers and cleanups that apps reported about it are hidden immediately, and deleted the next time your Mac syncs, any of your devices uploads, or an app reports something new. Unshare everything and they are all deleted immediately, unless a project an app created is still waiting for your review. After your subscription ends your devices cannot sync, so hidden reports stay until you unshare everything or ask us. A list of which pairs of memories you have answered, with none of their words, stays until your Mac next uploads or you ask us."
+"Unshare a scope and we delete its memories from the connector immediately, whether or not your subscription is active. Answers and cleanups that apps reported about it are hidden immediately, and deleted the next time your Mac syncs, any of your devices uploads, or an app reports something new. Unshare everything and they are all deleted immediately, unless an app once created a project you have not unshared. After your subscription ends your devices cannot sync, so hidden reports stay until you unshare everything or ask us. A list of which pairs of memories you have answered, with none of their words, stays until your Mac next uploads or you ask us."
 
 ## 10. Acceptance tests
 
@@ -79,7 +83,7 @@ Run on the in-memory store and PGlite, through the HTTP routes.
 1. An answer about harbor and one about boats wait, both shared, paid and lapsed. Unshare harbor: the key helper is never called (a spy fails the test), harbor's memories are gone, no tool or pull serves the harbor answer, the boats answer is served to a paid account, and nothing about boats is deleted.
 2. The same with the payment secret missing, the payment store failing, and the stamp failing: nothing about boats is deleted.
 3. The next v4 pull, a push, a re-share push, and a memory_resolve about boats each delete the harbor record and keep boats. v1 to v3 pulls open no key and delete nothing.
-4. Unshare the last shared collection: every report goes and the pairs record stays, paid and lapsed. The same after a refused project call, after a row lands late in an unshared collection, and with an empty collection still shared. A waiting row in a shared collection, or a held project, keeps the reports, hidden.
+4. Unshare the last shared collection: every report goes and the pairs record stays, paid and lapsed. The same after a refused project call and after a row lands late in an unshared collection. A shared but empty collection, a waiting row, or a held or discarded project keeps the reports, hidden where unshared.
 5. A phone push after an unshare leaves the pairs record as it was. A phone unsharing and re-sharing everything does too.
 6. Hidden reports at the limit do not stop a new report about a shared collection.
 7. A re-share and a new answer forced into every gap of a pull, a push and a memory_resolve: no new answer lost. An unshare forced into the same gaps: no answer about it served after, except section 5's clock case.
