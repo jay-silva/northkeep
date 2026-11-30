@@ -48,6 +48,8 @@ export interface FakeConnector {
   onAck: (fn: ((body: Record<string, unknown>) => void) | null) => void;
   /** Every `/client/ack` body received, in order. */
   acks: () => Array<Record<string, unknown>>;
+  /** ADR 0093: cleanup records as `?v=5` delivers them; an ack removes one. */
+  tidyQueue: () => Array<Record<string, unknown>>;
   /** The queued replaces, as the connector holds them. */
   replaceQueue: () => Array<{ replace_id: string; scope: string; old_id: string; new_id: string }>;
   vaultPair: () => { server: string; version: number } | null;
@@ -65,6 +67,7 @@ export async function startFakeConnector(options: { tombstoneEnforce?: boolean; 
   const scopeSeq = new Map<string, number>();
   const forgetQueue: string[] = [];
   const replaceQueue: Array<{ replace_id: string; scope: string; old_id: string; new_id: string }> = [];
+  const tidyQueue: Array<Record<string, unknown>> = [];
   const tombstones = new Set<string>();
   let enforce = options.tombstoneEnforce ?? true;
   let pair: { server: string; version: number } | null = null;
@@ -137,6 +140,7 @@ export async function startFakeConnector(options: { tombstoneEnforce?: boolean; 
           entries,
           forgets: forgetQueue.map((entry_id) => ({ entry_id })),
           ...(version >= 3 ? { replaces: replaceQueue.filter((r) => rows.has(r.old_id) && rows.has(r.new_id)) } : {}),
+          ...(version >= 5 ? { answers: [], tidies: tidyQueue } : {}),
         });
         return;
       }
@@ -181,7 +185,15 @@ export async function startFakeConnector(options: { tombstoneEnforce?: boolean; 
             }
           }
         }
-        send(200, { ok: true, replaces: replaced, ...(options.olderThanKeepForgets === true ? {} : { kept }) });
+        let tidied = 0;
+        for (const id of (body.tidies as string[]) ?? []) {
+          const i = tidyQueue.findIndex((r) => r.record_id === id);
+          if (i >= 0) {
+            tidyQueue.splice(i, 1);
+            tidied++;
+          }
+        }
+        send(200, { ok: true, replaces: replaced, tidies: tidied, ...(options.olderThanKeepForgets === true ? {} : { kept }) });
         return;
       }
       if (req.method === 'POST' && url.pathname === '/client/discard') {
@@ -277,6 +289,7 @@ export async function startFakeConnector(options: { tombstoneEnforce?: boolean; 
       replaceQueue.push({ replace_id: replaceId, scope, old_id: oldId, new_id: newId });
       return { newId, replaceId };
     },
+    tidyQueue: () => tidyQueue,
     replaceQueue: () => replaceQueue.map((r) => ({ ...r })),
     forgetQueue: () => [...forgetQueue],
     acks: () => ackBodies.map((b) => ({ ...b })),
