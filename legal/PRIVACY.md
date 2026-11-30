@@ -2,7 +2,7 @@
 
 **Provider:** Silva Peak Labs, LLC d/b/a NorthKeep ("we," "us"), a Massachusetts
 limited liability company.
-**Contact:** support@northkeep.ai · **Effective date:** 2026-10-28
+**Contact:** support@northkeep.ai · **Effective date:** [publication day]
 
 NorthKeep is built on a simple promise: **your AI memory lives on your device,
 encrypted, and we never see its contents** (the exceptions are content you
@@ -23,12 +23,15 @@ this policy and, for material changes, tell you before the change takes effect
   **encrypted vault on your device**. We cannot read them.
 - **No telemetry. No analytics. No tracking.** The app does not phone home: it
   makes no network connection except the ones you initiate or enable: syncing
-  your encrypted vault, sharing a scope with the connector, reaching an AI
+  your encrypted vault, sharing a scope with the connector, a check for requests
+  waiting for your yes (on an iPhone that uses Cloud Connect, when you open the
+  app, at most once every 15 minutes, or its Review tab), reaching an AI
   provider you connect, or, on the Mac, a local model download you click
   (performed by Ollama), an update check when you click "Check for updates"
-  (which asks GitHub, where we publish releases, for the latest version), or (each off by default until you turn it on) a web search or fetch you
-  approve, or an MCP server, local or remote, that you connect. We do not collect usage data, and there are no
-  third-party trackers in it.
+  (which asks GitHub, where we publish releases, for the latest version), or
+  (each off by default until you turn it on) a web search or fetch you approve,
+  or an MCP server, local or remote, that you connect. We do not collect usage
+  data, and there are no third-party trackers in it.
 - If you use our **optional hosted sync**, our server stores an **encrypted
   blob it cannot decrypt** plus the bookkeeping needed to serve it (such as a
   version number, its size, a checksum, and when it last changed), never a key,
@@ -158,15 +161,23 @@ memories you choose. You can use it from the Mac app and from the iPhone app
   against the database alone. It does not protect against a compromised or
   malicious running server, which holds the server-side secret and decrypts on
   each request, and so could capture keys and content going forward.
-- **Connected apps can write.** An AI app you connect can save new memories
-  into a scope you have shared, and can create a new project. What an app writes
-  is stored on the connector, encrypted at rest like everything else there, is
+- **Connected apps can write.** An AI app you connect can save new memories into
+  a scope you have shared, and can create a new project. What an app writes is
+  stored on the connector, encrypted at rest like everything else there, is
   readable by every app you have connected, and is downloaded into your vault
   when your Mac or iPhone syncs with the connector. When an app creates a
-  project that does not yet exist on your device, your device marks that
-  project Shared without a separate confirmation and adds the project document;
-  from then on it is an ordinary shared scope, shown as Shared, that you can
-  unshare.
+  project that does not yet exist on your device, your device marks that project
+  Shared without a separate confirmation and adds the project document; from
+  then on it is an ordinary shared scope, shown as Shared, that you can unshare.
+  Each memory an app saves is stored with the name that app gives itself. An app
+  can also ask to replace or forget a shared memory, or report which of two
+  memories you said is right. The words it says you used (up to 200 characters),
+  and the right fact if it reports that neither is right, are kept on the
+  connector, encrypted at rest, until your Mac next syncs and takes them in. An
+  everyday answer can then take effect without another tap, up to three a day;
+  anything else waits for your yes. For pairs already answered, a fingerprint of
+  the two memories, how the answer stands and the date are kept on the connector
+  too, encrypted at rest and with no words.
 - **What stays visible to us even with content encrypted:** your scope names
   (choose neutral names if a name itself is sensitive; a project that an app
   creates is named by that app), entry identifiers, whether each entry was
@@ -177,16 +188,22 @@ memories you choose. You can use it from the Mac app and from the iPhone app
   for each AI app you connect, the registration details that app sends when it
   connects (such as its name and the address it returns to after sign-in) and
   which account it is linked to; while an app is signing in, and until we clean
-  them up, one-time sign-in records that link that app to your account, with
-  its return address, a sign-in check value, and an expiry time; a request log
-  for your account, recording each request your connected apps make (the tool
-  used, the time, how many results, and the identifiers of the entries
-  returned, never their content) and each time your own Mac or iPhone uploads
-  shared scopes, unshares a scope, or confirms a download (the action, the time,
-  and how many entries or scopes, never their names or content); the name of
-  each scope you unshare and when; the date through which your account may
-  use the connector; and other technical details, such as a short fingerprint of the address of the sync server you use, version and sequence numbers, the identifiers of entries
-  an app has forgotten that your device has not yet removed, and fingerprints of one-time codes used to check your subscription.
+  them up, one-time sign-in records that link that app to your account, with its
+  return address, a sign-in check value, and an expiry time; a request log for
+  your account, recording each request your connected apps make (the tool used,
+  the time, how many results, and the identifiers of the entries returned, never
+  their content) and each time your own Mac or iPhone uploads shared scopes,
+  unshares a scope, or confirms a download (the action, the time, and how many
+  entries or scopes, never their names or content); the name of each scope you
+  unshare and when; the date through which your account may use the connector;
+  and other technical details, such as a short fingerprint of the address of the
+  sync server you use, version and sequence numbers, the identifiers of entries
+  an app has forgotten that your device has not yet removed, which shared memory
+  an app has asked to replace with which, for each answer an app reports, a
+  record identifier, the time and whether it is still waiting, and fingerprints
+  of one-time codes used to check your subscription. An iPhone that uses Cloud
+  Connect checks for requests waiting for your yes when you open the app; from
+  that check we can tell when your phone app is in use.
 - **What we do not derive from it:** no embeddings, no content logs, no analytics.
   We never store your keys, your passphrase, or your device secret on the
   connector.
@@ -194,20 +211,29 @@ memories you choose. You can use it from the Mac app and from the iPhone app
   your shared scopes, under that app's own privacy policy. This is the same
   exposure as connecting a local app, now over the network, and encryption at rest
   does not change it.
-- **Deletion:** unshare a scope and we delete its rows from the connector
-  immediately, whether or not your subscription is active. Forget a memory on
-  your device and it is deleted from the connector the next time that device
-  syncs with it; a memory an app forgets is deleted once your device next
-  syncs. **After your subscription ends, that second path stops:** the
-  connector refuses your device's syncs, so a memory you forget on your device,
-  or that an app forgot before the subscription ended, stays on the connector
-  until you unshare its scope or subscribe again. To remove shared content after
-  a subscription ends, unshare the scope. Deletion removes exactly what you
-  chose to expose; it cannot recall copies an AI app already retrieved. The
-  records listed above (unshared scope names, the request log, and connected-app
-  registrations) remain until you ask us to delete them, as does anything an
-  app writes that your device holds back without adding (for example, into a
-  project that already exists on your device but is not shared).
+- **Deletion:** unshare a scope and we delete its memories, and any replacement
+  waiting for your yes, from the connector immediately, whether or not your
+  subscription is active. An answer an app reported about that scope stays
+  there, encrypted, until your Mac next syncs with the connector, and the record
+  of pairs already answered stays, encrypted and with no words, until your Mac
+  or iPhone next uploads shared scopes. [Jay to decide: keep the promise once
+  the code is fixed] Forget a memory on your device and it is deleted from the
+  connector the next time that device syncs with it. If an app asks to forget a
+  memory, the connector hides it from your connected apps right away and deletes
+  it after you approve the deletion on your Mac or iPhone and that change syncs.
+  If you say No, it stays and your apps can see it again. **After your
+  subscription ends, that syncing stops:** the connector refuses your device's
+  syncs, so a memory you forget on your device, or that an app asked to forget
+  before the subscription ended, stays on the connector until you unshare its
+  scope or subscribe again. To remove shared content after a subscription ends,
+  unshare the scope. An answer an app reported, and the record of pairs already
+  answered, may remain there, encrypted, until you subscribe again and sync, or
+  until you ask us at support@northkeep.ai to delete it. [Jay to decide: keep
+  the promise once the code is fixed] Deletion cannot recall copies an AI app
+  already retrieved. The records listed above (unshared scope names, the request
+  log, and connected-app registrations) remain until you ask us to delete them,
+  as does anything an app writes that your device holds back without adding (for
+  example, into a project that already exists on your device but is not shared).
 
 Pointing every app at a connector you host yourself, or simply never sharing a
 scope and never connecting an app to ours, means no shared memory transits our
@@ -218,18 +244,18 @@ server.
 - We do **not** collect, read, store, or transmit the contents of your memories
   or conversations, with two exceptions you turn on yourself: (1) a scope you
   deliberately share with the optional connector, or a project one of your
-  connected apps creates there (see "Shared scopes" above),
-  which is stored there encrypted at rest and briefly decrypted per request so
-  your own AI apps can read it, and (2) the arguments of a tool call you
-  approve (a web search, a web fetch, or a call to an MCP server you've
-  connected), which are screened and masked by our redaction floor before
-  they're sent to that destination, except for a local server that is marked
-  "trusted," such as NorthKeep's own vault server, whose arguments stay on your
-  machine (see "Tools" below). Everything you keep private, and every tool
-  you leave off, stays on your device, apart from what you send to an AI
-  provider you choose (see "Data you send to AI providers you choose" below).
-  (Chat transcripts are never stored at
-  all; only distilled memories you can see and undo are kept, on your device.)
+  connected apps creates there (see "Shared scopes" above), which is stored
+  there encrypted at rest and briefly decrypted per request so your own AI apps
+  can read it, and (2) the arguments of a tool call you approve (a web search, a
+  web fetch, or a call to an MCP server you've connected), which are screened
+  and masked by our redaction floor before they're sent to that destination,
+  except for a local server that is marked "trusted," such as NorthKeep's own
+  vault server, whose arguments stay on your machine (see "Tools" below).
+  Everything you keep private, and every tool you leave off, stays on your
+  device, apart from what you send to an AI provider you choose (see "Data you
+  send to AI providers you choose" below). (Chat transcripts are not stored.
+  What is kept is distilled memories you can see and undo, and, when an app
+  reports your answer about two memories, the words it says you used.)
 - We do **not** sell, rent, or share your data with advertisers or data brokers.
 - We do **not** run analytics or embed trackers.
 - We do **not** create server-side embeddings, logs, or analytics derived from

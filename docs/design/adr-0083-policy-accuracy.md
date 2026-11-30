@@ -24,6 +24,21 @@ Each changed published claim, the wording it now has, and the code it rests on. 
 | Breach: "notify affected users without undue delay where applicable law requires it, and notify regulators where the law requires that" (:379) | GDPR Art. 33 (regulator, 72 hours) and Art. 34 (users, without undue delay) are separate duties |
 | "In practice we hold very little, such as:" | The old list omitted the encrypted vault |
 
+## Text updated 2026-11-30, against main d486a77
+
+Not yet reviewed. Line numbers in the tables above are for the 2026-10-28 text; this table names sections instead.
+
+| Claim (after) | Source |
+|---|---|
+| Effective date is "[publication day]" in all four files | Set on the day of publication |
+| Privacy, Deletion, and Terms section 3: unshare deletes memories and waiting replacements; an answer an app reported, and the record of pairs already answered, can stay | `apps/connector-server/src/neon-storage.ts` `unshareScope` (no `shared_answers` delete); `create-server.ts` `GET /client/pending` (answers about an unshared scope dropped on a v4 read; refused when not entitled); `packages/core/src/vault.ts` `answerStatesForPush` |
+| Privacy, Deletion: an app's forget hides the memory, and the user's yes deletes it | `apps/connector-server/src/mcp.ts` `memory_forget`; `create-server.ts` `POST /client/ack` (`forgets`, `keep_forgets`); ADR 0095 D3, D4 |
+| Privacy, Connected apps can write: app name, replace, forget and answer reports, the quoted words and the right fact, three a day, answered pairs | `apps/connector-server/src/mcp.ts` `memory_resolve`; `answers.ts`; `crypto.ts` `RowPlain`; ADR 0092 D3, D5 |
+| Privacy, What stays visible: replacement requests, answer record id, time and waiting flag, phone check | `neon-storage.ts` tables `pending_replaces` and `shared_answers`; ADR 0085; ADR 0095 D8 |
+| Privacy, The short version: the iPhone check | `apps/mobile/src/lib/vault-session.tsx` (15 minutes on unlock); `apps/mobile/app/review.tsx` |
+| Privacy, What we do not do: transcripts, and the quoted words of an answer | `answers.ts` `CloudAnswerPlain.said` |
+| Terms section 3: decrypts to answer requests, including search order and the save check; "analyze" removed | `apps/connector-server/src/mcp.ts` (save check); `search-rules.ts`; ADR 0085 D3, D4 |
+
 ## Adversarial review, 2026-10-28
 
 First review (fresh eyes, isolated worktree, pglite only): **CLEARED WITH WOUNDS.** It confirmed that every changed claim matches the code, that the .md and .html pairs match word for word, and that the checkout test fails when the notice is removed. The notice is 217 of 1,200 characters, static, and sent without `consent_collection`.

@@ -2,7 +2,7 @@
 
 **Provider:** Silva Peak Labs, LLC d/b/a NorthKeep ("we," "us"), a Massachusetts
 limited liability company.
-**Contact:** support@northkeep.ai · **Effective date:** 2026-10-28
+**Contact:** support@northkeep.ai · **Effective date:** [publication day]
 
 These Terms govern your use of the NorthKeep software and the optional hosted
 sync service (together, the "Service"). By installing the software or using the
@@ -66,13 +66,15 @@ We offer an optional **connector** that copies scopes **you explicitly choose to
 share** to a NorthKeep connector server so the AI apps you connect can reach
 them. It is part of the hosted subscription.
 
-- **Opt-in and reversible.** Sharing is off by default and happens per scope, only
-  after you confirm, with one exception: when an AI app you connected creates a
-  new project that does not yet exist on your device, your device marks that
-  project shared without a separate confirmation and adds the project document;
-  from then on it is an ordinary shared scope. You can unshare a scope at any
-  time, including after your subscription ends, which deletes its content from
-  the connector server (this cannot recall copies an app already retrieved).
+- **Opt-in and reversible.** Sharing is off by default and happens per scope,
+  only after you confirm, with one exception: when an AI app you connected
+  creates a new project that does not yet exist on your device, your device
+  marks that project shared without a separate confirmation and adds the project
+  document; from then on it is an ordinary shared scope. You can unshare a scope
+  at any time, including after your subscription ends, which deletes the
+  memories in it from the connector server (this cannot recall copies an app
+  already retrieved, and the Privacy Policy describes what can remain until your
+  device next syncs). [Jay to decide: keep the promise once the code is fixed]
 - **Encrypted at rest, decrypted per request.** The connector database stores your
   shared content as ciphertext, and NorthKeep keeps no key in that database that
   can read it; the key is rebuilt for each request from the credential of the app
@@ -88,11 +90,15 @@ them. It is part of the hosted subscription.
   you choose to share and for having the right to share it. Do not share content
   you are not permitted to place on a third-party server, and do not use the
   connector to store or transmit unlawful content.
-- **We do not scan your shared content.** We do not analyze, mine, index for
-  advertising, train models on, or derive analytics from the memories you share.
-  The server decrypts them only to serve them back to the apps you connect. This
-  describes how the connector works today; if that ever changes, we will update
-  these Terms and the Privacy Policy and tell you before the change takes effect.
+- **We do not scan your shared content.** [Jay to decide: keep this heading?
+  Each new memory is compared with the ones you shared. Suggested: We do not
+  mine your shared content.] We do not mine, index for advertising, train models
+  on, or derive analytics from the memories you share. The server decrypts them
+  only to answer requests from your own apps and devices, which includes finding
+  and ordering search results and checking whether a new memory repeats or
+  updates one you already shared. This describes how the connector works today;
+  if that ever changes, we will update these Terms and the Privacy Policy and
+  tell you before the change takes effect.
 - **Takedown on notice.** If we receive a valid legal notice, or a report that
   shared content is unlawful, we may remove or disable access to the specific
   content or suspend the connector for the affected account. We act on notice; we
