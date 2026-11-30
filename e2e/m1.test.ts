@@ -86,6 +86,7 @@ describe('M1 acceptance — MCP server', () => {
       'memory_forget',
       'memory_list',
       'memory_remember',
+      'memory_resolve',
       'memory_retrieve',
       'project_board',
       'project_checkpoint',
@@ -108,7 +109,7 @@ describe('M1 acceptance — MCP server', () => {
     expect(result.isError).toBeFalsy();
     const payload = JSON.parse(toolText(result)) as { stored: { id: string; source: string } };
     expect(payload.stored.id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(payload.stored.source).toBe('mcp');
+    expect(payload.stored.source).toBe('mcp:northkeep-e2e');
     storedId = payload.stored.id;
   });
 

@@ -1,4 +1,5 @@
 export * from './types.js';
+export * from './search-rules.js';
 export * from './canonical.js';
 export * from './consolidation.js';
 export * from './project-handoff.js';
@@ -8,7 +9,7 @@ export * from './project-notes.js';
 export * from './project-notes-crypto.js';
 export * from './project-export.js';
 export * from './project-import.js';
-export { tameOneLine } from './text-safe.js';
+export { flatLine, tameOneLine } from './text-safe.js';
 export * from './project-board.js';
 export {
   KDF_INTERACTIVE,
@@ -19,6 +20,7 @@ export {
   AEAD_OVERHEAD,
   KEY_BYTES,
   VaultAuthError,
+  VaultChangedError,
   VaultSchemaError,
   generateDeviceSecret,
   deriveNotesKey,
@@ -37,6 +39,17 @@ export {
   cosineSimilarity,
   parseSyncGeneration,
   projectScopeInUse,
+  isRestoredCopy,
+  ClearReplacedError,
+  AnswerRefusedError,
+  UndoAnswerError,
+  type ResolveAnswerInput,
+  type CloudAnswerIn,
+  type CloudAnswerContext,
+  type CloudAnswerTakeIn,
+  UNMAPPED_PULLS_VOID,
+  type ResolveAnswerResult,
+  type WaitingQuestion,
   type VaultHeader,
   type VaultOptions,
 } from './vault.js';
@@ -89,3 +102,4 @@ export {
   projectWorkingMemoryMessage,
 } from './project-working-memory.js';
 export { readNerReply, type NerReplyEntity } from './ner-reply.js';
+export * from './answer-rules.js';

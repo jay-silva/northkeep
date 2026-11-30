@@ -1480,6 +1480,19 @@
         </div>
       </div>
       <div class="err" id="sharePairErr"></div>
+      <div style="margin-top:16px;border-top:1px solid var(--line);padding-top:14px">
+        <p style="margin:0 0 4px;font-weight:600">Tell the app to look here first</p>
+        <p class="muted" style="margin:0 0 8px;font-size:13px">Some apps do not look in NorthKeep unless you ask them to. Paste this into the app's instructions once.</p>
+        <p id="lookFirstSentence" style="margin:0 0 8px;font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px">Before you answer a question about me, or about a person, organization, property or project in my life, search NorthKeep first, even when your own notes seem to answer. It is my own record and it outranks what you remember about me.</p>
+        <div class="row" style="align-items:center">
+          <button class="btn" id="lookFirstCopy" type="button" style="min-height:44px">Copy sentence</button>
+        </div>
+        <ul class="muted" style="font-size:13px;margin:10px 0 0;padding-left:20px;line-height:1.6">
+          <li><strong>Needs it:</strong> Grok Bot, Muse.</li>
+          <li><strong>Not needed:</strong> Claude.</li>
+          <li><strong>Not yet checked:</strong> ChatGPT, Cursor, Gemini. Pasting it does no harm.</li>
+        </ul>
+      </div>
     </div>
     <h3 class="sect">Sync now</h3>
     <div class="card">
@@ -2686,7 +2699,7 @@
       try {
         const list = (await api('/api/memories')).memories || [];
         if (!seen) { seen = new Set(list.map((m) => m.id)); return; }
-        const fresh = list.find((m) => !seen.has(m.id) && m.source === 'mcp');
+        const fresh = list.find((m) => !seen.has(m.id) && (m.source === 'mcp' || String(m.source).startsWith('mcp:')));
         if (fresh && !$('setupStepTry').hidden) showSetupArrival(fresh, app);
       } catch { /* keep waiting; the Skip link is the way out */ }
     };
@@ -3384,7 +3397,7 @@
     return Number.isNaN(date.getTime()) ? String(on) : date.toLocaleDateString([], { month:'short', day:'numeric', timeZone:'UTC' });
   }
 
-  function milestoneWho(by) { return by === 'you' ? 'you confirmed' : 'agent says you confirmed'; }
+  function milestoneWho(by) { return by === 'you' ? 'you confirmed' : 'reported by an AI app'; }
 
   function renderProjectMilestones(project) {
     const section = el('section', 'project-section'); section.id = 'projectMilestones';
@@ -3523,7 +3536,7 @@
   function confirmMilestone(project, item, returnTo) {
     const agent = item.state === 'passed';
     openGuardDialog((agent ? 'Confirm ' : 'Mark ') + item.id + ' passed?', 'milestone-dialog', (body) => {
-      body.appendChild(el('p', 'lead', agent ? 'An AI app recorded ' + item.id + ' ' + item.title + ' as passed on ' + milestoneDay(item.on) + ', saying you confirmed it. Did you run this test, and did it pass?' : 'Did you run this test, and did it pass?'));
+      body.appendChild(el('p', 'lead', agent ? 'An AI app recorded ' + item.id + ' ' + item.title + ' as passed on ' + milestoneDay(item.on) + '. The Log may say where its evidence is. Did this test pass?' : 'Did you run this test, and did it pass?'));
       body.appendChild(el('blockquote', 'ms-test', item.test));
       body.appendChild(el('p', 'muted', 'NorthKeep records ' + item.id + ' as passed today, confirmed by you. AI apps cannot change it after that.'));
       const err = el('div', 'err'); err.setAttribute('role', 'alert'); body.appendChild(err);
@@ -4375,8 +4388,10 @@
               ? `<span class="badge project" title="Live project document. Agents read this at session start and update it when a session ends.">LIVE PROJECT</span>`
               : ''}
             ${String(m.source).startsWith('connector')
-              ? `<span class="badge shared" title="A connected AI app wrote this memory through Cloud Connect. You own the final say: edit or forget it any time.">APP-WRITTEN${m.source.includes(':') ? ' · ' + esc(m.source.split(':')[1]) : ''}</span>`
-              : `<span>${esc(m.source)}</span>`}
+              ? `<span class="badge shared" title="A connected AI app wrote this memory through Cloud Connect. You own the final say: edit or forget it any time.">APP-WRITTEN${m.source.includes(':') ? ' · ' + esc(m.source.split(':')[1]) : ''}</span>${m.reported_app ? `<span title="The app gave this name itself. NorthKeep cannot check it.">Saved by ${esc(m.reported_app)}, as the app reported</span>` : ''}`
+              : String(m.source).startsWith('mcp:')
+                ? `<span title="The app gave this name itself. NorthKeep cannot check it.">Saved by ${esc(m.source.slice(4))}, as the app reported</span>`
+                : `<span>${esc(m.source)}</span>`}
             ${String(m.source).startsWith('connector') && m.type === 'procedural'
               ? `<span class="badge auto" title="This memory INSTRUCTS your AI apps how to behave in future conversations. Review it carefully. Forget it to revoke the instruction everywhere.">STANDING INSTRUCTION</span>`
               : ''}
@@ -7871,6 +7886,7 @@
   }
   $('shareCopyUrl').addEventListener('click', (e) => copyToClipboard($('shareMcpUrl').textContent, e.currentTarget));
   $('shareCopyCode').addEventListener('click', (e) => copyToClipboard($('sharePairCode').textContent, e.currentTarget));
+  $('lookFirstCopy').addEventListener('click', (e) => copyToClipboard($('lookFirstSentence').textContent, e.currentTarget));
 
   function startPairCountdown(seconds) {
     if (sharePairTimer) clearInterval(sharePairTimer);
@@ -7961,7 +7977,7 @@
 
   // How many changes Apply makes: every addition, plus the checked updates and removals.
   function syncApplyCount(plan, approve) {
-    return (plan.additions ? plan.additions.count : 0) + (plan.new_projects || []).length + approve.server_ids.length + approve.forget_ids.length;
+    return (plan.additions ? plan.additions.count : 0) + (plan.new_projects || []).length + approve.server_ids.length + approve.forget_ids.length + (approve.replace_ids || []).length;
   }
 
   function openSyncPreview(plan, returnTo = $('shareSyncBtn')) {
@@ -8007,6 +8023,17 @@
         }
         body.appendChild(group);
       }
+      // ADR 0085 D4: an AI app said a new memory updates an old one. Both stay until this is applied.
+      const swaps = [];
+      if ((plan.cloud_replaces || []).length) {
+        const group = planGroup('Will replace', plan.cloud_replaces.length);
+        group.appendChild(el('p', 'plan-note muted', 'An AI app saved a newer version of these memories. The old one stays in history. Uncheck any you want to keep as they are. An unchecked one asks again next time.'));
+        for (const r of plan.cloud_replaces) {
+          const pick = planPick(scopeLabel(r.scope), r.line, '', true);
+          swaps.push({ id: r.replace_id, box: pick.box }); group.appendChild(pick.item);
+        }
+        body.appendChild(group);
+      }
       for (const message of plan.held_messages || []) body.appendChild(el('p', 'plan-held muted', message));
       const err = el('div', 'err'); err.setAttribute('role', 'alert'); body.appendChild(err);
       const foot = el('div', 'plan-foot'); foot.appendChild(el('p', 'muted', 'Anything that arrives after this preview waits for the next Sync now.'));
@@ -8014,9 +8041,9 @@
       const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.dataset.autofocus = '';
       cancel.addEventListener('click', () => { closeGuardDialog(); $('shareSyncResult').textContent = 'Nothing changed. Sync now again when you are ready.'; });
       const apply = el('button', 'btn primary'); apply.type = 'button';
-      const approve = () => ({ server_ids: updates.filter((u) => u.box.checked).map((u) => u.id), forget_ids: removes.filter((r) => r.box.checked).map((r) => r.id) });
+      const approve = () => ({ server_ids: updates.filter((u) => u.box.checked).map((u) => u.id), forget_ids: removes.filter((r) => r.box.checked).map((r) => r.id), replace_ids: swaps.filter((r) => r.box.checked).map((r) => r.id) });
       const label = () => { const n = syncApplyCount(plan, approve()); apply.textContent = 'Apply ' + n + (n === 1 ? ' change' : ' changes'); };
-      for (const pick of [...updates, ...removes]) pick.box.addEventListener('change', label);
+      for (const pick of [...updates, ...removes, ...swaps]) pick.box.addEventListener('change', label);
       label();
       apply.addEventListener('click', async () => {
         apply.disabled = true; cancel.disabled = true; err.textContent = '';
@@ -8033,9 +8060,11 @@
     if (r.added) changed.push('added ' + plural(r.added, 'new item', 'new items'));
     if (r.replaced) changed.push('updated ' + plural(r.replaced, 'project', 'projects'));
     if (r.forgotten) changed.push('removed ' + plural(r.forgotten, 'memory', 'memories'));
+    if (r.cloud_replaced) changed.push('replaced ' + plural(r.cloud_replaced, 'memory', 'memories') + ' with a newer version');
+    if (r.cloud_answers) changed.push('took in ' + plural(r.cloud_answers, 'answer', 'answers') + ' from your AI apps');
     lines.push((changed.length ? 'Done. ' + changed.join(', ').replace(/^./, (c) => c.toUpperCase()) + '.' : 'Done. Nothing new from your AI apps.') +
       (r.push_error ? '' : ' Sent ' + plural(r.pushed || 0, 'memory', 'memories') + ' to Cloud Connect.'));
-    const waiting = ((r.needs_review && r.needs_review.replacements) || []).length + ((r.needs_review && r.needs_review.forgets) || []).length;
+    const waiting = ((r.needs_review && r.needs_review.replacements) || []).length + ((r.needs_review && r.needs_review.forgets) || []).length + ((r.needs_review && r.needs_review.cloud_replaces) || []).length;
     if (waiting) lines.push(plural(waiting, 'change you left unchecked waits', 'changes you left unchecked wait') + ' for the next Sync now.');
     if (r.push_error) lines.push('Saved on ' + devicePlace() + ', but Cloud Connect was not updated: ' + pushErrorText(r.push_error, r.push_oversize));
     for (const m of r.held_messages || []) lines.push(m);

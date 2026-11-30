@@ -91,7 +91,43 @@ export interface SharedEntry {
   /** ADR 0063: the scope counter at the write that last touched this row. Rows written before it read 0. */
   writeSeq?: number;
   createdAt: string;
+  /** ADR 0084: decrypted view only, read from inside the ciphertext. Never stored as a column. */
+  confirmed?: boolean;
+  /** ADR 0084: decrypted view only, like confirmed. */
+  archive?: boolean;
+  /** ADR 0092: decrypted view only. An app reported the user said this is right. */
+  chat?: { app: string; at: string };
 }
+
+/**
+ * ADR 0085 D4: a connected app asked that `newId` replace `oldId`. It waits
+ * here until the user confirms it on a device. Ids only, never content.
+ */
+export interface PendingReplace {
+  /** Stable for the life of the entry: row ids are renamed by an ack, this never is. */
+  replaceId: string;
+  scope: string;
+  oldId: string;
+  newId: string;
+  createdAt: string;
+}
+
+/**
+ * ADR 0092: one answer record. In the clear: the id, the origin, the pending
+ * flag and the time. Everything else is inside the "nka1:" ciphertext.
+ * `connector`: a Cloud app's answer waiting for a device. `vault`: the one
+ * record holding the device's answered pairs, state and date only.
+ */
+export interface SharedAnswer {
+  answerId: string;
+  origin: 'vault' | 'connector';
+  pending: boolean;
+  content: string;
+  createdAt: string;
+}
+
+/** The answer id of an account's `vault` record: there is one per account. */
+export const VAULT_ANSWERS_ID = 'vault';
 
 /** The base_revision of a document created on the connector, where no base exists (ADR 0063). */
 export const BASE_NEW = 'new';
@@ -340,6 +376,31 @@ export interface ConnectorStorage {
   ackEntry(accountHash: string, serverId: string, localEntryId: string): Promise<void>;
   /** Apply an acked forget: delete BOTH the pending_forgets row and the shared_entries row, moving its scope counter. */
   applyForget(accountHash: string, entryId: string): Promise<void>;
+  /**
+   * ADR 0085 D4: queue a cloud replace for the user to confirm. Idempotent on
+   * replaceId. ackEntry re-points both of its ids; unshareScope drops the
+   * scope's entries.
+   */
+  enqueueReplace(accountHash: string, replace: Omit<PendingReplace, 'createdAt'>): Promise<void>;
+  /** Every queued replace for the account, oldest first. The caller decides which are still live. */
+  listPendingReplaces(accountHash: string): Promise<PendingReplace[]>;
+  /** Delete these queue entries by replaceId (applied, refused or dead). Returns how many went. */
+  dropReplaces(accountHash: string, replaceIds: string[]): Promise<number>;
+  /**
+   * ADR 0095 D4: the user declined a cloud forget. Delete only the queue rows;
+   * the shared rows stay and cloud apps see them again. Returns how many went.
+   */
+  keepForgets(accountHash: string, entryIds: string[]): Promise<number>;
+
+  // --- answers (ADR 0092) ---
+  /** Store a Cloud app's answer as pending, in one statement that counts first. False when `cap` already wait. */
+  putCloudAnswer(accountHash: string, answerId: string, content: string, cap: number): Promise<boolean>;
+  /** Every answer record for the account, oldest first. */
+  listAnswers(accountHash: string): Promise<SharedAnswer[]>;
+  /** Replace the account's `vault` record with this sealed set. */
+  replaceVaultAnswers(accountHash: string, content: string): Promise<void>;
+  /** Delete pending Cloud answers by id, once a device took them in. Returns how many went. */
+  dropAnswers(accountHash: string, answerIds: string[]): Promise<number>;
 
   // --- audit ---
   appendAudit(entry: ConnectorAuditEntry): Promise<void>;
@@ -390,6 +451,10 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
   private tombstones = new Map<string, ScopeTombstone[]>();
   /** accountHash -> set of entry ids queued to be forgotten by the client (C3). */
   private pendingForgets = new Map<string, Set<string>>();
+  /** accountHash -> (replaceId -> queued replace), ADR 0085 D4. */
+  private pendingReplaces = new Map<string, Map<string, PendingReplace>>();
+  /** accountHash -> (answerId -> answer record), ADR 0092. */
+  private answers = new Map<string, Map<string, SharedAnswer>>();
   /** `${accountHash}\0${scope}` -> write counter (ADR 0063). NUL never reaches storage, so the key is unambiguous. */
   private scopeSeq = new Map<string, number>();
   /** accountHash -> the vault order last accepted (ADR 0063 D5). */
@@ -629,6 +694,9 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
         }
       }
     }
+    // ADR 0085 D4: a re-share pushes the same ids back, so the replace must go now, not when its rows vanish.
+    const replaces = this.pendingReplaces.get(accountHash);
+    for (const [id, r] of [...(replaces?.entries() ?? [])]) if (r.scope === scope) replaces!.delete(id);
     // Moves an existing counter only: a lapsed account's unshare of an unknown
     // name must not create rows (the ADR 0061 caps).
     if (this.scopeSeq.has(this.seqKey(accountHash, scope))) this.bumpSeq(accountHash, scope);
@@ -769,6 +837,11 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
       forgets.delete(serverId);
       forgets.add(localEntryId);
     }
+    // ADR 0085 D4: either side of a queued replace may be an undelivered row.
+    for (const r of this.pendingReplaces.get(accountHash)?.values() ?? []) {
+      if (r.oldId === serverId) r.oldId = localEntryId;
+      if (r.newId === serverId) r.newId = localEntryId;
+    }
     const byId = this.entries.get(accountHash);
     const row = byId?.get(serverId);
     if (!byId || !row) return;
@@ -783,6 +856,68 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
     const row = this.entries.get(accountHash)?.get(entryId);
     if (row) this.bumpSeq(accountHash, row.scope);
     this.entries.get(accountHash)?.delete(entryId);
+  }
+
+  async enqueueReplace(accountHash: string, replace: Omit<PendingReplace, 'createdAt'>): Promise<void> {
+    let byId = this.pendingReplaces.get(accountHash);
+    if (!byId) {
+      byId = new Map();
+      this.pendingReplaces.set(accountHash, byId);
+    }
+    if (!byId.has(replace.replaceId)) byId.set(replace.replaceId, { ...replace, createdAt: new Date().toISOString() });
+  }
+
+  async listPendingReplaces(accountHash: string): Promise<PendingReplace[]> {
+    // A Map keeps insertion order, which is queue order.
+    return [...(this.pendingReplaces.get(accountHash)?.values() ?? [])].map((r) => ({ ...r }));
+  }
+
+  async dropReplaces(accountHash: string, replaceIds: string[]): Promise<number> {
+    const byId = this.pendingReplaces.get(accountHash);
+    let n = 0;
+    for (const id of new Set(replaceIds)) if (byId?.delete(id)) n++;
+    return n;
+  }
+
+  async keepForgets(accountHash: string, entryIds: string[]): Promise<number> {
+    const queued = this.pendingForgets.get(accountHash);
+    let n = 0;
+    for (const id of new Set(entryIds)) if (queued?.delete(id)) n++;
+    return n;
+  }
+
+  async putCloudAnswer(accountHash: string, answerId: string, content: string, cap: number): Promise<boolean> {
+    let byId = this.answers.get(accountHash);
+    if (!byId) {
+      byId = new Map();
+      this.answers.set(accountHash, byId);
+    }
+    if ([...byId.values()].filter((a) => a.origin === 'connector').length >= cap) return false;
+    if (!byId.has(answerId)) byId.set(answerId, { answerId, origin: 'connector', pending: true, content, createdAt: new Date().toISOString() });
+    return true;
+  }
+
+  async listAnswers(accountHash: string): Promise<SharedAnswer[]> {
+    return [...(this.answers.get(accountHash)?.values() ?? [])].map((a) => ({ ...a }));
+  }
+
+  async replaceVaultAnswers(accountHash: string, content: string): Promise<void> {
+    let byId = this.answers.get(accountHash);
+    if (!byId) {
+      byId = new Map();
+      this.answers.set(accountHash, byId);
+    }
+    byId.delete(VAULT_ANSWERS_ID);
+    byId.set(VAULT_ANSWERS_ID, { answerId: VAULT_ANSWERS_ID, origin: 'vault', pending: false, content, createdAt: new Date().toISOString() });
+  }
+
+  async dropAnswers(accountHash: string, answerIds: string[]): Promise<number> {
+    const byId = this.answers.get(accountHash);
+    let n = 0;
+    for (const id of new Set(answerIds)) {
+      if (byId?.get(id)?.origin === 'connector' && byId.delete(id)) n++;
+    }
+    return n;
   }
 
   async appendAudit(entry: ConnectorAuditEntry): Promise<void> {
@@ -841,6 +976,8 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
       entries: [...this.entries.entries()].map(([a, m]) => [a, [...m.entries()]]),
       tombstones: [...this.tombstones.entries()],
       pendingForgets: [...this.pendingForgets.entries()].map(([a, s]) => [a, [...s]]),
+      pendingReplaces: [...this.pendingReplaces.entries()].map(([a, m]) => [a, [...m.values()]]),
+      answers: [...this.answers.entries()].map(([a, m]) => [a, [...m.values()]]),
       scopeSeq: [...this.scopeSeq.entries()],
       vaultOrder: [...this.vaultOrder.entries()],
       audit: this.audit,

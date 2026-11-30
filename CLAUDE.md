@@ -26,14 +26,19 @@ consequential technical choices in plain language before implementing.
    redaction floor before they are sent, and only per call or under a grant the
    user created at a live prompt and can revoke. Default is private; sharing is
    per-scope, opt-in, loudly confirmed, badge-visible, and reversible with
-   server-side deletion. One named exception to "loudly confirmed" (ADR
-   0050): an unshared project scope with no live entry on this device, when
+   server-side deletion. Two named exceptions to "loudly confirmed". First
+   (ADR 0050): an unshared project scope with no live entry on this device, when
    a connected app's rows for it arrive and exactly one of them is the
    project document, is marked Shared without a dialog and receives exactly
    those rows; from then on it is an ordinary shared scope (everything later
    written into it is pushed, badge-visible, unshare revokes it). Any other
    rows a connected app sends to an unshared project scope are held,
-   unapplied, until the user shares the scope.
+   unapplied, until the user shares the scope. Second (ADR 0086): while the
+   user's "share projects by default" setting is on, a project created on
+   this device is marked Shared in the same save unless the creator asks
+   for it to stay private or the user kept that project private before.
+   Only the user turns the setting on, after one confirmation listing the
+   projects it shares.
    Under (c) NorthKeep sends only those arguments: never the vault, never
    the transcript. This invariant bounds what NORTHKEEP
    transmits — a tool server running on this machine is outside that boundary
@@ -102,9 +107,9 @@ catches this, and it is the most common way this repo has been wrong.
 
 ## How work runs here
 - One milestone at a time; say which one the session targets. Each ends with
-  an acceptance test Jay runs himself: copy-paste commands. Run it yourself on
-  throwaway data (a temp vault directory, never Jay's vault) first. Do not
-  start the next milestone until Jay says it passed on his machine.
+  an acceptance test that an agent runs on throwaway data (a temp vault
+  directory, never Jay's vault) under Jay's global CLAUDE.md > Verification.
+  Jay runs only a step that needs Jay's own device, sign-in or approval.
 - An ADR in SPEC/decisions/ (shape of 0063) for every consequential choice:
   schema, crypto, dependencies with network access, licensing-relevant code.
   Add the adversarial review whenever the gate above applies.
@@ -112,7 +117,8 @@ catches this, and it is the most common way this repo has been wrong.
   an ADR's full design record may run longer in docs/design/.
   Update KNOWN-LIMITS.md in the same PR as the behaviour it describes.
 - Tests with every behaviour change. Small commits, imperative messages.
-- Branches and pull requests only. Jay merges; agents never push to main.
+- Branches and pull requests only; agents never push to main. Merges follow
+  Jay's global CLAUDE.md > Deploys: through the merge hook, or with Jay's yes.
 - Prefer boring, popular, audited dependencies, and as few as possible.
 
 ## Ship safely
@@ -123,7 +129,7 @@ catches this, and it is the most common way this repo has been wrong.
   non-root user; root ignores file permissions and some tests fail.
 - main is production. A push to main redeploys apps/sync-server and
   apps/connector-server through Vercel's Git integration (see
-  .github/workflows/hosted-probe.yml), so merging stays with Jay.
+  .github/workflows/hosted-probe.yml), so after a merge check both deploys.
 - A release bumps `version` in apps/desktop/src-tauri/tauri.conf.json,
   `APP_VERSION` in apps/web/src/api.ts, and `buildNumber` in
   apps/mobile/app.config.ts (bump its `version` too; 6bebcf3 left it at

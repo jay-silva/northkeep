@@ -27,8 +27,8 @@
  *     GET    /client/manifest    (Bearer connector_token -> [{entry_id,entry_hash,scope,pending}])
  *     PUT    /client/entries     (Bearer; "make these scopes match" batch push)
  *     DELETE /client/scope/:scope (Bearer; unshare -> delete rows + tombstone)
- *     GET    /client/pending     (Bearer; connector-born rows to down-sync; ?v=2 adds ADR 0063 fields)
- *     POST   /client/ack         (Bearer; applied rows -> vault ids)
+ *     GET    /client/pending     (Bearer; connector-born rows to down-sync; ?v=2 adds ADR 0063 fields; ?v=3 adds ADR 0085 replaces; ?v=4 adds ADR 0092 answers)
+ *     POST   /client/ack         (Bearer; applied rows -> vault ids, applied or dead replaces)
  *     POST   /client/discard     (Bearer; delete named pending rows, ADR 0063)
  *     POST /debug/seed           (test-only, env-gated; seed shared rows)
  *     GET  /.well-known/oauth-protected-resource   (PRM root, compat)
@@ -58,6 +58,8 @@ import type { ClientSecretBinder } from './client-secrets.js';
 import { maintenanceConfigFromEnv, runMaintenance, type MaintenanceConfig } from './maintenance.js';
 import { ipRateLimitKey } from './ip-key.js';
 import { createMcpServer } from './mcp.js';
+import { isCloudAnswer, parsePushedAnswers, type VaultAnswerState } from './answers.js';
+import { tameAppName } from './text-safe.js';
 import { CONSENT_PAGE_HEADERS, renderConsentPage } from './consent.js';
 import { createRateLimiter, rateLimitFromEnv, type RateLimiter } from './rate-limit.js';
 import { sha256hex, generatePairingCode } from './hash.js';
@@ -74,8 +76,11 @@ import {
   KEK_LABEL_CONNECTOR_TOKEN,
   KEK_LABEL_PAIRING_CODE,
   KEK_LABEL_TOKEN,
+  chatMark,
+  decryptAnswer,
   deriveKek,
   decryptRow,
+  encryptAnswer,
   encryptRow,
   generateDek,
   isEncryptedRow,
@@ -604,7 +609,7 @@ export function createConnectorServer(
     const rerenderError = (msg: string): void => {
       res.status(200).set(CONSENT_PAGE_HEADERS).type('html').send(
         renderConsentPage(
-          { clientId, clientName: client.client_name, redirectUri, codeChallenge, state, scope, resource },
+          { clientId, clientName: tameAppName(client.client_name), redirectUri, codeChallenge, state, scope, resource },
           { error: msg },
         ),
       );
@@ -710,7 +715,12 @@ export function createConnectorServer(
       });
       return;
     }
-    const server = createMcpServer(storage, accountHash, dek, allowLegacyPlaintext);
+    // ADR 0085 D1: looked up only when a save is stamped. A client registered
+    // by metadata URL may be fetched again on a cold instance (cached 10 minutes).
+    const clientId = req.auth?.clientId ?? '';
+    const appName = async (): Promise<string | undefined> =>
+      clientId ? tameAppName((await provider.clientsStore.getClient(clientId))?.client_name) : undefined;
+    const server = createMcpServer(storage, accountHash, dek, allowLegacyPlaintext, { appName });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on('close', () => {
       transport.close();
@@ -797,6 +807,13 @@ export function createConnectorServer(
       return;
     }
     const scopes = body.scopes.filter((s): s is string => typeof s === 'string');
+    // ADR 0092: a push without `answers` changes nothing, so an older Mac cannot wipe the set.
+    const rawAnswers = (req.body as { answers?: unknown }).answers;
+    const pushedAnswers: VaultAnswerState[] | null = rawAnswers === undefined ? null : parsePushedAnswers(rawAnswers);
+    if (rawAnswers !== undefined && pushedAnswers === null) {
+      res.status(400).json({ error: 'answers must be a list of { pair_key, state, at }.' });
+      return;
+    }
     if (body.entries.length > MAX_SHARED_ENTRIES) {
       res.status(413).json({ error: `Too many shared memories (${body.entries.length}). The cap is ${MAX_SHARED_ENTRIES} per account.` });
       return;
@@ -839,6 +856,9 @@ export function createConnectorServer(
         content: e.content,
         entryHash: typeof e.entry_hash === 'string' ? e.entry_hash : '',
         createdAt: now,
+        ...(e.confirmed === true ? { confirmed: true } : {}),
+        ...(e.archive === true ? { archive: true } : {}),
+        ...(chatMark(e.chat) ? { chat: chatMark(e.chat)! } : {}),
       });
     }
     // ADR 0020: every row lands as ciphertext. Resolve the account DEK from the
@@ -857,10 +877,11 @@ export function createConnectorServer(
       throw err;
     }
     const encrypted: SharedEntry[] = await Promise.all(
-      entries.map(async (e) => ({
+      // The flags ride inside the ciphertext only (ADR 0084 D6), never as stored columns.
+      entries.map(async ({ confirmed, archive, chat, ...e }) => ({
         ...e,
         type: '',
-        content: await encryptRow({ accountHash, type: e.type, content: e.content }, dek),
+        content: await encryptRow({ accountHash, type: e.type, content: e.content, confirmed, archive, chat }, dek),
       })),
     );
     const sharedAt = parseSharedAtMap(body.shared_at);
@@ -905,6 +926,9 @@ export function createConnectorServer(
         });
         return;
       }
+    }
+    if (pushedAnswers !== null) {
+      await storage.replaceVaultAnswers(accountHash, await encryptAnswer(accountHash, { pairs: pushedAnswers }, dek));
     }
     await storage.appendAudit({
       ts: now,
@@ -972,6 +996,9 @@ export function createConnectorServer(
   // one: pending working rows in project scopes are withheld from it. With
   // ?v=2 every entry carries base_revision (absent for a legacy row) and
   // stale, which is true for a project document D2 would not serve.
+  // ADR 0085 D4: ?v=3 is v2 plus `replaces`, the queued cloud replaces. Only a
+  // client that confirms them asks for v3, so the phone and older builds never
+  // see, apply or ack one.
   app.get('/client/pending', asyncRoute(async (req: Request, res: Response) => {
     const connToken = bearerToken(req);
     const accountHash = connToken ? sha256hex(connToken) : null;
@@ -979,7 +1006,8 @@ export function createConnectorServer(
       res.status(401).json({ error: 'Missing or malformed bearer connector token.' });
       return;
     }
-    const v2 = req.query.v === '2';
+    const version = typeof req.query.v === 'string' && /^[0-9]{1,3}$/.test(req.query.v) ? Number(req.query.v) : 1;
+    const v2 = version >= 2;
     await stampEntitlement(req, accountHash);
     if (!(await isEntitled(accountHash))) {
       deny402(res);
@@ -994,6 +1022,7 @@ export function createConnectorServer(
     await opts.betweenPendingReads?.();
     const tombstonedScopes = new Set((await storage.listTombstones(accountHash)).map((t) => t.scope));
     const forgets = await storage.listPendingForgets(accountHash);
+    const queuedReplaces = version >= 3 ? await storage.listPendingReplaces(accountHash) : [];
     // Unshare deletes every row in the scope, so a pending row still sitting in
     // a tombstoned one was written after the revoke: withhold it and drain it.
     const purged = pending.filter((e) => tombstonedScopes.has(e.scope));
@@ -1015,17 +1044,18 @@ export function createConnectorServer(
     let entriesOut: Array<Record<string, unknown>>;
     try {
       let dek: Promise<Uint8Array> | null = null;
-      const open = async (e: SharedEntry): Promise<SharedEntry> => {
+      const open = async (e: SharedEntry): Promise<SharedEntry & { app?: string }> => {
         if (!isEncryptedRow(e.content)) return e; // only reached when allowLegacyPlaintext is on
         dek ??= resolveAccountDek(accountHash, connToken);
         const plain = await decryptRow(e.content, accountHash, await dek);
-        return { ...e, type: plain.type, content: plain.content };
+        return { ...e, type: plain.type, content: plain.content, ...(plain.app ? { app: plain.app } : {}) };
       };
+      const appField = (e: SharedEntry & { app?: string }) => (e.app ? { app: e.app } : {});
       const opened = await Promise.all(deliverable.map(open));
       if (!v2) {
         entriesOut = opened
           .filter((e) => !isDocument(e))
-          .map((e) => ({ server_id: e.entryId, scope: e.scope, type: e.type, content: e.content }));
+          .map((e) => ({ server_id: e.entryId, scope: e.scope, type: e.type, content: e.content, ...appField(e) }));
       } else {
         // D2 over a fresh read of the scopes that have a document to deliver,
         // with the same visibility the MCP tools use.
@@ -1048,6 +1078,7 @@ export function createConnectorServer(
           content: e.content,
           ...(e.baseRevision === undefined ? {} : { base_revision: e.baseRevision }),
           stale: isDocument(e) && headByScope.get(e.scope) !== e.entryId,
+          ...appField(e),
         }));
       }
     } catch (err) {
@@ -1057,17 +1088,77 @@ export function createConnectorServer(
       }
       throw err;
     }
+    let replacesOut: Array<{ replace_id: string; scope: string; old_id: string; new_id: string }> | null = null;
+    if (version >= 3) {
+      // ADR 0085 D4: an entry whose old or new memory is gone (edited or
+      // forgotten on a device, then pushed; or discarded) is dropped, and the
+      // new memory stays an ordinary addition. One that waits on a forget is
+      // kept but not sent, since the user may still decline the forget.
+      const rowScopes = new Map((await storage.listEntries(accountHash)).map((e) => [e.entryId, e.scope]));
+      const alive = (id: string, scope: string): boolean => rowScopes.get(id) === scope && !tombstonedScopes.has(scope);
+      // Another device's ack can rename ids between these reads; an entry whose ids moved is left for the next read, never dropped.
+      const after = new Map((await storage.listPendingReplaces(accountHash)).map((r) => [r.replaceId, r]));
+      const settledIds = queuedReplaces.filter((r) => after.get(r.replaceId)?.oldId === r.oldId && after.get(r.replaceId)?.newId === r.newId);
+      const dead = settledIds.filter((r) => !alive(r.oldId, r.scope) || !alive(r.newId, r.scope));
+      if (dead.length > 0) await storage.dropReplaces(accountHash, dead.map((r) => r.replaceId));
+      replacesOut = settledIds
+        .filter((r) => !dead.includes(r) && !forgottenSet.has(r.oldId) && !forgottenSet.has(r.newId))
+        .map((r) => ({ replace_id: r.replaceId, scope: r.scope, old_id: r.oldId, new_id: r.newId }));
+    }
+    // ADR 0092: ?v=4 adds the Cloud answers waiting for a device. Only a device that takes them in asks for v4.
+    let answersOut: Array<Record<string, unknown>> | null = null;
+    if (version >= 4) {
+      answersOut = [];
+      const dead: string[] = [];
+      try {
+        const dek = await resolveAccountDek(accountHash, connToken);
+        for (const a of await storage.listAnswers(accountHash)) {
+          if (a.origin !== 'connector') continue;
+          const plain = await decryptAnswer(a.content, accountHash, dek);
+          // Unshare is the revoke: an answer about a revoked scope goes with it.
+          if (!isCloudAnswer(plain) || tombstonedScopes.has(plain.scope)) {
+            dead.push(a.answerId);
+            continue;
+          }
+          answersOut.push({
+            answer_id: a.answerId,
+            scope: plain.scope,
+            first_id: plain.first_id,
+            second_id: plain.second_id,
+            answer: plain.answer,
+            said: plain.said,
+            correct: plain.correct,
+            correct_id: plain.correct_id,
+            app: plain.app,
+            at: plain.at,
+            // The device compares these with its own words for the two ids.
+            pair_key: plain.pair_key,
+            pick: plain.pick,
+          });
+        }
+      } catch (err) {
+        if (err instanceof ConnectorCryptoError) {
+          deny409(res);
+          return;
+        }
+        throw err;
+      }
+      if (dead.length > 0) await storage.dropAnswers(accountHash, dead);
+    }
     res.status(200).json({
       entries: entriesOut,
       forgets: forgets.map((entry_id) => ({ entry_id })),
+      ...(replacesOut !== null ? { replaces: replacesOut } : {}),
+      ...(answersOut !== null ? { answers: answersOut } : {}),
     });
   }));
 
   // POST /client/ack -> the desktop reports what it applied. Body:
-  //   { acked: [{ server_id, local_entry_id }], forgets: [entry_id] }
+  //   { acked: [{ server_id, local_entry_id }], forgets: [entry_id], replaces: [replace_id], keep_forgets: [entry_id] }
   // Per acked: remap the connector row's id -> the vault-local id and clear
   // pending (so the next push rehashes it as a normal row). Per forget: delete
-  // the queue row AND the shared_entries row.
+  // the queue row AND the shared_entries row. Per keep_forgets (ADR 0095 D4):
+  // delete only the queue row, so the memory shows to cloud apps again.
   app.post('/client/ack', express.json({ limit: CLIENT_BODY_LIMIT }), asyncRoute(async (req: Request, res: Response) => {
     const accountHash = bearerAccount(req);
     if (!accountHash) {
@@ -1084,15 +1175,26 @@ export function createConnectorServer(
       return;
     }
     await storage.upsertAccount(accountHash);
-    const body = req.body as { acked?: unknown; forgets?: unknown };
+    const body = req.body as { acked?: unknown; forgets?: unknown; replaces?: unknown; keep_forgets?: unknown; answers?: unknown };
     const acked = Array.isArray(body.acked) ? body.acked : [];
+    // ADR 0092: Cloud answers a v4 device took into its vault, by answer_id.
+    const answerAcks = Array.isArray(body.answers) ? body.answers.filter((r): r is string => typeof r === 'string') : [];
     const forgets = Array.isArray(body.forgets) ? body.forgets : [];
+    // ADR 0085 D4: queue entries a v3 device applied or found dead, by replace_id.
+    const replaceAcks = Array.isArray(body.replaces) ? body.replaces.filter((r): r is string => typeof r === 'string') : [];
+    const keepForgets = Array.isArray(body.keep_forgets) ? body.keep_forgets.filter((r): r is string => typeof r === 'string') : [];
+    // One id cannot be both forgotten and kept: refuse rather than let the order decide.
+    if (keepForgets.some((id) => forgets.includes(id))) {
+      res.status(400).json({ error: 'The same id is in forgets and keep_forgets.' });
+      return;
+    }
     // Cap the batch: each item is a multi-statement Neon transaction run in a
     // sequential loop, so an unbounded array would amplify one authed request
     // into tens of thousands of serial round-trips (pool exhaustion / timeout).
-    if (acked.length + forgets.length > MAX_SHARED_ENTRIES) {
+    const items = acked.length + forgets.length + replaceAcks.length + keepForgets.length + answerAcks.length;
+    if (items > MAX_SHARED_ENTRIES) {
       res.status(413).json({
-        error: `Too many items in one ack (${acked.length + forgets.length}). The cap is ${MAX_SHARED_ENTRIES}.`,
+        error: `Too many items in one ack (${items}). The cap is ${MAX_SHARED_ENTRIES}.`,
       });
       return;
     }
@@ -1109,16 +1211,22 @@ export function createConnectorServer(
       await storage.applyForget(accountHash, raw);
       forgottenCount++;
     }
+    // After the renames above, which never touch replace_id.
+    const replacedCount = await storage.dropReplaces(accountHash, replaceAcks);
+    const keptCount = await storage.keepForgets(accountHash, keepForgets);
+    const answeredCount = await storage.dropAnswers(accountHash, answerAcks);
+    const total = ackedCount + forgottenCount + replacedCount + keptCount + answeredCount;
     await storage.appendAudit({
       ts: new Date().toISOString(),
       accountHash,
       tool: 'client_ack',
-      params: { limit: ackedCount + forgottenCount },
+      params: { limit: total },
       ok: true,
-      resultCount: ackedCount + forgottenCount,
+      resultCount: total,
       resultIds: [],
     });
-    res.status(200).json({ ok: true, acked: ackedCount, forgotten: forgottenCount });
+    // `kept` is how a device knows this connector understands keep_forgets: an older one omits it.
+    res.status(200).json({ ok: true, acked: ackedCount, forgotten: forgottenCount, replaces: replacedCount, kept: keptCount, answers: answeredCount });
   }));
 
   // POST /client/discard -> ADR 0063: delete exactly these pending rows by id
@@ -1185,7 +1293,7 @@ export function createConnectorServer(
   <li><code>POST /mcp</code>: MCP streamable HTTP (bearer-protected, stateless). Tools: <code>memory_retrieve</code>, <code>memory_list</code>, <code>memory_remember</code>, <code>memory_forget</code>, <code>project_list</code>, <code>project_get</code>, <code>project_create</code>, <code>project_update</code>, and ChatGPT's <code>search</code> + <code>fetch</code></li>
   <li><code>POST /pair/start</code>: pairing code from a connector token</li>
   <li><code>GET /client/manifest</code>, <code>PUT /client/entries</code>, <code>DELETE /client/scope/:scope</code>: desktop push of shared scopes</li>
-  <li><code>GET /client/pending</code>, <code>POST /client/ack</code>, <code>POST /client/discard</code>: desktop down-sync of what connected apps wrote</li>
+  <li><code>GET /client/pending</code>, <code>POST /client/ack</code>, <code>POST /client/discard</code>: desktop down-sync of what connected apps wrote, and the replacements waiting for confirmation</li>
   <li><code>GET /.well-known/oauth-authorization-server</code>: RFC 8414 AS metadata</li>
   <li><code>GET /.well-known/oauth-protected-resource/mcp</code>: RFC 9728 PRM</li>
 </ul>`);
@@ -1307,6 +1415,8 @@ function putBodyHasNul(body: unknown): boolean {
     for (const raw of b.entries) {
       const e = (raw ?? {}) as Record<string, unknown>;
       if ([e.entry_id, e.scope, e.entry_hash].some(hasNul)) return true;
+      const chat = (e.chat ?? {}) as Record<string, unknown>;
+      if (hasNul(chat.app) || hasNul(chat.at)) return true;
     }
   }
   if (b.shared_at && typeof b.shared_at === 'object') {
@@ -1317,8 +1427,11 @@ function putBodyHasNul(body: unknown): boolean {
 
 /** Any id in an ack body that storage could not hold. */
 function ackBodyHasNul(body: unknown): boolean {
-  const b = (body ?? {}) as { acked?: unknown; forgets?: unknown };
+  const b = (body ?? {}) as { acked?: unknown; forgets?: unknown; replaces?: unknown; keep_forgets?: unknown; answers?: unknown };
   if (Array.isArray(b.forgets) && b.forgets.some(hasNul)) return true;
+  if (Array.isArray(b.answers) && b.answers.some(hasNul)) return true;
+  if (Array.isArray(b.keep_forgets) && b.keep_forgets.some(hasNul)) return true;
+  if (Array.isArray(b.replaces) && b.replaces.some(hasNul)) return true;
   if (Array.isArray(b.acked)) {
     for (const raw of b.acked) {
       const a = (raw ?? {}) as Record<string, unknown>;
