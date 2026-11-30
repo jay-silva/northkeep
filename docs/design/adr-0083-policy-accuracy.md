@@ -37,7 +37,16 @@ Not yet reviewed. Line numbers in the tables above are for the 2026-10-28 text; 
 | Privacy, What stays visible: replacement requests, answer record id, time and waiting flag, phone check | `neon-storage.ts` tables `pending_replaces` and `shared_answers`; ADR 0085; ADR 0095 D8 |
 | Privacy, The short version: the iPhone check | `apps/mobile/src/lib/vault-session.tsx` (15 minutes on unlock); `apps/mobile/app/review.tsx` |
 | Privacy, What we do not do: transcripts, and the quoted words of an answer | `answers.ts` `CloudAnswerPlain.said` |
-| Terms section 3: decrypts to answer requests, including search order and the save check; "analyze" removed | `apps/connector-server/src/mcp.ts` (save check); `search-rules.ts`; ADR 0085 D3, D4 |
+| Terms section 3: heading "We do not mine your shared content" (was "scan"; the owner chose it 2026-11-30); decrypts to answer requests, including search order and the save check; "analyze" removed | `apps/connector-server/src/mcp.ts` (save check); `search-rules.ts`; ADR 0085 D3, D4 |
+
+Other documents, changed 2026-11-30 because the code contradicted them:
+
+| Document | Was | Source for the new wording |
+|---|---|---|
+| KNOWN-LIMITS, unshare; `site/docs.html` and `site/security.html`, stop sharing | Unshare removes "the rows"; the vault keeps its copy | `neon-storage.ts` `unshareScope` deletes `shared_entries` (undelivered app writes included) and `pending_replaces`, and neither `shared_answers` nor `pending_forgets`; `create-server.ts` `GET /client/pending` drops an answer about an unshared scope; `packages/sync/src/connector-push.ts` `manualConnectorPush` returns before uploading when nothing is shared |
+| SPEC/security-model, deletion | Unshare and forget both delete at once, and deletion removes exactly what was exposed | The same, plus `pushStatements` (a push deletes forgotten rows), `mcp.ts` `memory_forget` (queues only) and `applyForget` (deletes after the ack) |
+| `site/docs.html`, `memory_forget` | Removes the memory on the next sync | `packages/sync/src/connector-client.ts` `planNeedsConfirmation`; ADR 0095 D3, D4 |
+| `site/start.html`, journal note | Summaries sit on the connector "until they sync"; the vault "keeps everything" | `neon-storage.ts` `ackEntry` keeps the row and clears `pending`; `unshareScope` deletes undelivered rows |
 
 ## Adversarial review, 2026-10-28
 

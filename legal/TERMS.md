@@ -90,15 +90,13 @@ them. It is part of the hosted subscription.
   you choose to share and for having the right to share it. Do not share content
   you are not permitted to place on a third-party server, and do not use the
   connector to store or transmit unlawful content.
-- **We do not scan your shared content.** [Jay to decide: keep this heading?
-  Each new memory is compared with the ones you shared. Suggested: We do not
-  mine your shared content.] We do not mine, index for advertising, train models
-  on, or derive analytics from the memories you share. The server decrypts them
-  only to answer requests from your own apps and devices, which includes finding
-  and ordering search results and checking whether a new memory repeats or
-  updates one you already shared. This describes how the connector works today;
-  if that ever changes, we will update these Terms and the Privacy Policy and
-  tell you before the change takes effect.
+- **We do not mine your shared content.** We do not mine, index for advertising,
+  train models on, or derive analytics from the memories you share. The server
+  decrypts them only to answer requests from your own apps and devices, which
+  includes finding and ordering search results and checking whether a new memory
+  repeats or updates one you already shared. This describes how the connector
+  works today; if that ever changes, we will update these Terms and the Privacy
+  Policy and tell you before the change takes effect.
 - **Takedown on notice.** If we receive a valid legal notice, or a report that
   shared content is unlawful, we may remove or disable access to the specific
   content or suspend the connector for the affected account. We act on notice; we

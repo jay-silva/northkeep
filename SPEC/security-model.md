@@ -184,7 +184,12 @@ retrieves from shared scopes in full, under that provider's own policy. That las
 exposure is the same truth as local Connect (ADR 0013), now over the network, and
 it is unchanged by ADR 0020.
 
-Unshare and forget delete the connector rows immediately; because only
-shared-scope ciphertext and its metadata are ever stored, deletion removes exactly
-what the user chose to expose. Deletion cannot recall copies an AI app already
-retrieved while the scope was shared.
+Unshare deletes the scope's memories, and any replacement waiting in it, from the
+connector immediately. An answer an app reported about the scope, and the record
+of pairs already answered, stay encrypted until a later pull or push; the ids of
+memories an app asked to forget, the unshared scope's name and time, the audit
+trail and the account records stay too (see KNOWN-LIMITS.md). A memory forgotten
+on a device is deleted from the connector when that device next pushes. A memory
+an app asks to forget is hidden from connected apps at once, and deleted after the
+user approves it and a device tells the connector. Deletion cannot recall copies
+an AI app already retrieved while the scope was shared.

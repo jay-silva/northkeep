@@ -62,7 +62,7 @@
 </div>
 
 <h2>Tools</h2>
-<p>Every tool is limited to the signed-in account. Read-only tools do not change anything. <code>memory_forget</code> hides a memory and removes it from your vault on the next sync. The other write tools add a memory or create or update a project. None of them call the open web.</p>
+<p>Every tool is limited to the signed-in account. Read-only tools do not change anything. <code>memory_forget</code> hides a memory from your connected apps; it is deleted from your vault only after you approve that. The other write tools add a memory or create or update a project. None of them call the open web.</p>
 <table>
   <thead><tr><th>Tool</th><th>What it does</th><th>Kind</th></tr></thead>
   <tbody>
@@ -85,7 +85,7 @@
 
 <h2>Revoke access</h2>
 <ul>
-  <li><strong>Stop sharing a scope.</strong> In NorthKeep, open <strong>Connect</strong>, then <strong>Cloud</strong>, and unshare the scope. NorthKeep deletes that scope's rows from the connector. Your vault keeps its own copy.</li>
+  <li><strong>Stop sharing a scope.</strong> In NorthKeep, open <strong>Connect</strong>, then <strong>Cloud</strong>, and unshare the scope. NorthKeep deletes that scope's memories, and any replacement waiting in it, from the connector. That includes anything an app wrote there that has not synced yet. An answer an app reported about the scope can stay longer, encrypted; the privacy policy says how long. Your vault keeps its own copy of what has synced.</li>
   <li><strong>Disconnect the app.</strong> Remove NorthKeep in the AI app's connector settings. That drops the app's token. You can also revoke it from the app if it offers that.</li>
   <li><strong>Ask us to delete the account.</strong> Email <a href="mailto:support@northkeep.ai">support@northkeep.ai</a> and we will delete the shared content and connector records for your account.</li>
 </ul>
