@@ -1600,12 +1600,14 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   and copies already retrieved are gone.** Unsharing removes the scope's
   memories, and any replacement waiting for your yes, from the connector
   immediately. These stay longer: an answer an app reported about that scope,
-  encrypted, until your Mac next pulls from Cloud Connect; the record of pairs
-  already answered, encrypted and with no words, until a device next pushes
-  shared scopes (with no scope still shared, nothing pushes); and the ids of
-  memories an app asked to forget, until a device settles them. After a
-  subscription ends, pulls and pushes are refused, so they stay. Unsharing
-  cannot recall anything an AI app already read while the scope was shared.
+  hidden and encrypted, until your Mac next pulls, any device pushes, or an app
+  reports an answer (ADR 0099); the record of pairs already answered,
+  encrypted and with no words, until your Mac next pushes shared scopes (with no
+  scope still shared, nothing pushes); and the ids of memories an app asked to
+  forget, until a device settles them. After a subscription ends, pulls and
+  pushes are refused, so they stay, and unsharing everything deletes the
+  answers. Unsharing cannot recall anything an AI app already read while the
+  scope was shared.
 - **Unsharing never needs an active subscription (ADR 0061, 0.22.0).** Unshare
   is checked only against your device's connector credential, so it works
   after a subscription ends. It deletes the scope's rows, including memories an

@@ -73,8 +73,8 @@ them. It is part of the hosted subscription.
   document; from then on it is an ordinary shared scope. You can unshare a scope
   at any time, including after your subscription ends, which deletes the
   memories in it from the connector server (this cannot recall copies an app
-  already retrieved, and the Privacy Policy describes what can remain until your
-  device next syncs). [Jay to decide: keep the promise once the code is fixed]
+  already retrieved, and the Privacy Policy describes what can remain and for
+  how long).
 - **Encrypted at rest, decrypted per request.** The connector database stores your
   shared content as ciphertext, and NorthKeep keeps no key in that database that
   can read it; the key is rebuilt for each request from the credential of the app

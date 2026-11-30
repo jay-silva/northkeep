@@ -213,27 +213,31 @@ memories you choose. You can use it from the Mac app and from the iPhone app
   does not change it.
 - **Deletion:** unshare a scope and we delete its memories, and any replacement
   waiting for your yes, from the connector immediately, whether or not your
-  subscription is active. An answer an app reported about that scope stays
-  there, encrypted, until you next choose Sync now on your Mac. The record of
-  pairs already answered stays, encrypted and with no words, until your Mac or
-  iPhone next uploads shared scopes, or, if no scope is still shared, until you
-  share one again or ask us to delete it. [Jay to decide: keep the promise once
-  the code is fixed] Forget a memory on your device and it is deleted from the
-  connector the next time that device syncs with it. If an app asks to forget a
-  memory, the connector hides it from your connected apps right away and deletes
-  it after you approve the deletion on your Mac or iPhone and that change syncs.
-  If you say No, it stays and your apps can see it again. **After your
-  subscription ends, that syncing stops:** the connector refuses your device's
-  syncs, so a memory you forget on your device, or that an app asked to forget
-  before the subscription ended, stays on the connector until you unshare its
-  scope or subscribe again. To remove shared content after a subscription ends,
-  unshare the scope. An answer an app reported, and the record of pairs already
-  answered, may remain there, encrypted, until you subscribe again and sync, or
-  until you ask us at support@northkeep.ai to delete it. [Jay to decide: keep
-  the promise once the code is fixed] Deletion cannot recall copies an AI app
-  already retrieved. The records listed above (unshared scope names, the request
-  log, and connected-app registrations) remain until you ask us to delete them,
-  as does anything an app writes that your device holds back without adding (for
+  subscription is active. An answer an app reported about that scope is hidden
+  from your apps and devices immediately, and deleted when you next choose Sync
+  now on your Mac, when any of your devices next uploads shared scopes, or when
+  an app next reports an answer. Unshare everything and all such answers are
+  deleted immediately. In rare cases, such as a project an app created that you
+  have not unshared, or a scope that held no memories, an answer stays longer or
+  is not hidden. The record of pairs already answered stays, encrypted and with
+  no words, until your Mac next uploads shared scopes, or, if no scope is still
+  shared, until you share one again or ask us to delete it. Forget a memory on
+  your device and it is deleted from the connector the next time that device
+  syncs with it. If an app asks to forget a memory, the connector hides it from
+  your connected apps right away and deletes it after you approve the deletion
+  on your Mac or iPhone and that change syncs. If you say No, it stays and your
+  apps can see it again. **After your subscription ends, that syncing stops:**
+  the connector refuses your device's syncs, so a memory you forget on your
+  device, or that an app asked to forget before the subscription ended, stays on
+  the connector until you unshare its scope or subscribe again. To remove shared
+  content after a subscription ends, unshare the scope. A hidden answer then
+  stays, encrypted, until you unshare everything, subscribe again and sync, or
+  ask us at support@northkeep.ai to delete it. The record of pairs already
+  answered stays until you subscribe again and your Mac uploads shared scopes,
+  or you ask us to delete it. Deletion cannot recall copies an AI app already
+  retrieved. The records listed above (unshared scope names, the request log,
+  and connected-app registrations) remain until you ask us to delete them, as
+  does anything an app writes that your device holds back without adding (for
   example, into a project that already exists on your device but is not shared).
 
 Pointing every app at a connector you host yourself, or simply never sharing a
