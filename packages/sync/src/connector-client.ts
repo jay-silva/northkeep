@@ -12,6 +12,7 @@ import {
   sharedEntryCapBytes,
   tameOneLine,
   CONFIRMED_METADATA_KEY,
+  TidyRefusedError,
   type CloudAnswerIn,
   type CloudTidyIn,
   type TidyItem,
@@ -491,6 +492,8 @@ export interface PlannedForget {
   passed?: string[];
   /** ADR 0093: the row was tidied here since, so a yes forgets these rows (the set-aside copy and the row itself). */
   rows?: string[];
+  /** ADR 0093: a combine that held this row, undone first so its text does not outlive the forget. */
+  undo?: string;
 }
 
 /**
@@ -872,11 +875,12 @@ export function planDownSync(opts: { vault: Vault; pending: PendingSnapshot; add
 
   // Listed once per scope, not once per row: a backlog of thousands of rows held the vault lock for most of a minute.
   const liveByText = new Map<string, Map<string, MemoryEntry>>();
+  const takenAway = vault.tidyTakesAway(pending.tidies ?? []);
   const liveWithText = (scope: string, content: string): MemoryEntry | undefined => {
     let texts = liveByText.get(scope);
     if (texts === undefined) {
       texts = new Map();
-      for (const v of vault.list({ scope })) if (!texts.has(v.content)) texts.set(v.content, v);
+      for (const v of vault.list({ scope })) if (!texts.has(v.content) && !takenAway(v)) texts.set(v.content, v);
       liveByText.set(scope, texts);
     }
     return texts.get(content);
@@ -971,7 +975,7 @@ export function planDownSync(opts: { vault: Vault; pending: PendingSnapshot; add
       plan.deferred++;
     } else {
       const shown = tidied === null ? entry : (vault.list({ includeSuperseded: true }).find((e) => e.id === id) ?? entry);
-      const forget: PlannedForget = { entry_id: id, scope: shown.scope, first_line: firstLine(shown.content), ...(tidied === null ? {} : { rows: tidied.rows }) };
+      const forget: PlannedForget = { entry_id: id, scope: shown.scope, first_line: firstLine(shown.content), ...(tidied === null ? {} : { rows: tidied.rows, ...(tidied.undo === null ? {} : { undo: tidied.undo }) }) };
       if (entry.type === 'working' && parseProjectSlug(entry.scope) !== null) {
         forget.passed = passedMilestones(parseMilestones(entry.content)).map((m) => `${m.id} ${m.title}`);
       }
@@ -1324,6 +1328,14 @@ export function applyPendingToVault(opts: {
       continue;
     }
     // The user approved this forget in the review; cloud forgets still apply until K4 (ADR 0065 Decision 3).
+    if (f.undo !== undefined) {
+      try {
+        opts.vault.undoTidy(f.undo, { by: 'owner' });
+      } catch (err) {
+        // Already undone, or nothing of it can come back: the forget still stands.
+        if (!(err instanceof TidyRefusedError)) throw err;
+      }
+    }
     for (const id of f.rows ?? [f.entry_id]) opts.vault.forget(id, { actor: 'owner' });
     ackedForgets.push(f.entry_id);
     appliedForgets.push(f.entry_id);

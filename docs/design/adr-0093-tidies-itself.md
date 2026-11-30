@@ -53,7 +53,7 @@ Refused per item; the others still run:
 - An id that is not a full id of a live memory in the grant. A missing id and an ungranted id answer the same.
 - Project paperwork, consolidation lineage, an id twice in the call, an id in a waiting Cloud tidy record (Cloud), a row the Mac has not taken in (Cloud), a row under a waiting Cloud replace or forget (Cloud), an item that would leave more than 200 rows waiting (Cloud).
 - An item across scopes; `combine` across types; a `retire` that is a restored copy.
-- `combine`: a number that is in no source, compared as whole tokens after NFKC with invisible characters removed (digits joined by `.`, `,`, `:`, `/` or `-` are one token, so "1,500" is not made from "1,200" and "500"); whitespace only; the same text as one source by `saveNormalForm` (use keep one); over the shared entry limit in a Shared scope. On the Mac under return masking at any tier, because the app saw masked text.
+- `combine`: a number that is in no source, compared as whole tokens after NFKC with invisible characters removed. Digits stay one token unless a letter, or one of `, ; . : ! ?` followed by a space or a new line, stands between them, and a sign before a number is part of it, so nothing makes 1500 from "1" and "500"; whitespace only; the same text as one source by `saveNormalForm` (use keep one); over the shared entry limit in a Shared scope. On the Mac under return masking at any tier, because the app saw masked text.
 - An item that changes a user-confirmed memory (keeping one does not count), unless it is the only item in the call. A Cloud record seals whether it was alone.
 - An item that would take the day past 200 memories changed (retired, set aside or combined away). Device day, counted on the Mac for both routes.
 
@@ -79,8 +79,9 @@ Modelled on ADR 0092 D5.
 - Every read on the connector that shows or fetches a memory applies the waiting records: rows retired or combined away are hidden, rows set aside carry the archive flag, and a combined text shows as one row with its random id. That row can be read and fetched; it cannot be forgotten, replaced, resolved or tidied until the Mac has taken it in.
 - A record counts in that view only while every row it names is there, unforgotten, with the recorded text. Otherwise the plain rows show: a forgotten source takes the combined text with it, and after the Mac's push the pushed rows speak for themselves.
 - `GET /client/pending?v=5` adds `tidies`. Versions 1 to 4 never see one and cannot settle one. A record about an unshared collection, or that no longer reads, is dropped.
-- The Mac asks for v5, and after additions, replaces and answers takes in each record in order: maps ids as answers do, follows a row to its newest version only when the text is the recorded text (a confirm or an answer's mark changes the id and not the text), re-checks every section 4 rule against its own rows, requires the scope still Shared and shared before the record was made, applies it, and writes a change row, refused ones included (with the reason, listed on the Mac). A record past the daily cap stays on the connector until the next day and Sync now says so. Taken-in records are known by their id in the change list, so a lost acknowledgement cannot apply one twice.
-- A Cloud forget waiting on a row that tidy retired or set aside is still asked: the pull plans it against that row (and the set-aside copy) instead of calling it settled.
+- The Mac asks for v5, and after additions, replaces and answers takes in each record in order: maps ids as answers do, follows a row through its own edits, confirmations and marks only, never into a memory that replaced it, and only when the text is the recorded text, re-checks every section 4 rule against its own rows, requires the scope still Shared and shared before the record was made, applies it, and writes a change row, refused ones included (with the reason, listed on the Mac). A record past the daily cap stays on the connector until the next day and Sync now says so. Taken-in records are known by their id in the change list, so a lost acknowledgement cannot apply one twice.
+- A Cloud forget waiting on a row that tidy retired or set aside is still asked: the pull plans it against that row (and the set-aside copy) instead of calling it settled. A yes about a memory that was combined undoes that combine first, so its words are not left in the combined text.
+- The pull never folds a saved text into a memory that is set aside, or that a record in the same pull takes away: it is added as a new memory.
 - Acknowledged (`tidies` in `POST /client/ack`) only after the connector push that shows the result, not before it as answers are. A failed push leaves the records, and the Cloud view stays as the user left it.
 - Outcomes are applied, refused, or deferred by the cap. Nothing lands on any list waiting for the user's yes.
 - The phone's pull is additions only and does not ask for v5.
@@ -91,7 +92,7 @@ Modelled on ADR 0092 D5.
 
 `memory_tidy_undo {changes, said}` on the Mac (changes whose scope is in the grant), the Cloud route above, or the Undo button in the Mac app. Any order, each change inside one transaction:
 
-- Set aside: if the set-aside row is unchanged, the original's replaced mark is cleared and the set-aside row points to the original: id and dates come back. If it was edited or confirmed since, the newest version loses the archive mark and keeps its text.
+- Set aside: if the set-aside row is unchanged, the original's replaced mark is cleared and the set-aside row points to the original: id and dates come back. If it was edited or confirmed since, the newest version loses the archive mark and keeps its text. If the user moved it to another collection, only the user's own button follows it there; an app's undo, on either route, leaves it.
 - Keep one and combine: each retired row's replaced mark is cleared while it still names the survivor. For combine the combined memory, if live and unchanged, is marked replaced by the first of them; if it was edited since, it stays, and the reply says both are there.
 - If the survivor was forgotten since, the retired rows still come back; the forgotten one stays forgotten.
 
@@ -113,7 +114,7 @@ Review in the Mac app gains a block, "Cleanup in chat", above the existing two: 
 
 ## 11. Limits stated in KNOWN-LIMITS
 
-The number check does not see two numbers swapped. An item alone in its call may still hold several confirmed memories. A memory set aside by a Mac app while a Cloud forget waits shows to Cloud apps again until Sync now asks. Waiting and deferred Cloud records are not on the Mac list until taken in. A change undone by the owner may be proposed again. The app is the only witness to the yes, and the connector to a Cloud app's. Retired and set-aside text stays in history and exports, also after the survivor is forgotten. The digit check reads digits, not number words. App names are self-reported. A Cloud app's cleanup reaches the vault at Sync now; private collections can be tidied only from an app on the Mac. The phone does not show the list. The change list keeps 1,000.
+The number check does not see two numbers swapped. An item alone in its call may still hold several confirmed memories. A memory set aside by a Mac app while a Cloud forget waits shows to Cloud apps again until Sync now asks. Waiting and deferred Cloud records are not on the Mac list until taken in. A change undone by the owner may be proposed again. The app is the only witness to the yes, and the connector to a Cloud app's. Retired and set-aside text stays in history and exports, also after the survivor is forgotten. The digit check reads digits, not number words or the unit after them, and takes "1, 500" as two numbers. App names are self-reported. A Cloud app's cleanup reaches the vault at Sync now; private collections can be tidied only from an app on the Mac. The phone does not show the list. The change list keeps 1,000.
 
 ## 12. Order and acceptance test
 
@@ -171,16 +172,16 @@ Recheck, 2026-11-30, on the built code (0155b1b): NOT CLEARED. Eight of the thir
 
 Scar tissue offered: a Mac clock running fast can refuse a cleanup made right after sharing.
 
-## 14. Proposed next revision, not built, waits for Jay
+## 14. The revision after the recheck
 
-The open findings share one gap: what a waiting record means once something around it changes. The rule proposed: **a record acts only on the exact memories named, and any later act on one of them ends it, on the connector and on the Mac alike.**
+Jay, 2026-11-30: "Fix both." The open findings shared one gap: what a waiting record means once something around it changes. The rule: **a record acts only on the exact memories named, and any later act on one of them ends it, on the connector and on the Mac alike.** Built:
 
-1. Grant: Undo writes a row only where that row now lives in the change's own collection. Otherwise the row is left and the reply says so. (Kill shot)
-2. Identity: the pull and Undo follow a row only through its own edits, confirmations and marks, never through a keep one, a combine or a consolidation. (W4)
-3. Forget: a Cloud forget deletes the waiting records that name the row in the same transaction. A record the Mac has already fetched cannot be deleted; the reply then says the cleanup may already be done, and a later Yes to the forget undoes that combine first. (W3, W5)
-4. Saves: a save is folded only into a live row that is not set aside and that no waiting record names. A text equal to a set-aside memory is saved as new. The pull takes tidies before additions. (W2)
-5. Cap: each record carries its row count in the clear, and the insert checks the sum in its own transaction. (W1)
-6. Sharing: unsharing a collection deletes its waiting records on the connector. (W7)
-7. Numbers: digits stay one number unless a comma, semicolon or period followed by a plain space, or a letter, stands between them; a leading sign belongs to it; default-ignorable and blank characters are removed first. (W6)
+1. Grant: an app's Undo, on either route, writes a row only while it is in the change's own collection. A question it reopens must have both memories there too. (Kill shot)
+2. Identity: the pull, Undo and the forget plan follow a row only through its own edits, confirmations and marks. (W4)
+3. Forget: a Cloud forget deletes every waiting record that names the memory, after a lock that waits out any save in flight, and a record cannot be saved while a forget of a memory it names waits. The reply says the cleanup is cancelled if the Mac has not taken it in, and is on the Mac's list if it has. A yes to the forget undoes a combine that held the memory first. (W3, W5)
+4. Saves: the pull never folds a save into a set-aside memory or one a record takes away, and the connector never calls a save a repeat of a combined text that has not reached the vault. A device that does not take cleanups in (the phone, an older Mac) is not sent such a save. (W2)
+5. Cap: the record id starts with the number of memories it changes, and the insert checks the sum under the account's lock. An undone record keeps its place until the Mac settles it. (W1)
+6. Sharing: unsharing deletes the collection's waiting records, and none can be saved while it is unshared. (W7)
+7. Numbers: section 4. (W6)
 
-The alternative is to ship the Mac part with points 1, 2, 4 and 7, and hold the Cloud part. Claude Code and other apps on the Mac could then clean up any collection; Cloud apps could not.
+Also: a refused record stores at most 40 characters of a number and 256 of a collection name; a Cloud undo of a record this connector does not hold is reported as recorded, not undone. Any Cloud app may undo any Cloud record.
