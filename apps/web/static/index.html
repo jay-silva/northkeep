@@ -1869,7 +1869,7 @@
     if (v === 'activity') loadLog();
     else if (v === 'memories') { loadMemories(); loadScopes(); }
     else if (v === 'projects') { loadProjects(); renderContractOffer(); }
-    else if (v === 'curation') { loadReviewPanel(); loadReviewCollections(); loadCurationCollections(); loadTidy(); }
+    else if (v === 'curation') { loadReviewPanel(); loadReviewCollections(); loadCurationCollections(); $('tidyStatus').textContent = ''; loadTidy(); }
     else if (v === 'models') loadProviders();
     else if (v === 'sync') loadSyncStatus();
     else if (v === 'connect') loadConnect();
@@ -5036,7 +5036,7 @@
     const n = change.memories.filter((m) => m.label === 'Set aside' || m.label === 'Replaced').length;
     const many = plural(n, 'memory', 'memories');
     if (change.state === 'refused') return 'A cleanup was not applied: ' + change.refused + '.';
-    if (change.kind === 'set_aside') return many + ' set aside in ' + change.scope + '. Search skips ' + (n === 1 ? 'it' : 'them') + '.';
+    if (change.kind === 'set_aside') return many + ' set aside in ' + change.scope + '.' + (change.undone_at ? '' : " Your AI apps' searches skip " + (n === 1 ? 'it' : 'them') + '; the Memories page still shows ' + (n === 1 ? 'it' : 'them') + '.');
     if (change.kind === 'keep_one') return 'One memory kept in ' + change.scope + '; ' + many + ' replaced by it.';
     return many + ' combined into one in ' + change.scope + '.';
   }
@@ -5086,7 +5086,7 @@
         if (done.left) parts.push(plural(done.left, 'memory', 'memories') + ' had been forgotten or changed since, so ' + (done.left === 1 ? 'it was' : 'they were') + ' left alone.');
         if (done.combined_stays) parts.push('The combined memory was edited since, so it stays too.');
         $('tidyStatus').textContent = parts.join(' ');
-        await Promise.all([loadTidy(), loadMemories()]);
+        await Promise.all([loadTidy(), loadMemories(), refreshStatus()]);
       } catch (ex) {
         if (ex.message !== 'locked') $('curationDialogErr').textContent = ex.message;
       }

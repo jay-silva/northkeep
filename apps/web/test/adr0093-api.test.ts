@@ -180,7 +180,8 @@ describe('the Review page', () => {
     vm.runInContext(`${source('plural')}\n${source('tidyWhat')}\nthis.what = tidyWhat;`, context);
     const what = (context as unknown as { what: (c: unknown) => string }).what;
     const base = { state: 'applied', scope: 'harbor', refused: null };
-    expect(what({ ...base, kind: 'set_aside', memories: [{ label: 'Set aside' }, { label: 'Set aside' }] })).toBe('2 memories set aside in harbor. Search skips them.');
+    expect(what({ ...base, kind: 'set_aside', memories: [{ label: 'Set aside' }, { label: 'Set aside' }] })).toBe("2 memories set aside in harbor. Your AI apps' searches skip them; the Memories page still shows them.");
+    expect(what({ ...base, kind: 'set_aside', undone_at: '2026-11-30T00:00:00.000Z', memories: [{ label: 'Set aside' }] })).toBe('1 memory set aside in harbor.');
     expect(what({ ...base, kind: 'keep_one', memories: [{ label: 'Kept' }, { label: 'Replaced' }] })).toBe('One memory kept in harbor; 1 memory replaced by it.');
     expect(what({ ...base, kind: 'combine', memories: [{ label: 'Combined into' }, { label: 'Replaced' }, { label: 'Replaced' }] })).toBe('2 memories combined into one in harbor.');
     expect(what({ ...base, kind: 'set_aside', state: 'refused', refused: 'one of its memories is gone', memories: [] })).toBe('A cleanup was not applied: one of its memories is gone.');
