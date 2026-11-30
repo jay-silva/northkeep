@@ -1,8 +1,8 @@
 # Design record: ADR 0098, unshare deletes what apps reported
 
-Status: Proposed 2026-11-30. No adversarial review yet. Nothing is built.
+Status: Proposed 2026-11-30. Adversarial review round 1: CLEARED WITH WOUNDS; revised the same day (section 17). Round 2 not yet run. Nothing is built.
 
-Full record behind [ADR 0098](../../SPEC/decisions/0098-unshare-deletes-answers.md). Code references are to main at d486a77 and, where marked "PR 113", to draft pull request 113 at 204d35d. Connector paths are under `apps/connector-server/src`. Line numbers drift; the names are the anchor. Examples are fictional. "Executed" means it was run on PGlite or on a throwaway Postgres 16.15 for this record; section 16 lists every run and what was not run.
+Full record behind [ADR 0098](../../SPEC/decisions/0098-unshare-deletes-answers.md). Code references are to main at d486a77 and, where marked "PR 113", to draft pull request 113 at 204d35d. Connector paths are under `apps/connector-server/src`. Line numbers drift; the names are the anchor. Examples are fictional. "Executed" means it was run on the in-memory store, PGlite or a throwaway Postgres 16.15 for this record; section 16 lists every run and what was not run.
 
 Jay accepted this work on 2026-11-30: "Fix the code, then keep the promise." Option A of the options note (unlock, match, delete) was the starting point. Where this record departs from it, it says so.
 
@@ -10,9 +10,10 @@ Jay accepted this work on 2026-11-30: "Fix the code, then keep the promise." Opt
 
 - Unshare joins the short list of requests that may open the account key, paid or lapsed, only when there is something sealed to look at.
 - It opens the key with a function that holds no database handle, so it cannot create, rotate or re-lock a key. The helper used everywhere else can do all of that, and was shown doing it on this path.
-- Memories go first, in one transaction that also takes the account's lock, drops the answered-pairs record and writes the tombstone. Only then does it look at sealed records. A key that will not open never fails the unshare.
-- A record nobody can open is deleted. If a key is stored but this server cannot open it, the records are kept, hidden, counted in the reply, and deleted by the next request that opens the key.
-- One guard closes the race: whatever an app files is stored only after taking the same lock and finding no tombstone.
+- Memories go first, in one transaction that also takes the account's lock, writes the tombstone, and drops the answered-pairs record if something was really unshared. Only then does it look at sealed records. A key that will not open never fails the unshare.
+- A record nobody can open is deleted. If a key is stored but this server cannot open it, the records are kept, hidden, counted in the reply, and deleted by the next request that opens the key. A record of a kind this build does not know is left and counted.
+- One guard closes the race: whatever an app files is stored only after taking the same lock and finding no tombstone. A push takes the same lock and stores its answered pairs inside its own transaction, so they land exactly when its memories do.
+- Answers that unshares left before this code are cleared by the same sweep and covered by the same sentence. There is no clean-up pass.
 - Draft ADR 0093's cleanups use the same four pieces. One rule, not two.
 - The one place the promise is not absolute is a stored key this server cannot open. That is the hardest open question (section 11).
 
@@ -76,7 +77,7 @@ The wrap is authenticated, so a wrong key cannot come back as a success: a key t
 ## 5. Order
 
 1. Bearer, name checks, entitlement stamp and the unknown-account answer, unchanged.
-2. One transaction: take `shared_answers:<account>`; then one statement that deletes the collection's rows and queued replacements, deletes the answered-pairs record, bumps the counter and writes the tombstone.
+2. One transaction: take `shared_answers:<account>`; then one statement that deletes the collection's rows and queued replacements, bumps the counter, writes the tombstone, and deletes the answered-pairs record **only if it deleted a row, or wrote a new tombstone for a collection that has a counter** (one that was once pushed). It rolls back whole, so the route runs it again once if Postgres reports a deadlock (40P01); a second one is a 500, as today.
 3. The audit row, on today's condition.
 4. List the sealed records. None: done, and the key is never touched.
 5. Read the wrap. Open it.
@@ -89,23 +90,32 @@ Why in this order:
 - **List, then open.** If the key were opened first and the account's key were then reset and replaced (ADR 0074, draft), a good answer sealed under the new key would look unopenable and be deleted. Listing first means every listed record is no newer than the key read after it. `/client/pending` opens first today (`create-server.ts:1114`) and must be turned round when it starts deleting what will not open.
 - **A database error in 4 to 6** answers 5xx. The rows are already gone and the tombstone stands; the device keeps its mark and retries, and the retry finishes (executed, P9).
 
+**An unshare that unshares nothing leaves the answered-pairs record alone** (round 1, W1). The device's push fingerprint does not change then, so no push would put the record back, and apps would ask again about settled pairs in collections still shared. Executed: a repeat, and a name never shared, paid and lapsed, leave it (W1a, W1b, both stores); a collection that was shared but holds no memory still drops it (W1c). The smaller condition, "a row deleted or a new tombstone", was run and is not enough: a name never shared writes a new tombstone (paid, or lapsed with a stamp), and on PGlite the record went. The counter row is what tells the two apart. Also dropping the record whenever nothing is shared any more was considered and left out: a request that unshares nothing should change nothing.
+
 The answered-pairs record is one ciphertext for the whole account and holds no words, so it is dropped unread. The next push sends the pairs of collections still shared (`packages/core/src/vault.ts`, `answerStatesForPush`); the unshare changes the push fingerprint (`connector-push.ts:87-104`), so an automatic push follows where it is on. Until then an app may ask again about an answered pair; the device voids a second answer as already answered (`vault.ts:1330`).
 
 ## 6. What happens to each record
 
-| Account key | Records about this or any tombstoned collection | Records that will not open, or are malformed | Other records |
-|---|---|---|---|
-| Opens (current or previous pepper) | deleted | deleted | kept |
-| None stored | deleted | deleted | deleted: nothing can ever open them |
-| Stored, will not open | kept, hidden, counted | kept, hidden, counted | kept |
+| Account key | Records about this or any tombstoned collection | Known records that will not open, or are malformed | Other known records | Records this build does not know |
+|---|---|---|---|---|
+| Opens (current or previous pepper) | deleted | deleted | kept | left, counted |
+| None stored | deleted | deleted | deleted: nothing can ever open them | left, counted |
+| Stored, will not open | kept, hidden, counted | kept, hidden, counted | kept, counted | left, counted |
 
-"Malformed" means failing that kind of record's own check. For an answer or a cleanup an empty collection name fails it. An undo with no collection and no words passes it and is kept (section 12); an undo with words and no collection fails it. `/client/pending` already drops malformed and tombstoned records (`create-server.ts:1119-1122`); what is new there is dropping the ones that will not open instead of answering 409. A record of an origin this build does not know is left and counted, so rolling back a later build cannot delete what that build stored. That depends on the list keeping each record's real origin: today `listAnswers` reports every origin but `vault` as `connector` (`neon-storage.ts:932`), and only the `origin = 'connector'` filter in `dropAnswers` protects the rest.
+"Malformed" means failing that kind of record's own check. For an answer or a cleanup an empty collection name fails it. An undo with no collection and no words passes it and is kept (section 12); an undo with words and no collection fails it. `/client/pending` already drops malformed and tombstoned records (`create-server.ts:1119-1122`); what is new there is dropping the ones that will not open instead of answering 409. "Known" means an origin this build handles and this build's ciphertext prefix (`nka1:`, `crypto.ts:45`). Any other record is left and counted, in every row of the table and by the pull, so rolling back a later build cannot delete what that build stored. Round 1 showed the first draft deleting a record with another prefix (N2). Executed on PGlite: an `nka2:` record and one of a new origin survive an unshare with the key open, missing and shut, and a pull; a known record that will not open goes. It depends on the list keeping each record's real origin: today `listAnswers` reports every origin but `vault` as `connector` (`neon-storage.ts:932`), and only the `origin = 'connector'` filter in `dropAnswers` protects the rest.
 
 **While records are kept** they must not be served. The pull drops tombstoned ones. `memory_resolve` must skip a record that will not open instead of refusing. Anything that shows waiting records to an app (PR 113's cleanups) must leave out tombstoned collections.
 
-**What deletes them later.** The tombstone is the durable marker; no new column is needed. Any later request that opens the key runs the same sweep: a `?v=4` pull, another unshare, and a push that would clear a tombstone, which sweeps before it clears. A push cannot get past a key that will not open (409 today), so a re-share can never bring a kept record back. Executed: P4, P5.
+**What deletes them later.** The tombstone is the durable marker; no new column is needed. Any later request that opens the key runs the same sweep: a `?v=4` pull, another unshare (of any name), and a push naming a tombstoned collection, which sweeps before it can clear the tombstone. A push cannot get past a key that will not open (409 today), so a re-share can never bring a kept record back. Executed: P4, P5.
 
 A record is kept for good only if the key never opens again and the person never asks for it to be deleted. A lapsed account cannot pull or push, so there only another unshare, or asking, is left. Section 11 asks Jay about that.
+
+**What unshares left before this code** (round 1, W2). The tombstones are already there, so the same sweep covers it. Executed on both stores with an answer left as main leaves it (the rows removed and the tombstone written by hand): a pull does not serve it, and a pull, a re-share push, an unshare and a lapsed unshare each delete it and keep the waiting answer about the collection still shared. Two things follow for the wording, and section 13 says both:
+
+- Until one of those requests comes, the answer is still there. On a lapsed account that means another unshare, or asking.
+- An answered-pairs record left by an earlier unshare is not a thing the sweep can judge (section 5). It goes with the next push, the next unshare that removes something, or on request. A lapsed account with nothing left to unshare keeps it until it asks (the reviewer's V11, rerun on the second prototype, shows it staying). It holds no words.
+
+**A clean-up pass at deploy was considered and not chosen.** It could not open any key (no credential arrives with it), so it would have to delete every waiting answer, and the answered-pairs record, on each lapsed account holding a tombstone. That erases waiting answers about collections still shared, after the app said "recorded", on accounts that may be renewed and whose data cannot be backed up from where the pass would be written. What it would gain is at most two days of unshares: ADR 0092's connector part merged on 2026-11-28.
 
 ## 7. Lapsed accounts; wrong and rotated credentials
 
@@ -116,6 +126,7 @@ A record is kept for good only if the key never opens again and the person never
 - **A wrong pepper on the server:** the third row of section 6. Nothing is deleted blind.
 - **A new device secret** gives a new token and so a new account. Reaching the old one needs the old secret or a deletion request. Unchanged.
 - **Key reset (ADR 0074, draft PR 41):** it nulls the wrap and deletes rows and tokens but predates `shared_answers`. The "none stored" row covers what it leaves; that draft should delete them itself.
+- **What earlier unshares left:** section 6. The next unshare of any name clears it.
 - **Cost of an unshare:** one wrap open and at most 20 small decryptions (with PR 113, up to 200 cleanups and undos more), behind today's per-token limit.
 
 ## 8. The race
@@ -127,13 +138,37 @@ Today `putCloudAnswer` takes the account lock and checks only the cap (`neon-sto
 - an answer together with its fact row, as one statement, so neither can exist alone;
 - a cleanup and an undo (PR 113's `putCloudTidy` already has this shape);
 - a save, a project write and a queued replacement. The options note asked only about answers. E3b shows the published promise is broken by a save in the same way, and the tools already refuse a write to an unshared collection (`mcp.ts:584, 1264, 1409`), so this closes a gap in an existing rule. The project tools read the tombstones before the counter (`mcp.ts:1264-1266, 1409-1412`), so the counter check alone does not catch an unshare between the two;
-- a push's answered-pairs record: stored only if none of the pushed collections has a tombstone.
+- a push, as a whole. It takes the lock as its first statement and stores its answered-pairs record as its last, under the same vault-order guard as its memories. The separate write after the push (`create-server.ts:931`) goes.
+
+**Why the pairs join the push** (round 1, W3). The first draft refused the pairs while any pushed collection had a tombstone. With enforcement off a stale push is let in and the tombstone stands, so every push answered 200 and its pairs were dropped for good and in silence. Now the pairs land exactly when the memories land. Executed on both stores: enforcement off, three stale pushes answer 200 and the record is stored each time, as today; enforcement on, the push is 412 and stores neither, and an accepted re-share stores both; a push older than the vault (428) stores neither; a push without the field changes nothing. Round 1's other fix (a flag in the reply, and a guard that compares each tombstone with the push's accepted time) needs a second guard and a new reply field and leaves the gap between the two writes.
 
 A queued forget is exempt: it holds an id and is kept on purpose (section 10).
 
-A refused write must tell the app so. Executed: with the guard in storage only, `memory_remember` still answered "Saved to shared scope" because it ignores the result (`mcp.ts:711`), and `memory_resolve` gave the queue-full message. Both are part of the change.
+A refused write must tell the app so. Executed: with the guard in storage only, `memory_remember` still answered "Saved to shared scope" because it ignores the result (`mcp.ts:711`), and `memory_resolve` gave the queue-full message. Both are part of the change, and the prototype now has both. Executed on both stores, with an unshare forced between the checks and the write: a save, an answer with its fact, a queued replacement, `project_create` and `project_update` store nothing and tell the app so; so does an unshare forced before the project tools read the counter.
 
-**Executed on Postgres 16.15 with two sessions** (R1 to R13): on main an answer, a save and the answered-pairs record each survive an unshare they race (R1, R6, R11). With the guard, in both orders, none does (R2, R3, R5, R12, R13). 60 rounds of concurrent filing and unsharing left nothing behind; the same rounds with main's statements and the same sweep left records in 26 or 27. No deadlock in those rounds or in 20 rounds of four writers. Every transaction that takes this lock takes it first, and a push takes it only in its own separate step, so it can form no cycle with the row locks.
+**Executed on Postgres 16.15 with two sessions** (R1 to R15): on main an answer, a save, a replacement and the answered-pairs record each survive an unshare they race (R1, R7, R10, R13). With the guard, in both orders, none does, and a push overtaken by an unshare rolls back whole, pairs included (R2, R3, R5, R6, R8, R9, R11, R12).
+
+**Deadlocks.** The first draft said this "can form no cycle with the row locks". That was wrong: its runs never included the push's own row transaction. Round 1 ran it and found a push and an unshare deadlocking 1 to 3 times in 100 rounds, on main as well as on the prototype, in row locks and not in the new lock. Now that the push takes the account lock first, rerun with the real push transaction, 300 rounds each:
+
+| Run | Main | This design |
+|---|---|---|
+| S1: accepted push, unshare, answer with fact, save, project write, replacement | 1 | 0 |
+| S2: push that is refused or falls back, unshare, answer with fact, save | 10 (5 push, 5 unshare) | 0 |
+| S3: mixed deploy, main's push with the new unshare, answer and save | | 10 (8 unshare, 2 push) |
+| S4: unshare, acknowledgement, discard, save | | 0 |
+
+No S1 or S2 round left a fact without its answer or an app's row beside a tombstone. Zero in 900 rounds is not a proof that none can happen: acknowledgements and discards still write without the lock. So the unshare route retries once on 40P01. Executed: one lost deadlock answers 200, two answer 500 (N1). During a deploy, while old pushes still run, expect about main's rate (S3). A push that loses answers 503 (500 on the fallback path), as today, with nothing stored.
+
+**Cost.** App writes on an account wait while a push of that account is being stored. A 2,000-memory push took 152 ms on the local Postgres and a save that met it took 92 ms.
+
+### The database driver
+
+The runs above used Postgres directly. Production reaches Neon over HTTP.
+
+- **Already in shipped code.** `putCloudAnswer` takes this same advisory lock in a driver batch (`neon-storage.ts:908-921`, the lock at 912) through `orderedTransaction` (`517-519`), merged in 112f7b8 (#108), and ADR 0063's writers send the same ReadCommitted batch. It shows the client accepts and sends this shape in released code. It does not show that two such requests block each other on Neon's server, that Neon runs a batch in one session at that level, or that production has ever run it.
+- **Executed through the real client.** `@neondatabase/serverless` 0.10.4, the locked version, driving this design's storage against a small local endpoint that runs each batch on throwaway Postgres 16.15 in one transaction at the level named in the request. One request per batch, statements in order, lock first, `ReadCommitted` sent (H1); results read from the right place (H2, H3); an answer in flight makes the unshare wait, and its delete then sees the answer's fact; an unshare in flight refuses the answer; and an overtaken push rolls back whole and is named as a conflict (H4 to H6, each waiting about 800 ms on the lock); a failing last statement rolls back the memories before it (H7); 40P01 reaches the route (H8); 100 concurrent rounds left nothing (H9).
+- **And with a far side that does not do what the client asks** (C1 to C6): with no transaction, a fact outlives its unshare. At repeatable read most races fail out loud (40001), but an answer that has no fact is stored after the unshare in silence. The design depends on Neon honouring the request.
+- **Only a real Neon server can prove** that it runs one batch in one session and one transaction at the level asked for; that the lock held by one request blocks another; that an error rolls the batch back and comes back with its code; and how long a batch may wait on the lock before something cuts it off. That is acceptance test 19, before merge.
 
 **Accepted:** an app call that passes its checks, is overtaken by an unshare and then by a deliberate re-share, and only then stores, lands in the newly shared collection.
 
@@ -153,7 +188,7 @@ Nothing is logged or returned beyond counts; the database and its backups see no
 
 ## 11. Open questions for Jay
 
-1. **A stored key this server cannot open (the hardest).** Recommended: keep, hide, count, delete when it opens, and say so in one sentence. It happens when the server's pepper is wrong, which would affect every account at once and be put right, or when a wrap is damaged. Deleting blind would erase waiting answers about collections the person still shares, after the app said "recorded". The alternative is an unconditional promise: delete every sealed record on the account. ADR 0074's reasoning was not to wipe on a misconfiguration.
+1. **A stored key this server cannot open (the hardest).** Recommended: keep, hide, count, delete when it opens, and say so in one sentence. It happens when the server's pepper is wrong, which would affect every account at once and be put right, or when a wrap is damaged. Deleting blind would erase waiting answers about collections the person still shares, after the app said "recorded". The alternative is an unconditional promise: delete every sealed record on the account. ADR 0074's reasoning was not to wipe on a misconfiguration. Round 1 attacked this rule (a wrong server setting, a lapsed account, a rollback) and found no path that destroys anything by misconfiguration.
 2. **Saves in the same race** (section 8). Recommended: include them, as written. Leaving them out is smaller and needs one more sentence in the policy.
 
 ## 12. Draft ADR 0093 (PR 113): one rule
@@ -179,11 +214,13 @@ To ship with the code, replacing the placeholders in the draft policy (PR 75), a
 
 **With question 1 as recommended:**
 
-> Unshare a scope and, whether or not your subscription is active, we delete from the connector right away its memories, any replacement waiting for your yes, every answer an app reported about it, and the record of which pairs you have answered (your device sends again the part about scopes you still share). If our server cannot open your account's key at that moment, what apps reported about the scope stays there, encrypted and hidden from your apps, until the next time it can: when your Mac syncs, or you unshare or share a scope again, or until you ask us at support@northkeep.ai to delete it. After your subscription ends your Mac cannot sync, so only unsharing again or asking us remains. The newest NorthKeep apps tell you when this happens. A request to forget a memory stays as an identifier, with no words, until your device settles it.
+> Unshare a scope and, whether or not your subscription is active, we delete from the connector right away its memories, any replacement waiting for your yes, every answer an app reported about it, and the record of which pairs you have answered (your device sends again the part about scopes you still share). An answer our server has not been able to read, or that an unshare before [the day this code goes live] left, stays there instead, encrypted and hidden from your apps, until the next time our server can open your account's key: when a Mac with a current version of NorthKeep syncs, or you unshare any scope, or share that scope again, or until you ask us at support@northkeep.ai to delete it. After your subscription ends your Mac cannot sync, so only unsharing or asking us remains. A record of answered pairs left by an unshare before that day goes when your Mac next uploads your shared scopes, when you next unshare a scope you are sharing, or when you ask; it holds none of your words. The newest NorthKeep apps tell you when an unshare leaves an answer behind. A request to forget a memory stays as an identifier, with no words, until your device settles it.
 
-**If Jay chooses to delete blind**, the middle sentence becomes: "If our server cannot open your account's key at that moment, we delete everything apps have reported for any of your scopes that your Mac has not yet taken in, because we cannot tell which scope each is about."
+Checked against section 6: "until the next time our server can open" must stay, because on a lapsed account with a shut key unsharing again answers 200 and deletes nothing until the key opens (round 1, N3). "Any scope" and "share that scope again" are exact: an unshare of any name sweeps every tombstone, and a push sweeps when it names a tombstoned collection.
 
-Neither may say "everything", "no trace" or "all data": section 10 remains. "Right away" is true of the live database; the backups sentence already in the policy still applies. Nothing can be published until the code is live.
+**If Jay chooses to delete blind**, the middle sentence becomes: "If our server cannot open your account's key when you unshare, we delete everything apps have reported for any of your scopes that your Mac has not yet taken in, because we cannot tell which scope each is about."
+
+Neither holds if enforcement is off on the hosted connector, where a stale device can upload an unshared scope again (ADR 0050); confirm the setting before publishing. Neither may say "everything", "no trace" or "all data": section 10 remains. "Right away" is true of the live database; the backups sentence already in the policy still applies. Nothing can be published until the code is live.
 
 The clients must not say "deleted everything" when `answers_left` is above zero. Older apps ignore the field.
 
@@ -205,37 +242,69 @@ It does not win, narrowly. The name in the clear would add a lasting column (whi
 | Work out pair keys from the collection's memories before deleting them | Decrypts every memory, and makes memories wait for the key |
 | The device names the ids to delete | A lapsed device cannot pull to learn them |
 | Split the answered-pairs record per collection | Stores how many pairs each has; dropping it costs only a repeat question |
+| A clean-up pass at deploy for what earlier unshares left | Section 6: it cannot open a key, so it erases waiting answers about collections still shared, with no backup |
+| A push reply that says whether its pairs were stored | Section 8: a second guard and a new field, and the gap stays |
 | Delete kept records after N days | Needs a stored mark, and a deadline nobody has set |
 
 ## 15. Acceptance tests
 
 In-memory and PGlite in one loop unless marked. "Prototype" means the assertion ran green on a throwaway prototype for this record; it is evidence for the design, not the test.
 
-1. Unshare with two collections: one's answers and the answered-pairs record go, the other's answers stay. (P1, P11)
+1. Unshare with two collections: one's answers and the answered-pairs record go, the other's answers stay. **An unshare that unshares nothing** (a repeat; a name never shared, paid and lapsed) leaves the answered-pairs record byte-identical, and the app's note still says the pair is answered; a collection once pushed and now empty drops it. (P1, P11, W1a to W1c)
 2. The trigger test of section 4, four key states, paid and lapsed; every wrap column byte-identical. It must be shown red against `resolveAccountDek`. (P1 to P4, and the red run)
 3. The key module imports nothing that can generate, wrap or store a key (a source check beside the type).
-4. Key will not open: 200, memories gone, records kept, `answers_left` right; not served by pull or `/mcp`; gone after the next `?v=4` pull, unshare, or re-share push. (P4, P5)
-5. No key: no key appears and every sealed record goes. (P3)
-6. Will not open under a good key; malformed, including an answer or cleanup with no collection; unknown origin left and counted. (P6; unknown origin not run)
+4. Key will not open: 200, memories gone, records kept, `answers_left` right; not served by pull or `/mcp`; gone after the next `?v=4` pull, unshare, or re-share push. The same for an answer left the way main's unshare leaves it, with the waiting answer about the collection still shared kept. (P4, P5, W2)
+5. No key: no key appears and every known sealed record goes. (P3)
+6. Will not open under a good key: deleted. Malformed, including an answer or cleanup with no collection: deleted. Unknown origin or unknown prefix: left and counted, with the key open, missing and shut, and by the pull. (P6, N2)
 7. Lapsed, known: as 1, plus an audit row when only sealed records were deleted.
 8. Unknown token: nothing written, no wrap read. Wrong token: the other account byte-identical. (E9, P10)
-9. Storage error in the sweep: 5xx, memories gone, retry finishes. (P9)
+9. Storage error in the sweep: 5xx, memories gone, retry finishes. (P9) One 40P01 in step 2: 200 after one retry; two: 500. (N1)
 10. An account with no sealed records never reads its wrap.
-11. Race in `memory_resolve`, `memory_remember`, `project_create`, `project_update`, replace and push: nothing lands, and the app is told it was not saved. (P7, P8, P12 for storage; messages and project tools not run)
-12. The pull with one bad record answers 200, and `memory_resolve` works. (P6 for the pull)
+11. Race in `memory_resolve`, `memory_remember`, `project_create`, `project_update`, replace and push: nothing lands, and the app is told it was not saved. A retried answer stores no second fact. (P7, P8, P12, round 2 D5)
+12. The pull with one bad record answers 200, and `memory_resolve` works. (P6, round 2 D6)
 13. A key reset between the list and the open deletes nothing readable.
-14. Real Postgres: section 8's two-session races as a script beside `scripts/adr0063-real-pg.mjs`, both orders, with a round count and a deadlock check. (R1 to R13)
+14. Real Postgres: section 8's two-session races as a script beside `scripts/adr0063-real-pg.mjs`, both orders, **with the real push transaction** (accepted, refused and fallback) among the writers, the rounds and deadlocks printed, and zero deadlocks among writers that take the lock. The script warms each connection first. (R1 to R15, S1 to S4)
 15. `c3-property.test.ts` gains resolve and unshare as steps: no record about a collection that is not shared survives its unshare. Today's forget invariant stays.
 16. Queued forgets survive an unshare (ADR 0095 step 32, unchanged).
 17. Clients: `answers_left` above zero shows the plain sentence; zero or missing shows today's.
 18. With PR 113: 1, 2, 4, 6, 11 and 14 again for cleanups and undos; an undo with no words and no collection survives; one with words and no collection is deleted, and none can be stored.
+19. **The Neon check, before merge.** On a new, empty Neon database that is deleted afterwards (never production, and never a branch of it, which carries its data), with the app's own storage and client: the level inside a batch is read committed; the section 8 client runs come out the same (an answer with a fact, an answer without one, and a push, each against an unshare held open; a failing last statement; 100 concurrent rounds); and a batch that waits ten seconds on the lock either finishes or fails with nothing stored. The database needs Jay's yes. Until it has run, the driver stays unverified and the pull request stays a draft.
+20. A push: enforcement off, on, and with a re-share; 412 and 428; with and without the field. The pairs are stored exactly when the memories are. (W3)
 
 ## 16. What was executed, and what was not
 
-Executed, all local and throwaway: E1 to E3b, E7, E9, E11 on main; E4 to E6b, E8 on PR 113; P1 to P13 on a prototype that was never committed; the red run; R1 to R13 on Postgres 16.15. With the prototype in place the connector suite gave the same result as main test by test: 305 passed, and the same 80 failed on both because the native SQLite module was not built in that checkout.
+All local and throwaway; no production system, no real vault, no `.env`. The prototypes were never committed.
 
-Not executed: those 80 (they include `c2`, `c3`, `c3-property`, ADR 0085, 0092 and 0095), so nothing here says the change is safe against them; the guard on project writes and queued replacements; an account reset racing a sweep; the Neon HTTP driver itself; any client. The prototype's fact row was a second statement keyed on the answer's id; the race script showed that repeats on a retried id, so the build must use one statement.
+**Round 1.** E1 to E3b, E7, E9, E11 on main; E4 to E6b, E8 on PR 113; P1 to P13 and the red run on the first prototype; R1 to R13 (first script) on Postgres 16.15. The reviewer reran all but the red run in an independent clone with the repo's `vitest.setup.ts` loaded, and with native SQLite built ran the whole connector suite: 408 pass on main and on main with the prototype. That closed this record's first "not executed" line.
+
+**Round 2** (second prototype, `vitest.setup.ts` loaded):
+
+| Run | Result |
+|---|---|
+| Whole connector suite, main plus prototype | 408 passed, 43 files |
+| W1a to W1c, W2, W3, N1, N2, D5, D6, both stores (N2 on PGlite), with P1 to P13 and the reviewer's V6 to V12 | all pass; the reviewer's V5, which asserted the W1 defect, now fails as it should |
+| The reviewer's smaller W1 condition put into the prototype | W1a and W1b red on PGlite |
+| R0 to R15 and S1 to S4 on Postgres 16.15, real push transaction | as in section 8 |
+| H1 to H10 and C1 to C6 through the real Neon client | as in section 8 |
+
+The first run of the Neon harness was wrong in a way worth keeping: each storage object runs its schema statements on first use, and those waited on the other side's table locks, so the races "waited" without testing the account lock. The controls exposed it, because they would not go red. Connections are now warmed first and the controls differ.
+
+**Not executed.** A real Neon server (test 19). Any client. A key reset racing a sweep (draft ADR 0074 is not on main). The production value of the enforcement flag. The whole of test 15 and test 18. A round of the deadlock run that includes maintenance.
 
 ## 17. Review history
 
-None yet. ADR 0020's and ADR 0061's rules both say this needs an adversarial review before code.
+**Round 1, 2026-11-30: CLEARED WITH WOUNDS.** No kill shot; the key custody, the open-only function, the guard and D4 held. Every finding was accepted.
+
+| Finding | What changed |
+|---|---|
+| W1: an unshare that unshares nothing dropped the answered-pairs record, and nothing put it back | Section 5, step 2. The suggested condition alone was run and still failed; the counter condition was added. Test 1. |
+| W2: nothing said about what earlier unshares left | Sections 6 and 13: same sweep, same sentence. No clean-up pass, with the reason. Test 4. |
+| W3: pairs refused in silence, for good, beside a standing tombstone | Section 8: the pairs join the push transaction, which takes the lock first. Tests 14 and 20. |
+| N1: the deadlock claim was narrower than it read | Section 8 corrected, with the real push transaction; one retry on 40P01. Tests 9 and 14. |
+| N2: a record with another prefix was deleted | Section 6: left and counted. Test 6. |
+| N3: keep "until the next time it can" | Section 13 keeps it and says why. |
+| N4: the first runs did not load `vitest.setup.ts` | Every round 2 run loads it. |
+| N5: ADR length | Cut from 494 words. |
+| The Neon driver capped the verdict | Section 8: what shipped code shows, runs through the real client, and one named check only a real server can answer (test 19). |
+
+D4 (keep, hide, count) was not reopened. Round 2 has not run. ADR 0020's and ADR 0061's rules both say this needs an adversarial review before code.
