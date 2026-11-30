@@ -3,13 +3,13 @@
 Status: Proposed 2026-11-30 (milestone 6) · Replaces the draft on PR 95 (never accepted) · Review: see the design record
 
 ## Context
-Vaults fill with repeats, stale facts and old notes. The November draft merged exact repeats and shelved unused memories unasked: zero pairs on the bench, Shared scopes skipped, a schema step phone build 36 refuses. Jay, 2026-11-30: "I want this built so that it just works off answers in chat." "I want to be able to open an agent, regardless of who it is (you, Claude, Grok bot, etc.), and be able to run through the questions, answer them, and have it changed. I don't then want to have to approve myself again."
+Vaults fill with repeats, stale facts and old notes. The November draft merged exact repeats and shelved unused memories unasked: zero pairs on the bench, and a schema step phone build 36 refuses. Jay, 2026-11-30: "I want this built so that it just works off answers in chat." "I want to be able to open an agent, regardless of who it is (you, Claude, Grok bot, etc.), and be able to run through the questions, answer them, and have it changed. I don't then want to have to approve myself again."
 
 ## Decision
 - D1: The Mac's server and Cloud Connect both get `memory_tidy_scan`, `memory_tidy_apply` (with the user's words) and `memory_tidy_undo`. No step waits for a tap.
 - D2: Three kinds: set aside (the archive mark), keep one and retire the rest, combine into one text. None forgets or confirms.
-- D3: Apply names live ids. An edit makes a new id, so a changed memory refuses.
-- D4: A combined text holds no number its sources lack. An item with a user-confirmed memory goes alone in its call. At most 200 memories change a day.
+- D3: Apply names live ids; an edit makes a new id, so a changed memory refuses. A Cloud record also seals each text's hash.
+- D4: A combined text invents no number (swapping two passes). An item with a user-confirmed memory goes alone. At most 200 memories change a day.
 - D5: A Cloud call is recorded on the connector, sealed, and shows to Cloud apps at once. The Mac applies it at its next Sync now, re-checking every rule, with no question.
 - D6: Every change keeps the reported words, is listed on the Mac, and can be undone there or in chat. Undo restores the original rows or says why it cannot.
 - D7: Paperwork, consolidation rows, mixed scopes and memories not yet on the Mac are refused.
@@ -22,7 +22,7 @@ Vaults fill with repeats, stale facts and old notes. The November draft merged e
 
 ## Rejected
 - Approval in the Mac app or phone: Jay's words.
-- Stored proposals: the same app files and applies them; ids already bind the text.
+- Stored proposals: the same app files and applies them.
 - ADR 0092 D3 here: holds nearly everything in a real vault.
 - A background pull: Jay dropped it (ADR 0096).
 
