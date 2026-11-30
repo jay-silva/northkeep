@@ -26,6 +26,7 @@
  */
 
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { tidyRecordRows } from './tidy.js';
 import { findTombstoneConflicts, shouldKeepTombstone, TombstoneConflictError } from './tombstones.js';
 
 /** An authorization-code record, bound to an account once the pairing code is accepted. */
@@ -110,6 +111,16 @@ export interface PendingReplace {
   oldId: string;
   newId: string;
   createdAt: string;
+}
+
+/** ADR 0093: one cleanup record to store. The fields beside the content are checked, never stored. */
+export interface CloudTidyPut {
+  recordId: string;
+  content: string;
+  cap: number;
+  rowsMax: number;
+  named: string[];
+  scope: string;
 }
 
 /**
@@ -402,8 +413,15 @@ export interface ConnectorStorage {
   replaceVaultAnswers(accountHash: string, content: string): Promise<void>;
   /** Delete pending Cloud answers by id, once a device took them in. Returns how many went. */
   dropAnswers(accountHash: string, answerIds: string[]): Promise<number>;
-  /** ADR 0093: as putCloudAnswer, for a cleanup record; counted apart from answers. */
-  putCloudTidy(accountHash: string, recordId: string, content: string, cap: number): Promise<boolean>;
+  /**
+   * ADR 0093: as putCloudAnswer, for a cleanup record; counted apart from
+   * answers. Also false, in the same step, when the waiting records would
+   * change more than `rowsMax` memories, when a forget of one in `named` waits,
+   * or when `scope` was unshared.
+   */
+  putCloudTidy(accountHash: string, record: CloudTidyPut): Promise<boolean>;
+  /** listAnswers, after any save already in flight has landed. */
+  listAnswersSettled(accountHash: string): Promise<SharedAnswer[]>;
   /** Delete cleanup records by id, once a device settled them. Returns how many went. */
   dropTidies(accountHash: string, recordIds: string[]): Promise<number>;
 
@@ -895,8 +913,17 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
     return this.putAnswerRecord('connector', accountHash, answerId, content, cap);
   }
 
-  async putCloudTidy(accountHash: string, recordId: string, content: string, cap: number): Promise<boolean> {
-    return this.putAnswerRecord('tidy', accountHash, recordId, content, cap);
+  async putCloudTidy(accountHash: string, record: CloudTidyPut): Promise<boolean> {
+    const held = [...(this.answers.get(accountHash)?.values() ?? [])].filter((a) => a.origin === 'tidy');
+    const rows = held.reduce((n, a) => n + tidyRecordRows(a.answerId), 0);
+    if (rows + tidyRecordRows(record.recordId) > record.rowsMax) return false;
+    if (record.named.some((id) => this.pendingForgets.get(accountHash)?.has(id) === true)) return false;
+    if ((this.tombstones.get(accountHash) ?? []).some((t) => t.scope === record.scope)) return false;
+    return this.putAnswerRecord('tidy', accountHash, record.recordId, record.content, record.cap);
+  }
+
+  async listAnswersSettled(accountHash: string): Promise<SharedAnswer[]> {
+    return this.listAnswers(accountHash);
   }
 
   private putAnswerRecord(origin: 'connector' | 'tidy', accountHash: string, answerId: string, content: string, cap: number): boolean {

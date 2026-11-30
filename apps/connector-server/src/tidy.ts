@@ -4,7 +4,7 @@
  * record, and the view Cloud apps get while records wait for a device.
  */
 import { randomBytes } from 'node:crypto';
-import { blake2bHex } from './crypto.js';
+import { blake2bHex, ConnectorCryptoError } from './crypto.js';
 import { isProjectPaperwork, saveNormalForm } from './search-rules.js';
 import type { SharedEntry } from './storage.js';
 import { flatLine } from './text-safe.js';
@@ -95,11 +95,26 @@ export function tidyShape(item: TidyItem, fullId = true): TidyShape {
   return { kind: item.kind, changed, keep, text, reason: flatLine(typeof item.reason === 'string' ? item.reason : '').slice(0, TIDY_REASON_MAX) };
 }
 
-/** Numbers as whole tokens, after NFKC with invisible characters removed: "1,500" is one, never "1" and "500". */
+/**
+ * Numbers as whole tokens: "1,500" is one, never "1" and "500". Digits belong to
+ * one number unless a letter, or punctuation and a space, stands between them;
+ * a sign before it is part of it.
+ */
 export function numberTokens(text: string): Set<string> {
   const out = new Set<string>();
-  const plain = text.normalize('NFKC').replace(/\p{Cf}/gu, '');
-  for (const m of plain.matchAll(/\p{Nd}+(?:[.,:/-]\p{Nd}+)*/gu)) out.add(m[0]);
+  const plain = text.normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, '').replace(/[^\S\n]+/gu, ' ');
+  let token = '';
+  let end = 0;
+  for (const m of plain.matchAll(/\p{Nd}+/gu)) {
+    const between = plain.slice(end, m.index);
+    if (token !== '' && !/\p{L}|[,;.:!?][ \n]/u.test(between)) token += between + m[0];
+    else {
+      if (token !== '') out.add(token);
+      token = (/(?:^|[^\p{L}\p{N}])([-+\u2010-\u2015\u2212])$/u.exec(between)?.[1] ?? '') + m[0];
+    }
+    end = m.index + m[0].length;
+  }
+  if (token !== '') out.add(token);
   return out;
 }
 
@@ -126,7 +141,7 @@ export function tidyRowsProblem(
     const form = saveNormalForm(shape.text!);
     if (changed.some((row) => saveNormalForm(row.content) === form)) return 'the text is one of the memories word for word; use keep_one';
     const invented = inventedNumber(shape.text!, changed.map((row) => row.content));
-    if (invented !== null) return `the text holds the number ${invented}, which none of its memories hold`;
+    if (invented !== null) return `the text holds the number ${flatLine(invented).slice(0, 40)}, which none of its memories hold`;
   }
   return null;
 }
@@ -195,8 +210,43 @@ export function textHash(content: string): Promise<string> {
   return blake2bHex(content);
 }
 
-export function newTidyRecordId(): string {
-  return `tidy_${randomBytes(16).toString('hex')}`;
+/** The first two digits are how many memories it changes, so storage can hold the waiting total to its cap without opening a record. */
+export function newTidyRecordId(rows: number): string {
+  return `tidy_${rows.toString(16).padStart(2, '0')}${randomBytes(15).toString('hex')}`;
+}
+
+/** The count a record id carries; 0 for an id of any other shape. */
+export function tidyRecordRows(id: string): number {
+  return /^tidy_[0-9a-f]{32}$/.test(id) ? Number.parseInt(id.slice(5, 7), 16) : 0;
+}
+
+/** The waiting records `ends` picks, opened; one that will not open is left for the next pull to drop. */
+export async function openTidies(
+  answers: readonly { answerId: string; origin: string; content: string }[],
+  open: (content: string) => Promise<unknown>,
+): Promise<TidyRecord[]> {
+  const out: TidyRecord[] = [];
+  for (const a of answers) {
+    if (a.origin !== 'tidy') continue;
+    try {
+      const plain = await open(a.content);
+      if (isCloudTidy(plain)) out.push({ id: a.answerId, plain });
+    } catch (err) {
+      if (!(err instanceof ConnectorCryptoError)) throw err;
+    }
+  }
+  return out;
+}
+
+/** Texts a save must not be folded into by a device that cannot see why: set aside, or taken away by a waiting record. */
+export async function textsTakenAway(rows: readonly SharedEntry[], records: readonly TidyRecord[]): Promise<(row: { scope: string; content: string }) => Promise<boolean>> {
+  const going = new Set<string>();
+  for (const { plain } of records) {
+    if (plain.kind !== 'apply') continue;
+    for (const id of tidyShape(plain.item, false).changed) if (Object.hasOwn(plain.hashes, id)) going.add(`${plain.scope}\n${plain.hashes[id]}`);
+  }
+  for (const row of rows) if (row.archive === true) going.add(`${row.scope}\n${await textHash(row.content)}`);
+  return async (row) => going.size > 0 && going.has(`${row.scope}\n${await textHash(row.content)}`);
 }
 
 export interface TidyView {

@@ -6,6 +6,7 @@ import {
   NO_VAULT_CLAIM,
   StalePushError,
   VAULT_ANSWERS_ID,
+  type CloudTidyPut,
   type ConnectorRowInsert,
   type VaultOrderClaim,
   type ConnectorAuditEntry,
@@ -19,6 +20,7 @@ import {
   type StoredOAuthCode,
   type StoredOAuthToken,
 } from './storage.js';
+import { tidyRecordRows } from './tidy.js';
 import { findTombstoneConflicts, TombstoneConflictError } from './tombstones.js';
 
 /**
@@ -909,11 +911,36 @@ export class NeonConnectorStorage implements ConnectorStorage {
     return this.putAnswerRecord('connector', accountHash, answerId, content, cap);
   }
 
-  async putCloudTidy(accountHash: string, recordId: string, content: string, cap: number): Promise<boolean> {
-    return this.putAnswerRecord('tidy', accountHash, recordId, content, cap);
+  async putCloudTidy(accountHash: string, record: CloudTidyPut): Promise<boolean> {
+    await this.ensureSchema();
+    // One statement under the lock: the totals, a waiting forget and an unshare are read as they are when the record lands.
+    const results = (await this.orderedTransaction([
+      this.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`shared_answers:${accountHash}`}, 0))`,
+      this.sql`
+        INSERT INTO shared_answers (account_hash, answer_id, origin, pending, content)
+        SELECT ${accountHash}, ${record.recordId}, 'tidy', true, ${record.content}
+        WHERE (SELECT count(*) FROM shared_answers WHERE account_hash = ${accountHash} AND origin = 'tidy') < ${record.cap}
+          AND (
+            SELECT coalesce(sum(CASE WHEN answer_id ~ '^tidy_[0-9a-f]{32}$' THEN ('x' || substr(answer_id, 6, 2))::bit(8)::int ELSE 0 END), 0)
+            FROM shared_answers WHERE account_hash = ${accountHash} AND origin = 'tidy'
+          ) + ${tidyRecordRows(record.recordId)}::int <= ${record.rowsMax}::int
+          AND NOT EXISTS (SELECT 1 FROM pending_forgets WHERE account_hash = ${accountHash} AND entry_id = ANY(${record.named}::text[]))
+          AND NOT EXISTS (SELECT 1 FROM scope_tombstones WHERE account_hash = ${accountHash} AND scope = ${record.scope})
+        ON CONFLICT (account_hash, answer_id) DO NOTHING
+        RETURNING 1
+      `,
+    ])) as unknown as [unknown, unknown[]];
+    return results[1].length > 0;
   }
 
-  private async putAnswerRecord(origin: 'connector' | 'tidy', accountHash: string, answerId: string, content: string, cap: number): Promise<boolean> {
+  async listAnswersSettled(accountHash: string): Promise<SharedAnswer[]> {
+    await this.ensureSchema();
+    // Waits for a save holding the lock, so the read after it sees that record.
+    await this.orderedTransaction([this.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`shared_answers:${accountHash}`}, 0))`]);
+    return this.listAnswers(accountHash);
+  }
+
+  private async putAnswerRecord(origin: 'connector', accountHash: string, answerId: string, content: string, cap: number): Promise<boolean> {
     await this.ensureSchema();
     // The lock makes the count and the insert one step, so two saves at once cannot pass the cap together.
     const results = (await this.orderedTransaction([

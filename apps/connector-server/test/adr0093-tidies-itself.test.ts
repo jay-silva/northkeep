@@ -22,6 +22,8 @@ import { TEST_PEPPER, testAccountDek } from './helpers.js';
 
 type Reply = { text: string; isError: boolean; value: Record<string, any> };
 
+const put = (recordId: string, content: string, cap: number) => ({ recordId, content, cap, rowsMax: 200, named: [], scope: '' });
+
 async function readRpc(resp: Response): Promise<any> {
   const text = await resp.text();
   const line = text.split('\n').find((l) => l.startsWith('data:'));
@@ -276,6 +278,107 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect(await waiting()).toHaveLength(before);
     });
 
+    it('parallel calls cannot pass the 200 memories together', async () => {
+      const rows = Array.from({ length: 300 }, (_, i) => add(`Berth ${i} is free.`));
+      await push();
+      const listed = storage.listAnswers.bind(storage);
+      storage.listAnswers = async (a) => {
+        const out = await listed(a);
+        await new Promise((done) => setTimeout(done, 40));
+        return out;
+      };
+      const calls = Array.from({ length: 15 }, (_, i) => apply([{ kind: 'set_aside', ids: rows.slice(i * 20, i * 20 + 20).map((e) => e.id) }]));
+      const done = (await Promise.all(calls)).filter((c) => c.value.results[0].applied === true).length;
+      storage.listAnswers = listed;
+      expect([done, (await waiting()).length]).toEqual([10, 10]);
+    }, 60_000);
+
+    it('a forget ends the cleanup for good, also when the user says no to the forget', async () => {
+      await apply([{ kind: 'keep_one', keep: paint.id, retire: [gate.id] }]);
+      expect((await one('memory_forget', { id: gate.id })).text).toContain('is cancelled if the user\'s Mac has not taken it in yet');
+      expect(await waiting()).toEqual([]);
+      const kept = await fetch(`${base}/client/ack`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${connToken}` }, body: JSON.stringify({ acked: [], forgets: [], keep_forgets: [gate.id] }) });
+      expect(((await kept.json()) as { kept: number }).kept).toBe(1);
+      expect(await list()).toContain(gate.content);
+      expect((await sync()).cloud_tidies.applied).toBe(0);
+      expect(live()).toHaveLength(2);
+    });
+
+    it('no record is saved while a forget of a memory it names waits, or its collection is unshared', async () => {
+      await storage.enqueueForget(account, gate.id);
+      expect(await storage.putCloudTidy(account, { ...put(`tidy_01${'a'.repeat(30)}`, 'x', 100), named: [gate.id], scope: 'harbor' })).toBe(false);
+      expect(await storage.putCloudTidy(account, { ...put(`tidy_01${'a'.repeat(30)}`, 'x', 100), named: [paint.id], scope: 'harbor' })).toBe(true);
+      await storage.unshareScope(account, 'harbor', { paid: true });
+      expect(await storage.putCloudTidy(account, { ...put(`tidy_01${'b'.repeat(30)}`, 'x', 100), named: [paint.id], scope: 'harbor' })).toBe(false);
+    });
+
+    it('a yes to a forget of a combined memory takes its words out of the combined text too', async () => {
+      await apply([{ kind: 'combine', ids: [gate.id, paint.id], text: 'The gate is red since spring.' }]);
+      await applyDownSync({ server: base, deviceSecret, vault: device });
+      expect(live()).toEqual(['The gate is red since spring.']);
+      // The push failed, so Cloud still shows the sources; the user forgets one.
+      expect((await one('memory_forget', { id: gate.id })).text).toContain('If the Mac has, it is listed there');
+      expect(await list()).toContain(paint.content);
+      const asked = await sync();
+      expect(asked.needs_review.forgets).toMatchObject([{ entry_id: gate.id, first_line: gate.content }]);
+      const yes = await sync({ forget_ids: [gate.id] });
+      expect(yes.forgotten).toBe(1);
+      expect(live()).toEqual([paint.content]);
+      expect(await list()).not.toContain('since spring');
+      expect(device.verifyChain().ok).toBe(true);
+    });
+
+    it('unsharing takes the waiting cleanups with it; a re-share starts clean', async () => {
+      await apply([{ kind: 'combine', ids: [gate.id, paint.id], text: 'The gate is red since spring.' }]);
+      const gone = await fetch(`${base}/client/scope/harbor`, { method: 'DELETE', headers: { Authorization: `Bearer ${connToken}` } });
+      expect(gone.status).toBe(200);
+      expect(await waiting()).toEqual([]);
+      // A re-share in the same millisecond as the unshare counts as the older one.
+      await new Promise((done) => setTimeout(done, 5));
+      device.setScopeShared('harbor', false);
+      device.setScopeShared('harbor', true);
+      await push();
+      expect(await list()).toContain(gate.content);
+      expect(await list()).not.toContain('since spring');
+    });
+
+    it('a save after a cleanup is kept, whichever device pulls it', async () => {
+      const aside = add('The old pump is out.');
+      await push();
+      await apply([{ kind: 'set_aside', ids: [aside.id] }]);
+      await sync();
+      expect((await one('memory_remember', { content: aside.content, type: 'semantic', scope: 'harbor', distinct: true })).text).toContain('Saved');
+      await apply([{ kind: 'keep_one', keep: paint.id, retire: [gate.id] }]);
+      expect((await one('memory_remember', { content: gate.content, type: 'semantic', scope: 'harbor', distinct: true })).text).toContain('Saved');
+      // The phone and an older Mac are not sent them: they would fold them into the old rows.
+      expect((await fetchPending({ server: base, deviceSecret, replaces: false })).entries).toEqual([]);
+      expect((await fetchPending({ server: base, deviceSecret, answers: true })).entries).toEqual([]);
+      const pulled = await sync();
+      expect([pulled.added, pulled.deduped]).toEqual([2, 0]);
+      const found = device.retrieve('old pump out gate red', { skipProjectPaperwork: true }).map((s) => s.entry.content);
+      expect(found).toEqual(expect.arrayContaining([aside.content, gate.content]));
+    });
+
+    it('a save equal to a combined text that has not reached the vault is stored', async () => {
+      await apply([{ kind: 'combine', ids: [gate.id, paint.id], text: 'The gate is red since spring.' }]);
+      const saved = await one('memory_remember', { content: 'The gate is red since spring.', type: 'semantic', scope: 'harbor', distinct: true });
+      expect(saved.text).not.toContain('Already saved');
+      device.editMemory(gate.id, { content: 'The gate is blue.' }, { actor: 'owner' });
+      expect((await sync()).cloud_tidies).toMatchObject({ applied: 0, refused: 1 });
+      expect(live()).toContain('The gate is red since spring.');
+    });
+
+    it('a Cloud undo leaves a copy the user moved to a private collection', async () => {
+      const r = await apply([{ kind: 'set_aside', ids: [gate.id] }]);
+      await sync();
+      const copy = device.list({ scope: 'harbor' }).find((e) => e.content === gate.content)!;
+      const moved = device.rescope(copy.id, 'diary');
+      await push();
+      await one('memory_tidy_undo', { records: [r.value.results[0].record], said: 'Undo.' });
+      expect((await sync()).cloud_tidies.undone).toBe(0);
+      expect(device.list({ scope: 'diary' })).toEqual([moved]);
+    });
+
     it('at most 200 memories and 100 records wait; an undo still fits', async () => {
       const rows = Array.from({ length: 205 }, (_, i) => add(`Berth ${i} is free.`));
       await push();
@@ -287,10 +390,11 @@ for (const kind of ['memory', 'pglite'] as const) {
       }
       expect((await apply([{ kind: 'set_aside', ids: [rows[200]!.id] }])).value.results[0].refused).toContain('already wait');
       expect((await one('memory_tidy_undo', { records: [last], said: 'Not those.' })).value.results[0].undone).toBe(true);
-      expect((await apply([{ kind: 'set_aside', ids: [rows[200]!.id] }])).value.results[0].applied).toBe(true);
-      for (let i = (await waiting()).length; i < 100; i += 1) expect(await storage.putCloudTidy(account, `tidy_x${i}`, 'nka1:x:y', 100)).toBe(true);
+      // An undone record keeps its place until the Mac settles it.
+      expect((await apply([{ kind: 'set_aside', ids: [rows[200]!.id] }])).value.results[0].refused).toContain('already wait');
+      for (let i = (await waiting()).length; i < 100; i += 1) expect(await storage.putCloudTidy(account, put(`tidy_x${i}`, 'nka1:x:y', 100))).toBe(true);
       expect((await apply([{ kind: 'set_aside', ids: [rows[201]!.id] }])).value.results[0].refused).toContain('already wait');
-      expect((await one('memory_tidy_undo', { records: [`tidy_${'a'.repeat(32)}`], said: 'Undo.' })).value.results[0].undone).toBe(true);
+      expect((await one('memory_tidy_undo', { records: [`tidy_${'a'.repeat(32)}`], said: 'Undo.' })).value.results[0]).toMatchObject({ undone: false, recorded: true });
       const pulled = await sync();
       expect(pulled.cloud_tidies).toMatchObject({ refused: 0, undone: 1 });
       expect(await list()).toContain('Shared memories');
@@ -335,9 +439,9 @@ for (const kind of ['memory', 'pglite'] as const) {
         await s.ensureSchema();
         storage = s;
       }
-      expect(await storage.putCloudTidy('a', 't1', 'x', 2)).toBe(true);
-      expect(await storage.putCloudTidy('a', 't2', 'x', 2)).toBe(true);
-      expect(await storage.putCloudTidy('a', 't3', 'x', 2)).toBe(false);
+      expect(await storage.putCloudTidy('a', put('t1', 'x', 2))).toBe(true);
+      expect(await storage.putCloudTidy('a', put('t2', 'x', 2))).toBe(true);
+      expect(await storage.putCloudTidy('a', put('t3', 'x', 2))).toBe(false);
       expect(await storage.putCloudAnswer('a', 'ans', 'x', 1)).toBe(true);
       expect((await storage.listAnswers('a')).map((r) => [r.answerId, r.origin])).toEqual([['t1', 'tidy'], ['t2', 'tidy'], ['ans', 'connector']]);
       expect(await storage.dropAnswers('a', ['t1', 't2'])).toBe(0);
@@ -348,7 +452,7 @@ for (const kind of ['memory', 'pglite'] as const) {
 }
 
 describe('the connector copies give the device answers', () => {
-  const texts = ['Built in 1,500 rows', 'built 3.5 and 07/04', '٣ boats', 'x​12', 'Decisions archive: a', '## Archive of x', 'Cloud version not kept, 2026', 'Archived', 'Plain. Text', '', 'a'.repeat(700), 'line\nbreak 12\tx'];
+  const texts = ['costs 1\u034f500', '1 500', '1, 2 and 500', '-500 x', 'Build-2', '1.\n2', 'Built in 1,500 rows', 'built 3.5 and 07/04', '٣ boats', 'x​12', 'Decisions archive: a', '## Archive of x', 'Cloud version not kept, 2026', 'Archived', 'Plain. Text', '', 'a'.repeat(700), 'line\nbreak 12\tx'];
   it('numbers, sort, flags and excerpts', () => {
     for (const a of texts) {
       expect([...conn.numberTokens(a)]).toEqual([...core.numberTokens(a)]);

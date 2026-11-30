@@ -84,10 +84,12 @@ import {
   TIDY_TEXT_MAX,
   TIDY_WAITING_ROWS_MAX,
   TidyRefusedError,
-  isCloudTidy,
+  namedBy,
   newTidyRecordId,
+  openTidies,
   textHash,
   tidyPage,
+  tidyRecordRows,
   tidyRowsProblem,
   tidyShape,
   tidyView,
@@ -445,17 +447,7 @@ export function createMcpServer(
 
   /** Every cleanup record waiting for a device (ADR 0093). One that will not open changes nothing. */
   async function tidyRecords(): Promise<TidyRecord[]> {
-    const out: TidyRecord[] = [];
-    for (const a of await storage.listAnswers(accountHash)) {
-      if (a.origin !== 'tidy') continue;
-      try {
-        const plain = await decryptAnswer(a.content, accountHash, dek);
-        if (isCloudTidy(plain)) out.push({ id: a.answerId, plain });
-      } catch (err) {
-        if (!(err instanceof ConnectorCryptoError)) throw err;
-      }
-    }
-    return out;
+    return openTidies(await storage.listAnswers(accountHash), (content) => decryptAnswer(content, accountHash, dek));
   }
 
   /** The visible entries with the waiting cleanups applied, and what they touch. */
@@ -737,11 +729,12 @@ export function createMcpServer(
         // Saving the same text would leave the device asked to replace a memory with itself.
         if (saveNormalForm(body) === saveNormalForm(target.content)) return alreadySaved(target);
         // A retry after a reply the app did not trust must not store the same text again.
-        const twin = checkSave(body, visible.filter((e) => e.scope === targetScope && e.entryId !== oldId && !isProjectPaperwork(e))).identical;
+        const twin = checkSave(body, visible.filter((e) => e.scope === targetScope && e.entryId !== oldId && !isProjectPaperwork(e) && !tidied.combined.has(e.entryId))).identical;
         if (twin !== null) return alreadySaved(twin);
       } else {
         // Pending cloud rows count too, so two identical saves before a sync still make one row.
-        const candidates = visible.filter((e) => e.scope === targetScope && !isProjectPaperwork(e));
+        // A combined text that has not reached the vault may still be refused there, so it is no reason to drop a save.
+        const candidates = visible.filter((e) => e.scope === targetScope && !isProjectPaperwork(e) && !tidied.combined.has(e.entryId));
         const check = checkSave(body, candidates);
         if (check.identical !== null) return alreadySaved(check.identical);
         if (check.held.length > 0 && distinct !== true) {
@@ -843,7 +836,6 @@ export function createMcpServer(
     async ({ id }) => {
       const entryId = (id ?? '').trim();
       const row = entryId ? await storage.getEntry(accountHash, entryId) : null;
-      let ended = false;
       if (entryId) {
         let tidied: TidyView;
         try {
@@ -853,7 +845,6 @@ export function createMcpServer(
           throw err;
         }
         if (tidied.combined.has(entryId)) return refuseProject('memory_forget', `Nothing was forgotten: ${TIDY_WAITS}.`);
-        ended = tidied.waiting.has(entryId);
       }
       // ADR 0065 Decision 3: forgetting the document would let project_create rebuild it without its passed milestones.
       if (row && parseProjectSlug(row.scope) !== null) {
@@ -871,7 +862,17 @@ export function createMcpServer(
           );
         }
       }
-      if (row) await storage.enqueueForget(accountHash, entryId);
+      let ended = false;
+      if (row) {
+        await storage.enqueueForget(accountHash, entryId);
+        // Any waiting cleanup that names it ends now, so a later No to the forget cannot bring the cleanup back.
+        const held = await openTidies(await storage.listAnswersSettled(accountHash), (content) => decryptAnswer(content, accountHash, dek));
+        const ends = held.filter((r) => r.plain.kind === 'apply' && namedBy(r.plain).includes(entryId));
+        if (ends.length > 0) {
+          await storage.dropTidies(accountHash, ends.map((r) => r.id));
+          ended = true;
+        }
+      }
       await storage.appendAudit({
         ts: new Date().toISOString(),
         accountHash,
@@ -882,7 +883,7 @@ export function createMcpServer(
         resultIds: row ? [entryId] : [],
       });
       const text = row
-        ? `Forgotten. It is hidden now and will be removed from the vault on the next sync. It will not come back.${ended ? ' A cleanup that named it and had not reached the vault yet is cancelled, so the other memories in that cleanup show as before.' : ''}`
+        ? `Forgotten. It is hidden now and will be removed from the vault on the next sync. It will not come back.${ended ? ' A cleanup that named it is cancelled if the user\'s Mac has not taken it in yet, and the other memories in it show as before. If the Mac has, it is listed there in Review and can be undone there.' : ''}`
         : 'No shared memory with that id.';
       return { content: [{ type: 'text', text }] };
     },
@@ -1196,8 +1197,8 @@ export function createMcpServer(
       }
       const byId = new Map(view.rows.map((row) => [row.entryId, row]));
       const replaceIds = new Set((await storage.listPendingReplaces(accountHash)).flatMap((r) => (byId.has(r.oldId) && byId.has(r.newId) ? [r.oldId, r.newId] : [])));
-      const undone = new Set(view.records.flatMap((r) => (r.plain.kind === 'undo' ? [r.plain.of] : [])));
-      let room = TIDY_WAITING_ROWS_MAX - view.records.reduce((n, r) => n + (r.plain.kind === 'apply' && !undone.has(r.id) ? tidyShape(r.plain.item, false).changed.length : 0), 0);
+      // For the check and an early answer; storage holds the totals when the record is saved.
+      let room = TIDY_WAITING_ROWS_MAX - view.records.reduce((n, r) => n + tidyRecordRows(r.id), 0);
       let slots = MAX_PENDING_TIDIES - view.records.length;
       const app = await callerName();
       const seen = new Set<string>();
@@ -1259,7 +1260,7 @@ export function createMcpServer(
           results.push({ applied: true, kind, record: null, changed: shape.changed, new_id: null, kept: shape.keep });
           continue;
         }
-        const recordId = newTidyRecordId();
+        const recordId = newTidyRecordId(shape.changed.length);
         const rowId = shape.kind === 'combine' ? `conn_${randomUUID().replace(/-/g, '')}` : null;
         const hashes: Record<string, string> = {};
         for (const id of ids) hashes[id] = await textHash(found.get(id)!.content);
@@ -1279,8 +1280,10 @@ export function createMcpServer(
           row_id: rowId,
           at: new Date().toISOString(),
         };
-        if (!(await storage.putCloudTidy(accountHash, recordId, await encryptAnswer(accountHash, plain, dek), MAX_PENDING_TIDIES))) {
-          refused(TIDY_FULL);
+        const put = { recordId, content: await encryptAnswer(accountHash, plain, dek), cap: MAX_PENDING_TIDIES, rowsMax: TIDY_WAITING_ROWS_MAX, named: ids, scope: plain.scope };
+        if (!(await storage.putCloudTidy(accountHash, put))) {
+          const forgets = new Set(await storage.listPendingForgets(accountHash));
+          refused(ids.some((id) => forgets.has(id)) || (await tombstonedScopes()).has(plain.scope) ? TIDY_NOT_LIVE : TIDY_FULL);
           continue;
         }
         touched.push(...shape.changed);
@@ -1326,14 +1329,16 @@ export function createMcpServer(
         // The Mac may have taken the change in already, so an undo is always a record of its own.
         const plain: CloudTidyPlain = { kind: 'undo', scope: target?.plain.scope ?? '', of, app, said: words.line, at: new Date().toISOString() };
         // Undo keeps a margin over the cap, so a full queue can still be emptied.
-        if (!(await storage.putCloudTidy(accountHash, newTidyRecordId(), await encryptAnswer(accountHash, plain, dek), MAX_PENDING_TIDIES * 2))) {
+        const put = { recordId: newTidyRecordId(0), content: await encryptAnswer(accountHash, plain, dek), cap: MAX_PENDING_TIDIES * 2, rowsMax: TIDY_WAITING_ROWS_MAX, named: [], scope: '' };
+        if (!(await storage.putCloudTidy(accountHash, put))) {
           results.push({ record: of, undone: false, refused: TIDY_FULL });
           continue;
         }
         saved += 1;
         results.push({
           record: of,
-          undone: true,
+          undone: target !== undefined,
+          ...(target === undefined ? { recorded: true } : {}),
           note: target !== undefined
             ? 'Undone for connected apps now; the user\'s Mac follows at its next Sync now.'
             : "Recorded. If the user's Mac already took this change in, it is undone at its next Sync now.",

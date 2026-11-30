@@ -59,7 +59,7 @@ import { maintenanceConfigFromEnv, runMaintenance, type MaintenanceConfig } from
 import { ipRateLimitKey } from './ip-key.js';
 import { createMcpServer } from './mcp.js';
 import { isCloudAnswer, parsePushedAnswers, type VaultAnswerState } from './answers.js';
-import { isCloudTidy, namedBy } from './tidy.js';
+import { isCloudTidy, namedBy, openTidies, textsTakenAway } from './tidy.js';
 import { tameAppName } from './text-safe.js';
 import { CONSENT_PAGE_HEADERS, renderConsentPage } from './consent.js';
 import { createRateLimiter, rateLimitFromEnv, type RateLimiter } from './rate-limit.js';
@@ -972,6 +972,21 @@ export function createConnectorServer(
       return;
     }
     const { deleted, newTombstones } = await storage.unshareScope(accountHash, scope, { paid });
+    // ADR 0093: the revoke takes the scope's waiting cleanups with it; one that will not open is dropped at the next pull.
+    const connToken = bearerToken(req);
+    if (connToken) {
+      const answers = (await storage.listAnswersSettled(accountHash)).filter((a) => a.origin === 'tidy');
+      if (answers.length > 0) {
+        try {
+          const dek = await resolveAccountDek(accountHash, connToken);
+          const revoked = (await openTidies(answers, (content) => decryptAnswer(content, accountHash, dek))).filter((r) => r.plain.scope === scope);
+          if (revoked.length > 0) await storage.dropTidies(accountHash, revoked.map((r) => r.id));
+        } catch (err) {
+          // The unshare itself stands; with no key no Cloud app can read the records either.
+          if (!(err instanceof ConnectorCryptoError)) throw err;
+        }
+      }
+    }
     // Lapsed path: audit only real changes, so a repeated no-op adds no row.
     if (paid || deleted > 0 || newTombstones > 0) {
       await storage.appendAudit({
@@ -1049,10 +1064,22 @@ export function createConnectorServer(
         if (!isEncryptedRow(e.content)) return e; // only reached when allowLegacyPlaintext is on
         dek ??= resolveAccountDek(accountHash, connToken);
         const plain = await decryptRow(e.content, accountHash, await dek);
-        return { ...e, type: plain.type, content: plain.content, ...(plain.app ? { app: plain.app } : {}) };
+        return { ...e, type: plain.type, content: plain.content, ...(plain.app ? { app: plain.app } : {}), ...(plain.archive === true ? { archive: true } : {}) };
       };
       const appField = (e: SharedEntry & { app?: string }) => (e.app ? { app: e.app } : {});
-      const opened = await Promise.all(deliverable.map(open));
+      let opened = await Promise.all(deliverable.map(open));
+      // ADR 0093: a device that takes no cleanups in would fold a save into the old memory a cleanup takes away, so the Mac takes it.
+      if (version < 5 && opened.length > 0) {
+        const scopes = new Set(opened.map((e) => e.scope));
+        const others = (await storage.listEntries(accountHash)).filter((e) => e.pending !== true && scopes.has(e.scope) && openable(e));
+        const answers = (await storage.listAnswers(accountHash)).filter((a) => a.origin === 'tidy');
+        dek ??= answers.length > 0 ? resolveAccountDek(accountHash, connToken) : null;
+        const key = dek === null ? null : await dek;
+        const records = key === null ? [] : await openTidies(answers, (content) => decryptAnswer(content, accountHash, key));
+        const taken = await textsTakenAway(await Promise.all(others.map(open)), records);
+        const keep = await Promise.all(opened.map(async (e) => isDocument(e) || !(await taken(e))));
+        opened = opened.filter((_, i) => keep[i]);
+      }
       if (!v2) {
         entriesOut = opened
           .filter((e) => !isDocument(e))
