@@ -1,33 +1,33 @@
-# ADR 0093: Tidies itself: an AI app proposes a cleanup, the user's answer in chat applies it, every change can be undone
+# ADR 0093: Tidies itself: any AI app walks the user through a cleanup in chat, and the answer applies it
 
 Status: Proposed 2026-11-30 (milestone 6) · Replaces the draft on PR 95 (never accepted) · Review: see the design record
 
 ## Context
-Vaults fill with repeats, stale facts and old notes. The November draft merged exact repeats and shelved unused memories with no one asking: zero pairs on the bench vault, Shared scopes skipped, and a schema step that locks out phone build 36. The bench's +4 came from an agent's cleanup. Jay, 2026-11-30: "I want this built so that it just works off answers in chat."
+Vaults fill with repeats, stale facts and old notes. The November draft merged exact repeats and shelved unused memories unasked: zero pairs on the bench, Shared scopes skipped, a schema step phone build 36 refuses. The bench's +4 came from an agent's cleanup. Jay, 2026-11-30: "I want this built so that it just works off answers in chat." "I want to be able to open an agent, regardless of who it is (you, Claude, Grok bot, etc.), and be able to run through the questions, answer them, and have it changed. I don't then want to have to approve myself again."
 
 ## Decision
-- D1: A device app reads the vault for cleanup (`memory_tidy_scan`), files numbered proposals and shows them (`memory_tidy_propose`), and after the user answers applies the items the user named (`memory_tidy_apply`, with the user's words). No connector tools.
-- D2: Three kinds: set aside (the existing archive mark), keep one and retire the rest, combine into one text. None forgets or confirms anything.
-- D3: Apply takes only a stored proposal, by the app and grant that filed it, once per item, and only if every row is unchanged since.
-- D4: A combined text may hold no number its sources lack. An item holding a user-confirmed memory is applied alone, one per call. Tidy changes at most 200 memories a day.
-- D5: Every change keeps the user's reported words and can be undone in chat (`memory_tidy_undo`) or in the Mac app's Review, which lists them. Undo restores the original rows or refuses when a later change stands in the way. A memory the owner undid in the app is not proposable again.
-- D6: Project paperwork, consolidation rows, a memory in another waiting item, and mixed scopes are refused. 40 items a proposal, 3 waiting, 7 days.
-- D7: Proposals and the change list are bounded JSON in vault settings, and in exports. No schema step.
-- D8: Nothing runs on its own.
+- D1: The Mac's server and Cloud Connect both get `memory_tidy_scan`, `memory_tidy_apply` (with the user's words) and `memory_tidy_undo`. No step waits for a tap.
+- D2: Three kinds: set aside (the archive mark), keep one and retire the rest, combine into one text. None forgets or confirms.
+- D3: Apply names live ids. An edit makes a new id, so a changed memory refuses.
+- D4: A combined text holds no number its sources lack. An item with a user-confirmed memory goes alone in its call. At most 200 memories change a day.
+- D5: A Cloud call is recorded on the connector, sealed, and shows to Cloud apps at once. The Mac applies it at its next Sync now, re-checking every rule, with no question.
+- D6: Every change keeps the reported words, is listed on the Mac, and can be undone there or in chat. Undo restores the original rows or says why it cannot.
+- D7: Paperwork, consolidation rows, mixed scopes and memories not yet on the Mac are refused.
+- D8: The change list is bounded JSON in vault settings, and exported. No schema step, no new table.
 
 ## Consequences
-- Easier: one conversation clears many memories, Shared ones included, with no screen.
-- Harder: the app is the only witness to the yes; ADR 0092 D3's digit, money and cap rules do not bind it. Jay chose this; those rules would hold nearly every item. `memory_edit` and `memory_forget` already change memories with no yes at all and no undo list.
-- Committed to: KNOWN-LIMITS lines; a Mac list with Undo.
+- Easier: one conversation, in any app, tidies many memories.
+- Harder: the app is the only witness to the yes, and the connector must relay it honestly. For cleanup, ADR 0092 D3's wait for numbers, money and accounts does not bind.
+- Committed to: KNOWN-LIMITS lines; the Mac list.
 
 ## Rejected
-- Approval in the Mac app: Jay's choice above.
-- ADR 0092 D3 in full: addresses, years and business names hold nearly everything.
-- Automatic merging: zero pairs.
-- A new table: locks out build 36.
+- Approval in the Mac app or phone: Jay's words.
+- Stored proposals: the same app files and applies them; ids already bind the text.
+- ADR 0092 D3 here: holds nearly everything in a real vault.
+- A background pull: Jay dropped it (ADR 0096).
 
 ## What leaves the machine
-To the device app: pages of excerpts and whole proposal texts, inside its grant, masked like a search. The connector gets Shared changes as today's pushes carry them. Nothing else.
+To the app: pages of excerpts inside its grant, masked like a search on the Mac. To the connector, Shared scopes only, in ciphertext: ids, kind, reason, user's words, combined text, app and time, until the Mac's vault push lands. In the clear: record id, origin, time.
 
 ## Links
-Design and review log: docs/design/adr-0093-tidies-itself.md · Depends on: ADRs 0084, 0085, 0095 · Narrows: plan rule 19
+Design and review log: docs/design/adr-0093-tidies-itself.md · Depends on: ADRs 0084, 0085, 0092, 0095 · Narrows: plan rule 19, ADR 0085 O2
