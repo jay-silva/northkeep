@@ -8,7 +8,7 @@ Unshare leaves answers apps reported about a collection, and the record of answe
 ## Decision
 - D1: `DELETE /client/scope` joins ADR 0020 D5's list, paid or lapsed, only when sealed records exist. ADR 0061 D1 gains: an ungated route may open the caller's key to find what to delete, never to serve, store, create or re-lock.
 - D2: The opener holds no storage; never `resolveAccountDek`.
-- D3: One transaction: account lock, counter, memories, replacements, tombstone, answered-pairs record (only if something was really unshared), one read of sealed records and tombstones. Then audit, open the key, delete exactly what was read. One deadlock retry.
+- D3: One transaction: account lock, counter, memories, replacements, tombstone, answered-pairs record (only if something was really unshared), one read of sealed records and tombstones. Then audit, open the key, delete matches by exact bytes. One deadlock retry.
 - D4: Key opens: delete records about unshared collections, and known ones unopenable or malformed. No key stored: delete all known. Key will not open: unshare succeeds; records stay, hidden and counted, until a pull, re-share or unshare opens it. Unknown kinds: left, counted.
 - D5: What an app files is stored only after that lock and a tombstone check; an answer and its fact are one step. A push locks first and stores its pairs with its memories. Refused writes say so.
 - D6: Pull and push use that read; one bad record no longer fails a pull.
