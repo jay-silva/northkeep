@@ -69,7 +69,8 @@ An AI app can list memories a page at a time, ask you about them, and set aside,
 - **App names are reported by the app itself.**
 - **A combined text may not bring in a new number, but the check does not see two numbers swapped, reads digits, not numbers spelled out or the unit after a number, and takes "1, 500" as two numbers.**
 - **A memory you confirmed goes in a call of its own. That call may still change several memories you confirmed.**
-- **Replaced and set-aside text stays in history and exports**, also after the memory that replaced it is forgotten. Forgetting a memory from a Cloud app undoes a combine that held it, but a combined text you edited stays.
+- **Replaced and set-aside text stays in history and exports**, also after the memory that replaced it is forgotten. Forgetting a memory from a Cloud app undoes a combine that held it, but a combined text you edited stays, and so does one that was itself combined or set aside since (open defect F1).
+- **Open defects in forgets that meet a cleanup (F1 to F3 in the design's review log).** Undo can drop a Cloud forget waiting on a set-aside copy or a combined text without asking you. Saying yes in one Sync now to forgets of a memory and of its set-aside copy stops that Sync now with an error and saves nothing from it.
 - **Undo cannot always restore everything.** A memory edited, forgotten or changed by a later cleanup since is left as it is, and the app says so. An app cannot undo into a collection you moved the memory to; the Undo button can.
 - **A change you undo may be proposed again.**
 - **The list keeps the newest 1,000 changes.** An older one can no longer be undone there. The phone does not show the list.
