@@ -1,6 +1,6 @@
 # Design record: ADR 0099, unshare without the key
 
-Status: Proposed 2026-11-30, fourth draft. Built as `apps/connector-server/src/reports.ts` and its callers. Code references are to main at ad259b5, under `apps/connector-server/src` unless named. Facts marked (0098) were measured for ADR 0098 (`claude/unshare-deletes-answers-adr`, PR 114) and are not re-run here.
+Status: Accepted 2026-11-30 (Jay: "Yes to all your recommendations.", asked whether to ship PR 115 with what it leaves). Built as `apps/connector-server/src/reports.ts` and its callers. Code references are to main at ad259b5, under `apps/connector-server/src` unless named. Facts marked (0098) were measured for ADR 0098 (`claude/unshare-deletes-answers-adr`, PR 114) and are not re-run here.
 
 ## 1. What happens to each thing on an unshare
 
