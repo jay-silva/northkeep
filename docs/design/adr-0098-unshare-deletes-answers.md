@@ -1,6 +1,6 @@
 # Design record: ADR 0098, unshare deletes what apps reported
 
-Status: Proposed 2026-11-30. Adversarial review rounds 1 to 3: CLEARED WITH WOUNDS; revised after 1 and 2 (section 17). Round 3 left no open design defect and stays below CLEARED because no real Neon server has been used (test 19). Nothing is built.
+Status: Superseded 2026-11-30 before acceptance; a design that opens no key at unshare was chosen instead, in its own record. Proposed 2026-11-30. Adversarial review rounds 1 to 3: CLEARED WITH WOUNDS; revised after 1 and 2 (section 17). Round 3 left no open design defect and stays below CLEARED because no real Neon server has been used (test 19). Nothing is built.
 
 Full record behind [ADR 0098](../../SPEC/decisions/0098-unshare-deletes-answers.md). Code references are to main at d486a77 and, where marked "PR 113", to draft pull request 113 at 204d35d. Connector paths are under `apps/connector-server/src`. Line numbers drift; the names are the anchor. Examples are fictional. "Executed" means it was run on the in-memory store, PGlite or a throwaway Postgres 16.15 for this record; section 16 lists every run and what was not run.
 
