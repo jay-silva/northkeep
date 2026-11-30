@@ -348,7 +348,7 @@ for (const kind of ['memory', 'pglite'] as const) {
 
     const tidied = async () => {
       const w = await world();
-      await w.push(both);
+      await w.push({ harbor: TWO('harbor'), boats: [...TWO('boats'), 'The boats ramp opens at six.', 'The boats ramp opens at seven.'] });
       const call = await w.app();
       const ids: string[] = [];
       for (const s of ['harbor', 'boats']) {
@@ -370,8 +370,8 @@ for (const kind of ['memory', 'pglite'] as const) {
         expect(await w.records('tidy')).toHaveLength(2);
         if (act === 'pull4') await w.pull(4);
         if (act === 'pull5') expect((await w.pull(5)).tidies!.map((t) => t.scope)).toEqual(['boats']);
-        if (act === 'push') expect(await w.push(both)).toBe(200);
-        if (act === 'answer') await w.call('memory_resolve', { first: 'boats-0', second: 'boats-1', answer: 'first', said: 'Bay is right.' });
+        if (act === 'push') expect(await w.push({ harbor: TWO('harbor'), boats: TWO('boats') })).toBe(200);
+        if (act === 'answer') expect((await w.call('memory_resolve', { first: 'boats-2', second: 'boats-3', answer: 'first', said: 'Six is right.' })).isError).toBe(false);
         if (act === 'apply') await w.call('memory_tidy_apply', { items: [{ kind: 'set_aside', ids: ['boats-0'] }], said: 'Yes.' });
         if (act === 'undo') await w.call('memory_tidy_undo', { records: [w.ids[1]], said: 'Undo boats.' });
         expect((await w.records('tidy')).some((r) => r.answerId === w.ids[0]), act).toBe(false);
