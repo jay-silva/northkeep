@@ -76,7 +76,7 @@ export interface NeedsYesItem {
 export interface NeedsYesList {
   /** Oldest request first, as the connector queued them: replaces, then forgets. */
   items: NeedsYesItem[];
-  /** Changes to projects that only the Mac's review can show. */
+  /** Changes only the Mac's review can show: to projects, and forgets that also remove a combined memory. */
   waiting_on_mac: number;
 }
 
@@ -177,7 +177,8 @@ export function listNeedsYes(opts: { vault: Vault; pending: PendingSnapshot }): 
   }
 
   for (const f of plan.forgets) {
-    if (parseProjectSlug(f.scope) !== null) {
+    // ADR 0093: a yes that also removes a combined memory is asked where both are shown.
+    if (parseProjectSlug(f.scope) !== null || f.combined !== undefined) {
       waitingOnMac++;
       continue;
     }

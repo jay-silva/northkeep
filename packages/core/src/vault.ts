@@ -113,6 +113,32 @@ import {
   type WaitReason,
 } from './answer-rules.js';
 import { flatLine, tameOneLine } from './text-safe.js';
+import {
+  TIDY_ALONE,
+  TIDY_CHANGES_KEPT,
+  TIDY_DAY_FULL,
+  TIDY_DAY_MAX,
+  TIDY_ITEMS_MAX,
+  TIDY_MEMORIES_MAX,
+  TIDY_NOT_LIVE,
+  TIDY_PAGE,
+  TidyRefusedError,
+  parseTidyChanges,
+  tidiedOn,
+  tidyRows,
+  tidyRowsProblem,
+  tidyShape,
+  type CloudTidyIn,
+  type ForgetReach,
+  type CloudTidyTakeIn,
+  type TidyCaller,
+  type TidyChange,
+  type TidyItem,
+  type TidyItemResult,
+  type TidyRow,
+  type TidyShape,
+  type TidyUndoResult,
+} from './tidy.js';
 import { ARCHIVE_METADATA_KEY, CONFIRMED_BOOST, CONFIRMED_METADATA_KEY, confirmationLevel, isConfirmed, isMarkedArchive, isProjectPaperwork, lengthPenalty, saveNormalForm, searchTerms, compareSearchResults, weightedMatch, wordWeights } from './search-rules.js';
 
 /**
@@ -1018,6 +1044,24 @@ export class Vault {
     return row;
   }
 
+  /**
+   * The newest version of this very memory: edits, confirmations and marks only.
+   * Never a memory it was replaced by or combined into, even one with the same
+   * text. A replaced row returns itself, superseded.
+   */
+  private ownHead(id: string): MemoryEntry | null {
+    let row = this.rowById(id);
+    const retired = new Set(this.tidyChanges().flatMap((c) => (c.kind !== 'set_aside' && c.undone_at === null ? c.from : [])));
+    while (row !== null && row.superseded_by !== null && !retired.has(row.id)) {
+      const next = this.rowById(row.superseded_by);
+      // An edit writes the new row at the moment it retires the old one; a link to a row already there is a replacement.
+      if (next === null || next.created_at !== row.superseded_at || next.valid_from !== row.valid_from) break;
+      if (next.metadata != null && Object.hasOwn(next.metadata, CONSOLIDATION_METADATA_KEY)) break;
+      row = next;
+    }
+    return row;
+  }
+
   /** The records of one pair, given its two current texts. */
   pairRecords(scope: string, textA: string, textB: string): QuestionRecord[] {
     return this.questionRecords({ pairKey: pairKey(scope, textA, textB, this.platform.crypto) });
@@ -1354,6 +1398,546 @@ export class Vault {
     return write({ ...settled, ...done.fields, reason: null });
   }
 
+  // ------------------------------------------------------------ ADR 0093 cleanup in chat
+
+  /** One page of the memories a cleanup may touch. A cursor names the last row seen; it may have been retired since. */
+  tidyScan(options: { scope?: string; cursor?: string; allowedScopes?: string[]; now?: Date } = {}): { rows: TidyRow[]; next_cursor: string | null; total: number } {
+    this.assertOpen();
+    const live = this.list({ scope: options.scope, allowedScopes: options.allowedScopes });
+    const shared = new Set(this.sharedScopes());
+    const now = (options.now ?? new Date()).getTime();
+    const all = tidyRows(live, shared, now);
+    let start = 0;
+    if (options.cursor !== undefined) {
+      const cursor = options.cursor;
+      const at = this.rowById(cursor);
+      const inGrant = at !== null && (options.allowedScopes === undefined || options.allowedScopes.includes(at.scope)) && (options.scope === undefined || options.scope === at.scope);
+      if (at === null || !inGrant || at.forgotten_at !== null) throw new TidyRefusedError('that place in the list is gone; start again without a cursor');
+      const found = all.findIndex((row) => row.id === cursor);
+      if (found !== -1) start = found + 1;
+      else {
+        // Retired, set aside or made paperwork since: its old place, worked out among the rows that are left.
+        const order = tidyRows([...live, { ...at, superseded_at: null, superseded_by: null, metadata: null }], shared, now);
+        const place = order.findIndex((row) => row.id === cursor);
+        start = place === -1 ? 0 : place;
+      }
+    }
+    const rows = all.slice(start, start + TIDY_PAGE);
+    return { rows, next_cursor: start + rows.length < all.length ? rows[rows.length - 1]!.id : null, total: all.length };
+  }
+
+  /** The change list, newest first; inside a grant when one is given. */
+  tidyChanges(allowedScopes?: string[]): TidyChange[] {
+    this.assertOpen();
+    const all = parseTidyChanges(this.getMetaOptional(TIDY_CHANGES_KEY)).reverse();
+    return allowedScopes === undefined ? all : all.filter((c) => allowedScopes.includes(c.scope));
+  }
+
+  private writeTidyChanges(oldestFirst: TidyChange[]): void {
+    this.setMeta(TIDY_CHANGES_KEY, JSON.stringify(oldestFirst.slice(-TIDY_CHANGES_KEPT)));
+  }
+
+  private addTidyChange(change: TidyChange): void {
+    this.writeTidyChanges([...parseTidyChanges(this.getMetaOptional(TIDY_CHANGES_KEY)), change]);
+  }
+
+  private tidyRoom(now: Date): number {
+    return Math.max(0, TIDY_DAY_MAX - (tidiedOn(this.getMetaOptional(TIDY_DAY_KEY), localDay(now)) ?? TIDY_DAY_MAX));
+  }
+
+  /** A damaged count is a full day, written back so the next day is open again. True when the caller has to save. */
+  private repairTidyDay(now: Date): boolean {
+    const day = localDay(now);
+    if (tidiedOn(this.getMetaOptional(TIDY_DAY_KEY), day) !== null) return false;
+    this.setMeta(TIDY_DAY_KEY, JSON.stringify({ day, n: TIDY_DAY_MAX }));
+    return true;
+  }
+
+  private countTidied(n: number, now: Date): void {
+    const day = localDay(now);
+    this.setMeta(TIDY_DAY_KEY, JSON.stringify({ day, n: (tidiedOn(this.getMetaOptional(TIDY_DAY_KEY), day) ?? TIDY_DAY_MAX) + n }));
+  }
+
+  /** The rules about the rows themselves, both routes. */
+  private tidyProblem(shape: TidyShape, changed: MemoryEntry[], keep: MemoryEntry | null, alone: boolean, masked: boolean): string | null {
+    const rows = tidyRowsProblem(shape, changed, keep);
+    if (rows !== null) return rows;
+    if (!alone && changed.some((row) => isConfirmed(row.metadata))) return TIDY_ALONE;
+    if (shape.kind === 'combine') {
+      if (masked) return 'return masking is on, so a combined text could hold masked words; use set_aside or keep_one';
+      const scope = changed[0]!.scope;
+      if (this.sharedScopes().includes(scope) && sharedEntryTooLargeMessage(scope, shape.text!) !== null) return 'the text is too long for a collection shared with connected apps';
+    }
+    return null;
+  }
+
+  /**
+   * Applies what the user agreed to in chat. Each item stands alone: one that
+   * is refused changes nothing and the others still run. Nothing is forgotten
+   * and nothing is confirmed. The caller saves once, when `wrote`.
+   */
+  applyTidy(input: { items: readonly TidyItem[]; said: string; check?: boolean } & TidyCaller): { results: TidyItemResult[]; left_today: number; wrote: boolean } {
+    this.assertOpen();
+    const now = input.now ?? new Date();
+    const said = tidySaid(input.said);
+    if (!Array.isArray(input.items) || input.items.length === 0 || input.items.length > TIDY_ITEMS_MAX) {
+      throw new TidyRefusedError(`Nothing was changed: send 1 to ${TIDY_ITEMS_MAX} items.`);
+    }
+    const shapes = input.items.map((item): TidyShape | TidyRefusedError => {
+      try {
+        return tidyShape(item);
+      } catch (err) {
+        if (err instanceof TidyRefusedError) return err;
+        throw err;
+      }
+    });
+    const named = shapes.flatMap((s) => (s instanceof TidyRefusedError ? [] : [...(s.keep === null ? [] : [s.keep]), ...s.changed]));
+    if (named.length > TIDY_MEMORIES_MAX) throw new TidyRefusedError(`Nothing was changed: at most ${TIDY_MEMORIES_MAX} memories in one call.`);
+    const seen = new Set<string>();
+    let wrote = input.check !== true && this.repairTidyDay(now);
+    let room = this.tidyRoom(now);
+    const results = shapes.map((shape, i): TidyItemResult => {
+      const kind = String(input.items[i]?.kind ?? '');
+      const refused = (why: string): TidyItemResult => ({ applied: false, kind, refused: why });
+      if (shape instanceof TidyRefusedError) return refused(shape.message);
+      const ids = shape.keep === null ? shape.changed : [shape.keep, ...shape.changed];
+      if (ids.some((id) => seen.has(id.toLowerCase()))) return refused('another item in this call names one of its memories');
+      for (const id of ids) seen.add(id.toLowerCase());
+      let changed: MemoryEntry[];
+      let keep: MemoryEntry | null;
+      try {
+        changed = shape.changed.map((id) => this.liveReadable(id, input.allowedScopes));
+        keep = shape.keep === null ? null : this.liveReadable(shape.keep, input.allowedScopes);
+      } catch (err) {
+        if (err instanceof AnswerRefusedError) return refused(TIDY_NOT_LIVE);
+        throw err;
+      }
+      const problem = this.tidyProblem(shape, changed, keep, input.items.length === 1, input.masked === true);
+      if (problem !== null) return refused(problem);
+      if (changed.length > room) return refused(TIDY_DAY_FULL);
+      room -= changed.length;
+      if (input.check === true) return { applied: true, kind: shape.kind, change: null, changed: shape.changed, new_ids: [], kept: shape.keep };
+      const change = this.db.transaction(() =>
+        this.writeTidy(shape, changed, keep, { app: input.app, said, sourceModel: input.sourceModel ?? null, metadata: null, cloudId: null, now }),
+      )();
+      wrote = true;
+      return {
+        applied: true,
+        kind: shape.kind,
+        change: change.id,
+        changed: change.from,
+        new_ids: shape.kind === 'keep_one' ? [] : change.to,
+        kept: shape.keep,
+      };
+    });
+    return { results, left_today: room, wrote };
+  }
+
+  /** The writes of one checked item, its change row and its share of the day. Call inside a transaction. */
+  private writeTidy(
+    shape: TidyShape,
+    changed: MemoryEntry[],
+    keep: MemoryEntry | null,
+    ctx: { app: string; said: string; sourceModel: string | null; metadata: Record<string, unknown> | null; cloudId: string | null; now: Date },
+  ): TidyChange {
+    const at = ctx.now.toISOString();
+    const questions = this.closeQuestionsAbout(new Set(changed.map((row) => row.id)), at);
+    let to: string[];
+    if (shape.kind === 'set_aside') {
+      to = changed.map((row) => this.supersedeEntry(row, {}, 'owner', { [ARCHIVE_METADATA_KEY]: { by: 'chat', at } }).id);
+    } else {
+      const survivor =
+        keep ??
+        this.remember({
+          content: shape.text!,
+          type: changed[0]!.type,
+          scope: changed[0]!.scope,
+          source: ctx.app,
+          sourceModel: ctx.sourceModel ?? undefined,
+          confidence: TIDY_COMBINED_CONFIDENCE,
+          ...(ctx.metadata === null ? {} : { metadata: ctx.metadata }),
+        });
+      for (const row of changed) this.markReplaced(row.id, survivor.id);
+      to = [survivor.id];
+    }
+    const change: TidyChange = {
+      id: `tdy_${randomBytes(8, this.platform.crypto).toString('hex')}`,
+      at,
+      kind: shape.kind,
+      scope: changed[0]!.scope,
+      app: ctx.app,
+      said: ctx.said,
+      reason: shape.reason,
+      state: 'applied',
+      refused: null,
+      from: changed.map((row) => row.id),
+      to,
+      questions,
+      cloud_id: ctx.cloudId,
+      undone_at: null,
+      undone_by: null,
+      undone_said: null,
+    };
+    this.addTidyChange(change);
+    this.countTidied(changed.length, ctx.now);
+    return change;
+  }
+
+  /** ADR 0092 questions waiting on these rows: a Yes on an old card would now act on another memory. */
+  private closeQuestionsAbout(ids: ReadonlySet<string>, at: string): TidyChange['questions'] {
+    const closed: TidyChange['questions'] = [];
+    for (const rec of this.questionRecords()) {
+      if (rec.kind !== 'pair' || rec.state !== 'waiting') continue;
+      const sides = [rec.first_id, rec.second_id].filter((id): id is string => id !== null && id !== '');
+      if (!sides.some((id) => ids.has(this.liveHead(id)?.id ?? ''))) continue;
+      this.updateQuestion(rec.id, { state: 'void', reason: 'changed', decided_at: at });
+      closed.push({ id: rec.id, reason: rec.reason });
+    }
+    return closed;
+  }
+
+  /**
+   * Puts back what one change did, as far as the vault still allows: the first
+   * rows return with their ids and dates. A row forgotten or replaced again
+   * since is left alone. Columns outside the entry hash only, plus one re-save
+   * without the mark for a set-aside row edited since.
+   */
+  undoTidy(changeId: string, input: { by: 'chat'; said: string; allowedScopes?: string[]; now?: Date } | { by: 'owner'; now?: Date }): TidyUndoResult {
+    this.assertOpen();
+    const said = input.by === 'chat' ? tidySaid(input.said) : null;
+    const granted = input.by === 'chat' ? input.allowedScopes : undefined;
+    const all = parseTidyChanges(this.getMetaOptional(TIDY_CHANGES_KEY));
+    const change = all.find((c) => c.id === changeId);
+    const inGrant = change !== undefined && (granted === undefined || granted.includes(change.scope));
+    if (change === undefined || !inGrant) throw new TidyRefusedError('there is no such change');
+    if (change.state !== 'applied') throw new TidyRefusedError('it was never applied');
+    if (change.undone_at !== null) throw new TidyRefusedError('it was already undone');
+    const at = (input.now ?? new Date()).toISOString();
+    const result = this.db.transaction((): TidyUndoResult => {
+      const restored = change.kind === 'set_aside' ? this.undoSetAside(change, at, input.by) : this.undoRetired(change);
+      if (restored.length === 0) throw new TidyRefusedError('none of its memories can come back: they were forgotten or changed since');
+      let combinedStays = false;
+      if (change.kind === 'combine') {
+        const combined = this.rowById(change.to[0] ?? '');
+        const head = combined === null ? null : this.liveHead(combined.id);
+        if (combined !== null && combined.forgotten_at === null && combined.superseded_at === null) {
+          this.db.prepare('UPDATE memories SET superseded_at = ?, superseded_by = ? WHERE id = ?').run(at, restored[0], combined.id);
+        } else combinedStays = head !== null && head.forgotten_at === null;
+      }
+      if (this.hasQuestions()) {
+        for (const q of change.questions) {
+          const rec = this.questionRecords({ id: q.id })[0];
+          const sidesHere = rec !== undefined && [rec.first_id, rec.second_id].every((id) => {
+            const side = id === null ? null : this.liveHead(id);
+            return side !== null && side.forgotten_at === null && side.scope === change.scope;
+          });
+          if (sidesHere && rec.state === 'void' && rec.reason === 'changed' && rec.decided_at === change.at) {
+            this.updateQuestion(q.id, { state: 'waiting', reason: q.reason, decided_at: null });
+          }
+        }
+      }
+      const undone: TidyChange = { ...change, undone_at: at, undone_by: input.by, undone_said: said };
+      this.writeTidyChanges(all.map((c) => (c.id === change.id ? undone : c)));
+      return { change: undone, restored, left: change.from.length - restored.length, combined_stays: combinedStays };
+    })();
+    return result;
+  }
+
+  private undoSetAside(change: TidyChange, at: string, by: 'chat' | 'owner'): string[] {
+    const restored: string[] = [];
+    change.from.forEach((id, i) => {
+      const original = this.rowById(id);
+      const marked = this.rowById(change.to[i] ?? '');
+      if (original === null || marked === null || original.superseded_by !== marked.id) return;
+      if (marked.forgotten_at === null && marked.superseded_at === null) {
+        if (original.forgotten_at !== null) return;
+        this.db.prepare('UPDATE memories SET superseded_at = NULL, superseded_by = NULL WHERE id = ?').run(original.id);
+        this.db.prepare('UPDATE memories SET superseded_at = ?, superseded_by = ? WHERE id = ?').run(at, original.id, marked.id);
+        restored.push(original.id);
+        return;
+      }
+      const head = this.ownHead(marked.id);
+      if (head === null || head.forgotten_at !== null || head.superseded_at !== null) return;
+      // Moved since: that collection may be outside the app's grant, so only the user's own button follows it there.
+      if (by === 'chat' && head.scope !== change.scope) return;
+      // Edited or confirmed since: the newest text stays and only this mark goes, never one the user set.
+      const mark = head.metadata?.[ARCHIVE_METADATA_KEY] as { by?: unknown } | undefined;
+      if (mark?.by !== 'chat') return;
+      restored.push(this.supersedeEntry(head, {}, 'owner', null, {}, [ARCHIVE_METADATA_KEY]).id);
+    });
+    return restored;
+  }
+
+  private undoRetired(change: TidyChange): string[] {
+    const survivor = change.to[0];
+    const restored: string[] = [];
+    for (const id of change.from) {
+      const row = this.rowById(id);
+      if (row === null || row.forgotten_at !== null || row.superseded_by !== survivor) continue;
+      this.db.prepare('UPDATE memories SET superseded_at = NULL, superseded_by = NULL WHERE id = ?').run(id);
+      restored.push(id);
+    }
+    return restored;
+  }
+
+  /**
+   * What a Cloud forget of `id` reaches through cleanups: the same memory under
+   * its set-aside and put-back ids, and every combined text made from it, step
+   * after step. An edited text is another memory. Null when nothing is left to ask.
+   */
+  forgetReach(id: string): ForgetReach | null {
+    this.assertOpen();
+    const row = this.rowById(id);
+    if (row === null || row.forgotten_at !== null) return null;
+    const changes = this.tidyChanges().filter((c) => c.state === 'applied');
+    let touched = false;
+    const versions = (start: MemoryEntry): MemoryEntry[] => {
+      const found = new Map<string, MemoryEntry>([[start.id, start]]);
+      const queue = [start];
+      for (let at = queue.shift(); at !== undefined; at = queue.shift()) {
+        const next: string[] = [];
+        for (const c of changes) {
+          if (c.kind !== 'set_aside') continue;
+          c.from.forEach((from, i) => {
+            if (from === at.id && c.to[i] !== undefined) next.push(c.to[i]!);
+            if (c.to[i] === at.id) next.push(from);
+          });
+        }
+        if (next.length > 0) touched = true;
+        const own = at.superseded_by === null ? null : this.rowById(at.superseded_by);
+        if (own !== null && own.created_at === at.superseded_at && own.valid_from === at.valid_from) next.push(own.id);
+        for (const nextId of next) {
+          const entry = found.has(nextId) ? null : this.rowById(nextId);
+          if (entry === null || entry.forgotten_at !== null || entry.content !== start.content || entry.scope !== start.scope) continue;
+          if (entry.metadata != null && Object.hasOwn(entry.metadata, CONSOLIDATION_METADATA_KEY)) continue;
+          found.set(entry.id, entry);
+          queue.push(entry);
+        }
+      }
+      return [...found.values()];
+    };
+    const erase = new Map<string, MemoryEntry>(versions(row).map((e) => [e.id, e]));
+    const undo = new Set<string>();
+    const combined = new Map<string, MemoryEntry>();
+    const walked = new Set<string>(erase.keys());
+    let frontier = [...erase.keys()];
+    while (frontier.length > 0) {
+      const here = new Set(frontier);
+      frontier = [];
+      for (const c of changes) {
+        if (c.kind === 'set_aside' || !c.from.some((from) => here.has(from))) continue;
+        touched = true;
+        if (c.kind !== 'combine') continue;
+        if (c.undone_at === null) undo.add(c.id);
+        const text = this.rowById(c.to[0] ?? '');
+        if (text === null || text.forgotten_at !== null) continue;
+        for (const version of versions(text)) {
+          if (walked.has(version.id)) continue;
+          walked.add(version.id);
+          frontier.push(version.id);
+          // A combined text the user confirmed is theirs now; it stays, as an edited one does.
+          if (confirmationLevel(version.metadata) < 2) combined.set(version.id, version);
+        }
+      }
+    }
+    if (!touched && row.superseded_at !== null && !changes.some((c) => c.to.includes(id))) return null;
+    return {
+      shown: row,
+      rows: [...erase.keys()],
+      combined: [...combined.keys()],
+      undo: changes.flatMap((c) => (undo.has(c.id) ? [c.id] : [])),
+      combined_live: [...combined.values()].find((e) => e.superseded_at === null) ?? null,
+    };
+  }
+
+  /**
+   * The user's yes to a Cloud forget: combined texts that held the memory are
+   * undone, newest first, so the other memories in them return, then every row
+   * reached is forgotten. False when nothing was left to forget.
+   */
+  forgetReached(id: string): boolean {
+    const reach = this.forgetReach(id);
+    if (reach === null) return false;
+    this.db.transaction(() => {
+      for (const change of reach.undo) {
+        try {
+          this.undoTidy(change, { by: 'owner' });
+        } catch (err) {
+          // Nothing of that change can come back; the forget still stands.
+          if (!(err instanceof TidyRefusedError)) throw err;
+        }
+      }
+      for (const row of [...reach.combined, ...reach.rows]) this.forget(row, { actor: 'owner' });
+    })();
+    return true;
+  }
+
+  /**
+   * At a pull: the cleanups a Cloud app reported, in order, every rule checked
+   * again against this vault's own rows. Nothing waits for a yes: a record is
+   * applied, refused (and listed), or left on the connector by the daily cap.
+   * The caller saves, pushes the result, then acknowledges `acks`.
+   */
+  takeInCloudTidies(records: readonly CloudTidyIn[], ctx: CloudAnswerContext): CloudTidyTakeIn {
+    this.assertOpen();
+    const now = ctx.now ?? new Date();
+    const byServerId = this.rowsByServerId();
+    return this.db.transaction((): CloudTidyTakeIn => {
+      const out: CloudTidyTakeIn = { acks: [], applied: 0, refused: 0, undone: 0, undo_refused: 0, deferred: 0, wrote: this.repairTidyDay(now) };
+      const undoneHere = new Set(records.flatMap((r) => (r.kind === 'undo' ? [r.of] : [])));
+      for (const rec of records) {
+        const known = this.tidyChanges().find((c) => c.cloud_id === rec.record_id);
+        if (rec.kind === 'apply') {
+          const outcome = known !== undefined ? 'known' : this.takeInTidy(rec, ctx, byServerId, now);
+          if (outcome === 'applied' || outcome === 'refused') {
+            out[outcome] += 1;
+            out.wrote = true;
+          }
+          if (outcome === 'deferred' && !undoneHere.has(rec.record_id)) out.deferred += 1;
+          else out.acks.push(rec.record_id);
+          continue;
+        }
+        const target = this.tidyChanges().find((c) => c.cloud_id === rec.of);
+        // The undo is about the collection its change is in, whatever scope the record claims.
+        if (target !== undefined && target.state === 'applied' && target.undone_at === null && this.sharedScopes().includes(target.scope)) {
+          try {
+            this.undoTidy(target.id, { by: 'chat', said: rec.said, now });
+            out.undone += 1;
+            out.wrote = true;
+          } catch (err) {
+            if (!(err instanceof TidyRefusedError)) throw err;
+            this.refuseCloudUndo(rec, target, err.message, now, out);
+          }
+        } else if (target !== undefined && target.state === 'applied' && target.undone_at === null) {
+          this.refuseCloudUndo(rec, target, 'its collection is not shared any more', now, out);
+        }
+        out.acks.push(rec.record_id);
+      }
+      return out;
+    })();
+  }
+
+  /** A Cloud Undo the Mac cannot do is listed with its reason, once per change and reason. */
+  private refuseCloudUndo(rec: Extract<CloudTidyIn, { kind: 'undo' }>, target: TidyChange, why: string, now: Date, out: CloudTidyTakeIn): void {
+    if (this.tidyChanges().some((c) => c.undo_of === target.id && c.refused === why)) return;
+    let said = '';
+    try {
+      said = tidySaid(rec.said);
+    } catch (err) {
+      if (!(err instanceof TidyRefusedError)) throw err;
+    }
+    this.addTidyChange({
+      id: `tdy_${randomBytes(8, this.platform.crypto).toString('hex')}`,
+      at: now.toISOString(),
+      kind: target.kind,
+      scope: target.scope,
+      app: `connector:${tameOneLine(typeof rec.app === 'string' ? rec.app : '', 200) || 'a Cloud app'}`,
+      said,
+      reason: '',
+      state: 'refused',
+      refused: why,
+      from: [],
+      to: [],
+      questions: [],
+      cloud_id: rec.record_id,
+      undone_at: null,
+      undone_by: null,
+      undone_said: null,
+      undo_of: target.id,
+    });
+    out.undo_refused += 1;
+    out.wrote = true;
+  }
+
+  /**
+   * True for a text a pull must not fold a new save into: it is set aside here,
+   * or a cleanup in this pull retires it, so folding would lose the save.
+   */
+  tidyTakesAway(records: readonly CloudTidyIn[]): (entry: MemoryEntry) => boolean {
+    const going = new Set<string>();
+    for (const rec of records) {
+      if (rec.kind !== 'apply') continue;
+      const changed = [rec.item.ids, rec.item.retire].flatMap((ids): unknown[] => (Array.isArray(ids) ? ids : []));
+      for (const id of changed) {
+        if (typeof id === 'string' && Object.hasOwn(rec.hashes, id.trim())) going.add(`${rec.scope}\n${rec.hashes[id.trim()]}`);
+      }
+    }
+    return (entry) => isMarkedArchive(entry.metadata) || (going.size > 0 && going.has(`${entry.scope}\n${blake2bHex(entry.content, this.platform.crypto)}`));
+  }
+
+  private takeInTidy(
+    rec: Extract<CloudTidyIn, { kind: 'apply' }>,
+    ctx: CloudAnswerContext,
+    byServerId: ReadonlyMap<string, string>,
+    now: Date,
+  ): 'applied' | 'refused' | 'deferred' {
+    const app = tameOneLine(typeof rec.app === 'string' ? rec.app : '', 200) || 'a Cloud app';
+    let said = '';
+    let shape: TidyShape | null = null;
+    const refuse = (why: string): 'refused' => {
+      const kind = shape?.kind ?? 'set_aside';
+      this.addTidyChange({
+        id: `tdy_${randomBytes(8, this.platform.crypto).toString('hex')}`,
+        at: now.toISOString(),
+        kind,
+        scope: flatLine(String(rec.scope)).slice(0, 256),
+        app,
+        said,
+        reason: shape?.reason ?? '',
+        state: 'refused',
+        refused: why,
+        from: [],
+        to: [],
+        questions: [],
+        cloud_id: rec.record_id,
+        undone_at: null,
+        undone_by: null,
+        undone_said: null,
+      });
+      return 'refused';
+    };
+    try {
+      said = tidySaid(rec.said);
+      shape = tidyShape(rec.item, false);
+    } catch (err) {
+      if (!(err instanceof TidyRefusedError)) throw err;
+      return refuse(err.message);
+    }
+    const share = this.sharedScopeRows().find((r) => r.scope === rec.scope);
+    if (share === undefined) return refuse('its collection is not shared any more');
+    if (Number.isNaN(Date.parse(rec.at)) || (share.shared_at !== null && Date.parse(share.shared_at) > Date.parse(rec.at))) {
+      return refuse('its collection was shared again after it was made');
+    }
+    const forgotten = new Set(this.forgottenConnectorIds());
+    const rows = new Map<string, MemoryEntry>();
+    for (const id of shape.keep === null ? shape.changed : [shape.keep, ...shape.changed]) {
+      const mapped = forgotten.has(id) ? null : this.mapConnectorId(id, ctx, byServerId);
+      const head = mapped === null ? null : this.ownHead(mapped);
+      if (head === null || head.forgotten_at !== null || head.superseded_at !== null) return refuse('one of its memories is gone');
+      if (head.scope !== rec.scope) return refuse('one of its memories moved to another collection');
+      if (!Object.hasOwn(rec.hashes, id) || rec.hashes[id] !== blake2bHex(head.content, this.platform.crypto)) return refuse('one of its memories changed since');
+      rows.set(id, head);
+    }
+    if (new Set([...rows.values()].map((row) => row.id)).size !== rows.size) return refuse('two of its memories are one memory here');
+    const changed = shape.changed.map((id) => rows.get(id)!);
+    const keep = shape.keep === null ? null : rows.get(shape.keep)!;
+    const problem = this.tidyProblem(shape, changed, keep, rec.alone === true, false);
+    if (problem !== null) return refuse(problem);
+    if (changed.length > this.tidyRoom(now)) return 'deferred';
+    const checked = shape;
+    this.db.transaction(() =>
+      this.writeTidy(checked, changed, keep, {
+        app: `connector:${app}`,
+        said,
+        sourceModel: null,
+        metadata: { connector: { app } },
+        cloudId: rec.record_id,
+        now,
+      }),
+    )();
+    return 'applied';
+  }
+
   /**
    * The pair states a push carries for the connector's note (section 8):
    * Shared collections only, no words, no ids. One line per pair and state,
@@ -1429,6 +2013,10 @@ export class Vault {
     return this.db.transaction((): QuestionRecord => {
       const applied = rec.applied;
       if (rec.state === 'applied' && applied !== null) {
+        // Reading through to the survivor would take the user's mark off another memory.
+        if ([applied.winner_new, ...applied.marked].some((id) => id !== null && this.tidyRetired(id))) {
+          throw new UndoAnswerError('a cleanup replaced the memory it marked; undo that cleanup first');
+        }
         const winnerNew = applied.winner_new;
         if (winnerNew !== null && applied.retired.length > 0) {
           const head = this.liveHead(winnerNew);
@@ -1451,11 +2039,18 @@ export class Vault {
     })();
   }
 
+  /** True when a cleanup still in effect replaced this memory by another one. */
+  private tidyRetired(id: string): boolean {
+    const head = this.ownHead(id);
+    if (head === null || head.superseded_by === null) return false;
+    return this.tidyChanges().some((c) => c.state === 'applied' && c.kind !== 'set_aside' && c.undone_at === null && c.from.includes(head.id) && c.to[0] === head.superseded_by);
+  }
+
   /** An app's edit already dropped a chat mark: then there is nothing to remove. */
   private removeMarkIfThere(id: string, mark: 'chat' | 'user', question: string): void {
-    const head = this.liveHead(id);
+    const head = this.ownHead(id);
     const current = head?.metadata?.[CONFIRMED_METADATA_KEY] as { by?: unknown; question?: unknown } | undefined;
-    if (head === null || head.forgotten_at !== null || typeof current !== 'object' || current === null) return;
+    if (head === null || head.forgotten_at !== null || head.superseded_at !== null || typeof current !== 'object' || current === null) return;
     if (current.by !== mark) return;
     if (mark === 'chat' && current.question !== question) return;
     this.removeMark(head.id, mark);
@@ -2992,6 +3587,8 @@ export class Vault {
       shared_scopes: this.sharedScopeRows().map((r) => ({ scope: r.scope, shared_at: r.shared_at })),
       // ADR 0092: what apps reported and what became of it is user state too.
       ...(this.hasQuestions() ? { questions: this.questionRecords() } : {}),
+      // ADR 0093: what cleanups in chat changed, oldest first.
+      ...(this.getMetaOptional(TIDY_CHANGES_KEY) === undefined ? {} : { tidy: this.tidyChanges().reverse() }),
     };
   }
 
@@ -3066,6 +3663,10 @@ export function computeEntryHash(entry: MemoryEntry, provider?: CryptoProvider):
 const FORGOTTEN_CONNECTOR_IDS_KEY = 'forgotten_connector_ids';
 /** Enough for any backlog of unacknowledged rows; old ids fall off the front. */
 const FORGOTTEN_CONNECTOR_IDS_KEPT = 2000;
+const TIDY_CHANGES_KEY = 'tidy_changes';
+const TIDY_DAY_KEY = 'tidy_day';
+/** A combined text is an app's wording, so it starts a little below a saved fact. */
+const TIDY_COMBINED_CONFIDENCE = 0.9;
 
 /** The Cloud Connect row a memory was pulled from, if any. The id is random and says nothing about the memory. */
 function connectorRowId(metadata: Record<string, unknown> | null): string | null {
@@ -3127,6 +3728,16 @@ function checkSaid(said: unknown): string {
   if (line.length > SAID_MAX) throw new AnswerRefusedError(`Nothing was recorded: said is longer than ${SAID_MAX} characters.`);
   if (startsWithNorthKeep(line) || holdsNoteMarker(line)) throw new AnswerRefusedError("Nothing was recorded: said must hold the user's own words.");
   return line;
+}
+
+/** The same checks as an answer's words, in the cleanup's own wording. */
+function tidySaid(said: unknown): string {
+  try {
+    return checkSaid(said);
+  } catch (err) {
+    if (err instanceof AnswerRefusedError) throw new TidyRefusedError(err.message.replace('Nothing was recorded', 'Nothing was changed'));
+    throw err;
+  }
 }
 
 function checkCorrect(answer: AnswerChoice, correct: unknown): string | null {

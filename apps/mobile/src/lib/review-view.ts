@@ -131,7 +131,7 @@ export function checkedLine(checkedAt: string | null): string {
 
 export function waitingOnMacLine(count: number): string | null {
   if (count <= 0) return null;
-  return count === 1 ? '1 change to a project waits for your Mac.' : `${count} changes to projects wait for your Mac.`;
+  return count === 1 ? '1 change waits for your Mac.' : `${count} changes wait for your Mac.`;
 }
 
 export function hiddenLine(count: number): string | null {

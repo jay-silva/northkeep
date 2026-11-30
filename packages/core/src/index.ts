@@ -11,6 +11,7 @@ export * from './project-export.js';
 export * from './project-import.js';
 export { flatLine, tameOneLine } from './text-safe.js';
 export * from './project-board.js';
+export * from './tidy.js';
 export {
   KDF_INTERACTIVE,
   KDF_MODERATE,

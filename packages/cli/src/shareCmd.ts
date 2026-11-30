@@ -1,6 +1,7 @@
 import { devicePhrase, loadDeviceSecret, projectScope, type Vault } from '@northkeep/core';
 import {
   ackHeldAfterPush,
+  ackTidiesAfterPush,
   applyDownSync,
   isAutoSyncVault,
   assertDeviceCanPush,
@@ -258,6 +259,7 @@ export function describePlan(plan: DownSyncPlan): string[] {
     lines.push(`  ${plural(plan.forgets.length, 'memory', 'memories')} would be forgotten:`);
     for (const f of plan.forgets) {
       lines.push(`    ${f.scope}: "${f.first_line}"`);
+      if (f.combined !== undefined) lines.push(`      Also removes the combined memory that holds it ("${f.combined}"). The other memories in it come back.`);
       if (f.passed && f.passed.length > 0) lines.push(`      Passed milestones it removes: ${f.passed.join(', ')}`);
     }
   }
@@ -335,6 +337,13 @@ export async function shareSyncCmd(options: { yes?: boolean }, deps: ShareDeps, 
   if (down.cloud_answers > 0) {
     console.log(`  ${plural(down.cloud_answers, 'answer', 'answers')} from your AI apps came in. Any that need your yes are on your phone's Review tab.`);
   }
+  const tidy = down.cloud_tidies;
+  if (tidy.applied + tidy.undone > 0) {
+    console.log(`  ${plural(tidy.applied, 'cleanup', 'cleanups')} you agreed to in a cloud app applied, ${tidy.undone} undone. They are listed in Review in the Mac app.`);
+  }
+  if (tidy.undo_refused > 0) console.log(`  ${plural(tidy.undo_refused, 'Undo', 'Undos')} from a cloud app could not be done; the reason is in Review in the Mac app.`);
+  if (tidy.refused > 0) console.log(`  ${plural(tidy.refused, 'cleanup', 'cleanups')} from a cloud app not applied; the reason is in Review in the Mac app.`);
+  if (tidy.deferred > 0) console.log(`  ${plural(tidy.deferred, 'cleanup waits', 'cleanups wait')} for tomorrow: the daily limit is reached. Sync again then.`);
   const unshown = down.needs_review.replacements.length + down.needs_review.forgets.length + down.needs_review.cloud_replaces.length;
   if (unshown > 0) console.log(`  ${plural(unshown, 'change', 'changes')} arrived after the preview and wait for the next sync.`);
   for (const c of down.conflicts) {
@@ -353,6 +362,8 @@ export async function shareSyncCmd(options: { yes?: boolean }, deps: ShareDeps, 
     push = await pushNow(cfg, deviceSecret, entitlement, deps, false, async () => {
       await ackHeldAfterPush({ ...conn, held: down });
     });
+    // Not acknowledged: the next sync finds the change here and acknowledges it then.
+    await ackTidiesAfterPush({ ...conn, held: down }).catch(() => 0);
   } catch (err) {
     fail(`The changes above were saved on this device, but Cloud Connect was not updated: ${message(err)}`);
   }
