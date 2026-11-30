@@ -5086,7 +5086,8 @@
         if (done.left) parts.push(plural(done.left, 'memory', 'memories') + ' had been forgotten or changed since, so ' + (done.left === 1 ? 'it was' : 'they were') + ' left alone.');
         if (done.combined_stays) parts.push('The combined memory was edited since, so it stays too.');
         $('tidyStatus').textContent = parts.join(' ');
-        await Promise.all([loadTidy(), loadMemories(), refreshStatus()]);
+        await Promise.all([loadTidy(), loadMemories(), refreshStatus(), loadCurationCollections()]);
+        $('tidyStatus').scrollIntoView({ block: 'nearest' });
       } catch (ex) {
         if (ex.message !== 'locked') $('curationDialogErr').textContent = ex.message;
       }

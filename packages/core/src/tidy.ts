@@ -123,11 +123,26 @@ export function tidyShape(item: TidyItem, fullId = true): TidyShape {
   return { kind: item.kind, changed, keep, text, reason: flatLine(typeof item.reason === 'string' ? item.reason : '').slice(0, TIDY_REASON_MAX) };
 }
 
-/** Numbers as whole tokens, after NFKC with invisible characters removed: "1,500" is one, never "1" and "500". */
+/**
+ * Numbers as whole tokens: "1,500" is one, never "1" and "500". Digits belong to
+ * one number unless a letter, or punctuation and a space, stands between them;
+ * a sign before it is part of it.
+ */
 export function numberTokens(text: string): Set<string> {
   const out = new Set<string>();
-  const plain = text.normalize('NFKC').replace(/\p{Cf}/gu, '');
-  for (const m of plain.matchAll(/\p{Nd}+(?:[.,:/-]\p{Nd}+)*/gu)) out.add(m[0]);
+  const plain = text.normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, '').replace(/[^\S\n]+/gu, ' ');
+  let token = '';
+  let end = 0;
+  for (const m of plain.matchAll(/\p{Nd}+/gu)) {
+    const between = plain.slice(end, m.index);
+    if (token !== '' && !/\p{L}|[,;.:!?][ \n]/u.test(between)) token += between + m[0];
+    else {
+      if (token !== '') out.add(token);
+      token = (/(?:^|[^\p{L}\p{N}])([-+\u2010-\u2015\u2212])$/u.exec(between)?.[1] ?? '') + m[0];
+    }
+    end = m.index + m[0].length;
+  }
+  if (token !== '') out.add(token);
   return out;
 }
 
@@ -157,7 +172,7 @@ export function tidyRowsProblem(
     const form = saveNormalForm(shape.text!);
     if (changed.some((row) => saveNormalForm(row.content) === form)) return 'the text is one of the memories word for word; use keep_one';
     const invented = inventedNumber(shape.text!, changed.map((row) => row.content));
-    if (invented !== null) return `the text holds the number ${invented}, which none of its memories hold`;
+    if (invented !== null) return `the text holds the number ${flatLine(invented).slice(0, 40)}, which none of its memories hold`;
   }
   return null;
 }
@@ -319,4 +334,6 @@ export interface TidiedRow {
   change: string;
   /** The row itself, and for a set-aside row its newest marked copy. */
   rows: string[];
+  /** A combine to undo first, so its text does not outlive the forgotten memory. */
+  undo: string | null;
 }

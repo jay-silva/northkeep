@@ -92,6 +92,19 @@ describe('set aside', () => {
     expect([head!.metadata?.archive, (head!.metadata?.confirmed as { by: string }).by]).toEqual([undefined, 'user']);
   });
 
+  it('an app cannot undo into a collection the user moved the copy to; the user can', () => {
+    const note = add('Old harbor note');
+    const change = changeOf(only({ kind: 'set_aside', ids: [note.id] }, { allowedScopes: ['harbor'] }));
+    const copy = vault.list()[0]!;
+    vault.rescope(copy.id, 'diary');
+    const before = vault.list({ includeSuperseded: true });
+    expect(throws(() => vault.undoTidy(change, { by: 'chat', said: 'Undo that.', allowedScopes: ['harbor'] }))).toBe('none of its memories can come back: they were forgotten or changed since');
+    expect(throws(() => undo(change))).toBe('none of its memories can come back: they were forgotten or changed since');
+    expect(vault.list({ includeSuperseded: true })).toEqual(before);
+    expect(vault.undoTidy(change, { by: 'owner' }).restored).toHaveLength(1);
+    expect(vault.list().map((e) => [e.content, e.scope, e.metadata])).toEqual([['Old harbor note', 'diary', null]]);
+  });
+
   it('a set-aside copy forgotten since stays forgotten', () => {
     const note = add('Old harbor note');
     const r = only({ kind: 'set_aside', ids: [note.id] });
@@ -382,6 +395,14 @@ describe('scan', () => {
 });
 
 describe('number tokens', () => {
+  it('never lets "1" and "500" become one number', () => {
+    const gaps = [' ', '\u00a0', '\u202f', '\u2009', "'", '_', '\n', '\u034f', '\ufe0f', '\u3164', '\u2800', '\u200b', '', ',', '.', '/', '\u2044', '\u00b7', '\u0307', ' - ', ')('];
+    for (const gap of gaps) expect([gap, inventedNumber(`costs 1${gap}500`, ['1 pier', '500 boats'])]).not.toEqual([gap, null]);
+    for (const sign of ['-', '\u2212', '\u2013', '+']) expect(inventedNumber(`${sign}500`, ['500 boats'])).not.toBeNull();
+    expect(inventedNumber('Builds 1, 2 and 500. 2 passed', ['Build 1', 'Build-2 passed', '500'])).toBeNull();
+    expect(inventedNumber('Build-2', ['Build 2'])).toBeNull();
+  });
+
   it('reads whole tokens', () => {
     expect([...numberTokens('1,500 at 10:30 on 2026-11-30, 3.5% of 7')]).toEqual(['1,500', '10:30', '2026-11-30', '3.5', '7']);
     expect(inventedNumber('no digits', [])).toBeNull();
@@ -505,6 +526,31 @@ describe('Cloud take-in', () => {
     vault.setScopeShared('harbor', false);
     expect(takeIn([undoRec(r.record_id)]).undone).toBe(0);
     expect(live()).toEqual(['The gate was painted']);
+  });
+
+  it('never acts on a twin nobody named', () => {
+    const [a, b] = [add('The gate is red'), add('The gate is red')];
+    const r = rec({ kind: 'set_aside', ids: [a.id] }, [a]);
+    only({ kind: 'keep_one', keep: b.id, retire: [a.id] });
+    expect(takeIn([r])).toMatchObject({ applied: 0, refused: 1 });
+    expect(vault.retrieve('gate red', { skipProjectPaperwork: true }).map((s) => s.entry.id)).toEqual([b.id]);
+  });
+
+  it('a save is never folded into a text a cleanup takes away', () => {
+    const [a, b, c] = [add('The gate is red'), add('The gate was painted'), add('Old note')];
+    only({ kind: 'set_aside', ids: [c.id] });
+    const going = vault.tidyTakesAway([rec({ kind: 'keep_one', keep: b.id, retire: [a.id] }, [a, b])]);
+    expect(vault.list().filter(going).map((e) => e.content).sort()).toEqual(['Old note', 'The gate is red']);
+    expect(vault.list().filter(vault.tidyTakesAway([undoRec('tidy_x')])).map((e) => e.content)).toEqual(['Old note']);
+  });
+
+  it('what a refused record stores is bounded', () => {
+    const [a, b] = [add('The gate is red'), add('The gate was painted')];
+    takeIn([rec({ kind: 'combine', ids: [a.id, b.id], text: '9'.repeat(3000) }, [a, b])]);
+    vault.setScopeShared('harbor', false);
+    takeIn([rec({ kind: 'set_aside', ids: [a.id] }, [a], { scope: 'x'.repeat(5000) })]);
+    const [scope, number] = vault.tidyChanges();
+    expect([scope!.scope.length, number!.refused!.length < 120]).toEqual([256, true]);
   });
 
   it('names the rows a waiting Cloud forget still concerns', () => {

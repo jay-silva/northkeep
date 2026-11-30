@@ -1044,6 +1044,24 @@ export class Vault {
     return row;
   }
 
+  /**
+   * The newest version of this very memory: edits, confirmations and marks only.
+   * Never a memory it was replaced by or combined into, even one with the same
+   * text. A replaced row returns itself, superseded.
+   */
+  private ownHead(id: string): MemoryEntry | null {
+    let row = this.rowById(id);
+    const retired = new Set(this.tidyChanges().flatMap((c) => (c.kind !== 'set_aside' && c.undone_at === null ? c.from : [])));
+    while (row !== null && row.superseded_by !== null && !retired.has(row.id)) {
+      const next = this.rowById(row.superseded_by);
+      // An edit writes the new row at the moment it retires the old one; a link to a row already there is a replacement.
+      if (next === null || next.created_at !== row.superseded_at || next.valid_from !== row.valid_from) break;
+      if (next.metadata != null && Object.hasOwn(next.metadata, CONSOLIDATION_METADATA_KEY)) break;
+      row = next;
+    }
+    return row;
+  }
+
   /** The records of one pair, given its two current texts. */
   pairRecords(scope: string, textA: string, textB: string): QuestionRecord[] {
     return this.questionRecords({ pairKey: pairKey(scope, textA, textB, this.platform.crypto) });
@@ -1596,7 +1614,7 @@ export class Vault {
     if (change.undone_at !== null) throw new TidyRefusedError('it was already undone');
     const at = (input.now ?? new Date()).toISOString();
     const result = this.db.transaction((): TidyUndoResult => {
-      const restored = change.kind === 'set_aside' ? this.undoSetAside(change, at) : this.undoRetired(change);
+      const restored = change.kind === 'set_aside' ? this.undoSetAside(change, at, input.by) : this.undoRetired(change);
       if (restored.length === 0) throw new TidyRefusedError('none of its memories can come back: they were forgotten or changed since');
       let combinedStays = false;
       if (change.kind === 'combine') {
@@ -1609,7 +1627,11 @@ export class Vault {
       if (this.hasQuestions()) {
         for (const q of change.questions) {
           const rec = this.questionRecords({ id: q.id })[0];
-          if (rec !== undefined && rec.state === 'void' && rec.reason === 'changed' && rec.decided_at === change.at) {
+          const sidesHere = rec !== undefined && [rec.first_id, rec.second_id].every((id) => {
+            const side = id === null ? null : this.liveHead(id);
+            return side !== null && side.forgotten_at === null && side.scope === change.scope;
+          });
+          if (sidesHere && rec.state === 'void' && rec.reason === 'changed' && rec.decided_at === change.at) {
             this.updateQuestion(q.id, { state: 'waiting', reason: q.reason, decided_at: null });
           }
         }
@@ -1621,7 +1643,7 @@ export class Vault {
     return result;
   }
 
-  private undoSetAside(change: TidyChange, at: string): string[] {
+  private undoSetAside(change: TidyChange, at: string, by: 'chat' | 'owner'): string[] {
     const restored: string[] = [];
     change.from.forEach((id, i) => {
       const original = this.rowById(id);
@@ -1634,8 +1656,10 @@ export class Vault {
         restored.push(original.id);
         return;
       }
-      const head = this.liveHead(marked.id);
+      const head = this.ownHead(marked.id);
       if (head === null || head.forgotten_at !== null || head.superseded_at !== null) return;
+      // Moved since: that collection may be outside the app's grant, so only the user's own button follows it there.
+      if (by === 'chat' && head.scope !== change.scope) return;
       // Edited or confirmed since: the newest text stays and only this mark goes, never one the user set.
       const mark = head.metadata?.[ARCHIVE_METADATA_KEY] as { by?: unknown } | undefined;
       if (mark?.by !== 'chat') return;
@@ -1665,12 +1689,12 @@ export class Vault {
       if (change.state !== 'applied' || change.undone_at !== null) continue;
       const i = change.from.indexOf(id);
       if (i === -1 || row.superseded_by !== (change.kind === 'set_aside' ? change.to[i] : change.to[0])) continue;
-      if (change.kind !== 'set_aside') return { change: change.id, rows: [id] };
-      const copy = this.liveHead(change.to[i]!);
+      if (change.kind !== 'set_aside') return { change: change.id, rows: [id], undo: change.kind === 'combine' ? change.id : null };
+      const copy = this.ownHead(change.to[i]!);
       // Edited since: the user would be asked about other words than the ones erased, so the edit stays.
       const same = copy !== null && copy.forgotten_at === null && copy.superseded_at === null && copy.id !== id && copy.content === row.content;
       const copies = same ? [copy.id] : [];
-      return { change: change.id, rows: [...copies, id] };
+      return { change: change.id, rows: [...copies, id], undo: null };
     }
     return null;
   }
@@ -1717,6 +1741,22 @@ export class Vault {
     })();
   }
 
+  /**
+   * True for a text a pull must not fold a new save into: it is set aside here,
+   * or a cleanup in this pull retires it, so folding would lose the save.
+   */
+  tidyTakesAway(records: readonly CloudTidyIn[]): (entry: MemoryEntry) => boolean {
+    const going = new Set<string>();
+    for (const rec of records) {
+      if (rec.kind !== 'apply') continue;
+      const changed = [rec.item.ids, rec.item.retire].flatMap((ids): unknown[] => (Array.isArray(ids) ? ids : []));
+      for (const id of changed) {
+        if (typeof id === 'string' && Object.hasOwn(rec.hashes, id.trim())) going.add(`${rec.scope}\n${rec.hashes[id.trim()]}`);
+      }
+    }
+    return (entry) => isMarkedArchive(entry.metadata) || (going.size > 0 && going.has(`${entry.scope}\n${blake2bHex(entry.content, this.platform.crypto)}`));
+  }
+
   private takeInTidy(
     rec: Extract<CloudTidyIn, { kind: 'apply' }>,
     ctx: CloudAnswerContext,
@@ -1732,7 +1772,7 @@ export class Vault {
         id: `tdy_${randomBytes(8, this.platform.crypto).toString('hex')}`,
         at: now.toISOString(),
         kind,
-        scope: rec.scope,
+        scope: flatLine(String(rec.scope)).slice(0, 256),
         app,
         said,
         reason: shape?.reason ?? '',
@@ -1764,7 +1804,7 @@ export class Vault {
     const rows = new Map<string, MemoryEntry>();
     for (const id of shape.keep === null ? shape.changed : [shape.keep, ...shape.changed]) {
       const mapped = forgotten.has(id) ? null : this.mapConnectorId(id, ctx, byServerId);
-      const head = mapped === null ? null : this.liveHead(mapped);
+      const head = mapped === null ? null : this.ownHead(mapped);
       if (head === null || head.forgotten_at !== null || head.superseded_at !== null) return refuse('one of its memories is gone');
       if (head.scope !== rec.scope) return refuse('one of its memories moved to another collection');
       if (!Object.hasOwn(rec.hashes, id) || rec.hashes[id] !== blake2bHex(head.content, this.platform.crypto)) return refuse('one of its memories changed since');
