@@ -1,6 +1,6 @@
 # Design record: ADR 0098, unshare deletes what apps reported
 
-Status: Proposed 2026-11-30. Adversarial review rounds 1 and 2: CLEARED WITH WOUNDS; revised the same day (section 17). Round 3 not yet run. Nothing is built.
+Status: Proposed 2026-11-30. Adversarial review rounds 1 to 3: CLEARED WITH WOUNDS; revised after 1 and 2 (section 17). Round 3 left no open design defect and stays below CLEARED because no real Neon server has been used (test 19). Nothing is built.
 
 Full record behind [ADR 0098](../../SPEC/decisions/0098-unshare-deletes-answers.md). Code references are to main at d486a77 and, where marked "PR 113", to draft pull request 113 at 204d35d. Connector paths are under `apps/connector-server/src`. Line numbers drift; the names are the anchor. Examples are fictional. "Executed" means it was run on the in-memory store, PGlite or a throwaway Postgres 16.15 for this record; section 16 lists every run and what was not run.
 
@@ -378,4 +378,4 @@ D4 (keep, hide, count) was not reopened.
 | N-c: test 14 asked for zero deadlocks | Test 14 asserts the retry and the invariants. |
 | N-a (the cap on an empty collection), N-d (prototype field names), N-e (ADR length) | No change. For N-a the answers now go, even when the tombstone cannot be written; the answered-pairs record still stays. |
 
-Round 3 has not run. ADR 0020's and ADR 0061's rules both say this needs an adversarial review before code.
+**Round 3, 2026-11-30: CLEARED WITH WOUNDS, no open design defect.** K1 closed in all three callers by a new every-gap harness that goes red on round 2's code and on a plain swap of the reads. What keeps it below CLEARED is the Neon check (test 19). ADR 0020's and ADR 0061's rules both ask for this review before code.

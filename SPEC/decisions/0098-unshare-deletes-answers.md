@@ -1,6 +1,6 @@
 # ADR 0098: Unshare deletes what apps reported, opening the account key only to find it
 
-Status: Proposed 2026-11-30 · Review: rounds 1 and 2 CLEARED WITH WOUNDS, revised; round 3 not run
+Status: Proposed 2026-11-30 · Review: rounds 1 to 3 CLEARED WITH WOUNDS; round 3 left no open design defect, with test 19 on a real Neon server still to run
 
 ## Context
 Unshare leaves answers apps reported about a collection, and the record of answered pairs, though the privacy policy promises deletion. An answer's collection is sealed inside it; finding it needs the account key, which ADRs 0020 D5 and 0061 D1 keep from unshare. Jay (2026-11-30): "Fix the code, then keep the promise."
