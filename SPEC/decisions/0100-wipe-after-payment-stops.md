@@ -3,7 +3,7 @@
 Status: Proposed 2026-11-30, not reviewed · Review: see the design record
 
 ## Context
-Shared content stays on the connector after a subscription ends, until the person unshares it or asks. Jay, 2026-11-30: "I do want a full wipe, but probably 15 days after no payment or something with a couple of clear notices." The connector does not know who pays. It sees payment proofs from devices, and a quiet device looks the same as a cancelled one.
+Shared content stays on the connector after a subscription ends, until the person unshares it or asks. Jay, 2026-11-30: "I do want a full wipe, but probably 15 days after no payment or something with a couple of clear notices." His answers on the details are in the design record. The connector does not know who pays. It sees payment proofs from devices, and a quiet device looks the same as a cancelled one.
 
 ## Decision
 - D1: A daily job deletes everything the connector holds for an account 15 days after its subscription ended. Hosted sync's encrypted vault is not touched.

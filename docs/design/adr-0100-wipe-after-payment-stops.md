@@ -1,6 +1,6 @@
 # Design record: ADR 0100, wipe after payment stops
 
-Status: Proposed 2026-11-30. A first draft for Jay: not reviewed, nothing built, nothing run.
+Status: Proposed 2026-11-30. A draft: not reviewed, nothing built, nothing run.
 
 ## Why the connector cannot decide alone
 
@@ -23,11 +23,15 @@ New route: one on the sync server, server to server, behind a secret that fails 
 
 Subscriptions that ended before this ships start at day 0 on the day it is turned on.
 
-## Open for Jay
+## Jay's answers
 
-1. Email: it means sending a subscriber's address, which only Stripe holds today, to an email provider. Without it, only the app notices are left.
-2. Hosted sync is left alone here. Say if "full wipe" meant that as well.
-3. What to do with the request log: deleted here.
+2026-11-30, "Yes to all your recommendations.", to three questions with these recommendations:
+
+1. Email notices on days 1 and 12, besides the app notices. This sends subscribers' addresses, which only Stripe holds today, to an outside email company.
+2. The encrypted hosted sync vault is left alone.
+3. Exactly 15 days, counted from when Stripe ends the subscription and not from a failed card. The request log is deleted too.
+
+Still his: which email company, the exact text of every notice and email, and turning it on.
 
 ## Before any of this is built
 
