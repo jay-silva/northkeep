@@ -8,7 +8,7 @@ Vaults fill with repeats, stale facts and old notes. The November draft merged e
 ## Decision
 - D1: The Mac's server and Cloud Connect both get `memory_tidy_scan`, `memory_tidy_apply` (with the user's words) and `memory_tidy_undo`. No step waits for a tap.
 - D2: Three kinds: set aside (the archive mark), keep one and retire the rest, combine into one text. None forgets or confirms.
-- D3: Apply names live ids; a changed memory refuses. A Cloud record also seals each text's hash, and any later act on a memory it names ends it.
+- D3: Apply names live ids; a changed memory refuses. A Cloud record also seals each text's hash, and any later act on its memories ends it.
 - D4: A combined text invents no number (swapping two passes). An item with a user-confirmed memory goes alone. At most 200 memories change a day.
 - D5: A Cloud call is recorded on the connector, sealed, and shows to Cloud apps at once. The Mac applies it at its next Sync now, re-checking every rule, with no question.
 - D6: Every change keeps the reported words, is listed on the Mac, and can be undone there or in chat. Undo restores the original rows or says why it cannot.
