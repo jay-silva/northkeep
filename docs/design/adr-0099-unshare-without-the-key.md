@@ -1,6 +1,6 @@
 # Design record: ADR 0099, unshare without the key
 
-Status: Proposed 2026-11-30, fourth draft. Nothing is built. Code references are to main at ad259b5, under `apps/connector-server/src` unless named. Facts marked (0098) were measured for ADR 0098 (`claude/unshare-deletes-answers-adr`, PR 114) and are not re-run here.
+Status: Proposed 2026-11-30, fourth draft. Built as `apps/connector-server/src/reports.ts` and its callers. Code references are to main at ad259b5, under `apps/connector-server/src` unless named. Facts marked (0098) were measured for ADR 0098 (`claude/unshare-deletes-answers-adr`, PR 114) and are not re-run here.
 
 ## 1. What happens to each thing on an unshare
 
@@ -40,7 +40,7 @@ Three requests run it, after opening the key for their own work:
 - a push from any device, before it can clear a tombstone, so a re-share cannot bring an old report back;
 - `memory_resolve`, and PR 113's apply and undo, before filing.
 
-Each reads the sealed records and the tombstones in one statement, then opens each known record and deletes by id and exact sealed bytes: one about a tombstoned collection, a malformed one, and one that will not open under a key that opens. `listAnswers` reports every unknown origin as `connector` today (`neon-storage.ts`), so it must keep the real origin first. The key is opened after the records are read (0098, section 5: opening first can delete a good record sealed under a newer key). A pull at v1 to v3 (the phone) runs no sweep and opens no key it does not open today, so an account whose key will not open keeps its forgets flowing.
+Each reads the sealed records and the tombstones in one statement, then opens each known record and deletes by id and exact sealed bytes: one about a tombstoned collection, a malformed one, and one that will not open under a key that opens. `listAnswers` reports every unknown origin as `connector` today (`neon-storage.ts`), so the read keeps the real origin. `memory_resolve` already holds its key from before the read, so it leaves a record that will not open; a pull or a push deletes it. The key is opened after the records are read (0098, section 5: opening first can delete a good record sealed under a newer key). A pull at v1 to v3 (the phone) runs no sweep and opens no key it does not open today, so an account whose key will not open keeps its forgets flowing.
 
 ## 5. Races, accepted
 
@@ -76,9 +76,9 @@ Second recheck, 2026-11-30, at ffbf65f: CLEARED. Every earlier finding closed or
 
 Gone: the key at unshare, the opener, the account lock in unshare, push and saves, the retry, the Neon check of that lock (its test 19). Kept: one read of records and tombstones, delete by exact bytes, dropping one bad record. Given up: deletion at the moment of unshare when something else is still shared.
 
-## 9. Draft privacy wording (not adopted; Jay approves it with the code)
+## 9. Draft privacy wording (not adopted; for the privacy draft in PR 75, where Jay approves the exact text)
 
-"Unshare a scope and we delete its memories from the connector immediately, whether or not your subscription is active. Answers and cleanups that apps reported about it are hidden immediately, and deleted the next time your Mac syncs, any of your devices uploads, or an app reports something new. Unshare everything and they are all deleted immediately, except in rare cases, such as a project an app created that you have not unshared. After your subscription ends your devices cannot sync, so hidden reports stay until you unshare everything or ask us. A list of which pairs of memories you have answered, with none of their words, stays until your Mac next uploads or you ask us."
+"Unshare a scope and we delete its memories from the connector immediately, whether or not your subscription is active. Answers that apps reported about it are hidden immediately, and deleted the next time your Mac syncs, any of your devices uploads, or an app reports something new. Unshare everything and they are all deleted immediately, except in rare cases, such as a project an app created that you have not unshared. After your subscription ends your devices cannot sync, so hidden reports stay until you unshare everything or ask us. A list of which pairs of memories you have answered, with none of their words, stays until your Mac next uploads or you ask us."
 
 ## 10. Acceptance tests
 

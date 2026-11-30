@@ -86,6 +86,7 @@ import {
   type MilestonePlanInput,
 } from './project-milestones.js';
 import { TOMBSTONE_USER_MESSAGE } from './tombstones.js';
+import { sweepReports } from './reports.js';
 
 const MAX_RESULTS = 20;
 const MAX_REMEMBER_BYTES = 8 * 1024; // mirrors the ordinary push per-entry content cap
@@ -346,7 +347,8 @@ export function createMcpServer(
   async function answerStates(): Promise<Map<string, { state: AnswerState; pending?: boolean }[]>> {
     const byKey = new Map<string, { state: AnswerState; pending?: boolean }[]>();
     const add = (key: string, rec: { state: AnswerState; pending?: boolean }) => byKey.set(key, [...(byKey.get(key) ?? []), rec]);
-    for (const a of await storage.listAnswers(accountHash)) {
+    const { records, tombstoned } = await storage.readReports(accountHash);
+    for (const a of records) {
       let plain: unknown;
       try {
         plain = await decryptAnswer(a.content, accountHash, dek);
@@ -354,7 +356,7 @@ export function createMcpServer(
         continue; // The note is advice: a record that will not open is left out, never shown.
       }
       if (a.origin === 'vault') for (const p of vaultStatesOf(plain)) add(p.pair_key, { state: p.state });
-      else if (isCloudAnswer(plain)) add(plain.pair_key, { state: 'waiting', pending: true });
+      else if (a.origin === 'connector' && isCloudAnswer(plain) && !tombstoned.has(plain.scope)) add(plain.pair_key, { state: 'waiting', pending: true });
     }
     return byKey;
   }
@@ -908,18 +910,7 @@ export function createMcpServer(
       }
       const key = await pairKey(a.scope, a.content, b.content);
       const pick = pickOf(answer as AnswerChoice, a.content, b.content);
-      const stored = await storage.listAnswers(accountHash);
-      const waiting: CloudAnswerPlain[] = [];
-      for (const r of stored) {
-        if (r.origin !== 'connector') continue;
-        try {
-          const plain = await decryptAnswer(r.content, accountHash, dek);
-          if (isCloudAnswer(plain)) waiting.push(plain);
-        } catch (err) {
-          if (err instanceof ConnectorCryptoError) return reencryptResult('memory_resolve');
-          throw err;
-        }
-      }
+      const waiting = (await sweepReports(storage, accountHash, { held: dek })).live.map((r) => r.plain);
       // The device makes the full check at its pull; here only what this connector holds.
       const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
       if (waiting.some((w) => w.pair_key === key && (same(w.app, app) || w.pick === pick))) {

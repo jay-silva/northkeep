@@ -17,7 +17,7 @@ Unshare leaves the answers apps reported about a collection, though the privacy 
 ## Consequences
 - Easier: no new use of the key at unshare, no new lock, no call to another server.
 - Harder: a report outlives its unshare, hidden, until the next sync. On an account that stopped paying, until it unshares everything or is wiped (ADR 0100, proposed). A project an app made counts as something shared until it is unshared by name. The policy must say so.
-- Committed to: new policy wording in the code's pull request, with no wipe promised before ADR 0100 is live.
+- Committed to: new policy wording in the privacy draft (PR 75), with no wipe promised before ADR 0100 is live.
 
 ## Rejected
 - ADR 0098: a key opened on a route lapsed accounts may call.
