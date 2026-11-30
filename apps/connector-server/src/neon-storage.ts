@@ -906,14 +906,22 @@ export class NeonConnectorStorage implements ConnectorStorage {
   }
 
   async putCloudAnswer(accountHash: string, answerId: string, content: string, cap: number): Promise<boolean> {
+    return this.putAnswerRecord('connector', accountHash, answerId, content, cap);
+  }
+
+  async putCloudTidy(accountHash: string, recordId: string, content: string, cap: number): Promise<boolean> {
+    return this.putAnswerRecord('tidy', accountHash, recordId, content, cap);
+  }
+
+  private async putAnswerRecord(origin: 'connector' | 'tidy', accountHash: string, answerId: string, content: string, cap: number): Promise<boolean> {
     await this.ensureSchema();
     // The lock makes the count and the insert one step, so two saves at once cannot pass the cap together.
     const results = (await this.orderedTransaction([
       this.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`shared_answers:${accountHash}`}, 0))`,
       this.sql`
         INSERT INTO shared_answers (account_hash, answer_id, origin, pending, content)
-        SELECT ${accountHash}, ${answerId}, 'connector', true, ${content}
-        WHERE (SELECT count(*) FROM shared_answers WHERE account_hash = ${accountHash} AND origin = 'connector') < ${cap}
+        SELECT ${accountHash}, ${answerId}, ${origin}::text, true, ${content}
+        WHERE (SELECT count(*) FROM shared_answers WHERE account_hash = ${accountHash} AND origin = ${origin}::text) < ${cap}
         ON CONFLICT (account_hash, answer_id) DO NOTHING
         RETURNING 1
       `,
@@ -929,7 +937,7 @@ export class NeonConnectorStorage implements ConnectorStorage {
     `) as unknown as Array<{ answer_id: string; origin: string; pending: boolean; content: string; created_at: string }>;
     return rows.map((r) => ({
       answerId: r.answer_id,
-      origin: r.origin === 'vault' ? 'vault' : 'connector',
+      origin: r.origin === 'vault' || r.origin === 'tidy' ? r.origin : 'connector',
       pending: r.pending === true,
       content: r.content,
       createdAt: new Date(r.created_at).toISOString(),
@@ -947,12 +955,20 @@ export class NeonConnectorStorage implements ConnectorStorage {
   }
 
   async dropAnswers(accountHash: string, answerIds: string[]): Promise<number> {
+    return this.dropAnswerRecords('connector', accountHash, answerIds);
+  }
+
+  async dropTidies(accountHash: string, recordIds: string[]): Promise<number> {
+    return this.dropAnswerRecords('tidy', accountHash, recordIds);
+  }
+
+  private async dropAnswerRecords(origin: 'connector' | 'tidy', accountHash: string, answerIds: string[]): Promise<number> {
     await this.ensureSchema();
     const ids = [...new Set(answerIds)];
     if (ids.length === 0) return 0;
     const rows = (await this.sql`
       WITH d AS (
-        DELETE FROM shared_answers WHERE account_hash = ${accountHash} AND origin = 'connector' AND answer_id = ANY(${ids}::text[]) RETURNING 1
+        DELETE FROM shared_answers WHERE account_hash = ${accountHash} AND origin = ${origin}::text AND answer_id = ANY(${ids}::text[]) RETURNING 1
       ) SELECT count(*)::int AS n FROM d
     `) as unknown as Array<{ n: number | string }>;
     return Number(rows[0]?.n ?? 0);

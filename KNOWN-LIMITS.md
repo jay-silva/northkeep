@@ -76,6 +76,8 @@ An AI app can list memories a page at a time, ask you about them, and set aside,
 - **Project documents, their archives and other paperwork are never offered or changed**, and one step never mixes two collections.
 - **With NorthKeep's strongest masking on, cleanup is refused**, because the app would act on text it was not shown.
 - **A Cloud app's cleanup reaches your vault at Sync now in the Mac app, or the share sync command.** Until then Cloud apps see the result and your Mac does not, and the change is not on the Mac's list. Collections that are not Shared can be cleaned up only from an app on your Mac.
+- **A Cloud forget of a memory in a cleanup your Mac has not taken in yet cancels that cleanup**, and it stays cancelled if you then say no to the forget.
+- **A cleanup made in a Cloud app waits on Cloud Connect, inside its encryption, until your Mac takes it in**: at most 100 of them and 200 memories. A Mac on an older release never takes one in.
 - **A memory set aside by an app on your Mac while a Cloud forget waits for it shows to Cloud apps again until Sync now asks you about the forget.** If you say yes, the set-aside copy is erased too, unless it was edited in between.
 
 ## Found first: search and the lookup instruction (ADR 0084), current

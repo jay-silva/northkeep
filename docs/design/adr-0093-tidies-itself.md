@@ -54,7 +54,7 @@ Refused per item; the others still run:
 - Project paperwork, consolidation lineage, an id twice in the call, an id in a waiting Cloud tidy record (Cloud), a row the Mac has not taken in (Cloud), a row under a waiting Cloud replace or forget (Cloud), an item that would leave more than 200 rows waiting (Cloud).
 - An item across scopes; `combine` across types; a `retire` that is a restored copy.
 - `combine`: a number that is in no source, compared as whole tokens after NFKC with invisible characters removed (digits joined by `.`, `,`, `:`, `/` or `-` are one token, so "1,500" is not made from "1,200" and "500"); whitespace only; the same text as one source by `saveNormalForm` (use keep one); over the shared entry limit in a Shared scope. On the Mac under return masking at any tier, because the app saw masked text.
-- An item holding a user-confirmed memory, unless it is the only item in the call.
+- An item that changes a user-confirmed memory (keeping one does not count), unless it is the only item in the call. A Cloud record seals whether it was alone.
 - An item that would take the day past 200 memories changed (retired, set aside or combined away). Device day, counted on the Mac for both routes.
 
 Masking tier 2 on the Mac refuses the call, like other writes that carry the user's words.
@@ -69,13 +69,13 @@ Each item runs in one transaction on the Mac: checks, writes, one change row. Th
 
 A waiting ADR 0092 question about a row the item changes is closed as changed: the user has just answered in chat, and a Yes on an old card would act on a different memory. Its id is kept in the change row and Undo opens it again.
 
-One change row is appended: id, time, kind, scope, app, `said`, `reason`, the id pairs written, the questions closed, the Cloud record where there is one, and later `undone_at` and `undone_by` (`chat` or `owner`). No memory text.
+One change row is appended: id, time, kind, scope, app, `said`, `reason`, the id pairs written, the questions closed, the Cloud record where there is one, and later `undone_at`, `undone_by` (`chat` or `owner`) and `undone_said`. No memory text.
 
 ## 6. The Cloud route
 
 Modelled on ADR 0092 D5.
 
-- Connector `memory_tidy_apply` checks what it can (section 4) and stores one record per item in `shared_answers` with origin `tidy`: id, origin and time in the clear; scope, item, text hashes, words, reason, text, app, a random row id for a combined text, and time in the ciphertext. At most 100 tidy records wait per account, counted apart from answers. No new table or column: origin is text.
+- Connector `memory_tidy_apply` checks what it can (section 4) and stores one record per item in `shared_answers` with origin `tidy`: id, origin and time in the clear; scope, item, text hashes, words, reason, text, app, a random row id for a combined text, and time in the ciphertext. At most 100 tidy records wait per account, counted apart from answers; undo records may go to 200, so a full queue can still be emptied. No new table or column: origin is text.
 - Every read on the connector that shows or fetches a memory applies the waiting records: rows retired or combined away are hidden, rows set aside carry the archive flag, and a combined text shows as one row with its random id. That row can be read and fetched; it cannot be forgotten, replaced, resolved or tidied until the Mac has taken it in.
 - A record counts in that view only while every row it names is there, unforgotten, with the recorded text. Otherwise the plain rows show: a forgotten source takes the combined text with it, and after the Mac's push the pushed rows speak for themselves.
 - `GET /client/pending?v=5` adds `tidies`. Versions 1 to 4 never see one and cannot settle one. A record about an unshared collection, or that no longer reads, is dropped.
@@ -85,7 +85,7 @@ Modelled on ADR 0092 D5.
 - Outcomes are applied, refused, or deferred by the cap. Nothing lands on any list waiting for the user's yes.
 - The phone's pull is additions only and does not ask for v5.
 - The Mac pulls only at Sync now (or the command line). There is no background pull, by Jay's choice (ADR 0096). Until then the vault, the phone and Mac apps have the old rows.
-- Connector `memory_tidy_undo {records, said}`: each stores an undo record for that record id; the record is never withdrawn, because the Mac may already have applied it. The Cloud view drops both at once. The Mac takes both in order: applied then undone, or neither when the first was deferred. An undo record names its collection, which must still be Shared. A record the Mac does not know is settled with nothing done.
+- Connector `memory_tidy_undo {records, said}`: each stores an undo record for that record id; the record is never withdrawn, because the Mac may already have applied it. A forget of a memory a waiting record names ends that record, here and at the next pull, and the reply says so. The Cloud view drops both at once. The Mac takes both in order: applied then undone, or neither when the first was deferred. An undo record names its collection when the record is still here; the Mac requires the change's own collection to be Shared, whatever the record says. A record the Mac does not know is settled with nothing done.
 
 ## 7. Undo
 
@@ -119,7 +119,7 @@ The number check does not see two numbers swapped. An item alone in its call may
 
 Two pull requests, as ADR 0092 shipped: first the Mac (core, MCP tools, the take-in, the Mac list), then the connector (tools, reads, v5). The connector part deploys on merge; it changes no table.
 
-`e2e/tidies-itself.test.ts`, on a throwaway vault, with real MCP clients, the real local web API and the real connector app on throwaway storage. A read-only verifier then drives the Mac list on a vault with the same fictional changes in the in-app browser. The cases, shaped on a real vault's mess:
+`e2e/tidies-itself.test.ts`, on a throwaway vault, with real MCP clients and the real local web API, and, for case 5 and the v4 and lost-acknowledgement lines, `apps/connector-server/test/adr0093-tidies-itself.test.ts` with the real connector app over HTTP, on memory storage and on Postgres. A read-only verifier then drives the Mac list on a vault with the same fictional changes in the in-app browser. The cases, shaped on a real vault's mess:
 
 1. Two "Decisions archive" notes in a Shared project collection outrank a fact. Scan flags them; a search is unchanged. Apply set aside; the fact is first and neither archive is returned. Undo in chat; both back with their first ids.
 2. A wrong imported year against a newer one. Keep one; search returns only the right year.

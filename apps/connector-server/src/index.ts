@@ -106,6 +106,8 @@ function missingDbStorage(): ConnectorStorage {
     listAnswers: fail,
     replaceVaultAnswers: fail,
     dropAnswers: fail,
+    putCloudTidy: fail,
+    dropTidies: fail,
     appendAudit: fail,
     purgeLegacyPlaintext: fail,
     gcOAuth: fail,

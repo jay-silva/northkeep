@@ -116,11 +116,12 @@ export interface PendingReplace {
  * ADR 0092: one answer record. In the clear: the id, the origin, the pending
  * flag and the time. Everything else is inside the "nka1:" ciphertext.
  * `connector`: a Cloud app's answer waiting for a device. `vault`: the one
- * record holding the device's answered pairs, state and date only.
+ * record holding the device's answered pairs, state and date only. `tidy`:
+ * one cleanup change from a Cloud app, waiting for a device (ADR 0093).
  */
 export interface SharedAnswer {
   answerId: string;
-  origin: 'vault' | 'connector';
+  origin: 'vault' | 'connector' | 'tidy';
   pending: boolean;
   content: string;
   createdAt: string;
@@ -401,6 +402,10 @@ export interface ConnectorStorage {
   replaceVaultAnswers(accountHash: string, content: string): Promise<void>;
   /** Delete pending Cloud answers by id, once a device took them in. Returns how many went. */
   dropAnswers(accountHash: string, answerIds: string[]): Promise<number>;
+  /** ADR 0093: as putCloudAnswer, for a cleanup record; counted apart from answers. */
+  putCloudTidy(accountHash: string, recordId: string, content: string, cap: number): Promise<boolean>;
+  /** Delete cleanup records by id, once a device settled them. Returns how many went. */
+  dropTidies(accountHash: string, recordIds: string[]): Promise<number>;
 
   // --- audit ---
   appendAudit(entry: ConnectorAuditEntry): Promise<void>;
@@ -887,13 +892,21 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
   }
 
   async putCloudAnswer(accountHash: string, answerId: string, content: string, cap: number): Promise<boolean> {
+    return this.putAnswerRecord('connector', accountHash, answerId, content, cap);
+  }
+
+  async putCloudTidy(accountHash: string, recordId: string, content: string, cap: number): Promise<boolean> {
+    return this.putAnswerRecord('tidy', accountHash, recordId, content, cap);
+  }
+
+  private putAnswerRecord(origin: 'connector' | 'tidy', accountHash: string, answerId: string, content: string, cap: number): boolean {
     let byId = this.answers.get(accountHash);
     if (!byId) {
       byId = new Map();
       this.answers.set(accountHash, byId);
     }
-    if ([...byId.values()].filter((a) => a.origin === 'connector').length >= cap) return false;
-    if (!byId.has(answerId)) byId.set(answerId, { answerId, origin: 'connector', pending: true, content, createdAt: new Date().toISOString() });
+    if ([...byId.values()].filter((a) => a.origin === origin).length >= cap) return false;
+    if (!byId.has(answerId)) byId.set(answerId, { answerId, origin, pending: true, content, createdAt: new Date().toISOString() });
     return true;
   }
 
@@ -912,10 +925,18 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
   }
 
   async dropAnswers(accountHash: string, answerIds: string[]): Promise<number> {
+    return this.dropAnswerRecords('connector', accountHash, answerIds);
+  }
+
+  async dropTidies(accountHash: string, recordIds: string[]): Promise<number> {
+    return this.dropAnswerRecords('tidy', accountHash, recordIds);
+  }
+
+  private dropAnswerRecords(origin: 'connector' | 'tidy', accountHash: string, answerIds: string[]): number {
     const byId = this.answers.get(accountHash);
     let n = 0;
     for (const id of new Set(answerIds)) {
-      if (byId?.get(id)?.origin === 'connector' && byId.delete(id)) n++;
+      if (byId?.get(id)?.origin === origin && byId.delete(id)) n++;
     }
     return n;
   }
