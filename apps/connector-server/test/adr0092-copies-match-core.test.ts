@@ -103,13 +103,13 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect(await storage.putCloudAnswer('acct-b', 'ans_other', 'nka1:x:b', conn.MAX_PENDING_ANSWERS)).toBe(true);
       await storage.replaceVaultAnswers('acct-a', 'nka1:v:1');
       await storage.replaceVaultAnswers('acct-a', 'nka1:v:2');
-      const listed = await storage.listAnswers('acct-a');
+      const listed = (await storage.readReports('acct-a')).records;
       expect(listed.filter((a) => a.origin === 'connector').map((a) => a.answerId)).toEqual(Array.from({ length: 20 }, (_, i) => `ans_${String(i).padStart(2, '0')}`));
       expect(listed.filter((a) => a.origin === 'vault').map((a) => [a.answerId, a.content, a.pending])).toEqual([[VAULT_ANSWERS_ID, 'nka1:v:2', false]]);
       expect(await storage.dropAnswers('acct-a', ['ans_00', 'ans_00', VAULT_ANSWERS_ID, 'ans_other', 'ans_none'])).toBe(1);
       expect(await storage.putCloudAnswer('acct-a', 'ans_next', 'nka1:x:next', conn.MAX_PENDING_ANSWERS)).toBe(true);
-      expect((await storage.listAnswers('acct-a')).map((a) => a.answerId)).toContain(VAULT_ANSWERS_ID);
-      expect((await storage.listAnswers('acct-b')).map((a) => a.answerId)).toEqual(['ans_other']);
+      expect((await storage.readReports('acct-a')).records.map((a) => a.answerId)).toContain(VAULT_ANSWERS_ID);
+      expect((await storage.readReports('acct-b')).records.map((a) => a.answerId)).toEqual(['ans_other']);
     });
   });
 }

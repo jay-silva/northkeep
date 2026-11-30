@@ -120,7 +120,8 @@ export interface PendingReplace {
  */
 export interface SharedAnswer {
   answerId: string;
-  origin: 'vault' | 'connector';
+  /** 'vault', 'connector', or a kind a newer build wrote. */
+  origin: string;
   pending: boolean;
   content: string;
   createdAt: string;
@@ -395,8 +396,10 @@ export interface ConnectorStorage {
   // --- answers (ADR 0092) ---
   /** Store a Cloud app's answer as pending, in one statement that counts first. False when `cap` already wait. */
   putCloudAnswer(accountHash: string, answerId: string, content: string, cap: number): Promise<boolean>;
-  /** Every answer record for the account, oldest first. */
-  listAnswers(accountHash: string): Promise<SharedAnswer[]>;
+  /** Every sealed record, oldest first, with the tombstoned scope names, read as one snapshot (ADR 0099 D6). */
+  readReports(accountHash: string): Promise<{ records: SharedAnswer[]; tombstoned: Set<string> }>;
+  /** Delete app reports whose id and exact sealed bytes both match, so a newer record under the same id stays. */
+  dropReports(accountHash: string, reports: { answerId: string; content: string }[]): Promise<void>;
   /** Replace the account's `vault` record with this sealed set. */
   replaceVaultAnswers(accountHash: string, content: string): Promise<void>;
   /** Delete pending Cloud answers by id, once a device took them in. Returns how many went. */
@@ -717,6 +720,17 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
       }
     }
     this.tombstones.set(accountHash, list);
+    // ADR 0099 D4: no other live scope has a row or a counter above 0, so no report is about a shared one.
+    const unshared = new Set([scope, ...list.map((t) => t.scope)]);
+    const counterStart = this.seqKey(accountHash, '');
+    const sharedRow = [...(byId?.values() ?? [])].some((e) => !unshared.has(e.scope));
+    const sharedCounter = [...this.scopeSeq].some(
+      ([key, seq]) => seq > 0 && key.startsWith(counterStart) && !unshared.has(key.slice(counterStart.length)),
+    );
+    if (!sharedRow && !sharedCounter) {
+      const answers = this.answers.get(accountHash);
+      for (const [id, a] of [...(answers?.entries() ?? [])]) if (a.origin === 'connector') answers!.delete(id);
+    }
     return { deleted: n, newTombstones };
   }
 
@@ -897,8 +911,19 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
     return true;
   }
 
-  async listAnswers(accountHash: string): Promise<SharedAnswer[]> {
-    return [...(this.answers.get(accountHash)?.values() ?? [])].map((a) => ({ ...a }));
+  async readReports(accountHash: string): Promise<{ records: SharedAnswer[]; tombstoned: Set<string> }> {
+    return {
+      records: [...(this.answers.get(accountHash)?.values() ?? [])].map((a) => ({ ...a })),
+      tombstoned: new Set((this.tombstones.get(accountHash) ?? []).map((t) => t.scope)),
+    };
+  }
+
+  async dropReports(accountHash: string, reports: { answerId: string; content: string }[]): Promise<void> {
+    const byId = this.answers.get(accountHash);
+    for (const r of reports) {
+      const held = byId?.get(r.answerId);
+      if (held?.origin === 'connector' && held.content === r.content) byId!.delete(r.answerId);
+    }
   }
 
   async replaceVaultAnswers(accountHash: string, content: string): Promise<void> {
