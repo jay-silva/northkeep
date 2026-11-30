@@ -18,11 +18,13 @@ Who pays changes nothing here. The payment check is built to fail closed for acc
 
 Decided inside the unshare statement, after its own delete and tombstone. Leaving out the collection being unshared and every collection with a tombstone, the account must have no `shared_entries` row and no `scope_seq` counter above 0.
 
-- A counter at 0 comes only from a project call that was refused, so it does not count.
-- A counter above 0 means a device pushed there or a row was written there. It keeps the reports of a collection that is shared but empty, since a waiting undo or answer can still apply to what the vault holds.
+- A counter at 0 comes only from a project call that wrote nothing, so it does not count.
+- A counter above 0 means a device pushed there, a row was written there, or an unshare there left no tombstone. It keeps the reports of a collection that is shared but empty, since a waiting undo or answer can still apply to what the vault holds.
 - A stray row in an unshared collection does not count.
 
-It fails toward keeping. A project an app made, held or since discarded, leaves a counter above 0, and so does a collection whose unshare got no tombstone (section 5). Until that name is unshared, or the next sync runs, unsharing the rest hides the reports and does not delete them. The device does not list such a name, so a lapsed account in this state needs the wipe, or to ask.
+It fails toward keeping. A project an app made, held or since discarded, leaves a counter above 0, and so does a collection whose unshare got no tombstone (section 5). Until that name is unshared, or the next sync runs, unsharing the rest hides the reports and does not delete them. With nothing shared that sync is one the owner starts, since the automatic one stops. Apps do not list such a name, but the command line can unshare it, paid or not.
+
+It can fail toward deleting in one state: rows with no counter at all (a collection not pushed since 2026-09-30, when counters arrived), emptied by a push that moves its memories and does not list it. Accepted.
 
 The statement deletes the report origins this build knows (`connector`, and `tidy` with PR 113), never the pairs record (`vault`). The check runs on every unshare, so a repeat of one clears what an earlier one could not. The in-memory store matches. CTEs in one statement see the snapshot from before it, so the check excludes the collection being unshared by name rather than reading its own writes.
 
@@ -68,13 +70,15 @@ Second draft, fresh adversarial review, 2026-11-30, at 45fd809: CLEARED WITH WOU
 
 Recheck, 2026-11-30, at 23db1e5: every earlier finding closed or recorded; a new wound, W3. Letting stored rows alone decide lost a waiting undo, or an answer an owner Undo brings back, about a shared collection emptied of memories. Closed here: a counter above 0 counts as shared again; only a counter at 0 does not.
 
+Second recheck, 2026-11-30, at ffbf65f: CLEARED. Every earlier finding closed or recorded; the counter scar above is recorded; its wording notes are taken in. Neon itself was not run.
+
 ## 8. What is different from ADR 0098
 
 Gone: the key at unshare, the opener, the account lock in unshare, push and saves, the retry, the Neon check of that lock (its test 19). Kept: one read of records and tombstones, delete by exact bytes, dropping one bad record. Given up: deletion at the moment of unshare when something else is still shared.
 
 ## 9. Draft privacy wording (not adopted; Jay approves it with the code)
 
-"Unshare a scope and we delete its memories from the connector immediately, whether or not your subscription is active. Answers and cleanups that apps reported about it are hidden immediately, and deleted the next time your Mac syncs, any of your devices uploads, or an app reports something new. Unshare everything and they are all deleted immediately, unless an app once created a project you have not unshared. After your subscription ends your devices cannot sync, so hidden reports stay until you unshare everything or ask us. A list of which pairs of memories you have answered, with none of their words, stays until your Mac next uploads or you ask us."
+"Unshare a scope and we delete its memories from the connector immediately, whether or not your subscription is active. Answers and cleanups that apps reported about it are hidden immediately, and deleted the next time your Mac syncs, any of your devices uploads, or an app reports something new. Unshare everything and they are all deleted immediately, except in rare cases, such as a project an app created that you have not unshared. After your subscription ends your devices cannot sync, so hidden reports stay until you unshare everything or ask us. A list of which pairs of memories you have answered, with none of their words, stays until your Mac next uploads or you ask us."
 
 ## 10. Acceptance tests
 

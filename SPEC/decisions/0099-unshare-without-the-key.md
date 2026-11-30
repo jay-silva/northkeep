@@ -1,6 +1,6 @@
 # ADR 0099: Unshare hides what apps reported at once, and the next sync deletes it
 
-Status: Proposed 2026-11-30 · Replaces ADR 0098 (PR 114, never accepted) · Review: see the design record
+Status: Proposed 2026-11-30 · Replaces ADR 0098 (PR 114, never accepted) · Review: CLEARED 2026-11-30 (design record, section 7)
 
 ## Context
 Unshare leaves the answers apps reported about a collection, though the privacy policy says it deletes. An answer's collection is sealed inside it. ADR 0098 opened the account key at unshare to find them. Jay, 2026-11-30: "I don't think this is as big a hurdle as you're making", then "Go simple."
