@@ -185,3 +185,16 @@ Jay, 2026-11-30: "Fix both." The open findings shared one gap: what a waiting re
 7. Numbers: section 4. (W6)
 
 Also: a refused record stores at most 40 characters of a number and 256 of a collection name; a Cloud undo of a record this connector does not hold is reported as recorded, not undone. Any Cloud app may undo any Cloud record.
+
+Fresh review of both parts, 2026-11-30, on 9020048: CLEARED WITH WOUNDS, no kill shot, unverified against the hosted connector. Scripts and output are kept with the evidence. Open:
+
+| Finding | Where |
+|---|---|
+| F1: a yes to a Cloud forget leaves the words live when the combine holding them was itself combined or set aside since | Mac pull |
+| F2: Undo drops a Cloud forget that names a set-aside copy or a combined text, after the app said it will not come back | Mac pull |
+| F3: a yes to forgets of both a memory and its set-aside copy stops that Sync now with an error, and nothing in it is saved | Mac pull |
+| F4: undoing an older answer after a keep-one takes the owner's confirmation off the survivor, and a later Undo brings the old mark back | Mac |
+| F5: a Cloud Undo the Mac cannot do is dropped with no line on the list | Mac pull |
+| F6: a Cloud forget fails, instead of being queued, when another row on the connector cannot be opened | Cloud |
+
+Scar tissue offered: after a yes to a forget, an undone combined text stays in history and exports; the number check passes lookalike separators, "1e500" and circled digits; a Mac clock running fast can refuse a cleanup made right after sharing.
