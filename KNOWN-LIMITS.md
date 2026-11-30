@@ -67,10 +67,9 @@ An AI app can list memories a page at a time, ask you about them, and set aside,
 
 - **The app is the only witness to your yes.** NorthKeep records the app's name and the words it says you used, and cannot check either. A dishonest or confused app can change up to 200 memories a day this way. For a change made in a Cloud app, Cloud Connect must also relay it honestly.
 - **App names are reported by the app itself.**
-- **A combined text may not bring in a new number, but the check does not see two numbers swapped, reads digits, not numbers spelled out or the unit after a number, and takes "1, 500" as two numbers.**
+- **A combined text may not bring in a new number, but the check does not see two numbers swapped, reads digits, not numbers spelled out or the unit after a number, and takes "1, 500" as two numbers. Lookalike separators, "1e500" and digits inside symbols get past it.**
 - **A memory you confirmed goes in a call of its own. That call may still change several memories you confirmed.**
-- **Replaced and set-aside text stays in history and exports**, also after the memory that replaced it is forgotten. Forgetting a memory from a Cloud app undoes a combine that held it, but a combined text you edited stays, and so does one that was itself combined or set aside since (open defect F1).
-- **Open defects in forgets that meet a cleanup (F1 to F3 in the design's review log).** Undo can drop a Cloud forget waiting on a set-aside copy or a combined text without asking you. Saying yes in one Sync now to forgets of a memory and of its set-aside copy stops that Sync now with an error and saves nothing from it.
+- **Replaced and set-aside text stays in history and exports**, also after the memory that replaced it is forgotten. Forgetting a memory from a Cloud app also undoes and erases every combined text made from it, and brings the other memories in it back; a combined text you edited or confirmed stays. Until you answer at Sync now, a memory you brought back with Undo shows in Cloud apps again.
 - **Undo cannot always restore everything.** A memory edited, forgotten or changed by a later cleanup since is left as it is, and the app says so. An app cannot undo into a collection you moved the memory to; the Undo button can.
 - **A change you undo may be proposed again.**
 - **The list keeps the newest 1,000 changes.** An older one can no longer be undone there. The phone does not show the list.

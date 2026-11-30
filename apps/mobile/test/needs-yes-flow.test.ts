@@ -42,7 +42,7 @@ const item = (id: string, text = 'The harbor office is at Pier 4.'): NeedsYesIte
 });
 
 const applied = (over: Partial<AppliedPending> = {}): AppliedPending => ({
-  result: { added: 0, replaced: 0, forgotten: 0, deduped: 0, discarded: 0, held: 0, held_scopes: [], skipped: 0, deferred: 0, conflicts: [], cloud_replaced: 0, cloud_answers: 0, cloud_tidies: { applied: 0, refused: 0, undone: 0, deferred: 0 }, needs_review: { replacements: [], forgets: [], cloud_replaces: [] } },
+  result: { added: 0, replaced: 0, forgotten: 0, deduped: 0, discarded: 0, held: 0, held_scopes: [], skipped: 0, deferred: 0, conflicts: [], cloud_replaced: 0, cloud_answers: 0, cloud_tidies: { applied: 0, refused: 0, undone: 0, undo_refused: 0, deferred: 0 }, needs_review: { replacements: [], forgets: [], cloud_replaces: [] } },
   discards: [],
   acked: [],
   forgets: [],

@@ -60,7 +60,7 @@ describe('the Review tab copy', () => {
   });
 
   it('counts what is hidden and what waits for the Mac, and says nothing at zero', () => {
-    expect([waitingOnMacLine(0), waitingOnMacLine(1), waitingOnMacLine(3)]).toEqual([null, '1 change to a project waits for your Mac.', '3 changes to projects wait for your Mac.']);
+    expect([waitingOnMacLine(0), waitingOnMacLine(1), waitingOnMacLine(3)]).toEqual([null, '1 change waits for your Mac.', '3 changes wait for your Mac.']);
     expect([hiddenLine(0), hiddenLine(1), hiddenLine(2)]).toEqual([null, '1 item is hidden until tomorrow because you chose Not now.', '2 items are hidden until tomorrow because you chose Not now.']);
     expect([acceptedLead({ state: 'applied' }), acceptedLead({ state: 'undone' })]).toEqual(['You said yes on this phone', 'Undone']);
   });

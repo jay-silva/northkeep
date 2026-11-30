@@ -80,13 +80,13 @@ Modelled on ADR 0092 D5.
 - A record counts in that view only while every row it names is there, unforgotten, with the recorded text. Otherwise the plain rows show: a forgotten source takes the combined text with it, and after the Mac's push the pushed rows speak for themselves.
 - `GET /client/pending?v=5` adds `tidies`. Versions 1 to 4 never see one and cannot settle one. A record about an unshared collection, or that no longer reads, is dropped.
 - The Mac asks for v5, and after additions, replaces and answers takes in each record in order: maps ids as answers do, follows a row through its own edits, confirmations and marks only, never into a memory that replaced it, and only when the text is the recorded text, re-checks every section 4 rule against its own rows, requires the scope still Shared and shared before the record was made, applies it, and writes a change row, refused ones included (with the reason, listed on the Mac). A record past the daily cap stays on the connector until the next day and Sync now says so. Taken-in records are known by their id in the change list, so a lost acknowledgement cannot apply one twice.
-- A Cloud forget waiting on a row that tidy retired or set aside is still asked: the pull plans it against that row (and the set-aside copy) instead of calling it settled. A yes about a memory that was combined undoes that combine first, so its words are not left in the combined text. Two open exceptions, F1 and F2, are in the review log.
+- A Cloud forget waiting on a row a cleanup touched is still asked, also after an Undo. It reaches that memory under every id a cleanup gave it, and every combined text made from it, step after step. A yes undoes those combines, newest first, so the other memories in them come back, then forgets the memory and the combined texts, in history too. The question names a live combined text it removes; that question is asked on the Mac, not the phone. A combined text the user edited or confirmed stays. Each yes is worked out again when it is applied, so two yeses about one memory settle both.
 - The pull never folds a saved text into a memory that is set aside, or that a record in the same pull takes away: it is added as a new memory.
 - Acknowledged (`tidies` in `POST /client/ack`) only after the connector push that shows the result, not before it as answers are. A failed push leaves the records, and the Cloud view stays as the user left it.
 - Outcomes are applied, refused, or deferred by the cap. Nothing lands on any list waiting for the user's yes.
 - The phone's pull is additions only and does not ask for v5.
 - The Mac pulls only at Sync now (or the command line). There is no background pull, by Jay's choice (ADR 0096). Until then the vault, the phone and Mac apps have the old rows.
-- Connector `memory_tidy_undo {records, said}`: each stores an undo record for that record id; the record is never withdrawn, because the Mac may already have applied it. The Cloud view drops both at once. The Mac takes both in order: applied then undone, or neither when the first was deferred. An undo record names its collection, which must still be Shared. A record the Mac does not know is settled with nothing done.
+- Connector `memory_tidy_undo {records, said}`: each stores an undo record for that record id; the record is never withdrawn, because the Mac may already have applied it. The Cloud view drops both at once. The Mac takes both in order: applied then undone, or neither when the first was deferred. An undo record names its collection, which must still be Shared. A record the Mac does not know is settled with nothing done. An Undo the Mac cannot do is listed with its reason, once for each change and reason.
 
 ## 7. Undo
 
@@ -94,6 +94,7 @@ Modelled on ADR 0092 D5.
 
 - Set aside: if the set-aside row is unchanged, the original's replaced mark is cleared and the set-aside row points to the original: id and dates come back. If it was edited or confirmed since, the newest version loses the archive mark and keeps its text. If the user moved it to another collection, only the user's own button follows it there; an app's undo, on either route, leaves it.
 - Keep one and combine: each retired row's replaced mark is cleared while it still names the survivor. For combine the combined memory, if live and unchanged, is marked replaced by the first of them; if it was edited since, it stays, and the reply says both are there.
+- Undoing an ADR 0092 answer is refused while a cleanup still replaces the memory it marked; undo the cleanup first.
 - If the survivor was forgotten since, the retired rows still come back; the forgotten one stays forgotten.
 
 A row forgotten since stays forgotten and the rest come back; if none can come back it refuses. A row replaced again since is left alone. A second undo says it was already undone. Clearing replaced marks touches only columns outside the entry hash, so the chain verifies. Undo does not give back the day's count.
@@ -114,7 +115,7 @@ Review in the Mac app gains a block, "Cleanup in chat", above the existing two: 
 
 ## 11. Limits stated in KNOWN-LIMITS
 
-The number check does not see two numbers swapped. An item alone in its call may still hold several confirmed memories. A memory set aside by a Mac app while a Cloud forget waits shows to Cloud apps again until Sync now asks. Waiting and deferred Cloud records are not on the Mac list until taken in. A change undone by the owner may be proposed again. The app is the only witness to the yes, and the connector to a Cloud app's. Retired and set-aside text stays in history and exports, also after the survivor is forgotten. The digit check reads digits, not number words or the unit after them, and takes "1, 500" as two numbers. App names are self-reported. A Cloud app's cleanup reaches the vault at Sync now; private collections can be tidied only from an app on the Mac. The phone does not show the list. The change list keeps 1,000.
+The number check does not see two numbers swapped. An item alone in its call may still hold several confirmed memories. A memory set aside by a Mac app while a Cloud forget waits shows to Cloud apps again until Sync now asks. Waiting and deferred Cloud records are not on the Mac list until taken in. A change undone by the owner may be proposed again. The app is the only witness to the yes, and the connector to a Cloud app's. Retired and set-aside text stays in history and exports, also after the survivor is forgotten. The digit check reads digits, not number words or the unit after them, and takes "1, 500" as two numbers; lookalike separators, "1e500" and digits inside symbols get past it. A Mac clock running fast can refuse a cleanup made right after sharing. App names are self-reported. A Cloud app's cleanup reaches the vault at Sync now; private collections can be tidied only from an app on the Mac. The phone does not show the list. The change list keeps 1,000.
 
 ## 12. Order and acceptance test
 
@@ -198,3 +199,5 @@ Fresh review of both parts, 2026-11-30, on 9020048: CLEARED WITH WOUNDS, no kill
 | F6: a Cloud forget fails, instead of being queued, when another row on the connector cannot be opened | Cloud |
 
 Scar tissue offered: after a yes to a forget, an undone combined text stays in history and exports; the number check passes lookalike separators, "1e500" and circled digits; a Mac clock running fast can refuse a cleanup made right after sharing.
+
+Jay, 2026-11-30: "Fix 6." Built: F1 to F3 with one rule, `forgetReach` (section 6), which also erases the combined text from history; F4 by refusing (section 7); F5 by a listed line (section 6); F6 by queueing the forget before anything else is opened. One recheck follows.

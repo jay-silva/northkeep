@@ -79,7 +79,7 @@ describe('a Cloud cleanup at Sync now', () => {
     expect(preview.body.needs_confirmation).not.toBe(true);
     expect(await live()).toEqual(['The gate is red.', 'The gate was painted red in spring.']);
     const done = await call('POST', '/api/share/sync', { dry_run: false, approve: { server_ids: [], forget_ids: [], replace_ids: [] } });
-    expect(done.body.cloud_tidies).toEqual({ applied: 1, refused: 0, undone: 0, deferred: 0 });
+    expect(done.body.cloud_tidies).toEqual({ applied: 1, refused: 0, undone: 0, undo_refused: 0, deferred: 0 });
     expect(await live()).toEqual(['The gate was painted red in spring.']);
     expect(seen).toEqual([{ tidies: ['tidy_1'], pushes: pushesBefore + 1, rows: ['The gate was painted red in spring.'] }]);
     expect(fake.tidyQueue()).toEqual([]);
