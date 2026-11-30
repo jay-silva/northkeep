@@ -432,9 +432,9 @@ describe('Cloud take-in', () => {
   it('applies with no question, once, and stamps the app', () => {
     const [a, b] = [add('The gate is red'), add('The gate was painted')];
     const r = rec({ kind: 'combine', ids: [a.id, b.id], text: 'The gate was painted red' }, [a, b]);
-    expect(takeIn([r])).toEqual({ acks: [r.record_id], applied: 1, refused: 0, undone: 0, deferred: 0, wrote: true });
+    expect(takeIn([r])).toEqual({ acks: [r.record_id], applied: 1, refused: 0, undone: 0, undo_refused: 0, deferred: 0, wrote: true });
     expect(vault.list().map((e) => [e.content, e.source, e.metadata])).toEqual([['The gate was painted red', 'connector:Claude', { connector: { app: 'Claude' } }]]);
-    expect(takeIn([r])).toEqual({ acks: [r.record_id], applied: 0, refused: 0, undone: 0, deferred: 0, wrote: false });
+    expect(takeIn([r])).toEqual({ acks: [r.record_id], applied: 0, refused: 0, undone: 0, undo_refused: 0, deferred: 0, wrote: false });
     expect(vault.waitingQuestions()).toEqual([]);
   });
 
@@ -499,9 +499,9 @@ describe('Cloud take-in', () => {
     for (let i = 0; i < 200; i += 20) only({ kind: 'set_aside', ids: rows.slice(i, i + 20).map((e) => e.id) });
     const a = add('The gate is red');
     const r = rec({ kind: 'set_aside', ids: [a.id] }, [a]);
-    expect(takeIn([r])).toEqual({ acks: [], applied: 0, refused: 0, undone: 0, deferred: 1, wrote: false });
+    expect(takeIn([r])).toEqual({ acks: [], applied: 0, refused: 0, undone: 0, undo_refused: 0, deferred: 1, wrote: false });
     const u = undoRec(r.record_id);
-    expect(takeIn([r, u])).toEqual({ acks: [r.record_id, u.record_id], applied: 0, refused: 0, undone: 0, deferred: 0, wrote: false });
+    expect(takeIn([r, u])).toEqual({ acks: [r.record_id, u.record_id], applied: 0, refused: 0, undone: 0, undo_refused: 0, deferred: 0, wrote: false });
     expect(takeIn([r], NEXT_DAY).applied).toBe(1);
   });
 
@@ -558,8 +558,99 @@ describe('Cloud take-in', () => {
     only({ kind: 'keep_one', keep: b.id, retire: [a.id] });
     const aside = only({ kind: 'set_aside', ids: [c.id] });
     const copy = aside.applied ? aside.new_ids[0]! : '';
-    expect([vault.tidiedRow(a.id)!.rows, vault.tidiedRow(c.id)!.rows, vault.tidiedRow(b.id)]).toEqual([[a.id], [copy, c.id], null]);
+    expect([vault.forgetReach(a.id)!.rows, vault.forgetReach(c.id)!.rows.sort(), vault.forgetReach(b.id)!.rows]).toEqual([[a.id], [copy, c.id].sort(), [b.id]]);
     vault.editMemory(copy, { content: 'Old note, corrected' }, { actor: 'owner' });
-    expect(vault.tidiedRow(c.id)!.rows).toEqual([c.id]);
+    expect(vault.forgetReach(c.id)!.rows.sort()).toEqual([copy, c.id].sort());
+    const plain = add('Never tidied');
+    vault.editMemory(plain.id, { content: 'Never tidied, edited' }, { actor: 'owner' });
+    expect(vault.forgetReach(plain.id)).toBeNull();
+  });
+
+  it('a forget follows every combined text that holds the memory, brings the others back, and leaves nothing of the words', () => {
+    const [a, b, c] = [add('The gate is red'), add('The gate was painted'), add('The hinge is new')];
+    const first = only({ kind: 'combine', ids: [a.id, b.id], text: 'The gate is SECRET red and painted' });
+    const combined = first.applied ? first.new_ids[0]! : '';
+    only({ kind: 'combine', ids: [combined, c.id], text: 'The gate is SECRET red, painted, hinge new' });
+    expect(vault.forgetReach(a.id)!.combined_live!.content).toContain('hinge new');
+    expect(vault.forgetReached(a.id)).toBe(true);
+    expect(live()).toEqual(['The gate was painted', 'The hinge is new']);
+    expect(JSON.stringify(vault.export())).not.toContain('SECRET');
+    expect(vault.tidyChanges().every((x) => x.undone_by === 'owner')).toBe(true);
+    expect(vault.verifyChain().ok).toBe(true);
+    expect(vault.forgetReached(a.id)).toBe(false);
+  });
+
+  it('a forget reaches a combined text set aside or replaced since, and no later Undo brings it back', () => {
+    const [a, b] = [add('The gate is red'), add('The gate was painted')];
+    const first = only({ kind: 'combine', ids: [a.id, b.id], text: 'The gate is SECRET red and painted' });
+    const aside = only({ kind: 'set_aside', ids: [first.applied ? first.new_ids[0]! : ''] });
+    vault.forgetReached(a.id);
+    expect(throws(() => undo(changeOf(aside)))).toContain('none of its memories can come back');
+    const [c, d, keep] = [add('Dock open'), add('Dock wide'), add('Dock log')];
+    const second = only({ kind: 'combine', ids: [c.id, d.id], text: 'Dock SECRET open and wide' });
+    const kept = only({ kind: 'keep_one', keep: keep.id, retire: [second.applied ? second.new_ids[0]! : ''] });
+    vault.forgetReached(c.id);
+    expect(throws(() => undo(changeOf(kept)))).toContain('none of its memories can come back');
+    expect(live()).toEqual(['Dock log', 'Dock wide', 'The gate was painted']);
+    expect(JSON.stringify(vault.export())).not.toContain('SECRET');
+  });
+
+  it('a combined text the user edited or confirmed stays when a memory in it is forgotten', () => {
+    const [a, b] = [add('The gate is red'), add('The gate was painted')];
+    const first = only({ kind: 'combine', ids: [a.id, b.id], text: 'The gate is red and painted' });
+    vault.editMemory(first.applied ? first.new_ids[0]! : '', { content: 'My own words about the gate' }, { actor: 'owner' });
+    vault.forgetReached(a.id);
+    expect(live()).toEqual(['My own words about the gate', 'The gate was painted']);
+    const [c, d] = [add('Dock open'), add('Dock wide')];
+    const second = only({ kind: 'combine', ids: [c.id, d.id], text: 'Dock open and wide' });
+    vault.confirmMemory(second.applied ? second.new_ids[0]! : '');
+    vault.forgetReached(c.id);
+    expect(live()).toContain('Dock open and wide');
+  });
+
+  it('a forget of a set-aside copy is still asked after Undo, and a yes takes the memory under both ids', () => {
+    const a = add('The gate is red');
+    const r = only({ kind: 'set_aside', ids: [a.id] });
+    const copy = r.applied ? r.new_ids[0]! : '';
+    undo(changeOf(r));
+    expect(vault.forgetReach(copy)!.rows.sort()).toEqual([a.id, copy].sort());
+    vault.forgetReached(copy);
+    expect([live(), vault.forgetReach(a.id)]).toEqual([[], null]);
+  });
+
+  it('a forget of a combined text is still asked after Undo', () => {
+    const [a, b] = [add('The gate is red'), add('The gate was painted')];
+    const r = only({ kind: 'combine', ids: [a.id, b.id], text: 'SECRET gate' });
+    undo(changeOf(r));
+    const id = r.applied ? r.new_ids[0]! : '';
+    expect(vault.forgetReach(id)!.rows).toEqual([id]);
+    vault.forgetReached(id);
+    expect([live(), JSON.stringify(vault.export()).includes('SECRET')]).toEqual([['The gate is red', 'The gate was painted'], false]);
+  });
+
+  it('an older answer cannot be undone through a memory a cleanup replaced, and can once the cleanup is undone', () => {
+    const [a, b] = [add('gate opens at 9', { source: 'mcp:client-b' }), add('gate opens at 8', { source: 'mcp:client-b' })];
+    const answer = vault.resolveAnswer({ first: a.id, second: b.id, answer: 'first', said: 'nine', app: 'mcp:other', masked: false });
+    vault.applyWaitingAnswer(answer.record.id, { first: a.id, second: b.id });
+    const marked = vault.list().find((e) => e.content === 'gate opens at 9')!;
+    const keep = vault.confirmMemory(add('opening time is in the log').id);
+    const r = only({ kind: 'keep_one', keep: keep.id, retire: [marked.id] });
+    const by = (content: string) => (vault.list().find((e) => e.content === content)?.metadata?.confirmed as { by?: string } | undefined)?.by ?? null;
+    expect(() => vault.undoAnswer(answer.record.id)).toThrow('undo that cleanup first');
+    expect(by('opening time is in the log')).toBe('user');
+    undo(changeOf(r));
+    vault.undoAnswer(answer.record.id);
+    expect([by('gate opens at 9'), by('opening time is in the log'), live().includes('gate opens at 8')]).toEqual([null, 'user', true]);
+  });
+
+  it('lists a Cloud Undo the Mac cannot do, once', () => {
+    const a = add('The gate is red');
+    takeIn([rec({ kind: 'set_aside', ids: [a.id] }, [a])]);
+    const change = vault.tidyChanges()[0]!;
+    vault.rescope(change.to[0]!, 'private-notes');
+    expect(takeIn([undoRec(change.cloud_id!)]).undo_refused).toBe(1);
+    expect(takeIn([undoRec(change.cloud_id!)]).undo_refused).toBe(0);
+    const line = vault.tidyChanges()[0]!;
+    expect([line.state, line.undo_of, line.refused]).toEqual(['refused', change.id, 'none of its memories can come back: they were forgotten or changed since']);
   });
 });

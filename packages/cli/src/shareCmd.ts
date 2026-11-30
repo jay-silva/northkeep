@@ -259,6 +259,7 @@ export function describePlan(plan: DownSyncPlan): string[] {
     lines.push(`  ${plural(plan.forgets.length, 'memory', 'memories')} would be forgotten:`);
     for (const f of plan.forgets) {
       lines.push(`    ${f.scope}: "${f.first_line}"`);
+      if (f.combined !== undefined) lines.push(`      Also removes the combined memory that holds it ("${f.combined}"). The other memories in it come back.`);
       if (f.passed && f.passed.length > 0) lines.push(`      Passed milestones it removes: ${f.passed.join(', ')}`);
     }
   }
@@ -340,6 +341,7 @@ export async function shareSyncCmd(options: { yes?: boolean }, deps: ShareDeps, 
   if (tidy.applied + tidy.undone > 0) {
     console.log(`  ${plural(tidy.applied, 'cleanup', 'cleanups')} you agreed to in a cloud app applied, ${tidy.undone} undone. They are listed in Review in the Mac app.`);
   }
+  if (tidy.undo_refused > 0) console.log(`  ${plural(tidy.undo_refused, 'Undo', 'Undos')} from a cloud app could not be done; the reason is in Review in the Mac app.`);
   if (tidy.refused > 0) console.log(`  ${plural(tidy.refused, 'cleanup', 'cleanups')} from a cloud app not applied; the reason is in Review in the Mac app.`);
   if (tidy.deferred > 0) console.log(`  ${plural(tidy.deferred, 'cleanup waits', 'cleanups wait')} for tomorrow: the daily limit is reached. Sync again then.`);
   const unshown = down.needs_review.replacements.length + down.needs_review.forgets.length + down.needs_review.cloud_replaces.length;

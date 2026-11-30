@@ -5035,6 +5035,7 @@
   function tidyWhat(change) {
     const n = change.memories.filter((m) => m.label === 'Set aside' || m.label === 'Replaced').length;
     const many = plural(n, 'memory', 'memories');
+    if (change.state === 'refused' && change.undo_of) return 'An Undo asked for in a cloud app was not done: ' + change.refused + '.';
     if (change.state === 'refused') return 'A cleanup was not applied: ' + change.refused + '.';
     if (change.kind === 'set_aside') return many + ' set aside in ' + change.scope + '.' + (change.undone_at ? '' : " Your AI apps' searches skip " + (n === 1 ? 'it' : 'them') + '; the Memories page still shows ' + (n === 1 ? 'it' : 'them') + '.');
     if (change.kind === 'keep_one') return 'One memory kept in ' + change.scope + '; ' + many + ' replaced by it.';
@@ -8122,7 +8123,8 @@
         group.appendChild(el('p', 'plan-note muted', 'Forgotten in your AI apps. They leave current memories on ' + devicePlace() + '. Uncheck any you want to keep. An unchecked one asks again next time.'));
         for (const f of plan.forgets) {
           const passed = (f.passed || []).length ? 'Passed milestones it removes: ' + f.passed.join(', ') : '';
-          const pick = planPick(scopeLabel(f.scope), f.first_line, passed, true);
+          const combined = f.combined ? 'Also removes the combined memory that holds it: "' + f.combined + '". The other memories in it come back.' : '';
+          const pick = planPick(scopeLabel(f.scope), f.first_line, [passed, combined].filter(Boolean).join(' '), true);
           removes.push({ id: f.entry_id, box: pick.box }); group.appendChild(pick.item);
         }
         body.appendChild(group);
@@ -8172,6 +8174,7 @@
     lines.push((changed.length ? 'Done. ' + changed.join(', ').replace(/^./, (c) => c.toUpperCase()) + '.' : 'Done. Nothing new from your AI apps.') +
       (r.push_error ? '' : ' Sent ' + plural(r.pushed || 0, 'memory', 'memories') + ' to Cloud Connect.'));
     const waiting = ((r.needs_review && r.needs_review.replacements) || []).length + ((r.needs_review && r.needs_review.forgets) || []).length + ((r.needs_review && r.needs_review.cloud_replaces) || []).length;
+    if (tidy.undo_refused) lines.push(plural(tidy.undo_refused, 'Undo', 'Undos') + ' from a connected app could not be done. Review says why.');
     if (tidy.refused) lines.push(plural(tidy.refused, 'cleanup', 'cleanups') + ' from a connected app could not be applied. Review says why.');
     if (tidy.deferred) lines.push(plural(tidy.deferred, 'cleanup waits', 'cleanups wait') + ' for tomorrow, because today\'s limit is reached. Press Sync now again then.');
     if (waiting) lines.push(plural(waiting, 'change you left unchecked waits', 'changes you left unchecked wait') + ' for the next Sync now.');

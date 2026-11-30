@@ -836,7 +836,8 @@ export function createMcpServer(
     async ({ id }) => {
       const entryId = (id ?? '').trim();
       const row = entryId ? await storage.getEntry(accountHash, entryId) : null;
-      if (entryId) {
+      // Only a stored row can be forgotten, so a row that will not open elsewhere never costs the request.
+      if (entryId && row === null) {
         let tidied: TidyView;
         try {
           tidied = await tidiedEntries();

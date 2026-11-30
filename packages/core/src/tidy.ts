@@ -67,6 +67,8 @@ export interface TidyChange {
   undone_by: 'chat' | 'owner' | null;
   /** The words an app reported for the undo; null for the owner's button. */
   undone_said: string | null;
+  /** On a refused line: the change a Cloud app's Undo could not put back. */
+  undo_of?: string;
 }
 
 /** A cleanup refused with nothing changed. The message is fixed NorthKeep text plus, at most, one number the app sent. */
@@ -300,6 +302,8 @@ export interface CloudTidyTakeIn {
   applied: number;
   refused: number;
   undone: number;
+  /** Cloud Undos that could not be done; each is listed. */
+  undo_refused: number;
   /** Left on the connector until tomorrow by the daily cap. */
   deferred: number;
   wrote: boolean;
@@ -329,11 +333,16 @@ export interface TidyUndoResult {
   combined_stays: boolean;
 }
 
-/** What tidy did to one row, for a Cloud forget still waiting on it. */
-export interface TidiedRow {
-  change: string;
-  /** The row itself, and for a set-aside row its newest marked copy. */
+/** What a yes to a Cloud forget erases (ADR 0093 section 6). */
+export interface ForgetReach {
+  /** The row the request names; its text is what the user is shown. */
+  shown: MemoryEntry;
+  /** That memory under every id a cleanup gave it. */
   rows: string[];
-  /** A combine to undo first, so its text does not outlive the forgotten memory. */
-  undo: string | null;
+  /** Combined texts made from it, unedited and not confirmed by the user. */
+  combined: string[];
+  /** Combines to undo first, newest first. */
+  undo: string[];
+  /** The combined text still live, to name in the question. */
+  combined_live: MemoryEntry | null;
 }

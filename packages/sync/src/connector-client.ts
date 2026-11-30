@@ -490,10 +490,8 @@ export interface PlannedForget {
   first_line: string;
   /** A project-scope working row only: its passed milestones, like `M1 Define the buy box`. */
   passed?: string[];
-  /** ADR 0093: the row was tidied here since, so a yes forgets these rows (the set-aside copy and the row itself). */
-  rows?: string[];
-  /** ADR 0093: a combine that held this row, undone first so its text does not outlive the forget. */
-  undo?: string;
+  /** ADR 0093: first line of a live combined text that holds it; a yes removes that too and brings its other memories back. */
+  combined?: string;
 }
 
 /**
@@ -578,7 +576,7 @@ export interface DownSyncResult {
   /** ADR 0092 section 4 step 7: answer acks held like replace acks; empty unless `holdReplaceAcks` was set. */
   held_answer_acks: string[];
   /** ADR 0093: what Cloud cleanups did in this sync. */
-  cloud_tidies: { applied: number; refused: number; undone: number; deferred: number };
+  cloud_tidies: { applied: number; refused: number; undone: number; undo_refused: number; deferred: number };
   /** Cleanup acks: always held until the connector push that shows the result. */
   held_tidy_acks: string[];
 }
@@ -963,19 +961,22 @@ export function planDownSync(opts: { vault: Vault; pending: PendingSnapshot; add
     conflict('moved');
   }
 
-  const live = new Map(vault.list().map((e) => [e.id, e]));
   for (const id of pending.forgets) {
-    const tidied = live.has(id) ? null : vault.tidiedRow(id);
-    const entry = live.get(id) ?? (tidied === null ? undefined : vault.liveHead(id) ?? undefined);
-    if (entry === undefined) {
+    const reach = vault.forgetReach(id);
+    if (reach === null) {
       // Nothing to change here. The phone never acks a forget, so the Mac still sees it.
       if (additiveOnly) plan.deferred++;
       else plan.settled_forgets.push(id);
     } else if (additiveOnly) {
       plan.deferred++;
     } else {
-      const shown = tidied === null ? entry : (vault.list({ includeSuperseded: true }).find((e) => e.id === id) ?? entry);
-      const forget: PlannedForget = { entry_id: id, scope: shown.scope, first_line: firstLine(shown.content), ...(tidied === null ? {} : { rows: tidied.rows, ...(tidied.undo === null ? {} : { undo: tidied.undo }) }) };
+      const entry = reach.shown;
+      const forget: PlannedForget = {
+        entry_id: id,
+        scope: entry.scope,
+        first_line: firstLine(entry.content),
+        ...(reach.combined_live === null ? {} : { combined: firstLine(reach.combined_live.content) }),
+      };
       if (entry.type === 'working' && parseProjectSlug(entry.scope) !== null) {
         forget.passed = passedMilestones(parseMilestones(entry.content)).map((m) => `${m.id} ${m.title}`);
       }
@@ -1328,19 +1329,13 @@ export function applyPendingToVault(opts: {
       continue;
     }
     // The user approved this forget in the review; cloud forgets still apply until K4 (ADR 0065 Decision 3).
-    if (f.undo !== undefined) {
-      try {
-        opts.vault.undoTidy(f.undo, { by: 'owner' });
-      } catch (err) {
-        // Already undone, or nothing of it can come back: the forget still stands.
-        if (!(err instanceof TidyRefusedError)) throw err;
-      }
+    // Worked out again here: an earlier yes in this sync may have forgotten the same memory.
+    if (opts.vault.forgetReached(f.entry_id)) {
+      forgotten++;
+      wrote = true;
     }
-    for (const id of f.rows ?? [f.entry_id]) opts.vault.forget(id, { actor: 'owner' });
     ackedForgets.push(f.entry_id);
     appliedForgets.push(f.entry_id);
-    forgotten++;
-    wrote = true;
   }
 
   // ADR 0085 D4/D5: after the additions, so a replace can name a memory this sync just added, and after forgets.
@@ -1401,13 +1396,13 @@ export function applyPendingToVault(opts: {
 
   // ADR 0093: last, so a cleanup sees every row and answer this sync brought in.
   let tidyAcks: string[] = [];
-  let cloudTidies = { applied: 0, refused: 0, undone: 0, deferred: 0 };
+  let cloudTidies = { applied: 0, refused: 0, undone: 0, undo_refused: 0, deferred: 0 };
   if (opts.additiveOnly !== true && opts.pending.tidies !== undefined && opts.pending.tidies.length > 0) {
     const addedRows = new Map(acked.filter((a) => addedIds.has(a.server_id)).map((a) => [a.server_id, a.local_entry_id]));
     const deduped = new Map(plan.dedupes.map((d) => [d.server_id, d.local_entry_id]));
     const took = opts.vault.takeInCloudTidies(opts.pending.tidies, { deduped, added: addedRows, replacementIds: new Set() });
     tidyAcks = took.acks;
-    cloudTidies = { applied: took.applied, refused: took.refused, undone: took.undone, deferred: took.deferred };
+    cloudTidies = { applied: took.applied, refused: took.refused, undone: took.undone, undo_refused: took.undo_refused, deferred: took.deferred };
     if (took.wrote) wrote = true;
   }
 

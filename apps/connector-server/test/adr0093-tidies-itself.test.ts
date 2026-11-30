@@ -328,6 +328,62 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect(device.verifyChain().ok).toBe(true);
     });
 
+    const onMac = (item: core.TidyItem) => device.applyTidy({ items: [item], said: 'Yes.', app: 'mcp:mac-app' }).results[0] as Extract<core.TidyItemResult, { applied: true }>;
+
+    it('yeses to forgets of a memory and of its set-aside copy settle together, and the sync keeps the rest', async () => {
+      await one('memory_forget', { id: gate.id });
+      const copy = onMac({ kind: 'set_aside', ids: [gate.id] }).new_ids[0]!;
+      await push();
+      await one('memory_forget', { id: copy });
+      await one('memory_remember', { content: 'An unrelated note about ropes.', type: 'semantic', scope: 'harbor' });
+      const yes = await sync({ forget_ids: [gate.id, copy] });
+      expect([yes.forgotten, yes.needs_review.forgets, live()]).toEqual([1, [], ['An unrelated note about ropes.', paint.content].sort()]);
+      expect(await storage.listPendingForgets(account)).toEqual([]);
+    });
+
+    it('a forget of a set-aside copy is still asked after Undo, from the Mac or from Cloud', async () => {
+      const record = (await apply([{ kind: 'set_aside', ids: [gate.id] }])).value.results[0].record as string;
+      await sync();
+      const copy = device.tidyChanges()[0]!.to[0]!;
+      await one('memory_forget', { id: copy });
+      await one('memory_tidy_undo', { records: [record], said: 'Undo it.' });
+      await sync();
+      expect((await sync()).needs_review.forgets).toMatchObject([{ entry_id: copy, first_line: gate.content }]);
+      expect((await sync({ forget_ids: [copy] })).forgotten).toBe(1);
+      expect([live(), (await list()).includes(gate.content)]).toEqual([[paint.content], false]);
+    });
+
+    it('a yes follows a combined text into what was made of it since', async () => {
+      const hinge = add('The gate hinge is new.');
+      await push();
+      await one('memory_forget', { id: gate.id });
+      const first = onMac({ kind: 'combine', ids: [gate.id, paint.id], text: 'SECRETWORD gate, painted in spring.' });
+      onMac({ kind: 'combine', ids: [first.new_ids[0]!, hinge.id], text: 'SECRETWORD gate, painted in spring, hinge new.' });
+      await push();
+      expect((await sync()).needs_review.forgets).toMatchObject([{ entry_id: gate.id, combined: 'SECRETWORD gate, painted in spring, hinge new.' }]);
+      await sync({ forget_ids: [gate.id] });
+      expect([live(), (await list()).includes('SECRETWORD'), JSON.stringify(device.export()).includes('SECRETWORD')]).toEqual([[hinge.content, paint.content].sort(), false, false]);
+    });
+
+    it('a forget is kept when another row cannot be opened', async () => {
+      const row = (await storage.listEntries(account)).find((e) => e.entryId === paint.id)!;
+      const broken = `${row.content.slice(0, -6)}AAAAAA`;
+      const real = storage.listEntries.bind(storage);
+      vi.spyOn(storage, 'listEntries').mockImplementation(async (hash) => (await real(hash)).map((e) => (e.entryId === paint.id ? { ...e, content: broken } : e)));
+      const reply = await one('memory_forget', { id: gate.id });
+      expect([reply.isError, await storage.listPendingForgets(account)]).toEqual([false, [gate.id]]);
+    });
+
+    it('a Cloud undo the Mac cannot do is listed there with its reason', async () => {
+      const record = (await apply([{ kind: 'set_aside', ids: [gate.id] }])).value.results[0].record as string;
+      await sync();
+      device.rescope(device.tidyChanges()[0]!.to[0]!, 'private-notes');
+      await one('memory_tidy_undo', { records: [record], said: 'Undo it.' });
+      expect((await sync()).cloud_tidies.undo_refused).toBe(1);
+      expect(device.tidyChanges()[0]).toMatchObject({ state: 'refused', said: 'Undo it.', app: 'connector:Cloud One' });
+      expect(await waiting()).toEqual([]);
+    });
+
     it('unsharing takes the waiting cleanups with it; a re-share starts clean', async () => {
       await apply([{ kind: 'combine', ids: [gate.id, paint.id], text: 'The gate is red since spring.' }]);
       const gone = await fetch(`${base}/client/scope/harbor`, { method: 'DELETE', headers: { Authorization: `Bearer ${connToken}` } });
