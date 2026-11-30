@@ -173,11 +173,11 @@ memories you choose. You can use it from the Mac app and from the iPhone app
   can also ask to replace or forget a shared memory, or report which of two
   memories you said is right. The words it says you used (up to 200 characters),
   and the right fact if it reports that neither is right, are kept on the
-  connector, encrypted at rest, until your Mac next syncs and takes them in. An
-  everyday answer can then take effect without another tap, up to three a day;
-  anything else waits for your yes. For pairs already answered, a fingerprint of
-  the two memories, how the answer stands and the date are kept on the connector
-  too, encrypted at rest and with no words.
+  connector, encrypted at rest, until you next choose Sync now on your Mac and
+  it takes them in. An everyday answer can then take effect without another tap,
+  up to three a day; anything else waits for your yes. For pairs already
+  answered, a fingerprint of the two memories, how the answer stands and the
+  date are kept on the connector too, encrypted at rest and with no words.
 - **What stays visible to us even with content encrypted:** your scope names
   (choose neutral names if a name itself is sensitive; a project that an app
   creates is named by that app), entry identifiers, whether each entry was
@@ -214,9 +214,10 @@ memories you choose. You can use it from the Mac app and from the iPhone app
 - **Deletion:** unshare a scope and we delete its memories, and any replacement
   waiting for your yes, from the connector immediately, whether or not your
   subscription is active. An answer an app reported about that scope stays
-  there, encrypted, until your Mac next syncs with the connector, and the record
-  of pairs already answered stays, encrypted and with no words, until your Mac
-  or iPhone next uploads shared scopes. [Jay to decide: keep the promise once
+  there, encrypted, until you next choose Sync now on your Mac. The record of
+  pairs already answered stays, encrypted and with no words, until your Mac or
+  iPhone next uploads shared scopes, or, if no scope is still shared, until you
+  share one again or ask us to delete it. [Jay to decide: keep the promise once
   the code is fixed] Forget a memory on your device and it is deleted from the
   connector the next time that device syncs with it. If an app asks to forget a
   memory, the connector hides it from your connected apps right away and deletes
