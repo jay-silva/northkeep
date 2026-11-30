@@ -155,3 +155,32 @@ First review, 2026-11-30, fresh eyes, on commit 1478b1f: NOT CLEARED, one kill s
 | A Cloud item naming an answered memory was refused | Follow the id when the text is the same (6) |
 
 Notes taken: one record per item, one scope per item, random ids for combined rows, cursor survives a retired row, `tidy_day` recovers, storage maps its own origin. The one recheck runs on the built code.
+
+Recheck, 2026-11-30, on the built code (0155b1b): NOT CLEARED. Eight of the thirteen findings are closed; the kill shot is. Scripts and output are kept with the evidence. Open:
+
+| Finding | Where |
+|---|---|
+| Kill shot, introduced by a fix: undo of a set aside follows the copy into a collection the app has no grant for, and rewrites that row. No text is shown or lost | Mac and Cloud |
+| W1: 20 parallel Cloud applies on slow storage get past the 200-row cap (2,000 rows hidden) | Cloud |
+| W2: saving a text again after it was set aside, or while a cleanup of it waits, is folded into the old row; one form loses the save | Mac pull and Cloud |
+| W3: a cleanup cancelled by a Cloud forget comes back when the user says no to the forget on the phone | Cloud |
+| W4: the pull can follow a retired memory into an identical twin nobody named | Mac pull |
+| W5: the reply says "cancelled" when the Mac had already applied it and its push failed | Cloud |
+| W6: "1" and "500" still join into 1500 with other separators or invisible characters | Both |
+| W7: a record from before an unshare shows again to Cloud apps after a re-share, until Sync now | Cloud |
+
+Scar tissue offered: a Mac clock running fast can refuse a cleanup made right after sharing.
+
+## 14. Proposed next revision, not built, waits for Jay
+
+The open findings share one gap: what a waiting record means once something around it changes. The rule proposed: **a record acts only on the exact memories named, and any later act on one of them ends it, on the connector and on the Mac alike.**
+
+1. Grant: Undo writes a row only where that row now lives in the change's own collection. Otherwise the row is left and the reply says so. (Kill shot)
+2. Identity: the pull and Undo follow a row only through its own edits, confirmations and marks, never through a keep one, a combine or a consolidation. (W4)
+3. Forget: a Cloud forget deletes the waiting records that name the row in the same transaction. A record the Mac has already fetched cannot be deleted; the reply then says the cleanup may already be done, and a later Yes to the forget undoes that combine first. (W3, W5)
+4. Saves: a save is folded only into a live row that is not set aside and that no waiting record names. A text equal to a set-aside memory is saved as new. The pull takes tidies before additions. (W2)
+5. Cap: each record carries its row count in the clear, and the insert checks the sum in its own transaction. (W1)
+6. Sharing: unsharing a collection deletes its waiting records on the connector. (W7)
+7. Numbers: digits stay one number unless a comma, semicolon or period followed by a plain space, or a letter, stands between them; a leading sign belongs to it; default-ignorable and blank characters are removed first. (W6)
+
+The alternative is to ship the Mac part with points 1, 2, 4 and 7, and hold the Cloud part. Claude Code and other apps on the Mac could then clean up any collection; Cloud apps could not.
