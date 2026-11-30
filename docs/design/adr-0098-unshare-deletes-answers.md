@@ -1,6 +1,6 @@
 # Design record: ADR 0098, unshare deletes what apps reported
 
-Status: Proposed 2026-11-30. Adversarial review round 1: CLEARED WITH WOUNDS; revised the same day (section 17). Round 2 not yet run. Nothing is built.
+Status: Proposed 2026-11-30. Adversarial review rounds 1 and 2: CLEARED WITH WOUNDS; revised the same day (section 17). Round 3 not yet run. Nothing is built.
 
 Full record behind [ADR 0098](../../SPEC/decisions/0098-unshare-deletes-answers.md). Code references are to main at d486a77 and, where marked "PR 113", to draft pull request 113 at 204d35d. Connector paths are under `apps/connector-server/src`. Line numbers drift; the names are the anchor. Examples are fictional. "Executed" means it was run on the in-memory store, PGlite or a throwaway Postgres 16.15 for this record; section 16 lists every run and what was not run.
 
@@ -10,7 +10,7 @@ Jay accepted this work on 2026-11-30: "Fix the code, then keep the promise." Opt
 
 - Unshare joins the short list of requests that may open the account key, paid or lapsed, only when there is something sealed to look at.
 - It opens the key with a function that holds no database handle, so it cannot create, rotate or re-lock a key. The helper used everywhere else can do all of that, and was shown doing it on this path.
-- Memories go first, in one transaction that also takes the account's lock, writes the tombstone, and drops the answered-pairs record if something was really unshared. Only then does it look at sealed records. A key that will not open never fails the unshare.
+- Memories go first, in one transaction that also takes the account's lock, writes the tombstone, and drops the answered-pairs record if something was really unshared. Its last step reads the sealed records and the tombstones together. What goes afterwards is what that read returned, named by its exact bytes, so nothing an app files later can be taken. A key that will not open never fails the unshare.
 - A record nobody can open is deleted. If a key is stored but this server cannot open it, the records are kept, hidden, counted in the reply, and deleted by the next request that opens the key. A record of a kind this build does not know is left and counted.
 - One guard closes the race: whatever an app files is stored only after taking the same lock and finding no tombstone. A push takes the same lock and stores its answered pairs inside its own transaction, so they land exactly when its memories do.
 - Answers that unshares left before this code are cleared by the same sweep and covered by the same sentence. There is no clean-up pass.
@@ -68,7 +68,7 @@ New, in its own module, taking no storage:
 
 `openAccountKey(wrap, connectorToken, currentPepper, previousPepper): key or null`
 
-It tries the current then the previous pepper (`unwrapDekRotating`), returns null on `ConnectorCryptoError`, and lets any other error through. It does not import the functions that generate or wrap a key. The sweep's storage parameter is typed with three methods only: list the sealed records, read the wrap, delete records by id. Inside the sweep, calling a method that writes a key is then a type error. The type does not stop a caller passing the whole storage object (TypeScript checks shape), so it is not the proof: the import check (test 3) and the trigger test below are.
+It tries the current then the previous pepper (`unwrapDekRotating`), returns null on `ConnectorCryptoError`, and lets any other error through. It does not import the functions that generate or wrap a key. The sweep is handed the records (section 5), and its storage parameter is typed with two methods only: read the wrap, and delete records named by id and exact sealed bytes. Inside the sweep, calling a method that writes a key is then a type error. The type does not stop a caller passing the whole storage object (TypeScript checks shape), so it is not the proof: the import check (test 3) and the trigger test below are.
 
 The wrap is authenticated, so a wrong key cannot come back as a success: a key that opens is the account's key.
 
@@ -77,18 +77,38 @@ The wrap is authenticated, so a wrong key cannot come back as a success: a key t
 ## 5. Order
 
 1. Bearer, name checks, entitlement stamp and the unknown-account answer, unchanged.
-2. One transaction: take `shared_answers:<account>`; then one statement that deletes the collection's rows and queued replacements, bumps the counter, writes the tombstone, and deletes the answered-pairs record **only if it deleted a row, or wrote a new tombstone for a collection that has a counter** (one that was once pushed). It rolls back whole, so the route runs it again once if Postgres reports a deadlock (40P01); a second one is a 500, as today.
+2. One transaction of four statements: take `shared_answers:<account>`; bump the collection's counter (section 8 says why on its own and here); delete the collection's rows and queued replacements, write the tombstone, and delete the answered-pairs record **only if a row was deleted, or a new tombstone was written for a collection that has a counter** (one that was once pushed); then **read the sealed records and the tombstones in one statement**. It rolls back whole, so the route runs it again once if Postgres reports a deadlock (40P01); a second one is a 500, as today.
 3. The audit row, on today's condition.
-4. List the sealed records. None: done, and the key is never touched.
+4. No known sealed record in that read: done, and the key is never touched.
 5. Read the wrap. Open it.
-6. Delete what section 6 says. On the lapsed path, if step 3 wrote no audit row and something was deleted here, write one.
+6. Delete what section 6 says out of that read, each record named by its id and its exact sealed bytes. The collection being unshared counts as unshared whether or not a tombstone could be written for it. On the lapsed path, if step 3 wrote no audit row and something was deleted here, write one.
 7. Reply `{ ok, scope, deleted, answers_deleted, answers_left }`. These are the names to build; the prototype used other ones.
 
 Why in this order:
 
 - **The lock comes before the delete.** Executed on Postgres: with delete first and lock after, which is PR 113's order, a fact row written with its answer outlives the unshare (R4). With the lock first it does not (R2).
-- **List, then open.** If the key were opened first and the account's key were then reset and replaced (ADR 0074, draft), a good answer sealed under the new key would look unopenable and be deleted. Listing first means every listed record is no newer than the key read after it. `/client/pending` opens first today (`create-server.ts:1114`) and must be turned round when it starts deleting what will not open.
-- **A database error in 4 to 6** answers 5xx. The rows are already gone and the tombstone stands; the device keeps its mark and retries, and the retry finishes (executed, P9).
+- **One read, one moment, under the lock.** Below.
+- **Read, then open.** If the key were opened first and the account's key were then reset and replaced (ADR 0074, draft), a good answer sealed under the new key would look unopenable and be deleted. Reading first means every record read is no newer than the key opened after it. Executed with a stand-in for that reset in each gap of an unshare: the readable answer stays, 0 wrong of 10. `/client/pending` opens first today (`create-server.ts:1114`) and must be turned round when it starts deleting what will not open.
+- **A database error in 5 or 6** answers 5xx. The rows are already gone and the tombstone stands; the device keeps its mark and retries, and the retry finishes (executed, P9).
+
+**One read, one moment** (round 2, K1). The first two drafts read the tombstones and then listed the records. Round 2 broke that: harbor is re-shared and an app answers a harbor pair between the two reads of an unshare of boats, and the new answer is deleted after the app was told "Recorded". The same order is in the pull on main today (tombstones at `create-server.ts:1023`, answers at 1115). Swapping the two reads, the fix round 2 suggested, was run and is not enough.
+
+Every order was run the same way: the route as a whole, with the re-share and the new answer forced into each gap before and after each storage call it makes, on the in-memory store, on PGlite, and on throwaway Postgres 16.15 through the real Neon client. Counts are wrong outcomes out of gaps, the same on PGlite and Postgres.
+
+| Order | Unshare of another collection | Unshare of the same one | Push | Pull |
+|---|---|---|---|---|
+| Tombstones, then records (round 2's draft) | 2 of 14 lose the new answer | 4 of 14 | 2 of 18 | 10 of 20 |
+| Records, key, then tombstones; the route's own collection still counted | 0 | 2 of 14 | 0 | 4 of 22 **serve the device an old answer** about a collection that was unshared |
+| The same, own collection not counted | 0 | 0 | 0 | 4 of 22 as above |
+| One statement reads both; inside the transaction for an unshare (chosen) | 0 of 10 | 0 of 10 | 0 of 16 | 0 of 20 |
+
+Two reads are never one moment, so each order only picks which side loses. Tombstones last lets a re-share clear a tombstone between the two, and an answer from before the unshare then looks shared. Not counting the route's own collection also breaks the 1,000-tombstone cap: no tombstone can be written, so an empty collection's waiting answers stay for good (executed; with the chosen order they go). Counting it is safe only because the read is inside the transaction, under the lock: every record in it was stored before this unshare. The push and the pull use the same single statement, on its own.
+
+**The gap that is left, between the read and the delete.** A re-share and a new answer there change nothing the delete names, so the new answer stays and the old one goes. Run in every gap above, and with two server instances at once on Postgres (200 rounds of unshares, re-shares, pulls, answers, saves, forgets, discards and acknowledgements, each delete judged afterwards from a log kept by triggers): 774 deletes, none without an unshare of that collection before it, and nothing from before an unshare left. The same run on round 2's draft made 29 wrong deletes and on the swapped order 4.
+
+**The mirror.** Another device unshares harbor inside an unshare of boats, a pull, a push shared earlier and a push from a clock ahead, in every gap; and a re-share, a new answer and a second unshare all inside an unshare of boats. No answer about harbor from before its last unshare was left on any store (10, 18, 12, 12 and 6 gaps).
+
+**Can a record's id come back?** Not in this code: an answer's id is 16 random bytes made for that call (`mcp.ts:942`), PR 113's `newTidyRecordId` adds 15 random bytes to a row count (`tidy.ts:215`), both are stored with "do nothing on conflict", and no code changes an app's record in place (only the answered-pairs record is, and the delete skips it by origin). The design does not lean on that. The delete names the sealed bytes too, and each seal has a fresh nonce, so a record stored again under an old id is not the one that was read. With reuse forced, a delete by id took the new record in 8 of 14 gaps; by id and bytes, 0 of 10.
 
 **An unshare that unshares nothing leaves the answered-pairs record alone** (round 1, W1). The device's push fingerprint does not change then, so no push would put the record back, and apps would ask again about settled pairs in collections still shared. Executed: a repeat, and a name never shared, paid and lapsed, leave it (W1a, W1b, both stores); a collection that was shared but holds no memory still drops it (W1c). The smaller condition, "a row deleted or a new tombstone", was run and is not enough: a name never shared writes a new tombstone (paid, or lapsed with a stamp), and on PGlite the record went. The counter row is what tells the two apart. Also dropping the record whenever nothing is shared any more was considered and left out: a request that unshares nothing should change nothing.
 
@@ -102,11 +122,11 @@ The answered-pairs record is one ciphertext for the whole account and holds no w
 | None stored | deleted | deleted | deleted: nothing can ever open them | left, counted |
 | Stored, will not open | kept, hidden, counted | kept, hidden, counted | kept, counted | left, counted |
 
-"Malformed" means failing that kind of record's own check. For an answer or a cleanup an empty collection name fails it. An undo with no collection and no words passes it and is kept (section 12); an undo with words and no collection fails it. `/client/pending` already drops malformed and tombstoned records (`create-server.ts:1119-1122`); what is new there is dropping the ones that will not open instead of answering 409. "Known" means an origin this build handles and this build's ciphertext prefix (`nka1:`, `crypto.ts:45`). Any other record is left and counted in every row of the table, and left by the pull, so rolling back a later build cannot delete what that build stored. Round 1 showed the first draft deleting a record with another prefix (N2). Executed on PGlite: an `nka2:` record and one of a new origin survive an unshare with the key open, missing and shut, and a pull; a known record that will not open goes. It depends on the list keeping each record's real origin: today `listAnswers` reports every origin but `vault` as `connector` (`neon-storage.ts:932`), and only the `origin = 'connector'` filter in `dropAnswers` protects the rest.
+"Malformed" means failing that kind of record's own check. For an answer or a cleanup an empty collection name fails it. An undo with no collection and no words passes it and is kept (section 12); an undo with words and no collection fails it. `/client/pending` already drops malformed and tombstoned records (`create-server.ts:1119-1122`); what is new there is dropping the ones that will not open instead of answering 409. "Known" means an origin this build handles and this build's ciphertext prefix (`nka1:`, `crypto.ts:45`). Any other record is left and counted in every row of the table, and left by the pull, so rolling back a later build cannot delete what that build stored. **A later build that changes what is inside must change the prefix or the origin.** A new shape under `nka1:` and `connector` fails this build's check and is deleted as malformed (round 2, K6; main's pull does the same today). Round 1 showed the first draft deleting a record with another prefix (N2). Executed on PGlite: an `nka2:` record and one of a new origin survive an unshare with the key open, missing and shut, and a pull; a known record that will not open goes. It depends on the read keeping each record's real origin: today `listAnswers` reports every origin but `vault` as `connector` (`neon-storage.ts:932`), and only the `origin = 'connector'` filter in `dropAnswers` protects the rest.
 
 **While records are kept** they must not be served. The pull drops tombstoned ones. `memory_resolve` must skip a record that will not open instead of refusing. Anything that shows waiting records to an app (PR 113's cleanups) must leave out tombstoned collections.
 
-**What deletes them later.** The tombstone is the durable marker; no new column is needed. Any later request that opens the key runs the same sweep: a `?v=4` pull, another unshare (of any name), and a push naming a tombstoned collection, which sweeps before it can clear the tombstone. A push cannot get past a key that will not open (409 today), so a re-share can never bring a kept record back. Executed: P4, P5.
+**What deletes them later.** The tombstone is the durable marker; no new column is needed. Any later request that opens the key runs the same sweep: a `?v=4` pull, another unshare (of any name), and a push naming a tombstoned collection, which reads and sweeps before it can clear the tombstone. A push cannot get past a key that will not open (409 today), so a re-share can never bring a kept record back. Executed: P4, P5.
 
 A record is kept for good only if the key never opens again and the person never asks for it to be deleted. A lapsed account cannot pull or push, so there only another unshare, or asking, is left. Section 11 asks Jay about that.
 
@@ -152,12 +172,29 @@ A refused write must tell the app so. Executed: with the guard in storage only, 
 
 | Run | Main | This design |
 |---|---|---|
-| S1: accepted push, unshare, answer with fact, save, project write, replacement | 1 | 0 |
-| S2: push that is refused or falls back, unshare, answer with fact, save | 10 (5 push, 5 unshare) | 0 |
-| S3: mixed deploy, main's push with the new unshare, answer and save | | 10 (8 unshare, 2 push) |
+| S1: accepted push, unshare, answer with fact, save, project write, replacement | 0 (1 in round 2's run) | 0 |
+| S2: push that is refused or falls back, unshare, answer with fact, save | 4 (10 in round 2's run) | 0 |
+| S3: mixed deploy, main's push with the new unshare, answer and save | | 0 (10 with round 2's order) |
 | S4: unshare, acknowledgement, discard, save | | 0 |
 
-No S1 or S2 round left a fact without its answer or an app's row beside a tombstone. Zero in 900 rounds is not a proof that none can happen: acknowledgements and discards still write without the lock. So the unshare route retries once on 40P01. Executed: one lost deadlock answers 200, two answer 500 (N1). During a deploy, while old pushes still run, expect about main's rate (S3). A push that loses answers 503 (500 on the fallback path), as today, with nothing stored.
+No S1 or S2 round left a fact without its answer or an app's row beside a tombstone.
+
+**The rest of N1: forget, discard and acknowledgement.** They take no account lock, and with them among the writers round 2 still lost 11 of 200. The cause is the order of the rows: those three bump the collection's counter and then touch its rows, and round 2's unshare deleted the rows and then bumped the counter, in one statement. Two ways to close it were run beside doing nothing, 300 rounds each, deadlocks counted:
+
+| Writers | Main | Round 2's draft | Lock first in forget, discard, ack | Counter first in unshare (chosen) | Both |
+|---|---|---|---|---|---|
+| D1: push, unshare, forget, discard, answer, save | 26 | 19 | 0 | 0 | 0 |
+| D2: the same and an acknowledgement | 117 | 25 | 0 | 0 | 0 |
+| D3: unshare, forget, discard, ack, replacement, dropped replacements | 78 | 31 | 0 | 0 | 0 |
+| D4: deploy under way, main's push, forget, discard and ack with the new unshare, answer and save | | 132 | 135 | 0 | 0 |
+
+Main loses more than round 2's draft, so this is not new with this change. Locking first in the three routes fixes a settled deploy but not one under way, where old code still takes no lock: D4 lost 135 (the unshare itself in 65), against 132 (82) for round 2's draft. Taking the counter first lost none in any of the four, and doing both added nothing. Zero in 1,200 rounds is not a proof, so the one retry stays as the backstop.
+
+**The choice: unshare takes the counter row first**, as its own statement straight after the lock, and the one retry stays. Reasons: only the route this record already changes is touched; the statement joins the same batch, so there is no extra request; it also works against old code during a deploy; and an app row that an old save committed while the counter was waited for is seen and deleted by the next statement's fresh snapshot. Locking first in forget, discard and acknowledgement would make three more routes wait on a push in progress, for no gain in these runs. A second retry would hide the same collision rather than remove it.
+
+**What a person sees when the retry loses too.** The route answers 500. Every client says what it says for any failed unshare (`UNSHARE_FAILED_MESSAGE`): "Could not delete this scope from the connector server, so it is still marked Shared. Try again. If it keeps failing, contact support and we will delete it." Deleting a shared project in the web app says nothing was deleted. Nothing is half done: the transaction rolls back whole, so no row is gone, no tombstone or audit row exists, the sweep never starts, and the device still shows the collection as shared because it marks it unshared only after the server agrees. Trying again is safe. If storage fails after the transaction instead, the memories are gone and the same message understates it; trying again finishes. A storage failure injected before each call of an unshare behaved as described: 500, or a full result, and one more unshare finished it, on all three stores. A forget, discard, acknowledgement or push that loses answers 5xx as today, with nothing stored, and the device sends it again.
+
+**During a deploy**, old instances still run. An old push, forget, discard and acknowledgement against the new unshare lost nothing in 300 rounds (S3, D4). An answer an old instance stores after the new unshare's read stays until the next pull, push or unshare sweeps the tombstone, which is how any answer left before this code is handled.
 
 **Cost.** App writes on an account wait while a push of that account is being stored. A 2,000-memory push took 152 ms on the local Postgres and a save that met it took 92 ms.
 
@@ -170,7 +207,7 @@ The runs above used Postgres directly. Production reaches Neon over HTTP.
 - **And with a far side that does not do what the client asks** (C1 to C6): with no transaction, a fact outlives its unshare. At repeatable read most races fail out loud (40001), but an answer that has no fact is stored after the unshare in silence. The design depends on Neon honouring the request.
 - **Only a real Neon server can prove** that it runs one batch in one session and one transaction at the level asked for; that the lock held by one request blocks another; that an error rolls the batch back and comes back with its code; and how long a batch may wait on the lock before something cuts it off. That is acceptance test 19, before merge.
 
-**Accepted:** an app call that passes its checks, is overtaken by an unshare and then by a deliberate re-share, and only then stores, lands in the newly shared collection.
+**Accepted.** An app call that passes its checks, is overtaken by an unshare and then by a deliberate re-share, and only then stores, lands in the newly shared collection. And a push from a device whose clock is ahead can clear a tombstone while the unshare that wrote it dies before its sweep: the old answer then stays beside the collection shared again. That unshare answered an error, and trying it again removes the answer (executed in every gap on the in-memory store and PGlite; about half of them leave it until the retry).
 
 ## 9. What the server sees in memory that it did not
 
@@ -242,6 +279,10 @@ It does not win, narrowly. The name in the clear would add a lasting column (whi
 | Work out pair keys from the collection's memories before deleting them | Decrypts every memory, and makes memories wait for the key |
 | The device names the ids to delete | A lapsed device cannot pull to learn them |
 | Split the answered-pairs record per collection | Stores how many pairs each has; dropping it costs only a repeat question |
+| Read the tombstones after the records, as two reads | Section 5: still deletes a new answer about the collection being unshared, and serves an old one on a pull |
+| Delete by id alone | Section 5: takes a new record whenever an id comes back (8 of 14 gaps with reuse forced) |
+| Hold the account lock across the whole sweep | One request to Neon is one transaction; the key is opened outside the database, so it would mean a lock held between requests |
+| Account lock first in forget, discard and acknowledgement, or a second retry | Section 8: three more routes wait on a push in progress; a second retry hides the collision |
 | A clean-up pass at deploy for what earlier unshares left | Section 6: it cannot open a key, so it erases waiting answers about collections still shared, with no backup |
 | A push reply that says whether its pairs were stored | Section 8: a second guard and a new field, and the gap stays |
 | Delete kept records after N days | Needs a stored mark, and a deadline nobody has set |
@@ -262,14 +303,15 @@ In-memory and PGlite in one loop unless marked. "Prototype" means the assertion 
 10. An account with no sealed records never reads its wrap.
 11. Race in `memory_resolve`, `memory_remember`, `project_create`, `project_update`, replace and push: nothing lands, and the app is told it was not saved. A retried answer stores no second fact. (P7, P8, P12, round 2 D5)
 12. The pull with one bad record answers 200, and `memory_resolve` works. (P6, round 2 D6)
-13. A key reset between the list and the open deletes nothing readable.
-14. Real Postgres: section 8's two-session races as a script beside `scripts/adr0063-real-pg.mjs`, both orders, **with the real push transaction** (accepted, refused and fallback) among the writers, the rounds and deadlocks printed, and zero deadlocks among writers that take the lock. The script warms each connection first. (R1 to R15, S1 to S4)
+13. A key reset between the read and the open deletes nothing readable. (round 3)
+14. Real Postgres: section 8's two-session races as a script beside `scripts/adr0063-real-pg.mjs`, both orders, **with the real push transaction** (accepted, refused and fallback) and a forget, a discard and an acknowledgement among the writers, the rounds and deadlocks printed. It asserts that no round leaves a broken invariant and that the route answers 200 after one lost deadlock, not that deadlocks are zero. The script warms each connection first. (R1 to R15, S1 to S4)
 15. `c3-property.test.ts` gains resolve and unshare as steps: no record about a collection that is not shared survives its unshare. Today's forget invariant stays.
 16. Queued forgets survive an unshare (ADR 0095 step 32, unchanged).
 17. Clients: `answers_left` above zero shows the plain sentence; zero or missing shows today's.
 18. With PR 113: 1, 2, 4, 6, 11 and 14 again for cleanups and undos; an undo with no words and no collection survives; one with words and no collection is deleted, and none can be stored.
 19. **The Neon check, before merge.** On a new, empty Neon database that is deleted afterwards (never production, and never a branch of it, which carries its data), with the app's own storage and client: the level inside a batch is read committed; the section 8 client runs come out the same (an answer with a fact, an answer without one, and a push, each against an unshare held open; a failing last statement; 100 concurrent rounds); and a batch that waits ten seconds on the lock either finishes or fails with nothing stored. The database needs Jay's yes. Until it has run, the driver stays unverified and the pull request stays a draft.
 20. A push: enforcement off, on, and with a re-share; 412 and 428; with and without the field. The pairs are stored exactly when the memories are. (W3)
+21. **Every gap** (round 3), in-memory, PGlite and real Postgres through the client: for an unshare of another collection, of the same one, a push and a pull, the re-share and a new answer forced before and after each storage call. The new answer stays, the old one goes, and a pull never serves an old one. Also the mirror cases, a forced id reuse, the tombstone cap, and the key reset. It must be red with the records and tombstones read separately. (K1)
 
 ## 16. What was executed, and what was not
 
@@ -289,7 +331,24 @@ All local and throwaway; no production system, no real vault, no `.env`. The pro
 
 The first run of the Neon harness was wrong in a way worth keeping: each storage object runs its schema statements on first use, and those waited on the other side's table locks, so the races "waited" without testing the account lock. The controls exposed it, because they would not go red. Connections are now warmed first and the controls differ.
 
-**Not executed.** A real Neon server (test 19). Any client. A key reset racing a sweep (draft ADR 0074 is not on main). The production value of the enforcement flag. The whole of test 15 and test 18. A round of the deadlock run that includes maintenance.
+**Round 3** (third prototype: counter first, one read of records and tombstones, deletes by id and exact bytes; `vitest.setup.ts` loaded):
+
+| Run | Result |
+|---|---|
+| Every gap, K1 in four routes, mirrors, forced reuse, cap, storage failures, key reset | this design: 39 tests pass on memory, PGlite and Postgres 16.15 through the real client. Round 2's draft: 15 of 39 fail. The swapped order, with or without its own collection counted: 9 of 39 fail |
+| Two server instances, 200 rounds | this design 0 wrong deletes; round 2's draft 29; swapped 4 |
+| D1 to D4, five variants, 300 rounds each | section 8 |
+| R0 to R15, S1 to S4, rerun on this prototype | all as expected; S3 (10 with round 2's order) is 0, S2 on main 4, S1 and S4 0 |
+| H1 to H10, C1 to C6, rerun on this prototype | all as expected; H1 shows the lock first and the counter second |
+| Whole connector suite, main plus prototype | 408 passed, 43 files. Four assertions in `adr0061-lapsed-unshare.test.ts` compare the whole object `unshareScope` returns; the prototype returns one more field, so they were loosened to check the fields they name. The build must change those four the same way |
+| The reviewer's round 2 attacks on this prototype | K2, K3, K5 and K6 as on round 2's draft; K4 too, with its failed delete moved to the new method. Its K1 hooks a call the route no longer makes, so it shows nothing here; the every-gap runs replace it |
+| Rounds 1 and 2 tests (46 of 47) | pass; the remaining one is V5, which asserts the W1 defect |
+
+Two harness mistakes worth keeping. The two-instance run first hung because its endpoint opened a connection for each request and ignored socket errors, and then failed with 429 because the connector's own per-address limit counted the run's requests; both were fixed in the harness and no number above comes from those runs. Deadlocks in that run vary with timing (11 for round 2's draft, 0 for the swapped one, whose storage code is the same), so only the race script counts on deadlocks.
+
+**Found on main and left alone.** The pull reads the tombstones before the queued replacements, so a replacement an app queues right after a re-share can be dropped while its collection is shared (4 of 18 gaps). It is the same shape as K1 in code this record does not otherwise change.
+
+**Not executed.** A real Neon server (test 19). Any client. ADR 0074's own code (it is not on main; a stand-in for its reset ran in each gap). The production value of the enforcement flag. The whole of test 15 and test 18. A round of the deadlock run that includes maintenance. A gap inside the unshare's transaction cannot be forced between statements; there the lock is the argument, and the two-instance run is the evidence.
 
 ## 17. Review history
 
@@ -307,4 +366,16 @@ The first run of the Neon harness was wrong in a way worth keeping: each storage
 | N5: ADR length | Cut from 494 words. |
 | The Neon driver capped the verdict | Section 8: what shipped code shows, runs through the real client, and one named check only a real server can answer (test 19). |
 
-D4 (keep, hide, count) was not reopened. Round 2 has not run. ADR 0020's and ADR 0061's rules both say this needs an adversarial review before code.
+D4 (keep, hide, count) was not reopened.
+
+**Round 2, 2026-11-30: CLEARED WITH WOUNDS.** W1, W2, W3 and N2 closed; key custody held again.
+
+| Finding | What changed |
+|---|---|
+| K1: the sweep read tombstones before records, so a new answer about a re-shared collection was deleted | Section 5: one read of both under the lock, and the delete named by exact bytes. The suggested swap was run and is not enough. Tests 13 and 21. |
+| N1's remainder: forget and discard deadlocks | Section 8: the cause is the counter order, and the unshare now takes the counter first. |
+| N-b: a new shape under this build's prefix is deleted as malformed | Section 6: the rule for later builds. |
+| N-c: test 14 asked for zero deadlocks | Test 14 asserts the retry and the invariants. |
+| N-a (the cap on an empty collection), N-d (prototype field names), N-e (ADR length) | No change. For N-a the answers now go, even when the tombstone cannot be written; the answered-pairs record still stays. |
+
+Round 3 has not run. ADR 0020's and ADR 0061's rules both say this needs an adversarial review before code.
