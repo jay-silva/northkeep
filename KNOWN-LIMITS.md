@@ -61,6 +61,23 @@ When an AI app sees two memories that disagree in one search result, NorthKeep's
 - **It has not run on a real iPhone.** The phone's part was run in the iOS simulator and tested as code.
 - **The connector can read, inside its encryption, which app's answer marked a shared memory, each answered pair's state and date, and a Cloud app's answer and quoted words until your Mac takes them.**
 
+## Cleanup in chat (ADR 0093), not yet released
+
+An AI app can list memories a page at a time, ask you about them, and set aside, replace or combine what you agree to. It applies at once, with no second approval. Nothing is forgotten: every change is listed under Review in the Mac app and can be undone there or in chat. What it does not do:
+
+- **The app is the only witness to your yes.** NorthKeep records the app's name and the words it says you used, and cannot check either. A dishonest or confused app can change up to 200 memories a day this way. For a change made in a Cloud app, Cloud Connect must also relay it honestly.
+- **App names are reported by the app itself.**
+- **A combined text may not bring in a new number, but the check does not see two numbers swapped, and reads digits, not numbers spelled out.**
+- **A memory you confirmed goes in a call of its own. That call may still change several memories you confirmed.**
+- **Replaced and set-aside text stays in history and exports**, also after the memory that replaced it is forgotten.
+- **Undo cannot always restore everything.** A memory edited, forgotten or changed by a later cleanup since is left as it is, and the app says so.
+- **A change you undo may be proposed again.**
+- **The list keeps the newest 1,000 changes.** An older one can no longer be undone there. The phone does not show the list.
+- **Project documents, their archives and other paperwork are never offered or changed**, and one step never mixes two collections.
+- **With NorthKeep's strongest masking on, cleanup is refused**, because the app would act on text it was not shown.
+- **A Cloud app's cleanup reaches your vault at Sync now in the Mac app, or the share sync command.** Until then Cloud apps see the result and your Mac does not, and the change is not on the Mac's list. Collections that are not Shared can be cleaned up only from an app on your Mac.
+- **A memory set aside by an app on your Mac while a Cloud forget waits for it shows to Cloud apps again until Sync now asks you about the forget.** If you say yes, the set-aside copy is erased too, unless it was edited in between.
+
 ## Found first: search and the lookup instruction (ADR 0084), current
 
 - The instruction to search NorthKeep before answering about you, or about a person, organization, property or project in your life, even when the app's own notes seem to answer, is advisory. The Cloud connector sends it, and the Mac app from 0.30.0. Each AI app decides whether its model sees it. Checked on the owner's own account on 2026-11-24: Claude (claude.ai) and Claude Code act on it; Codex acts on it for about half of questions and otherwise reads its own context file first; Grok Bot and Muse do not act on it at all. Not checked: ChatGPT, Cursor, Gemini.

@@ -82,6 +82,7 @@ describe('typed input on the desktop page', () => {
       clearMemorySensitive() {},
       clearDetailedReviewSensitive() {},
       clearProjectsSensitive() {},
+      clearTidySensitive() {},
       hideUnlock() { unlock.hidden = true; },
     });
     vm.runInContext(`${functionSource('focusDialogField')}\n${functionSource('showUnlock')}\n${functionSource('showSetup')}`, context);

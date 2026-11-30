@@ -202,6 +202,12 @@ Since 0.5 it also carries `questions`: each answer an AI app reported
 about two memories (ADR 0092), with its state and dates, as stored. An
 export without the key has none.
 
+It carries `tidy` once a cleanup was recorded (ADR 0093): the list kept in
+the `tidy_changes` setting, newest last, as stored. Each has an id, kind
+(`set_aside`, `keep_one`, `combine`), collection, the app, the words it
+reported, a reason, state (`applied`, `refused`), the old and new memory
+ids, and undo details. An export without the key has none.
+
 The export is complete: a conforming implementation can rebuild an
 equivalent vault from it, including chain verification and the shared set.
 
@@ -218,7 +224,8 @@ Missing on a 0.3 vault or export means 0. A 0.3-only build cannot open a
 
 A 0.5 vault adds the `questions` table, and `answers_day` and
 `answers_accepted` in `vault_meta` (the count of answers accepted in chat on
-that device's local day). A phone build opens 0.4 and 0.5 but never makes
+that device's local day). `tidy_changes` and `tidy_day` (ADR 0093) are also
+`vault_meta` values: optional, bounded JSON, no schema change. A phone build opens 0.4 and 0.5 but never makes
 the 0.4 to 0.5 step itself. A 0.4-only build cannot open a 0.5 vault.
 
 **Changelog**
