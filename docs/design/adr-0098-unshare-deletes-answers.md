@@ -67,7 +67,7 @@ New, in its own module, taking no storage:
 
 `openAccountKey(wrap, connectorToken, currentPepper, previousPepper): key or null`
 
-It tries the current then the previous pepper (`unwrapDekRotating`), returns null on `ConnectorCryptoError`, and lets any other error through. It does not import the functions that generate or wrap a key. The sweep takes a storage type with exactly three methods: list the sealed records, read the wrap, delete records by id. Passing anything that can write a key is a type error.
+It tries the current then the previous pepper (`unwrapDekRotating`), returns null on `ConnectorCryptoError`, and lets any other error through. It does not import the functions that generate or wrap a key. The sweep's storage parameter is typed with three methods only: list the sealed records, read the wrap, delete records by id. Inside the sweep, calling a method that writes a key is then a type error. The type does not stop a caller passing the whole storage object (TypeScript checks shape), so it is not the proof: the import check (test 3) and the trigger test below are.
 
 The wrap is authenticated, so a wrong key cannot come back as a success: a key that opens is the account's key.
 
@@ -99,13 +99,13 @@ The answered-pairs record is one ciphertext for the whole account and holds no w
 | None stored | deleted | deleted | deleted: nothing can ever open them |
 | Stored, will not open | kept, hidden, counted | kept, hidden, counted | kept |
 
-"Malformed" is today's test plus a missing collection name. `/client/pending` already drops malformed and tombstoned records (`create-server.ts:1119-1122`); what is new there is dropping the ones that will not open instead of answering 409. A record of an origin this build does not know is left and counted, so rolling back a later build cannot delete what that build stored.
+"Malformed" means failing that kind of record's own check. For an answer or a cleanup an empty collection name fails it. An undo with no collection and no words passes it and is kept (section 12); an undo with words and no collection fails it. `/client/pending` already drops malformed and tombstoned records (`create-server.ts:1119-1122`); what is new there is dropping the ones that will not open instead of answering 409. A record of an origin this build does not know is left and counted, so rolling back a later build cannot delete what that build stored. That depends on the list keeping each record's real origin: today `listAnswers` reports every origin but `vault` as `connector` (`neon-storage.ts:932`), and only the `origin = 'connector'` filter in `dropAnswers` protects the rest.
 
 **While records are kept** they must not be served. The pull drops tombstoned ones. `memory_resolve` must skip a record that will not open instead of refusing. Anything that shows waiting records to an app (PR 113's cleanups) must leave out tombstoned collections.
 
 **What deletes them later.** The tombstone is the durable marker; no new column is needed. Any later request that opens the key runs the same sweep: a `?v=4` pull, another unshare, and a push that would clear a tombstone, which sweeps before it clears. A push cannot get past a key that will not open (409 today), so a re-share can never bring a kept record back. Executed: P4, P5.
 
-A record is kept for good only if the key never opens again and the person never deletes the account. Section 11 asks Jay about that.
+A record is kept for good only if the key never opens again and the person never asks for it to be deleted. A lapsed account cannot pull or push, so there only another unshare, or asking, is left. Section 11 asks Jay about that.
 
 ## 7. Lapsed accounts; wrong and rotated credentials
 
@@ -179,7 +179,7 @@ To ship with the code, replacing the placeholders in the draft policy (PR 75), a
 
 **With question 1 as recommended:**
 
-> Unshare a scope and, whether or not your subscription is active, we delete from the connector right away its memories, any replacement waiting for your yes, every answer an app reported about it, and the record of which pairs you have answered (your device sends again the part about scopes you still share). If our server cannot open your account's key at that moment, what apps reported about the scope stays there, encrypted and hidden from your apps, until the next time it can: when your Mac syncs, or you unshare or share a scope again. The newest NorthKeep apps tell you when this happens. A request to forget a memory stays as an identifier, with no words, until your device settles it.
+> Unshare a scope and, whether or not your subscription is active, we delete from the connector right away its memories, any replacement waiting for your yes, every answer an app reported about it, and the record of which pairs you have answered (your device sends again the part about scopes you still share). If our server cannot open your account's key at that moment, what apps reported about the scope stays there, encrypted and hidden from your apps, until the next time it can: when your Mac syncs, or you unshare or share a scope again, or until you ask us at support@northkeep.ai to delete it. After your subscription ends your Mac cannot sync, so only unsharing again or asking us remains. The newest NorthKeep apps tell you when this happens. A request to forget a memory stays as an identifier, with no words, until your device settles it.
 
 **If Jay chooses to delete blind**, the middle sentence becomes: "If our server cannot open your account's key at that moment, we delete everything apps have reported for any of your scopes that your Mac has not yet taken in, because we cannot tell which scope each is about."
 
@@ -216,7 +216,7 @@ In-memory and PGlite in one loop unless marked. "Prototype" means the assertion 
 3. The key module imports nothing that can generate, wrap or store a key (a source check beside the type).
 4. Key will not open: 200, memories gone, records kept, `answers_left` right; not served by pull or `/mcp`; gone after the next `?v=4` pull, unshare, or re-share push. (P4, P5)
 5. No key: no key appears and every sealed record goes. (P3)
-6. Will not open under a good key; malformed; unknown origin. (P6, unknown origin not run)
+6. Will not open under a good key; malformed, including an answer or cleanup with no collection; unknown origin left and counted. (P6; unknown origin not run)
 7. Lapsed, known: as 1, plus an audit row when only sealed records were deleted.
 8. Unknown token: nothing written, no wrap read. Wrong token: the other account byte-identical. (E9, P10)
 9. Storage error in the sweep: 5xx, memories gone, retry finishes. (P9)
@@ -228,7 +228,7 @@ In-memory and PGlite in one loop unless marked. "Prototype" means the assertion 
 15. `c3-property.test.ts` gains resolve and unshare as steps: no record about a collection that is not shared survives its unshare. Today's forget invariant stays.
 16. Queued forgets survive an unshare (ADR 0095 step 32, unchanged).
 17. Clients: `answers_left` above zero shows the plain sentence; zero or missing shows today's.
-18. With PR 113: 1, 2, 4, 6, 11 and 14 again for cleanups and undos; a wordless undo survives; an undo with words always names its collection.
+18. With PR 113: 1, 2, 4, 6, 11 and 14 again for cleanups and undos; an undo with no words and no collection survives; one with words and no collection is deleted, and none can be stored.
 
 ## 16. What was executed, and what was not
 
