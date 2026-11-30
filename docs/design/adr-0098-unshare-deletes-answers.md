@@ -82,7 +82,7 @@ The wrap is authenticated, so a wrong key cannot come back as a success: a key t
 4. List the sealed records. None: done, and the key is never touched.
 5. Read the wrap. Open it.
 6. Delete what section 6 says. On the lapsed path, if step 3 wrote no audit row and something was deleted here, write one.
-7. Reply `{ ok, scope, deleted, answers_deleted, answers_left }`.
+7. Reply `{ ok, scope, deleted, answers_deleted, answers_left }`. These are the names to build; the prototype used other ones.
 
 Why in this order:
 
@@ -102,7 +102,7 @@ The answered-pairs record is one ciphertext for the whole account and holds no w
 | None stored | deleted | deleted | deleted: nothing can ever open them | left, counted |
 | Stored, will not open | kept, hidden, counted | kept, hidden, counted | kept, counted | left, counted |
 
-"Malformed" means failing that kind of record's own check. For an answer or a cleanup an empty collection name fails it. An undo with no collection and no words passes it and is kept (section 12); an undo with words and no collection fails it. `/client/pending` already drops malformed and tombstoned records (`create-server.ts:1119-1122`); what is new there is dropping the ones that will not open instead of answering 409. "Known" means an origin this build handles and this build's ciphertext prefix (`nka1:`, `crypto.ts:45`). Any other record is left and counted, in every row of the table and by the pull, so rolling back a later build cannot delete what that build stored. Round 1 showed the first draft deleting a record with another prefix (N2). Executed on PGlite: an `nka2:` record and one of a new origin survive an unshare with the key open, missing and shut, and a pull; a known record that will not open goes. It depends on the list keeping each record's real origin: today `listAnswers` reports every origin but `vault` as `connector` (`neon-storage.ts:932`), and only the `origin = 'connector'` filter in `dropAnswers` protects the rest.
+"Malformed" means failing that kind of record's own check. For an answer or a cleanup an empty collection name fails it. An undo with no collection and no words passes it and is kept (section 12); an undo with words and no collection fails it. `/client/pending` already drops malformed and tombstoned records (`create-server.ts:1119-1122`); what is new there is dropping the ones that will not open instead of answering 409. "Known" means an origin this build handles and this build's ciphertext prefix (`nka1:`, `crypto.ts:45`). Any other record is left and counted in every row of the table, and left by the pull, so rolling back a later build cannot delete what that build stored. Round 1 showed the first draft deleting a record with another prefix (N2). Executed on PGlite: an `nka2:` record and one of a new origin survive an unshare with the key open, missing and shut, and a pull; a known record that will not open goes. It depends on the list keeping each record's real origin: today `listAnswers` reports every origin but `vault` as `connector` (`neon-storage.ts:932`), and only the `origin = 'connector'` filter in `dropAnswers` protects the rest.
 
 **While records are kept** they must not be served. The pull drops tombstoned ones. `memory_resolve` must skip a record that will not open instead of refusing. Anything that shows waiting records to an app (PR 113's cleanups) must leave out tombstoned collections.
 
@@ -165,7 +165,7 @@ No S1 or S2 round left a fact without its answer or an app's row beside a tombst
 
 The runs above used Postgres directly. Production reaches Neon over HTTP.
 
-- **Already in shipped code.** `putCloudAnswer` takes this same advisory lock in a driver batch (`neon-storage.ts:908-921`, the lock at 912) through `orderedTransaction` (`517-519`), merged in 112f7b8 (#108), and ADR 0063's writers send the same ReadCommitted batch. It shows the client accepts and sends this shape in released code. It does not show that two such requests block each other on Neon's server, that Neon runs a batch in one session at that level, or that production has ever run it.
+- **Already in shipped code.** `putCloudAnswer` takes this same advisory lock in a driver batch (`neon-storage.ts:908-921`, the lock at 912) through `orderedTransaction` (`517-519`), merged in 112f7b8 (#108), and ADR 0063's writers send the same ReadCommitted batch. It shows the client accepts and sends this shape in merged code. It does not show that two such requests block each other on Neon's server, that Neon runs a batch in one session at that level, or that production has ever run it.
 - **Executed through the real client.** `@neondatabase/serverless` 0.10.4, the locked version, driving this design's storage against a small local endpoint that runs each batch on throwaway Postgres 16.15 in one transaction at the level named in the request. One request per batch, statements in order, lock first, `ReadCommitted` sent (H1); results read from the right place (H2, H3); an answer in flight makes the unshare wait, and its delete then sees the answer's fact; an unshare in flight refuses the answer; and an overtaken push rolls back whole and is named as a conflict (H4 to H6, each waiting about 800 ms on the lock); a failing last statement rolls back the memories before it (H7); 40P01 reaches the route (H8); 100 concurrent rounds left nothing (H9).
 - **And with a far side that does not do what the client asks** (C1 to C6): with no transaction, a fact outlives its unshare. At repeatable read most races fail out loud (40001), but an answer that has no fact is stored after the unshare in silence. The design depends on Neon honouring the request.
 - **Only a real Neon server can prove** that it runs one batch in one session and one transaction at the level asked for; that the lock held by one request blocks another; that an error rolls the batch back and comes back with its code; and how long a batch may wait on the lock before something cuts it off. That is acceptance test 19, before merge.
@@ -255,7 +255,7 @@ In-memory and PGlite in one loop unless marked. "Prototype" means the assertion 
 3. The key module imports nothing that can generate, wrap or store a key (a source check beside the type).
 4. Key will not open: 200, memories gone, records kept, `answers_left` right; not served by pull or `/mcp`; gone after the next `?v=4` pull, unshare, or re-share push. The same for an answer left the way main's unshare leaves it, with the waiting answer about the collection still shared kept. (P4, P5, W2)
 5. No key: no key appears and every known sealed record goes. (P3)
-6. Will not open under a good key: deleted. Malformed, including an answer or cleanup with no collection: deleted. Unknown origin or unknown prefix: left and counted, with the key open, missing and shut, and by the pull. (P6, N2)
+6. Will not open under a good key: deleted. Malformed, including an answer or cleanup with no collection: deleted. Unknown origin or unknown prefix: left and counted, with the key open, missing and shut, and left by the pull. (P6, N2)
 7. Lapsed, known: as 1, plus an audit row when only sealed records were deleted.
 8. Unknown token: nothing written, no wrap read. Wrong token: the other account byte-identical. (E9, P10)
 9. Storage error in the sweep: 5xx, memories gone, retry finishes. (P9) One 40P01 in step 2: 200 after one retry; two: 500. (N1)
@@ -283,7 +283,7 @@ All local and throwaway; no production system, no real vault, no `.env`. The pro
 |---|---|
 | Whole connector suite, main plus prototype | 408 passed, 43 files |
 | W1a to W1c, W2, W3, N1, N2, D5, D6, both stores (N2 on PGlite), with P1 to P13 and the reviewer's V6 to V12 | all pass; the reviewer's V5, which asserted the W1 defect, now fails as it should |
-| The reviewer's smaller W1 condition put into the prototype | W1a and W1b red on PGlite |
+| The reviewer's smaller W1 condition put into the prototype's Postgres store (the in-memory one was left alone) | W1a and W1b red on PGlite |
 | R0 to R15 and S1 to S4 on Postgres 16.15, real push transaction | as in section 8 |
 | H1 to H10 and C1 to C6 through the real Neon client | as in section 8 |
 
