@@ -13,6 +13,8 @@ import {
   tameOneLine,
   CONFIRMED_METADATA_KEY,
   type CloudAnswerIn,
+  type CloudTidyIn,
+  type TidyItem,
   type MemoryEntry,
   type MemoryType,
   type Vault,
@@ -434,6 +436,8 @@ export interface PendingSnapshot {
   replaces?: QueuedReplace[];
   /** ADR 0092: set only when a device that takes answers in asked for them; empty from an older connector. */
   answers?: CloudAnswerIn[];
+  /** ADR 0093: cleanups Cloud apps reported; set only when a device that takes them in asked. */
+  tidies?: CloudTidyIn[];
 }
 
 /**
@@ -485,6 +489,8 @@ export interface PlannedForget {
   first_line: string;
   /** A project-scope working row only: its passed milestones, like `M1 Define the buy box`. */
   passed?: string[];
+  /** ADR 0093: the row was tidied here since, so a yes forgets these rows (the set-aside copy and the row itself). */
+  rows?: string[];
 }
 
 /**
@@ -568,6 +574,10 @@ export interface DownSyncResult {
   cloud_answers: number;
   /** ADR 0092 section 4 step 7: answer acks held like replace acks; empty unless `holdReplaceAcks` was set. */
   held_answer_acks: string[];
+  /** ADR 0093: what Cloud cleanups did in this sync. */
+  cloud_tidies: { applied: number; refused: number; undone: number; deferred: number };
+  /** Cleanup acks: always held until the connector push that shows the result. */
+  held_tidy_acks: string[];
 }
 
 /**
@@ -594,26 +604,33 @@ const APP_NAME_MAX = 80;
  * Fetch the pending rows. `?v=3` (ADR 0085 D4) adds the queued cloud replaces;
  * `replaces: false` asks for `?v=2`, so a device that cannot confirm them (the
  * phone) never sees one. `answers: true` asks for `?v=4` (ADR 0092), only from a
- * device that takes Cloud answers in. Side effects on the server are idempotent
+ * device that takes Cloud answers in; `tidies: true` for `?v=5` (ADR 0093). Side effects on the server are idempotent
  * and touch no vault.
  */
-export async function fetchPending(opts: { server: string; deviceSecret: Buffer; entitlement?: string; replaces?: boolean; answers?: boolean }): Promise<PendingSnapshot> {
+export async function fetchPending(opts: { server: string; deviceSecret: Buffer; entitlement?: string; replaces?: boolean; answers?: boolean; tidies?: boolean }): Promise<PendingSnapshot> {
   const wantReplaces = opts.replaces !== false;
   const wantAnswers = wantReplaces && opts.answers === true;
-  const first = await fetchPendingVersion(opts, wantAnswers ? 4 : wantReplaces ? 3 : 2);
+  const wantTidies = wantAnswers && opts.tidies === true;
+  const first = await fetchPendingVersion(opts, wantTidies ? 5 : wantAnswers ? 4 : wantReplaces ? 3 : 2);
   // A connector from before v3 reads `v=3` as no version and withholds project documents; ask again as v2.
   if (wantReplaces && first.replaces === null) {
     const legacy = await fetchPendingVersion(opts, 2);
-    return { entries: legacy.entries, forgets: legacy.forgets, replaces: [], ...(wantAnswers ? { answers: [] } : {}) };
+    return { entries: legacy.entries, forgets: legacy.forgets, replaces: [], ...(wantAnswers ? { answers: [] } : {}), ...(wantTidies ? { tidies: [] } : {}) };
   }
-  // A v3 connector answers `v=4` as v3, with no answers field: none wait there.
-  return { entries: first.entries, forgets: first.forgets, replaces: first.replaces ?? [], ...(wantAnswers ? { answers: first.answers ?? [] } : {}) };
+  // An older connector answers a newer version with the fields it knows: none of the rest wait there.
+  return {
+    entries: first.entries,
+    forgets: first.forgets,
+    replaces: first.replaces ?? [],
+    ...(wantAnswers ? { answers: first.answers ?? [] } : {}),
+    ...(wantTidies ? { tidies: first.tidies ?? [] } : {}),
+  };
 }
 
 async function fetchPendingVersion(
   opts: { server: string; deviceSecret: Buffer; entitlement?: string },
-  version: 2 | 3 | 4,
-): Promise<{ entries: PendingRow[]; forgets: string[]; replaces: QueuedReplace[] | null; answers: CloudAnswerIn[] | null }> {
+  version: 2 | 3 | 4 | 5,
+): Promise<{ entries: PendingRow[]; forgets: string[]; replaces: QueuedReplace[] | null; answers: CloudAnswerIn[] | null; tidies: CloudTidyIn[] | null }> {
   const server = normalizeServer(opts.server);
   const res = await fetch(`${server}/client/pending?v=${version}`, {
     headers: authHeaders(opts.deviceSecret, opts.entitlement),
@@ -626,7 +643,7 @@ async function fetchPendingVersion(
   }
   if (res.status === 409) throw reencryptError();
   if (!res.ok) throw httpError(res.status, 'pending');
-  const body = (await res.json()) as { entries?: unknown; forgets?: unknown; replaces?: unknown; answers?: unknown };
+  const body = (await res.json()) as { entries?: unknown; forgets?: unknown; replaces?: unknown; answers?: unknown; tidies?: unknown };
   const entries: PendingRow[] = [];
   for (const raw of Array.isArray(body.entries) ? body.entries : []) {
     if (raw === null || typeof raw !== 'object') continue;
@@ -668,7 +685,38 @@ async function fetchPendingVersion(
       if (replace_id && old_id && new_id && scope) replaces.push({ replace_id, scope, old_id, new_id });
     }
   }
-  return { entries, forgets, replaces, answers: version >= 4 ? parseCloudAnswers(body.answers) : null };
+  return { entries, forgets, replaces, answers: version >= 4 ? parseCloudAnswers(body.answers) : null, tidies: version >= 5 ? parseCloudTidies(body.tidies) : null };
+}
+
+/** ADR 0093: the delivered cleanups, shape only; the vault checks every rule again. Null when the field is absent. */
+function parseCloudTidies(raw: unknown): CloudTidyIn[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: CloudTidyIn[] = [];
+  for (const entry of raw) {
+    if (entry === null || typeof entry !== 'object') continue;
+    const r = entry as Record<string, unknown>;
+    const record_id = asString(r.record_id);
+    if (!record_id) continue;
+    const common = {
+      record_id,
+      scope: asString(r.scope)?.trim() ?? '',
+      app: tameOneLine(asString(r.app) ?? '', APP_NAME_MAX),
+      said: asString(r.said) ?? '',
+      at: asString(r.at) ?? '',
+    };
+    if (r.kind === 'undo') {
+      out.push({ kind: 'undo', of: asString(r.of) ?? '', ...common });
+      continue;
+    }
+    if (r.kind !== 'apply') continue;
+    const hashes: Record<string, string> = {};
+    if (r.hashes !== null && typeof r.hashes === 'object') {
+      for (const [id, hash] of Object.entries(r.hashes)) if (typeof hash === 'string') Object.defineProperty(hashes, id, { value: hash, enumerable: true });
+    }
+    const item = (r.item !== null && typeof r.item === 'object' ? r.item : {}) as TidyItem;
+    out.push({ kind: 'apply', item, hashes, alone: r.alone === true, ...common });
+  }
+  return out;
 }
 
 /** ADR 0092: the delivered answers, shape only; the vault re-checks every one from its own rows. Null when the field is absent. */
@@ -913,7 +961,8 @@ export function planDownSync(opts: { vault: Vault; pending: PendingSnapshot; add
 
   const live = new Map(vault.list().map((e) => [e.id, e]));
   for (const id of pending.forgets) {
-    const entry = live.get(id);
+    const tidied = live.has(id) ? null : vault.tidiedRow(id);
+    const entry = live.get(id) ?? (tidied === null ? undefined : vault.liveHead(id) ?? undefined);
     if (entry === undefined) {
       // Nothing to change here. The phone never acks a forget, so the Mac still sees it.
       if (additiveOnly) plan.deferred++;
@@ -921,7 +970,8 @@ export function planDownSync(opts: { vault: Vault; pending: PendingSnapshot; add
     } else if (additiveOnly) {
       plan.deferred++;
     } else {
-      const forget: PlannedForget = { entry_id: id, scope: entry.scope, first_line: firstLine(entry.content) };
+      const shown = tidied === null ? entry : (vault.list({ includeSuperseded: true }).find((e) => e.id === id) ?? entry);
+      const forget: PlannedForget = { entry_id: id, scope: shown.scope, first_line: firstLine(shown.content), ...(tidied === null ? {} : { rows: tidied.rows }) };
       if (entry.type === 'working' && parseProjectSlug(entry.scope) !== null) {
         forget.passed = passedMilestones(parseMilestones(entry.content)).map((m) => `${m.id} ${m.title}`);
       }
@@ -1058,7 +1108,7 @@ export async function applyDownSync(opts: {
 }): Promise<DownSyncResult> {
   const clientLabel = new URL(normalizeServer(opts.server)).hostname;
   const full = opts.additiveOnly !== true;
-  const pending = await fetchPending({ ...opts, replaces: full, answers: full });
+  const pending = await fetchPending({ ...opts, replaces: full, answers: full, tidies: full });
   const applied = applyPendingToVault({ vault: opts.vault, pending, clientLabel, approve: opts.approve, additiveOnly: opts.additiveOnly });
   await discardPending({ ...opts, server_ids: applied.discards });
   const hold = opts.holdReplaceAcks === true;
@@ -1072,7 +1122,7 @@ export async function applyDownSync(opts: {
       ...(answers.length > 0 ? { answers } : {}),
     }, 'ack');
   }
-  return { ...applied.result, held_replace_acks: hold ? applied.replaces : [], held_answer_acks: hold ? applied.answers : [] };
+  return { ...applied.result, held_replace_acks: hold ? applied.replaces : [], held_answer_acks: hold ? applied.answers : [], held_tidy_acks: applied.tidies };
 }
 
 /** One acknowledgement, for a caller that applied to the vault itself (ADR 0095): rows added, and requests settled. */
@@ -1113,6 +1163,21 @@ export async function ackHeldAfterPush(opts: {
   return { replaces: typeof reply.replaces === 'number' ? reply.replaces : 0, answers: typeof reply.answers === 'number' ? reply.answers : 0 };
 }
 
+/**
+ * ADR 0093: cleanup acks, sent only after the connector holds the pushed
+ * result. Sent earlier, a failed push would bring the old rows back to Cloud apps.
+ */
+export async function ackTidiesAfterPush(opts: {
+  server: string;
+  deviceSecret: Buffer;
+  entitlement?: string;
+  held: Pick<DownSyncResult, 'held_tidy_acks'>;
+}): Promise<number> {
+  if (opts.held.held_tidy_acks.length === 0) return 0;
+  const reply = await postJson(opts, '/client/ack', { acked: [], forgets: [], tidies: opts.held.held_tidy_acks }, 'ack');
+  return typeof reply.tidies === 'number' ? reply.tidies : 0;
+}
+
 /** Send replace acknowledgements applyDownSync held back, once the vault push has landed. Returns how many the connector dropped. */
 export async function ackCloudReplaces(opts: { server: string; deviceSecret: Buffer; entitlement?: string; replace_ids: string[] }): Promise<number> {
   if (opts.replace_ids.length === 0) return 0;
@@ -1149,7 +1214,7 @@ export async function declineCloudRequest(opts: {
 
 /** What one apply did to the vault, and what the connector still has to be told. */
 export interface AppliedPending {
-  result: Omit<DownSyncResult, 'held_replace_acks' | 'held_answer_acks'>;
+  result: Omit<DownSyncResult, 'held_replace_acks' | 'held_answer_acks' | 'held_tidy_acks'>;
   /** Stale or legacy rows to delete by id. */
   discards: string[];
   acked: Array<{ server_id: string; local_entry_id: string }>;
@@ -1163,6 +1228,8 @@ export interface AppliedPending {
   applied_replaces: Array<{ replace_id: string; old_id: string; new_id: string }>;
   /** ADR 0092: Cloud answers taken in, or already taken, by answer_id. */
   answers: string[];
+  /** ADR 0093: Cloud cleanups settled here, to acknowledge after the connector push. */
+  tidies: string[];
 }
 
 /**
@@ -1257,7 +1324,7 @@ export function applyPendingToVault(opts: {
       continue;
     }
     // The user approved this forget in the review; cloud forgets still apply until K4 (ADR 0065 Decision 3).
-    opts.vault.forget(f.entry_id, { actor: 'owner' });
+    for (const id of f.rows ?? [f.entry_id]) opts.vault.forget(id, { actor: 'owner' });
     ackedForgets.push(f.entry_id);
     appliedForgets.push(f.entry_id);
     forgotten++;
@@ -1320,6 +1387,18 @@ export function applyPendingToVault(opts: {
     if (took.records.length > 0) wrote = true;
   }
 
+  // ADR 0093: last, so a cleanup sees every row and answer this sync brought in.
+  let tidyAcks: string[] = [];
+  let cloudTidies = { applied: 0, refused: 0, undone: 0, deferred: 0 };
+  if (opts.additiveOnly !== true && opts.pending.tidies !== undefined && opts.pending.tidies.length > 0) {
+    const addedRows = new Map(acked.filter((a) => addedIds.has(a.server_id)).map((a) => [a.server_id, a.local_entry_id]));
+    const deduped = new Map(plan.dedupes.map((d) => [d.server_id, d.local_entry_id]));
+    const took = opts.vault.takeInCloudTidies(opts.pending.tidies, { deduped, added: addedRows, replacementIds: new Set() });
+    tidyAcks = took.acks;
+    cloudTidies = { applied: took.applied, refused: took.refused, undone: took.undone, deferred: took.deferred };
+    if (took.wrote) wrote = true;
+  }
+
   if (wrote) opts.vault.save();
   return {
     result: {
@@ -1335,6 +1414,7 @@ export function applyPendingToVault(opts: {
       conflicts,
       cloud_replaced: cloudReplaced,
       cloud_answers: cloudAnswers,
+      cloud_tidies: cloudTidies,
       needs_review: { replacements: unapprovedReplacements, forgets: unapprovedForgets, cloud_replaces: unapprovedReplaces },
     },
     discards: plan.discards.map((d) => d.server_id),
@@ -1344,6 +1424,7 @@ export function applyPendingToVault(opts: {
     replaces: ackedReplaces,
     applied_replaces: appliedReplaces,
     answers: answerAcks,
+    tidies: tidyAcks,
   };
 }
 

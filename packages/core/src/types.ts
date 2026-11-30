@@ -1,3 +1,4 @@
+import type { TidyChange } from './tidy.js';
 export const MEMORY_TYPES = [
   'episodic',
   'semantic',
@@ -151,6 +152,8 @@ export interface VaultExport {
    * Bookkeeping outside the hash chain. Missing before 0.5; read as none.
    */
   questions?: QuestionRecord[];
+  /** ADR 0093: what cleanups in chat changed, oldest first, with no memory text. Missing before it; read as none. */
+  tidy?: TidyChange[];
 }
 
 /** ADR 0092 section 8: one answer an app reported, or (ADR 0094) one fact to confirm. */

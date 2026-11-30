@@ -511,6 +511,18 @@
   .curation-dialog { width:min(700px, calc(100vw - 32px)); max-height:calc(100vh - 32px); overflow:auto; }
   .curation-preview-block { margin:14px 0; }
   .curation-preview-block .content { padding:12px 14px; margin-top:7px; background:var(--chip); border-radius:10px; }
+  /* Cleanup in chat (ADR 0093): what AI apps tidied, with an Undo on each. */
+  #tidyBlock { margin-bottom:34px; }
+  #tidyBlock h3 { margin:0 0 5px; font:500 27px/1.15 var(--serif); }
+  .tidy-item { padding:18px 0; border-top:1px solid var(--line); }
+  .tidy-item .tidy-what { font-weight:600; line-height:1.45; overflow-wrap:anywhere; }
+  .tidy-item .tidy-by { color:var(--muted); font-size:13px; line-height:1.5; margin-top:4px; overflow-wrap:anywhere; }
+  .tidy-item .tidy-by q { color:var(--ink); }
+  .tidy-item summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-size:13px; }
+  .tidy-box { padding:11px 14px; margin:8px 0; background:var(--chip); border-radius:10px; line-height:1.55; overflow-wrap:anywhere; }
+  .tidy-box .curation-label { display:block; margin-bottom:5px; }
+  .tidy-item .btn, #tidyMore { min-height:44px; }
+  .tidy-item.undone .tidy-what { font-weight:400; color:var(--muted); }
   /* Projects retains revision-bound handoffs (ADR 0048). */
   body:has(#view-projects:not([hidden])) main { max-width:1500px; width:100%; }
   .projects-summary { min-height:66px; padding:15px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
@@ -1187,6 +1199,14 @@
   </section>
   <section id="view-curation" hidden>
     <div class="page-head"><div><h2>Review</h2><p class="muted">Review suggestions, check the sources, and decide what to keep.</p></div></div>
+    <div id="tidyBlock">
+      <h3>Cleanup in chat</h3>
+      <p class="muted">Ask any connected AI app to clean up your memories. What you agree to in the chat is done there and listed here, and nothing is deleted. Each change can be undone.</p>
+      <div class="err" id="tidyErr" role="alert"></div>
+      <div class="review-live" id="tidyStatus" role="status" aria-live="polite"></div>
+      <div id="tidyList"></div>
+      <button class="btn" id="tidyMore" type="button" hidden>Show older changes</button>
+    </div>
     <details class="review-mode" id="detailedReview"><summary>Detailed memory review <span class="muted" style="font-weight:400">(Start review, or review with a cloud model)</span></summary>
     <div class="review-launch" id="reviewLaunch">
       <div class="review-launch-head">
@@ -1849,7 +1869,7 @@
     if (v === 'activity') loadLog();
     else if (v === 'memories') { loadMemories(); loadScopes(); }
     else if (v === 'projects') { loadProjects(); renderContractOffer(); }
-    else if (v === 'curation') { loadReviewPanel(); loadReviewCollections(); loadCurationCollections(); }
+    else if (v === 'curation') { loadReviewPanel(); loadReviewCollections(); loadCurationCollections(); loadTidy(); }
     else if (v === 'models') loadProviders();
     else if (v === 'sync') loadSyncStatus();
     else if (v === 'connect') loadConnect();
@@ -2544,7 +2564,7 @@
   }
   function showUnlock() {
     if (!$('setupOverlay').hidden) return;
-    clearCurationSensitive(); clearMemorySensitive(); clearDetailedReviewSensitive(); clearProjectsSensitive();
+    clearCurationSensitive(); clearTidySensitive(); clearMemorySensitive(); clearDetailedReviewSensitive(); clearProjectsSensitive();
     $('unlockOverlay').hidden = false;
     focusDialogField($('unlockOverlay'), $('passphrase'));
   }
@@ -4990,6 +5010,89 @@
   function openCurationHistoryItem(vaultId,item){openCurationDialog(item.can_restore?'Preview exact restore':'Consolidation receipt',(body)=>{addCurationPreview(body,item.sources||[],item.result&&item.result.content||'');if(item.can_restore){const block=el('div','curation-preview-block');block.appendChild(el('div','curation-label','Restore as new copies · '+(item.sources||[]).length+' memories'));(item.sources||[]).forEach((entry)=>block.appendChild(curationSourceNode(entry,false)));body.appendChild(block);}},item.can_restore?'Restore as new copies':'Close',item.can_restore?()=>restoreCurationItem(vaultId,item):closeCurationDialog,false);}
   async function restoreCurationItem(vaultId,item){const expectedResult={...item.result};const payload={vault_id:vaultId,result_id:item.result.id,expected_result:expectedResult};const key='restore:'+JSON.stringify(payload);const operationId=curationPendingOperations.get(key)||crypto.randomUUID();curationPendingOperations.set(key,operationId);try{await api('/api/curation/restore',{method:'POST',json:{...payload,operation_id:operationId}});curationPendingOperations.delete(key);closeCurationDialog();await loadMemories();}catch(ex){if(ex.status&&ex.status>=400&&ex.status<500)curationPendingOperations.delete(key);$('curationDialogErr').textContent=ex.status===409?'This result changed after the receipt was loaded. Close this preview and reopen history.':ex.message;}}
   $('curationDialogOverlay').addEventListener('keydown',(event)=>{if(event.key==='Escape'){event.preventDefault();closeCurationDialog();return;}if(event.key!=='Tab')return;const focusable=Array.from($('curationDialogOverlay').querySelectorAll('button:not([disabled]),textarea,select,input')).filter((node)=>!node.hidden&&node.getClientRects().length>0);if(!focusable.length)return;const first=focusable[0],last=focusable[focusable.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}});
+
+  // --- cleanup in chat (ADR 0093). App and memory text only enter text nodes.
+  let tidyChanges = [];
+  let tidyTotal = 0;
+  let tidySequence = 0;
+  function clearTidySensitive() {
+    tidySequence += 1; tidyChanges = []; tidyTotal = 0;
+    $('tidyList').replaceChildren(); $('tidyErr').textContent = ''; $('tidyStatus').textContent = ''; $('tidyMore').hidden = true;
+  }
+  async function loadTidy(more = false) {
+    const requestId = ++tidySequence;
+    $('tidyErr').textContent = '';
+    try {
+      const data = await api('/api/tidy/list?offset=' + (more ? tidyChanges.length : 0));
+      if (requestId !== tidySequence || !status.unlocked) return;
+      tidyChanges = more ? tidyChanges.concat(data.changes) : data.changes;
+      tidyTotal = data.total;
+      renderTidy();
+    } catch (ex) {
+      if (requestId === tidySequence && ex.message !== 'locked') $('tidyErr').textContent = ex.message;
+    }
+  }
+  function tidyWhat(change) {
+    const n = change.memories.filter((m) => m.label === 'Set aside' || m.label === 'Replaced').length;
+    const many = plural(n, 'memory', 'memories');
+    if (change.state === 'refused') return 'A cleanup was not applied: ' + change.refused + '.';
+    if (change.kind === 'set_aside') return many + ' set aside in ' + change.scope + '. Search skips ' + (n === 1 ? 'it' : 'them') + '.';
+    if (change.kind === 'keep_one') return 'One memory kept in ' + change.scope + '; ' + many + ' replaced by it.';
+    return many + ' combined into one in ' + change.scope + '.';
+  }
+  function tidyBox(memory) {
+    const box = el('div', 'tidy-box');
+    box.append(el('span', 'curation-label', memory.label), el('span', undefined, memory.forgotten ? 'Forgotten since.' : memory.text));
+    return box;
+  }
+  function renderTidy() {
+    const list = $('tidyList');
+    list.replaceChildren();
+    if (!tidyChanges.length) list.appendChild(el('p', 'muted', 'No cleanups yet.'));
+    for (const change of tidyChanges) {
+      const item = el('div', 'tidy-item' + (change.undone_at ? ' undone' : ''));
+      item.appendChild(el('div', 'tidy-what', tidyWhat(change)));
+      const by = el('div', 'tidy-by');
+      by.append(document.createTextNode(curationDate({ created_at: change.at }) + '. ' + change.app + (change.cloud ? ' (cloud app)' : '') + ' reported you said: '), el('q', undefined, change.said));
+      item.appendChild(by);
+      if (change.reason) item.appendChild(el('div', 'tidy-by', 'Its reason: ' + change.reason));
+      if (change.undone_at) item.appendChild(el('div', 'tidy-by', 'Undone ' + curationDate({ created_at: change.undone_at }) + (change.undone_by === 'chat' ? ' in chat.' : ' by you here.')));
+      if (change.memories.length) {
+        const details = el('details');
+        details.appendChild(el('summary', undefined, 'Show ' + plural(change.memories.length, 'memory', 'memories')));
+        for (const memory of change.memories) details.appendChild(tidyBox(memory));
+        item.appendChild(details);
+      }
+      if (change.can_undo) {
+        const undo = el('button', 'btn', 'Undo'); undo.type = 'button';
+        undo.setAttribute('aria-label', 'Undo: ' + tidyWhat(change));
+        undo.addEventListener('click', () => openTidyUndo(change));
+        item.appendChild(undo);
+      }
+      list.appendChild(item);
+    }
+    $('tidyMore').hidden = tidyChanges.length >= tidyTotal;
+  }
+  function openTidyUndo(change) {
+    openCurationDialog('Undo this cleanup?', (body) => {
+      body.appendChild(el('p', undefined, tidyWhat(change)));
+      body.appendChild(el('p', 'muted', 'The earlier memories come back with their dates. Anything forgotten or changed since stays as it is.'));
+      for (const memory of change.memories) body.appendChild(tidyBox(memory));
+    }, 'Undo cleanup', async () => {
+      try {
+        const done = await api('/api/tidy/undo', { method: 'POST', json: { change: change.id } });
+        closeCurationDialog();
+        const parts = [plural(done.restored, 'memory', 'memories') + ' came back.'];
+        if (done.left) parts.push(plural(done.left, 'memory', 'memories') + ' had been forgotten or changed since, so ' + (done.left === 1 ? 'it was' : 'they were') + ' left alone.');
+        if (done.combined_stays) parts.push('The combined memory was edited since, so it stays too.');
+        $('tidyStatus').textContent = parts.join(' ');
+        await Promise.all([loadTidy(), loadMemories()]);
+      } catch (ex) {
+        if (ex.message !== 'locked') $('curationDialogErr').textContent = ex.message;
+      }
+    }, false);
+  }
+  $('tidyMore').addEventListener('click', () => loadTidy(true));
 
   // --- trustworthy memory review (ADR 0046). All supplied text stays text.
   let reviewPolling = null;
@@ -8062,9 +8165,14 @@
     if (r.forgotten) changed.push('removed ' + plural(r.forgotten, 'memory', 'memories'));
     if (r.cloud_replaced) changed.push('replaced ' + plural(r.cloud_replaced, 'memory', 'memories') + ' with a newer version');
     if (r.cloud_answers) changed.push('took in ' + plural(r.cloud_answers, 'answer', 'answers') + ' from your AI apps');
+    const tidy = r.cloud_tidies || {};
+    if (tidy.applied) changed.push('applied ' + plural(tidy.applied, 'cleanup', 'cleanups') + ' you agreed to in chat');
+    if (tidy.undone) changed.push('undid ' + plural(tidy.undone, 'cleanup', 'cleanups'));
     lines.push((changed.length ? 'Done. ' + changed.join(', ').replace(/^./, (c) => c.toUpperCase()) + '.' : 'Done. Nothing new from your AI apps.') +
       (r.push_error ? '' : ' Sent ' + plural(r.pushed || 0, 'memory', 'memories') + ' to Cloud Connect.'));
     const waiting = ((r.needs_review && r.needs_review.replacements) || []).length + ((r.needs_review && r.needs_review.forgets) || []).length + ((r.needs_review && r.needs_review.cloud_replaces) || []).length;
+    if (tidy.refused) lines.push(plural(tidy.refused, 'cleanup', 'cleanups') + ' from a connected app could not be applied. Review says why.');
+    if (tidy.deferred) lines.push(plural(tidy.deferred, 'cleanup waits', 'cleanups wait') + ' for tomorrow, because today\'s limit is reached. Press Sync now again then.');
     if (waiting) lines.push(plural(waiting, 'change you left unchecked waits', 'changes you left unchecked wait') + ' for the next Sync now.');
     if (r.push_error) lines.push('Saved on ' + devicePlace() + ', but Cloud Connect was not updated: ' + pushErrorText(r.push_error, r.push_oversize));
     for (const m of r.held_messages || []) lines.push(m);

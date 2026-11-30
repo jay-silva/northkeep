@@ -46,6 +46,7 @@ import {
   foldSidecarScopesIntoVault,
   connectorPaired,
   ackHeldAfterPush,
+  ackTidiesAfterPush,
   applyDownSync,
   isAutoSyncVault,
   assertDeviceCanPush,
@@ -186,6 +187,7 @@ import { devicePhrase } from './device-phrase.js';
 import { hostStatus, localModelLabel } from './host-copy.js';
 import { LockedError, type UiSession } from './session.js';
 import { handleCurationApi } from './curationApi.js';
+import { handleTidyApi } from './tidyApi.js';
 import { handleProjectsApi } from './projectsApi.js';
 import { handleLocalSearchApi, type LocalSearchStatus } from './local-search.js';
 import { handleKeepWatchApi } from './keep-watch.js';
@@ -462,6 +464,8 @@ async function dispatch(
   if (projects !== null) return projects;
   const curation = await handleCurationApi(session, method, route, body);
   if (curation !== null) return curation;
+  const tidy = await handleTidyApi(session, method, route, query, body);
+  if (tidy !== null) return tidy;
   const localSearch = await handleLocalSearchApi(session, method, route, body);
   if (localSearch !== null) return localSearch;
   const keepWatch = await handleKeepWatchApi(method, route, body);
@@ -1223,6 +1227,8 @@ async function dispatch(
       push = await manualPush(session, config.server, deviceSecret, entitlement, false, async () => {
         await ackHeldAfterPush({ ...conn, held: down });
       });
+      // Not acknowledged: the next sync finds the change here and acknowledges it then.
+      await ackTidiesAfterPush({ ...conn, held: down }).catch(() => 0);
     } catch (err) {
       pushError = err instanceof Error ? err.message : String(err);
       if (err instanceof ConnectorOversizeError) pushOversize = err.entries[0] ?? null;
@@ -1237,6 +1243,7 @@ async function dispatch(
       forgotten: down.forgotten,
       cloud_replaced: down.cloud_replaced,
       cloud_answers: down.cloud_answers,
+      cloud_tidies: down.cloud_tidies,
       deduped: down.deduped,
       discarded: down.discarded,
       held: down.held,
