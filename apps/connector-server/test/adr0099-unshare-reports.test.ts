@@ -374,9 +374,9 @@ for (const kind of ['memory', 'pglite'] as const) {
         if (act === 'answer') await w.call('memory_resolve', { first: 'boats-0', second: 'boats-1', answer: 'first', said: 'Bay is right.' });
         if (act === 'apply') await w.call('memory_tidy_apply', { items: [{ kind: 'set_aside', ids: ['boats-0'] }], said: 'Yes.' });
         if (act === 'undo') await w.call('memory_tidy_undo', { records: [w.ids[1]], said: 'Undo boats.' });
+        expect((await w.records('tidy')).some((r) => r.answerId === w.ids[0]), act).toBe(false);
         const pulled = (await w.pull(5)).tidies!;
         expect(pulled.filter((t) => t.kind === 'apply').map((t) => t.scope), act).toEqual(['boats']);
-        expect((await w.records('tidy')).some((r) => r.answerId === w.ids[0]), act).toBe(false);
       }
     });
 
