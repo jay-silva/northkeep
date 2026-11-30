@@ -5,6 +5,7 @@ import {
   MAX_TOMBSTONES_PER_ACCOUNT,
   NO_VAULT_CLAIM,
   StalePushError,
+  REPORT_ORIGINS,
   VAULT_ANSWERS_ID,
   type CloudTidyPut,
   type ConnectorRowInsert,
@@ -687,6 +688,20 @@ export class NeonConnectorStorage implements ConnectorStorage {
         ON CONFLICT (account_hash, scope) DO UPDATE
           SET unshared_at = GREATEST(scope_tombstones.unshared_at, EXCLUDED.unshared_at)
         RETURNING (xmax = 0) AS inserted
+      ), live AS (
+        -- ADR 0099 D4. Reads the snapshot from before this statement, so this scope is left out by name.
+        SELECT scope FROM shared_entries WHERE account_hash = ${accountHash}
+        UNION
+        SELECT scope FROM scope_seq WHERE account_hash = ${accountHash} AND seq > 0
+      ), reports AS (
+        DELETE FROM shared_answers
+        WHERE account_hash = ${accountHash} AND origin = ANY(${[...REPORT_ORIGINS]}::text[])
+          AND NOT EXISTS (
+            SELECT 1 FROM live
+            WHERE live.scope <> ${scope}
+              AND NOT EXISTS (
+                SELECT 1 FROM scope_tombstones s WHERE s.account_hash = ${accountHash} AND s.scope = live.scope))
+        RETURNING 1
       )
       SELECT (SELECT count(*) FROM d)::int AS deleted,
              (SELECT count(*) FROM t WHERE inserted)::int AS new_tombstones
@@ -933,11 +948,11 @@ export class NeonConnectorStorage implements ConnectorStorage {
     return results[1].length > 0;
   }
 
-  async listAnswersSettled(accountHash: string): Promise<SharedAnswer[]> {
+  async readReportsSettled(accountHash: string): ReturnType<ConnectorStorage['readReports']> {
     await this.ensureSchema();
     // Waits for a save holding the lock, so the read after it sees that record.
     await this.orderedTransaction([this.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`shared_answers:${accountHash}`}, 0))`]);
-    return this.listAnswers(accountHash);
+    return this.readReports(accountHash);
   }
 
   private async putAnswerRecord(origin: 'connector', accountHash: string, answerId: string, content: string, cap: number): Promise<boolean> {
@@ -956,19 +971,39 @@ export class NeonConnectorStorage implements ConnectorStorage {
     return results[1].length > 0;
   }
 
-  async listAnswers(accountHash: string): Promise<SharedAnswer[]> {
+  async readReports(accountHash: string): Promise<{ records: SharedAnswer[]; tombstoned: Set<string> }> {
     await this.ensureSchema();
     const rows = (await this.sql`
-      SELECT answer_id, origin, pending, content, created_at FROM shared_answers
-      WHERE account_hash = ${accountHash} ORDER BY created_at ASC, answer_id ASC
-    `) as unknown as Array<{ answer_id: string; origin: string; pending: boolean; content: string; created_at: string }>;
-    return rows.map((r) => ({
-      answerId: r.answer_id,
-      origin: r.origin === 'vault' || r.origin === 'tidy' ? r.origin : 'connector',
-      pending: r.pending === true,
-      content: r.content,
-      createdAt: new Date(r.created_at).toISOString(),
-    }));
+      SELECT 'record' AS kind, answer_id AS id, origin, pending, content, created_at AS at
+      FROM shared_answers WHERE account_hash = ${accountHash}
+      UNION ALL
+      SELECT 'tombstone', scope, '', false, '', unshared_at
+      FROM scope_tombstones WHERE account_hash = ${accountHash}
+      ORDER BY at ASC, id ASC
+    `) as unknown as Array<{ kind: string; id: string; origin: string; pending: boolean; content: string; at: string }>;
+    return {
+      records: rows
+        .filter((r) => r.kind === 'record')
+        .map((r) => ({
+          answerId: r.id,
+          origin: r.origin,
+          pending: r.pending === true,
+          content: r.content,
+          createdAt: new Date(r.at).toISOString(),
+        })),
+      tombstoned: new Set(rows.filter((r) => r.kind === 'tombstone').map((r) => r.id)),
+    };
+  }
+
+  async dropReports(accountHash: string, reports: { answerId: string; content: string }[]): Promise<void> {
+    await this.ensureSchema();
+    if (reports.length === 0) return;
+    await this.sql`
+      DELETE FROM shared_answers s
+      USING unnest(${reports.map((r) => r.answerId)}::text[], ${reports.map((r) => r.content)}::text[]) AS x(answer_id, content)
+      WHERE s.account_hash = ${accountHash} AND s.origin = ANY(${[...REPORT_ORIGINS]}::text[])
+        AND s.answer_id = x.answer_id AND s.content = x.content
+    `;
   }
 
   async replaceVaultAnswers(accountHash: string, content: string): Promise<void> {

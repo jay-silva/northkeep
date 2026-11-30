@@ -182,7 +182,7 @@ Jay, 2026-11-30: "Fix both." The open findings shared one gap: what a waiting re
 3. Forget: a Cloud forget deletes every waiting record that names the memory, after a lock that waits out any save in flight, and a record cannot be saved while a forget of a memory it names waits. The reply says the cleanup is cancelled if the Mac has not taken it in, and is on the Mac's list if it has. A yes to the forget undoes a combine that held the memory first. (W3, W5)
 4. Saves: the pull never folds a save into a set-aside memory or one a record takes away, and the connector never calls a save a repeat of a combined text that has not reached the vault. A device that does not take cleanups in (the phone, an older Mac) is not sent such a save. (W2)
 5. Cap: the record id starts with the number of memories it changes, and the insert checks the sum under the account's lock. An undone record keeps its place until the Mac settles it. (W1)
-6. Sharing: unsharing deletes the collection's waiting records, and none can be saved while it is unshared. (W7)
+6. Sharing: unsharing hides the collection's waiting records at once, and the next pull, upload or report deletes them, never with a key opened for the unshare (ADR 0099). An upload deletes them before it can share the collection again. No apply record can be saved while it is unshared, and an undo that names no collection carries none of the words said. (W7)
 7. Numbers: section 4. (W6)
 
 Also: a refused record stores at most 40 characters of a number and 256 of a collection name; a Cloud undo of a record this connector does not hold is reported as recorded, not undone. Any Cloud app may undo any Cloud record.

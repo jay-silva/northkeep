@@ -81,7 +81,7 @@ for (const kind of ['memory', 'pglite'] as const) {
       return pulled;
     };
     const live = (scope = 'harbor') => device.list({ scope }).map((e) => e.content).sort();
-    const waiting = async () => (await storage.listAnswers(account)).filter((a) => a.origin === 'tidy');
+    const waiting = async () => (await storage.readReports(account)).records.filter((a) => a.origin === 'tidy');
     const apply = (items: unknown[], extra: Record<string, unknown> = {}) => one('memory_tidy_apply', { items, said: 'Yes, do it.', ...extra });
     const list = async () => (await one('memory_list')).text;
 
@@ -189,7 +189,7 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect((await sync()).cloud_tidies).toMatchObject({ undone: 1 });
       expect(live()).toEqual([gate.content, paint.content]);
       expect(await list()).toContain(gate.content);
-      expect(device.tidyChanges()[0]).toMatchObject({ undone_by: 'chat', undone_said: 'Put it back.' });
+      expect(device.tidyChanges()[0]).toMatchObject({ undone_by: 'chat', undone_said: 'Undo, asked in a connected app.' });
     });
 
     it('a lost acknowledgement applies once', async () => {
@@ -281,15 +281,15 @@ for (const kind of ['memory', 'pglite'] as const) {
     it('parallel calls cannot pass the 200 memories together', async () => {
       const rows = Array.from({ length: 300 }, (_, i) => add(`Berth ${i} is free.`));
       await push();
-      const listed = storage.listAnswers.bind(storage);
-      storage.listAnswers = async (a) => {
+      const listed = storage.readReports.bind(storage);
+      storage.readReports = async (a) => {
         const out = await listed(a);
         await new Promise((done) => setTimeout(done, 40));
         return out;
       };
       const calls = Array.from({ length: 15 }, (_, i) => apply([{ kind: 'set_aside', ids: rows.slice(i * 20, i * 20 + 20).map((e) => e.id) }]));
       const done = (await Promise.all(calls)).filter((c) => c.value.results[0].applied === true).length;
-      storage.listAnswers = listed;
+      storage.readReports = listed;
       expect([done, (await waiting()).length]).toEqual([10, 10]);
     }, 60_000);
 
@@ -380,7 +380,7 @@ for (const kind of ['memory', 'pglite'] as const) {
       device.rescope(device.tidyChanges()[0]!.to[0]!, 'private-notes');
       await one('memory_tidy_undo', { records: [record], said: 'Undo it.' });
       expect((await sync()).cloud_tidies.undo_refused).toBe(1);
-      expect(device.tidyChanges()[0]).toMatchObject({ state: 'refused', said: 'Undo it.', app: 'connector:Cloud One' });
+      expect(device.tidyChanges()[0]).toMatchObject({ state: 'refused', said: 'Undo, asked in a connected app.', app: 'connector:Cloud One' });
       expect(await waiting()).toEqual([]);
     });
 
@@ -388,12 +388,14 @@ for (const kind of ['memory', 'pglite'] as const) {
       await apply([{ kind: 'combine', ids: [gate.id, paint.id], text: 'The gate is red since spring.' }]);
       const gone = await fetch(`${base}/client/scope/harbor`, { method: 'DELETE', headers: { Authorization: `Bearer ${connToken}` } });
       expect(gone.status).toBe(200);
-      expect(await waiting()).toEqual([]);
+      // ADR 0099: hidden at once, deleted by the next push, before it clears the tombstone.
+      expect(await list()).not.toContain('since spring');
       // A re-share in the same millisecond as the unshare counts as the older one.
       await new Promise((done) => setTimeout(done, 5));
       device.setScopeShared('harbor', false);
       device.setScopeShared('harbor', true);
       await push();
+      expect(await waiting()).toEqual([]);
       expect(await list()).toContain(gate.content);
       expect(await list()).not.toContain('since spring');
     });
@@ -499,10 +501,10 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect(await storage.putCloudTidy('a', put('t2', 'x', 2))).toBe(true);
       expect(await storage.putCloudTidy('a', put('t3', 'x', 2))).toBe(false);
       expect(await storage.putCloudAnswer('a', 'ans', 'x', 1)).toBe(true);
-      expect((await storage.listAnswers('a')).map((r) => [r.answerId, r.origin])).toEqual([['t1', 'tidy'], ['t2', 'tidy'], ['ans', 'connector']]);
+      expect((await storage.readReports('a')).records.map((r) => [r.answerId, r.origin])).toEqual([['t1', 'tidy'], ['t2', 'tidy'], ['ans', 'connector']]);
       expect(await storage.dropAnswers('a', ['t1', 't2'])).toBe(0);
       expect(await storage.dropTidies('a', ['ans', 't1', 't1'])).toBe(1);
-      expect((await storage.listAnswers('a')).map((r) => r.answerId)).toEqual(['t2', 'ans']);
+      expect((await storage.readReports('a')).records.map((r) => r.answerId)).toEqual(['t2', 'ans']);
     });
   });
 }

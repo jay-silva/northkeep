@@ -58,9 +58,10 @@ import type { ClientSecretBinder } from './client-secrets.js';
 import { maintenanceConfigFromEnv, runMaintenance, type MaintenanceConfig } from './maintenance.js';
 import { ipRateLimitKey } from './ip-key.js';
 import { createMcpServer } from './mcp.js';
-import { isCloudAnswer, parsePushedAnswers, type VaultAnswerState } from './answers.js';
-import { isCloudTidy, namedBy, openTidies, textsTakenAway } from './tidy.js';
+import { parsePushedAnswers, type VaultAnswerState } from './answers.js';
+import { namedBy, openTidies, textsTakenAway } from './tidy.js';
 import { tameAppName } from './text-safe.js';
+import { sweepReports, type SweptReports } from './reports.js';
 import { CONSENT_PAGE_HEADERS, renderConsentPage } from './consent.js';
 import { createRateLimiter, rateLimitFromEnv, type RateLimiter } from './rate-limit.js';
 import { sha256hex, generatePairingCode } from './hash.js';
@@ -78,8 +79,8 @@ import {
   KEK_LABEL_PAIRING_CODE,
   KEK_LABEL_TOKEN,
   chatMark,
-  decryptAnswer,
   deriveKek,
+  decryptAnswer,
   decryptRow,
   encryptAnswer,
   encryptRow,
@@ -885,6 +886,8 @@ export function createConnectorServer(
         content: await encryptRow({ accountHash, type: e.type, content: e.content, confirmed, archive, chat }, dek),
       })),
     );
+    // ADR 0099 D3: before this push can clear a tombstone, so a re-share never brings an old report back.
+    await sweepReports(storage, accountHash, { open: () => resolveAccountDek(accountHash, connToken) });
     const sharedAt = parseSharedAtMap(body.shared_at);
     const enforce = tombstoneEnforce();
     const refuseStale = async (): Promise<void> => {
@@ -972,21 +975,6 @@ export function createConnectorServer(
       return;
     }
     const { deleted, newTombstones } = await storage.unshareScope(accountHash, scope, { paid });
-    // ADR 0093: the revoke takes the scope's waiting cleanups with it; one that will not open is dropped at the next pull.
-    const connToken = bearerToken(req);
-    if (connToken) {
-      const answers = (await storage.listAnswersSettled(accountHash)).filter((a) => a.origin === 'tidy');
-      if (answers.length > 0) {
-        try {
-          const dek = await resolveAccountDek(accountHash, connToken);
-          const revoked = (await openTidies(answers, (content) => decryptAnswer(content, accountHash, dek))).filter((r) => r.plain.scope === scope);
-          if (revoked.length > 0) await storage.dropTidies(accountHash, revoked.map((r) => r.id));
-        } catch (err) {
-          // The unshare itself stands; with no key no Cloud app can read the records either.
-          if (!(err instanceof ConnectorCryptoError)) throw err;
-        }
-      }
-    }
     // Lapsed path: audit only real changes, so a repeated no-op adds no row.
     if (paid || deleted > 0 || newTombstones > 0) {
       await storage.appendAudit({
@@ -1072,7 +1060,7 @@ export function createConnectorServer(
       if (version < 5 && opened.length > 0) {
         const scopes = new Set(opened.map((e) => e.scope));
         const others = (await storage.listEntries(accountHash)).filter((e) => e.pending !== true && scopes.has(e.scope) && openable(e));
-        const answers = (await storage.listAnswers(accountHash)).filter((a) => a.origin === 'tidy');
+        const answers = (await storage.readReports(accountHash)).records.filter((a) => a.origin === 'tidy');
         dek ??= answers.length > 0 ? resolveAccountDek(accountHash, connToken) : null;
         const key = dek === null ? null : await dek;
         const records = key === null ? [] : await openTidies(answers, (content) => decryptAnswer(content, accountHash, key));
@@ -1135,21 +1123,15 @@ export function createConnectorServer(
     }
     // ADR 0092: ?v=4 adds the Cloud answers waiting for a device. Only a device that takes them in asks for v4.
     let answersOut: Array<Record<string, unknown>> | null = null;
+    let waitingTidies: SweptReports['tidies'] = [];
     if (version >= 4) {
       answersOut = [];
-      const dead: string[] = [];
       try {
-        const dek = await resolveAccountDek(accountHash, connToken);
-        for (const a of await storage.listAnswers(accountHash)) {
-          if (a.origin !== 'connector') continue;
-          const plain = await decryptAnswer(a.content, accountHash, dek);
-          // Unshare is the revoke: an answer about a revoked scope goes with it.
-          if (!isCloudAnswer(plain) || tombstonedScopes.has(plain.scope)) {
-            dead.push(a.answerId);
-            continue;
-          }
+        const live = await sweepReports(storage, accountHash, { open: () => resolveAccountDek(accountHash, connToken) });
+        waitingTidies = live.tidies;
+        for (const { answerId, plain } of live.answers) {
           answersOut.push({
-            answer_id: a.answerId,
+            answer_id: answerId,
             scope: plain.scope,
             first_id: plain.first_id,
             second_id: plain.second_id,
@@ -1171,34 +1153,25 @@ export function createConnectorServer(
         }
         throw err;
       }
-      if (dead.length > 0) await storage.dropAnswers(accountHash, dead);
     }
-    // ADR 0093: ?v=5 adds the cleanups waiting for a Mac. Read before the rest can change; dropped only by an ack or when dead.
+    // ADR 0093: ?v=5 adds the cleanups waiting for a Mac; dropped only by an ack or when dead.
     let tidiesOut: Array<Record<string, unknown>> | null = null;
     if (version >= 5) {
       tidiesOut = [];
-      const dead: string[] = [];
-      const dek = await resolveAccountDek(accountHash, connToken);
-      for (const r of await storage.listAnswers(accountHash)) {
-        if (r.origin !== 'tidy') continue;
-        let plain: unknown = null;
-        try {
-          plain = await decryptAnswer(r.content, accountHash, dek);
-        } catch (err) {
-          if (!(err instanceof ConnectorCryptoError)) throw err;
-        }
-        // A forget asked since ends the cleanup, as Cloud apps were already shown; unshare is the revoke.
-        if (!isCloudTidy(plain) || tombstonedScopes.has(plain.scope) || (plain.kind === 'apply' && namedBy(plain).some((id) => forgottenSet.has(id)))) {
-          dead.push(r.answerId);
+      const dead: { answerId: string; content: string }[] = [];
+      for (const { id, plain, content } of waitingTidies) {
+        // A forget asked since ends the cleanup, as Cloud apps were already shown.
+        if (plain.kind === 'apply' && namedBy(plain).some((named) => forgottenSet.has(named))) {
+          dead.push({ answerId: id, content });
           continue;
         }
         tidiesOut.push(
           plain.kind === 'undo'
-            ? { record_id: r.answerId, kind: 'undo', of: plain.of, scope: plain.scope, app: plain.app, said: plain.said, at: plain.at }
-            : { record_id: r.answerId, kind: 'apply', scope: plain.scope, item: plain.item, hashes: plain.hashes, app: plain.app, said: plain.said, alone: plain.alone, at: plain.at },
+            ? { record_id: id, kind: 'undo', of: plain.of, scope: plain.scope, app: plain.app, said: plain.said, at: plain.at }
+            : { record_id: id, kind: 'apply', scope: plain.scope, item: plain.item, hashes: plain.hashes, app: plain.app, said: plain.said, alone: plain.alone, at: plain.at },
         );
       }
-      if (dead.length > 0) await storage.dropTidies(accountHash, dead);
+      if (dead.length > 0) await storage.dropReports(accountHash, dead);
     }
     res.status(200).json({
       entries: entriesOut,

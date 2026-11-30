@@ -114,6 +114,7 @@ import {
   type MilestonePlanInput,
 } from './project-milestones.js';
 import { TOMBSTONE_USER_MESSAGE } from './tombstones.js';
+import { sweepReports } from './reports.js';
 
 const MAX_RESULTS = 20;
 const MAX_REMEMBER_BYTES = 8 * 1024; // mirrors the ordinary push per-entry content cap
@@ -183,6 +184,7 @@ const TIDY_WAITS =
   'a cleanup that has not reached the user\'s Mac yet names this memory. Ask the user to choose Sync now in NorthKeep on their Mac first, or undo it with memory_tidy_undo';
 const TIDY_FULL =
   'cleanups already wait for the user\'s Mac. Ask the user to choose Sync now in NorthKeep on their Mac, and to update it if that does not help';
+const TIDY_UNDO_SAID = 'Undo, asked in a connected app.';
 const TIDY_RECORDED =
   'Recorded. Connected apps see it now, and the user\'s NorthKeep takes it in at the next Sync now on their Mac, with no second approval. ' +
   'Nothing was deleted. The user can undo it in Review in the Mac app after that, or you can with memory_tidy_undo when they ask.';
@@ -389,7 +391,8 @@ export function createMcpServer(
   async function answerStates(): Promise<Map<string, { state: AnswerState; pending?: boolean }[]>> {
     const byKey = new Map<string, { state: AnswerState; pending?: boolean }[]>();
     const add = (key: string, rec: { state: AnswerState; pending?: boolean }) => byKey.set(key, [...(byKey.get(key) ?? []), rec]);
-    for (const a of await storage.listAnswers(accountHash)) {
+    const { records, tombstoned } = await storage.readReports(accountHash);
+    for (const a of records) {
       let plain: unknown;
       try {
         plain = await decryptAnswer(a.content, accountHash, dek);
@@ -397,7 +400,7 @@ export function createMcpServer(
         continue; // The note is advice: a record that will not open is left out, never shown.
       }
       if (a.origin === 'vault') for (const p of vaultStatesOf(plain)) add(p.pair_key, { state: p.state });
-      else if (isCloudAnswer(plain)) add(plain.pair_key, { state: 'waiting', pending: true });
+      else if (a.origin === 'connector' && isCloudAnswer(plain) && !tombstoned.has(plain.scope)) add(plain.pair_key, { state: 'waiting', pending: true });
     }
     return byKey;
   }
@@ -445,9 +448,11 @@ export function createMcpServer(
     return (await tidiedEntries()).rows;
   }
 
-  /** Every cleanup record waiting for a device (ADR 0093). One that will not open changes nothing. */
+  /** Every cleanup record waiting for a device (ADR 0093). One that will not open, or is about an unshared collection, changes nothing. */
   async function tidyRecords(): Promise<TidyRecord[]> {
-    return openTidies(await storage.listAnswers(accountHash), (content) => decryptAnswer(content, accountHash, dek));
+    const { records, tombstoned } = await storage.readReports(accountHash);
+    const tidies = await openTidies(records, (content) => decryptAnswer(content, accountHash, dek));
+    return tidies.filter((r) => !tombstoned.has(r.plain.scope));
   }
 
   /** The visible entries with the waiting cleanups applied, and what they touch. */
@@ -867,7 +872,7 @@ export function createMcpServer(
       if (row) {
         await storage.enqueueForget(accountHash, entryId);
         // Any waiting cleanup that names it ends now, so a later No to the forget cannot bring the cleanup back.
-        const held = await openTidies(await storage.listAnswersSettled(accountHash), (content) => decryptAnswer(content, accountHash, dek));
+        const held = await openTidies((await storage.readReportsSettled(accountHash)).records, (content) => decryptAnswer(content, accountHash, dek));
         const ends = held.filter((r) => r.plain.kind === 'apply' && namedBy(r.plain).includes(entryId));
         if (ends.length > 0) {
           await storage.dropTidies(accountHash, ends.map((r) => r.id));
@@ -994,18 +999,7 @@ export function createMcpServer(
       }
       const key = await pairKey(a.scope, a.content, b.content);
       const pick = pickOf(answer as AnswerChoice, a.content, b.content);
-      const stored = await storage.listAnswers(accountHash);
-      const waiting: CloudAnswerPlain[] = [];
-      for (const r of stored) {
-        if (r.origin !== 'connector') continue;
-        try {
-          const plain = await decryptAnswer(r.content, accountHash, dek);
-          if (isCloudAnswer(plain)) waiting.push(plain);
-        } catch (err) {
-          if (err instanceof ConnectorCryptoError) return reencryptResult('memory_resolve');
-          throw err;
-        }
-      }
+      const waiting = (await sweepReports(storage, accountHash, { held: dek })).answers.map((r) => r.plain);
       // The device makes the full check at its pull; here only what this connector holds.
       const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
       if (waiting.some((w) => w.pair_key === key && (same(w.app, app) || w.pick === pick))) {
@@ -1191,6 +1185,7 @@ export function createMcpServer(
       }
       let view: TidyView & { records: TidyRecord[] };
       try {
+        if (check !== true) await sweepReports(storage, accountHash, { held: dek });
         view = await tidiedEntries();
       } catch (err) {
         if (err instanceof ConnectorCryptoError) return reencryptResult('memory_tidy_apply');
@@ -1316,7 +1311,7 @@ export function createMcpServer(
     async ({ records, said }) => {
       const words = tidySaid(said);
       if ('refused' in words) return tidyRefuse('memory_tidy_undo', words.refused);
-      const stored = await tidyRecords();
+      const stored = (await sweepReports(storage, accountHash, { held: dek })).tidies;
       const undone = new Set(stored.flatMap((r) => (r.plain.kind === 'undo' ? [r.plain.of] : [])));
       const app = await callerName();
       const results: Array<Record<string, unknown>> = [];
@@ -1328,7 +1323,15 @@ export function createMcpServer(
         }
         const target = stored.find((r) => r.id === of);
         // The Mac may have taken the change in already, so an undo is always a record of its own.
-        const plain: CloudTidyPlain = { kind: 'undo', scope: target?.plain.scope ?? '', of, app, said: words.line, at: new Date().toISOString() };
+        // One that names no collection is not deleted by an unshare, so it carries none of the user's words (ADR 0099 D7).
+        const plain: CloudTidyPlain = {
+          kind: 'undo',
+          scope: target?.plain.scope ?? '',
+          of,
+          app,
+          said: target !== undefined ? words.line : TIDY_UNDO_SAID,
+          at: new Date().toISOString(),
+        };
         // Undo keeps a margin over the cap, so a full queue can still be emptied.
         const put = { recordId: newTidyRecordId(0), content: await encryptAnswer(accountHash, plain, dek), cap: MAX_PENDING_TIDIES * 2, rowsMax: TIDY_WAITING_ROWS_MAX, named: [], scope: '' };
         if (!(await storage.putCloudTidy(accountHash, put))) {
@@ -1375,7 +1378,7 @@ export function createMcpServer(
       try {
         row = stored ? await decryptEntry(stored) : null;
         // ADR 0093: while a cleanup waits, the id reads as the cleanup left it.
-        if (entryId && (await storage.listAnswers(accountHash)).some((a) => a.origin === 'tidy')) {
+        if (entryId && (await tidyRecords()).length > 0) {
           row = (await visibleEntries()).find((e) => e.entryId === entryId) ?? null;
         }
         // A stale pending project document is not-found here too (ADR 0063 D2).

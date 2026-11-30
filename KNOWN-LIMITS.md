@@ -61,6 +61,18 @@ When an AI app sees two memories that disagree in one search result, NorthKeep's
 - **It has not run on a real iPhone.** The phone's part was run in the iOS simulator and tested as code.
 - **The connector can read, inside its encryption, which app's answer marked a shared memory, each answered pair's state and date, and a Cloud app's answer and quoted words until your Mac takes them.**
 
+## Unsharing and what apps reported (ADR 0099)
+
+Unsharing a collection deletes its memories from Cloud Connect at once, and hides the answers and cleanups apps reported about it at once. Those reports are sealed, so the connector deletes them only when it opens the account's key for other work.
+
+- **A hidden report stays on the connector until the next sync.** That is the next pull by your Mac, upload by any of your devices, or report from an app.
+- **Unsharing everything deletes them all at once, with exceptions that keep them.** A project an app made, even one discarded since, counts as shared until you unshare it by name. So does an empty collection whose unshare left no record (more than 1,000 unshared, a name over 1,024 bytes, or an account with no payment stamp that does not pay now). Reports about that empty collection are not hidden either. Two devices unsharing the last two collections at the same instant also keep them, hidden, until any later unshare or sync.
+- **After a subscription ends, devices cannot sync.** Hidden reports stay until you unshare everything or ask us.
+- **The other direction, in one rare state.** A shared collection not uploaded since 2026-09-30, whose memories were all moved out by an upload that does not list it, does not count as shared. Unsharing the rest deletes a report waiting about it.
+- **The list of which pairs you answered, with none of their words, stays** until your Mac next uploads.
+- **A report that is being filed while you unshare can land afterwards.** It is hidden, and deleted at the next sync. An upload from a device whose clock is ahead can make an old report show again.
+- **Undoing in a Cloud app a cleanup the Mac already took is listed on the Mac with a fixed line, not the words you said.** That undo names no collection, so it would outlive an unshare.
+
 ## Cleanup in chat (ADR 0093), not yet released
 
 An AI app can list memories a page at a time, ask you about them, and set aside, replace or combine what you agree to. It applies at once, with no second approval. Nothing is forgotten: every change is listed under Review in the Mac app and can be undone there or in chat. What it does not do:
