@@ -1,6 +1,6 @@
 # Design record: ADR 0100, wipe after payment stops
 
-Status: Proposed 2026-11-30, second draft with its review answered. Nothing is built or run.
+Status: Accepted 2026-11-30, Jay: "Yes, wipe design accepted." Nothing is built or run.
 
 ## 1. Why neither service can decide from what it holds
 

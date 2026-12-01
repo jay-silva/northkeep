@@ -1,6 +1,6 @@
 # ADR 0100: Cloud Connect wipes an account 15 days after payment stops
 
-Status: Proposed 2026-11-30, second draft, CLEARED WITH WOUNDS, wounds answered · Review: see the design record
+Status: Accepted 2026-11-30 (Jay: "Yes, wipe design accepted."), not built · Review: see the design record
 
 ## Context
 Shared content stays on the connector after a subscription ends, until the person unshares it or asks. Jay, 2026-11-30: "I do want a full wipe, but probably 15 days after no payment or something with a couple of clear notices." The connector does not know who pays, and the sync server's stored status can say ended for someone Stripe still charges.
