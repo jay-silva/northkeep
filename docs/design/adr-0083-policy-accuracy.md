@@ -29,7 +29,7 @@ Reviewed 2026-11-30 (below). Line numbers in the tables above are for the 2026-1
 
 | Claim (after) | Source |
 |---|---|
-| Effective date (and "Last updated" on the pages) is December 1, 2026, in all four files | Set 2026-12-01; it must be the day of publication |
+| Effective date is December 16, 2026, in all four files; "Last updated" on the pages is December 1, 2026 | The owner chose it on 2026-12-01: the new text is posted 15 days before it takes effect, as the Changes clauses promise. "Last updated" must be the day of publication |
 | Privacy, Deletion, and Terms section 3: unshare deletes memories and waiting replacements, hides an answer an app reported and deletes it when a Sync now completes, at the next upload or app answer, or when everything is unshared; the record of pairs already answered stays until a Mac uploads, and forget-request ids until a device settles them. Rests on ADR 0099 (PR 115, merged as 75f8b776 on 2026-11-30) | `apps/connector-server/src/neon-storage.ts` `unshareScope` (CTE `reports`); `reports.ts` `sweepReports` and its callers in `create-server.ts` (push, `GET /client/pending` at v4 and above) and `mcp.ts` (`memory_resolve`); `packages/sync/src/connector-client.ts` (only the Mac sends `answers`; the phone's snapshot has no `answerStatesForPush`; `applyDownSync` asks for answers); `apps/web/src/api.ts` `/api/share/sync` (its preview does not) |
 | Privacy, Deletion: an app's forget hides the memory, and the user's yes deletes it; a memory that never reached the device is deleted without asking | `packages/sync/src/connector-client.ts` `settled_forgets`; `apps/connector-server/src/mcp.ts` `memory_forget`; `create-server.ts` `POST /client/ack` (`forgets`, `keep_forgets`); ADR 0095 D3, D4 |
 | Privacy, Connected apps can write: app name, replace, forget and answer reports, the quoted words and the right fact, three a day, answered pairs | `apps/connector-server/src/mcp.ts` `memory_resolve`; `answers.ts`; `crypto.ts` `RowPlain`; ADR 0092 D3, D5 |
@@ -44,7 +44,7 @@ Reviewed 2026-11-30 (below). Line numbers in the tables above are for the 2026-1
 
 ## Text updated 2026-12-01, against main 0e421d3
 
-Not reviewed. Main gained release 0.32.0 (PR 118), the second-subscription fix (PR 116) and ADR 0100 (PR 117, not built).
+Reviewed 2026-12-01 at c3f2526 (fresh eyes, own clone, empty temporary homes): no sentence in the changed text was false against main 2d6ea72, the .md and .html pairs matched word for word, and nothing in the code or the site reads the effective date. NOT CLEARED for three things, fixed after it: the effective date gave no notice, this ADR was over its length, and one raw apostrophe in `site/privacy.html`. One list in Privacy, What stays visible, was reordered to read plainly, with no item added or dropped. Those fixes were not reviewed again by that reviewer. Main gained release 0.32.0 (PR 118), the second-subscription fix (PR 116) and ADR 0100 (PR 117, not built).
 
 | Claim (after) | Source |
 |---|---|
@@ -79,7 +79,7 @@ First review (fresh eyes, isolated worktree, pglite only): **CLEARED WITH WOUNDS
 - Note: the connector stores a fingerprint of the sync-server address and hashes of the one-time codes, not the values themselves. Fixed in PRIVACY.md and privacy.html.
 - Note: KNOWN-LIMITS still said "Self-hosting stays fully anonymous". Fixed to match the conditional wording.
 - Note: line references were off by one, and the ADR said "one sentence" when the notice is two. Fixed.
-- Note, left for the founder: whether dropping the consent-record promise counts as a material change that needs advance notice under TERMS and PRIVACY "Changes".
+- Note, left for the founder: whether dropping the consent-record promise counts as a material change that needs advance notice under TERMS and PRIVACY "Changes". Decided 2026-12-01: yes, with 15 days' notice (see Promises narrowed).
 - Note, accepted: the notice says "every month", which assumes the configured Stripe price is monthly ($10 per month, per TERMS).
 - Payment-provider and hosting settings are checked in each provider's dashboard before publication.
 
@@ -97,7 +97,7 @@ Fresh review of PR 75: the substance is **CLEARED WITH WOUNDS**. What changed be
 - Promises dropped though the code does not contradict them. Restored: the renewal-consent paragraph apart from the record sentence, the breach-notice sentence with "investigate promptly", "ever transits our server", and "Chat transcripts are never stored at all". "Deletion removes exactly what you chose to expose" became "Deletion removes the memories you chose to expose".
 - "None is treated as a material change" was not supportable. Replaced by the list below.
 
-A recheck on 2026-11-30 found these fixes CLEARED WITH WOUNDS. It asked for one more fix, that the words an app reports for a cleanup are kept too, which the privacy policy now says. Open then: the date, set to December 1, 2026 on 2026-12-01, and, still open, how subscribers are told of the material changes. The Cloud part of cleanup (ADR 0093, PR 113) merged as 843a23f the same day. The Shared scopes section now says what a cleanup and an undo leave on the connector, until when, and where they differ from answers (tables above). A throwaway run of the connector on memory and in-process Postgres, not kept, showed the claims no existing test covers: a device's forget leaves the record and its combined text, an undo with no scope outlives one unshare and goes when everything is unshared, the Sync now preview deletes nothing, a v4 pull deletes hidden cleanups, and a save that repeats a set-aside text reaches only a v5 pull.
+A recheck on 2026-11-30 found these fixes CLEARED WITH WOUNDS. It asked for one more fix, that the words an app reports for a cleanup are kept too, which the privacy policy now says. Open then: the date and the notice for material changes, both decided on 2026-12-01 (see Promises narrowed). The Cloud part of cleanup (ADR 0093, PR 113) merged as 843a23f the same day. The Shared scopes section now says what a cleanup and an undo leave on the connector, until when, and where they differ from answers (tables above). A throwaway run of the connector on memory and in-process Postgres, not kept, showed the claims no existing test covers: a device's forget leaves the record and its combined text, an undo with no scope outlives one unshare and goes when everything is unshared, the Sync now preview deletes nothing, a v4 pull deletes hidden cleanups, and a save that repeats a set-aside text reaches only a v5 pull.
 
 That text was reviewed on 2026-11-30 at d1b1f4f: **CLEARED WITH WOUNDS**, no false sentence. Wording fixes after it, not reviewed again:
 
@@ -131,7 +131,7 @@ Each published promise below now says less than it did, because the code contrad
 | Privacy, transcripts | Only distilled memories are kept, on the device | `answers.ts` `said`; `tidy.ts` `said`, `reason` |
 | `site/docs.html`, `site/security.html`, `site/start.html`, KNOWN-LIMITS, SPEC/security-model | Unshare deletes "the rows" and the vault keeps everything; self-hosting is fully anonymous; forget deletes at once | `unshareScope`; `memory_forget`; the iPhone default |
 
-Whether any of these needs advance notice under the Changes clauses is the founder's decision.
+These are treated as material changes. The owner decided on 2026-12-01: the new text is posted with an effective date 15 days later, December 16, 2026, and the published text stays in force until then. The Changes clauses also promise hosted-service subscribers notice by email or in the app before that date. The app has no policy notice and we store no email address, so that notice goes out by hand through the payment provider, and giving it is the owner's step.
 
 ## Not changed, and why
 
