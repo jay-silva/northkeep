@@ -73,7 +73,7 @@ Unsharing a collection deletes its memories from Cloud Connect at once, and hide
 - **A report that is being filed while you unshare can land afterwards.** It is hidden, and deleted at the next sync. An upload from a device whose clock is ahead can make an old report show again.
 - **Undoing in a Cloud app a cleanup the Mac already took is listed on the Mac with a fixed line, not the words you said.** That undo names no collection, so it would outlive an unshare.
 
-## Cleanup in chat (ADR 0093), not yet released
+## Cleanup in chat (ADR 0093), Mac 0.32.0
 
 An AI app can list memories a page at a time, ask you about them, and set aside, replace or combine what you agree to. It applies at once, with no second approval. Nothing is forgotten: every change is listed under Review in the Mac app and can be undone there or in chat. What it does not do:
 
