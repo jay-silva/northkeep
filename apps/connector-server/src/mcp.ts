@@ -1332,8 +1332,9 @@ export function createMcpServer(
           said: target !== undefined ? words.line : TIDY_UNDO_SAID,
           at: new Date().toISOString(),
         };
-        // Undo keeps a margin over the cap, so a full queue can still be emptied.
-        const put = { recordId: newTidyRecordId(0), content: await encryptAnswer(accountHash, plain, dek), cap: MAX_PENDING_TIDIES * 2, rowsMax: TIDY_WAITING_ROWS_MAX, named: [], scope: '' };
+        // Undo keeps a margin over the cap, so a full queue can still be emptied. Ids not held here may not use the last of it.
+        const cap = target?.plain.kind === 'apply' ? MAX_PENDING_TIDIES * 3 : MAX_PENDING_TIDIES * 2;
+        const put = { recordId: newTidyRecordId(0), content: await encryptAnswer(accountHash, plain, dek), cap, rowsMax: TIDY_WAITING_ROWS_MAX, named: [], scope: '' };
         if (!(await storage.putCloudTidy(accountHash, put))) {
           results.push({ record: of, undone: false, refused: TIDY_FULL });
           continue;

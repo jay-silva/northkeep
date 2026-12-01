@@ -458,6 +458,31 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect(await list()).toContain('Shared memories');
     });
 
+    it('undos of ids not held here cannot use up the room kept for undoing what waits', async () => {
+      const record = (await apply([{ kind: 'set_aside', ids: [gate.id] }])).value.results[0].record as string;
+      for (let call = 0; call < 11; call++) {
+        await one('memory_tidy_undo', { records: Array.from({ length: 20 }, () => `tidy_${crypto.randomBytes(16).toString('hex')}`), said: 'Undo.' });
+      }
+      expect((await waiting()).length).toBe(200);
+      // Nor can an undo of one of those undos.
+      const nested = (await waiting()).at(-1)!.answerId;
+      const again = (await one('memory_tidy_undo', { records: [nested], said: 'Undo.' })).value.results[0];
+      expect(again.undone).toBe(false);
+      expect((await waiting()).length).toBe(200);
+      expect((await one('memory_tidy_undo', { records: [record], said: 'Put it back.' })).value.results[0]).toMatchObject({ record, undone: true });
+    }, 60_000);
+
+    it('a pushed row that will not open does not stop an older device pulling a save', async () => {
+      await one('memory_remember', { content: 'Fresh note on tides.', type: 'semantic', scope: 'harbor', distinct: true });
+      const row = (await storage.listEntries(account)).find((e) => e.entryId === paint.id)!;
+      await storage.putEntry(account, { ...row, content: `${row.content.slice(0, -6)}AAAAAA` });
+      for (const v of [2, 4, 5]) {
+        const res = await fetch(`${base}/client/pending?v=${v}`, { headers: { Authorization: `Bearer ${connToken}` } });
+        expect(res.status).toBe(200);
+        expect(((await res.json()) as { entries: Array<{ content: string }> }).entries.map((e) => e.content)).toEqual(['Fresh note on tides.']);
+      }
+    });
+
     it('the scan pages by its last row, flags repeats, and hides what waits', async () => {
       const twin = add('The gate is red');
       for (let i = 0; i < 60; i += 1) add(`Berth ${String.fromCharCode(97 + (i % 26))}${i} note`);

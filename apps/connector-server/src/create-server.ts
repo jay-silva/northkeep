@@ -1064,7 +1064,12 @@ export function createConnectorServer(
         dek ??= answers.length > 0 ? resolveAccountDek(accountHash, connToken) : null;
         const key = dek === null ? null : await dek;
         const records = key === null ? [] : await openTidies(answers, (content) => decryptAnswer(content, accountHash, key));
-        const taken = await textsTakenAway(await Promise.all(others.map(open)), records);
+        // A pushed row that will not open matches no save; it must not stop the pull.
+        const readable = (await Promise.all(others.map((e) => open(e).catch((err) => {
+          if (err instanceof ConnectorCryptoError) return null;
+          throw err;
+        })))).filter((e) => e !== null);
+        const taken = await textsTakenAway(readable, records);
         const keep = await Promise.all(opened.map(async (e) => isDocument(e) || !(await taken(e))));
         opened = opened.filter((_, i) => keep[i]);
       }
