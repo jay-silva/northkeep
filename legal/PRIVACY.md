@@ -264,8 +264,8 @@ our server.
   device, apart from what you send to an AI provider you choose (see "Data you
   send to AI providers you choose" below). (Chat transcripts are never
   stored at all; only distilled memories you can see and undo are kept, on your
-  device, and, when an app reports your answer about two memories, the words it
-  says you used.)
+  device, and, when an app reports your answer about two memories, or a cleanup
+  you agreed to or took back, the words it says you used.)
 - We do **not** sell, rent, or share your data with advertisers or data brokers.
 - We do **not** run analytics or embed trackers.
 - We do **not** create server-side embeddings, logs, or analytics derived from

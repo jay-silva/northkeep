@@ -74,7 +74,7 @@ Fresh review of PR 75: the substance is **CLEARED WITH WOUNDS**. What changed be
 - Promises dropped though the code does not contradict them. Restored: the renewal-consent paragraph apart from the record sentence, the breach-notice sentence with "investigate promptly", "ever transits our server", and "Chat transcripts are never stored at all". "Deletion removes exactly what you chose to expose" became "Deletion removes the memories you chose to expose".
 - "None is treated as a material change" was not supportable. Replaced by the list below.
 
-These fixes have not been rechecked.
+A recheck on 2026-11-30 found these fixes CLEARED WITH WOUNDS. It asked for one more fix, that the words an app reports for a cleanup are kept too, which the privacy policy now says. Still open: the "[publication day]" placeholder, and how subscribers are told of the material changes. When the Cloud part of cleanup (ADR 0093) ships, the Shared scopes section must also say that the connector keeps a cleanup and its words until a device takes them.
 
 ## Promises narrowed
 
