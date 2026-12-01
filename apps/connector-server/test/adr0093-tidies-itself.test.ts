@@ -472,6 +472,25 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect((await one('memory_tidy_undo', { records: [record], said: 'Put it back.' })).value.results[0]).toMatchObject({ record, undone: true });
     }, 60_000);
 
+    it('undos of one cleanup at the same moment store one record', async () => {
+      const record = (await apply([{ kind: 'set_aside', ids: [gate.id] }])).value.results[0].record as string;
+      const real = storage.readReports.bind(storage);
+      const slow = vi.spyOn(storage, 'readReports').mockImplementation(async (hash) => {
+        const out = await real(hash);
+        await new Promise((done) => setTimeout(done, 60));
+        return out;
+      });
+      const replies = await Promise.all(Array.from({ length: 8 }, () => one('memory_tidy_undo', { records: [record], said: 'Put it back.' })));
+      slow.mockRestore();
+      const results = replies.map((r) => r.value.results[0]);
+      expect(results.filter((r) => r.undone === true).length).toBe(1);
+      expect(results.filter((r) => r.undone !== true).map((r) => r.refused)).toEqual(Array(7).fill('it is already being undone'));
+      expect((await waiting()).length).toBe(2);
+      expect((await sync()).cloud_tidies).toMatchObject({ undone: 1 });
+      expect(await waiting()).toEqual([]);
+      expect(live()).toContain('The gate is red.');
+    });
+
     it('a pushed row that will not open does not stop an older device pulling a save', async () => {
       await one('memory_remember', { content: 'Fresh note on tides.', type: 'semantic', scope: 'harbor', distinct: true });
       const row = (await storage.listEntries(account)).find((e) => e.entryId === paint.id)!;

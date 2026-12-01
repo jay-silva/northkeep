@@ -86,6 +86,7 @@ import {
   TidyRefusedError,
   namedBy,
   newTidyRecordId,
+  undoRecordId,
   openTidies,
   textHash,
   tidyPage,
@@ -1334,9 +1335,10 @@ export function createMcpServer(
         };
         // Undo keeps a margin over the cap, so a full queue can still be emptied. Ids not held here may not use the last of it.
         const cap = target?.plain.kind === 'apply' ? MAX_PENDING_TIDIES * 3 : MAX_PENDING_TIDIES * 2;
-        const put = { recordId: newTidyRecordId(0), content: await encryptAnswer(accountHash, plain, dek), cap, rowsMax: TIDY_WAITING_ROWS_MAX, named: [], scope: '' };
+        const put = { recordId: undoRecordId(of), content: await encryptAnswer(accountHash, plain, dek), cap, rowsMax: TIDY_WAITING_ROWS_MAX, named: [], scope: '' };
         if (!(await storage.putCloudTidy(accountHash, put))) {
-          results.push({ record: of, undone: false, refused: TIDY_FULL });
+          const already = (await storage.readReports(accountHash)).records.some((r) => r.answerId === put.recordId);
+          results.push({ record: of, undone: false, refused: already ? 'it is already being undone' : TIDY_FULL });
           continue;
         }
         saved += 1;

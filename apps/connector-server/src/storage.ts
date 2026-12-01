@@ -950,6 +950,7 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
       this.answers.set(accountHash, byId);
     }
     if ([...byId.values()].filter((a) => a.origin === origin).length >= cap) return false;
+    if (origin === 'tidy' && byId.has(answerId)) return false;
     if (!byId.has(answerId)) byId.set(answerId, { answerId, origin, pending: true, content, createdAt: new Date().toISOString() });
     return true;
   }

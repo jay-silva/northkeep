@@ -5,6 +5,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { blake2bHex, ConnectorCryptoError } from './crypto.js';
+import { sha256hex } from './hash.js';
 import { isProjectPaperwork, saveNormalForm } from './search-rules.js';
 import type { SharedEntry } from './storage.js';
 import { flatLine } from './text-safe.js';
@@ -213,6 +214,11 @@ export function textHash(content: string): Promise<string> {
 /** The first two digits are how many memories it changes, so storage can hold the waiting total to its cap without opening a record. */
 export function newTidyRecordId(rows: number): string {
   return `tidy_${rows.toString(16).padStart(2, '0')}${randomBytes(15).toString('hex')}`;
+}
+
+/** One undo per record: a second one, even at the same moment, finds the place taken. */
+export function undoRecordId(of: string): string {
+  return `tidy_00${sha256hex(`northkeep-tidy-undo\n${of}`).slice(0, 30)}`;
 }
 
 /** The count a record id carries; 0 for an id of any other shape. */
