@@ -79,8 +79,8 @@ for (const kind of ['memory', 'pglite'] as const) {
       const unshare = async (s: string) => (await fetch(`${base}/client/scope/${encodeURIComponent(s)}`, { method: 'DELETE', headers: H })).status;
       const pull = async (v = 4) => {
         const r = await fetch(`${base}/client/pending?v=${v}`, { headers: H });
-        const body = (await r.json()) as { answers?: { scope: string }[] };
-        return { status: r.status, scopes: (body.answers ?? []).map((a) => a.scope) };
+        const body = (await r.json()) as { answers?: { scope: string }[]; tidies?: { kind: string; scope: string; said: string }[] };
+        return { status: r.status, scopes: (body.answers ?? []).map((a) => a.scope), ...(v >= 5 ? { tidies: body.tidies ?? [] } : {}) };
       };
       const app = async () => {
         const p = (await (await fetch(`${base}/pair/start`, { method: 'POST', headers: H, body: '{}' })).json()) as any;
@@ -344,6 +344,70 @@ for (const kind of ['memory', 'pglite'] as const) {
       await w.call('memory_resolve', { first: 'boats-0', second: 'boats-1', answer: 'second', said: 'Front.' });
       const ids = [...(await w.records('future')), ...(await w.records())].map((r) => r.answerId);
       expect(ids).toEqual(expect.arrayContaining(['newer', 'next']));
+    });
+
+    const tidied = async () => {
+      const w = await world();
+      await w.push({ harbor: TWO('harbor'), boats: [...TWO('boats'), 'The boats ramp opens at six.', 'The boats ramp opens at seven.'] });
+      const call = await w.app();
+      const ids: string[] = [];
+      for (const s of ['harbor', 'boats']) {
+        const r = await call('memory_tidy_apply', { items: [{ kind: 'keep_one', keep: `${s}-0`, retire: [`${s}-1`] }], said: 'Yes, tidy it.' });
+        ids.push(JSON.parse(r.text).results[0].record as string);
+      }
+      expect(await w.records('tidy')).toHaveLength(2);
+      return { ...w, call, ids };
+    };
+
+    it('10. a cleanup about an unshared collection: no key, hidden, deleted by a pull, push, answer, cleanup or undo', async () => {
+      for (const act of ['pull4', 'pull5', 'push', 'answer', 'apply', 'undo'] as const) {
+        const w = await tidied();
+        w.calls.length = 0;
+        await w.unshare('harbor');
+        expect(w.keyCalls()).toEqual([]);
+        expect(await w.records('tidy')).toHaveLength(2);
+        expect(JSON.parse((await w.call('memory_tidy_scan', {})).text).waiting.map((x: any) => x.scope)).toEqual(['boats']);
+        expect(await w.records('tidy')).toHaveLength(2);
+        if (act === 'pull4') await w.pull(4);
+        if (act === 'pull5') expect((await w.pull(5)).tidies!.map((t) => t.scope)).toEqual(['boats']);
+        if (act === 'push') expect(await w.push({ harbor: TWO('harbor'), boats: TWO('boats') })).toBe(200);
+        if (act === 'answer') expect((await w.call('memory_resolve', { first: 'boats-2', second: 'boats-3', answer: 'first', said: 'Six is right.' })).isError).toBe(false);
+        if (act === 'apply') await w.call('memory_tidy_apply', { items: [{ kind: 'set_aside', ids: ['boats-0'] }], said: 'Yes.' });
+        if (act === 'undo') await w.call('memory_tidy_undo', { records: [w.ids[1]], said: 'Undo boats.' });
+        expect((await w.records('tidy')).some((r) => r.answerId === w.ids[0]), act).toBe(false);
+        const pulled = (await w.pull(5)).tidies!;
+        expect(pulled.filter((t) => t.kind === 'apply').map((t) => t.scope), act).toEqual(['boats']);
+      }
+    });
+
+    it('10. a check changes nothing, and the last unshare deletes cleanups and undos', async () => {
+      const w = await tidied();
+      await w.unshare('harbor');
+      await w.call('memory_tidy_apply', { items: [{ kind: 'set_aside', ids: ['boats-0'] }], said: 'Yes.', check: true });
+      expect(await w.records('tidy')).toHaveLength(2);
+      await w.call('memory_tidy_undo', { records: [w.ids[1], `tidy_${'a'.repeat(32)}`], said: 'Undo boats.' });
+      await w.unshare('boats');
+      expect(await w.records('tidy')).toEqual([]);
+    });
+
+    it('10. an undo that cannot name its collection carries none of the words said', async () => {
+      const w = await tidied();
+      await w.unshare('harbor');
+      await w.call('memory_tidy_undo', { records: w.ids, said: 'Undo the harbor one.' });
+      const undos = (await w.pull(5)).tidies!.filter((t) => t.kind === 'undo');
+      expect(undos.map((u) => [u.scope, u.said]).sort()).toEqual([
+        ['', 'Undo, asked in a connected app.'],
+        ['boats', 'Undo the harbor one.'],
+      ]);
+    });
+
+    it('10. a cleanup record that will not open is dropped by a pull, and a forget drops one it names', async () => {
+      const w = await tidied();
+      await w.insertRecord('bad', 'tidy', 'nka1:AAAAAAAA:BBBBBBBB');
+      await w.real.enqueueForget(w.account, 'boats-1');
+      const pulled = await w.pull(5);
+      expect([pulled.status, pulled.tidies!.map((t) => t.scope)]).toEqual([200, ['harbor']]);
+      expect(await w.records('tidy')).toHaveLength(1);
     });
   });
 }
