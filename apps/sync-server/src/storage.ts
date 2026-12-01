@@ -113,8 +113,8 @@ export interface Storage {
   ): Promise<void>;
   /** The account whose stored subscription this is, or null. */
   tokenHashOfSubscription(stripeSubscriptionId: string): Promise<string | null>;
-  /** Store another subscription in place of one that ended; no-op if the row moved on or is not ended. */
-  replaceEndedSubscription(endedStripeId: string, sub: StoredSubscription): Promise<void>;
+  /** Store a subscription in place of the named one if that is stored and ended, or (null) if the account has none. */
+  adoptSubscription(replacesId: string | null, sub: StoredSubscription): Promise<void>;
 }
 
 interface MemUpload {
@@ -171,9 +171,10 @@ export class InMemoryStorage implements Storage {
     return null;
   }
 
-  async replaceEndedSubscription(endedStripeId: string, sub: StoredSubscription): Promise<void> {
+  async adoptSubscription(replacesId: string | null, sub: StoredSubscription): Promise<void> {
     const cur = this.subs.get(sub.tokenHash);
-    if (cur && cur.stripeSubscriptionId === endedStripeId && ENDED.has(cur.status)) this.subs.set(sub.tokenHash, { ...sub });
+    const free = replacesId === null ? !cur : cur?.stripeSubscriptionId === replacesId && ENDED.has(cur.status);
+    if (free) this.subs.set(sub.tokenHash, { ...sub });
   }
 
   async updateSubscriptionByStripeId(

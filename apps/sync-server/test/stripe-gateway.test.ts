@@ -38,7 +38,13 @@ beforeEach(async () => {
       const ref = refs[url.searchParams.get('subscription') ?? ''];
       return reply(list(ref ? [{ id: 'cs_old', object: 'checkout.session', client_reference_id: ref }] : []));
     }
-    if (url.pathname === '/v1/subscriptions/old') return reply(sub('old', 'active'));
+    const one = /^\/v1\/subscriptions\/(\w+)$/.exec(url.pathname)?.[1];
+    if (one === 'gone') {
+      res.statusCode = 404;
+      return reply({ error: { type: 'invalid_request_error', code: 'resource_missing', message: 'No such subscription' } });
+    }
+    if (one === 'due') return reply(sub('due', 'past_due', { token_hash: 'ZZ' }));
+    if (one !== undefined) return reply(sub(one, 'active', one === 'new' ? { token_hash: A } : {}));
     const status = url.searchParams.get('status') ?? '';
     const after = url.searchParams.get('starting_after');
     if (status === 'active' && after === null) return reply(list([sub('new', 'active', { token_hash: A })], true));
@@ -56,11 +62,11 @@ afterEach(async () => {
 });
 
 describe('the Stripe gateway', () => {
-  it('lists every page of open subscriptions with the account of each', async () => {
+  it('lists every page of open subscriptions with the account each one names', async () => {
     const found = await gateway.listOpenSubscriptions();
     expect(found.map((s) => [s.id, s.status, s.customerId, s.tokenHash])).toEqual([
       ['new', 'active', 'cus_new', A],
-      ['old', 'active', 'cus_old', B],
+      ['old', 'active', 'cus_old', null],
       ['junk', 'active', 'cus_junk', null],
       ['none', 'active', 'cus_none', null],
       ['due', 'past_due', 'cus_due', null],
@@ -69,7 +75,12 @@ describe('the Stripe gateway', () => {
   });
 
   it('reads the owner of one subscription', async () => {
+    expect(await gateway.subscriptionOwner('new')).toEqual({ tokenHash: A, customerId: 'cus_new' });
     expect(await gateway.subscriptionOwner('old')).toEqual({ tokenHash: B, customerId: 'cus_old' });
+    expect((await gateway.subscriptionOwner('junk')).tokenHash).toBeNull();
+    expect((await gateway.subscriptionOwner('none')).tokenHash).toBeNull();
+    expect((await gateway.subscriptionOwner('due')).tokenHash).toBeNull();
+    expect(await gateway.subscriptionOwner('gone')).toEqual({ tokenHash: null, customerId: null });
   });
 
   it('names the account on the subscription a checkout starts', async () => {

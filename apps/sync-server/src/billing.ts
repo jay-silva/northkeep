@@ -46,7 +46,7 @@ export interface StripeGateway {
   }): Promise<{ url: string }>;
   createPortalSession(args: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
   retrieveSubscription(subscriptionId: string): Promise<SubscriptionInfo>;
-  /** Every active, trialing or past-due subscription, with its account. */
+  /** Every active, trialing or past-due subscription, with its account where the subscription names it. */
   listOpenSubscriptions(): Promise<OpenSubscription[]>;
   /** The account and customer of one subscription. */
   subscriptionOwner(subscriptionId: string): Promise<{ tokenHash: string | null; customerId: string | null }>;
@@ -184,6 +184,8 @@ export async function handleWebhook(
       status: info.status,
       currentPeriodEnd: info.currentPeriodEnd,
     });
+    // It can end between the read and the write, and that event finds no row.
+    await settle(tokenHash, gateway, storage);
     return { handled: true };
   }
 
@@ -197,7 +199,7 @@ export async function handleWebhook(
     if (event.type === 'customer.subscription.updated') {
       const info = await gateway.retrieveSubscription(subscriptionId);
       await storage.updateSubscriptionByStripeId(subscriptionId, info.status, info.currentPeriodEnd);
-      if (ENDED.has(info.status)) await adoptOther(subscriptionId, gateway, storage);
+      if (ENDED.has(info.status)) await afterEnd(subscriptionId, gateway, storage);
       else await adoptUnknown(subscriptionId, info, gateway, storage);
       return { handled: true };
     }
@@ -212,7 +214,7 @@ export async function handleWebhook(
       readPeriodEnd(sub) ?? (event.type === 'customer.subscription.deleted' ? 0 : null);
     if (!subscriptionId || !status || periodEnd === null) return { handled: false };
     await storage.updateSubscriptionByStripeId(subscriptionId, status, periodEnd);
-    await adoptOther(subscriptionId, gateway, storage);
+    await afterEnd(subscriptionId, gateway, storage);
     return { handled: true };
   }
 
@@ -223,18 +225,54 @@ export async function handleWebhook(
 const OPEN: readonly string[] = ['active', 'trialing', 'past_due'];
 
 /**
- * The account's stored subscription ended. Two checkouts opened together leave
- * two, and one may still be billing: store that one. A failure throws, and
- * Stripe's retry comes back here because the row still names the ended one.
+ * Make an account's row true: re-read the stored subscription, and if it has
+ * ended, store another one of the same account that Stripe still bills. Each
+ * stored one is re-read after the write, since it can end while Stripe is
+ * asked. A failure throws, and Stripe's retry runs this again.
  */
-async function adoptOther(endedId: string, gateway: StripeGateway, storage: Storage): Promise<void> {
-  const tokenHash = await storage.tokenHashOfSubscription(endedId);
-  if (tokenHash === null) return;
-  const others = (await gateway.listOpenSubscriptions())
-    .filter((s) => s.id !== endedId && s.tokenHash === tokenHash)
-    .sort((a, b) => OPEN.indexOf(a.status) - OPEN.indexOf(b.status) || b.currentPeriodEnd - a.currentPeriodEnd);
-  const next = others[0];
-  if (next) await storage.replaceEndedSubscription(endedId, toStored(tokenHash, next));
+async function settle(tokenHash: string, gateway: StripeGateway, storage: Storage): Promise<void> {
+  const ended = new Set<string>();
+  for (let i = 0; i < 4; i++) {
+    const row = await storage.getSubscription(tokenHash);
+    if (row === null) return;
+    if (!ENDED.has(row.status)) {
+      const info = await gateway.retrieveSubscription(row.stripeSubscriptionId);
+      await storage.updateSubscriptionByStripeId(row.stripeSubscriptionId, info.status, info.currentPeriodEnd);
+      if (!ENDED.has(info.status)) return;
+    }
+    ended.add(row.stripeSubscriptionId);
+    const next = await otherOpen(tokenHash, ended, gateway, storage);
+    if (next === null) return;
+    await storage.adoptSubscription(row.stripeSubscriptionId, next);
+  }
+  throw new Error('The account\'s subscriptions kept changing.');
+}
+
+/** The account's best open subscription outside these: paid before past due, then the longest paid. */
+async function otherOpen(
+  tokenHash: string,
+  ended: Set<string>,
+  gateway: StripeGateway,
+  storage: Storage,
+): Promise<StoredSubscription | null> {
+  const mine: OpenSubscription[] = [];
+  for (const s of await gateway.listOpenSubscriptions()) {
+    if (ended.has(s.id)) continue;
+    // One stored for an account belongs to it, which spares a Stripe call each.
+    const owner =
+      s.tokenHash ??
+      (await storage.tokenHashOfSubscription(s.id)) ??
+      (await gateway.subscriptionOwner(s.id)).tokenHash;
+    if (owner === tokenHash) mine.push(s);
+  }
+  mine.sort((a, b) => OPEN.indexOf(a.status) - OPEN.indexOf(b.status) || b.currentPeriodEnd - a.currentPeriodEnd);
+  return mine[0] ? toStored(tokenHash, mine[0]) : null;
+}
+
+/** A subscription ended. Its row may already name another, if an earlier try stored that and then failed. */
+async function afterEnd(id: string, gateway: StripeGateway, storage: Storage): Promise<void> {
+  const tokenHash = (await storage.tokenHashOfSubscription(id)) ?? (await gateway.subscriptionOwner(id)).tokenHash;
+  if (tokenHash !== null) await settle(tokenHash, gateway, storage);
 }
 
 /** A live subscription no row names (its checkout event was lost, or a second one took the row). */
@@ -242,10 +280,14 @@ async function adoptUnknown(id: string, info: SubscriptionInfo, gateway: StripeG
   if (!OPEN.includes(info.status) || (await storage.tokenHashOfSubscription(id)) !== null) return;
   const { tokenHash, customerId } = await gateway.subscriptionOwner(id);
   if (tokenHash === null || customerId === null) return;
-  const stored = toStored(tokenHash, { ...info, id, customerId, tokenHash });
   const row = await storage.getSubscription(tokenHash);
-  if (row === null) await storage.upsertSubscription(stored);
-  else if (ENDED.has(row.status)) await storage.replaceEndedSubscription(row.stripeSubscriptionId, stored);
+  if (row !== null && !ENDED.has(row.status)) {
+    // The row may be a subscription whose end was lost; this one replaces it if so.
+    await settle(tokenHash, gateway, storage);
+    return;
+  }
+  await storage.adoptSubscription(row?.stripeSubscriptionId ?? null, toStored(tokenHash, { ...info, id, customerId, tokenHash }));
+  await settle(tokenHash, gateway, storage);
 }
 
 function toStored(tokenHash: string, s: OpenSubscription): StoredSubscription {
@@ -325,8 +367,7 @@ export function createStripeGateway(
   const stripe = new Stripe(secretKey, { apiVersion: '2025-02-24.acacia', ...connection });
   // Metadata on new subscriptions; the checkout session for those from before it.
   const ownerOf = async (sub: Stripe.Subscription): Promise<string | null> => {
-    const named = sub.metadata?.token_hash;
-    if (named) return isTokenHash(named) ? named : null;
+    if (sub.metadata?.token_hash) return namedOwner(sub);
     const sessions = await stripe.checkout.sessions.list({ subscription: sub.id, limit: 1 });
     const ref = sessions.data[0]?.client_reference_id ?? null;
     return ref !== null && isTokenHash(ref) ? ref : null;
@@ -379,7 +420,7 @@ export function createStripeGateway(
           out.push({
             id: sub.id,
             customerId,
-            tokenHash: await ownerOf(sub),
+            tokenHash: namedOwner(sub),
             status: sub.status,
             currentPeriodEnd: readPeriodEnd(sub as unknown as Record<string, unknown>) ?? 0,
           });
@@ -388,14 +429,24 @@ export function createStripeGateway(
       return out;
     },
     async subscriptionOwner(subscriptionId) {
-      const sub = await stripe.subscriptions.retrieve(subscriptionId);
-      return { tokenHash: await ownerOf(sub), customerId: stringId(sub.customer) };
+      try {
+        const sub = await stripe.subscriptions.retrieve(subscriptionId);
+        return { tokenHash: await ownerOf(sub), customerId: stringId(sub.customer) };
+      } catch (err) {
+        if (isMissing(err)) return { tokenHash: null, customerId: null };
+        throw err;
+      }
     },
     verifyWebhook(rawBody, signature) {
       const event = stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
       return { type: event.type, object: event.data.object as unknown as Record<string, unknown> };
     },
   };
+}
+
+function namedOwner(sub: Stripe.Subscription): string | null {
+  const named = sub.metadata?.token_hash;
+  return named && isTokenHash(named) ? named : null;
 }
 
 function isTokenHash(v: string): boolean {

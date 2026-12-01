@@ -378,13 +378,21 @@ export class NeonStorage implements Storage {
     return rows[0]?.token_hash ?? null;
   }
 
-  async replaceEndedSubscription(endedStripeId: string, sub: StoredSubscription): Promise<void> {
+  async adoptSubscription(replacesId: string | null, sub: StoredSubscription): Promise<void> {
     await this.ensureSchema();
+    if (replacesId === null) {
+      await this.sql`
+        INSERT INTO subscriptions (token_hash, stripe_customer_id, stripe_subscription_id, status, current_period_end, updated_at)
+        VALUES (${sub.tokenHash}, ${sub.stripeCustomerId}, ${sub.stripeSubscriptionId}, ${sub.status}, ${sub.currentPeriodEnd}, now())
+        ON CONFLICT (token_hash) DO NOTHING
+      `;
+      return;
+    }
     await this.sql`
       UPDATE subscriptions
       SET stripe_customer_id = ${sub.stripeCustomerId}, stripe_subscription_id = ${sub.stripeSubscriptionId},
           status = ${sub.status}, current_period_end = ${sub.currentPeriodEnd}, updated_at = now()
-      WHERE token_hash = ${sub.tokenHash} AND stripe_subscription_id = ${endedStripeId}
+      WHERE token_hash = ${sub.tokenHash} AND stripe_subscription_id = ${replacesId}
         AND status IN ('canceled', 'incomplete_expired')
     `;
   }

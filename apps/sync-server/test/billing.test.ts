@@ -301,7 +301,11 @@ describe('handleWebhook', () => {
         object: { client_reference_id: HASH, customer: 'cus_9', subscription: 'sub_old' },
       }),
     );
-    await handleWebhook(old, 'good', fakeGateway({ status: 'canceled', currentPeriodEnd: 0 }), s);
+    const stripe: StripeGateway = {
+      ...fakeGateway(),
+      retrieveSubscription: async (id) => ({ status: id === 'sub_new' ? 'active' : 'canceled', currentPeriodEnd: nowSec + 3600 }),
+    };
+    await handleWebhook(old, 'good', stripe, s);
     expect(await s.getSubscription(HASH)).toMatchObject({ stripeSubscriptionId: 'sub_new', status: 'active' });
   });
 

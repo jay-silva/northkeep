@@ -201,12 +201,14 @@ stored one was cancelled, the account was refused while the other kept charging.
 
 - When the stored subscription ends, the row is written ended first (so it fails
   closed), then Stripe is asked for every active, trialing or past-due
-  subscription. Another one of the same account takes the row. If Stripe cannot
-  answer, the event fails and Stripe retries it.
+  subscription. Another one of the same account takes the row, and is read again
+  after the write, since it can end in between. If Stripe cannot answer, the
+  event fails and Stripe retries it. The retry works from the account, not from
+  which subscription the row names.
 - An update for a live subscription that no row names is stored when the
   account has no row, or only an ended one. This also recovers a lost
   `checkout.session.completed`.
 - The account is read from `metadata.token_hash`, which new checkouts set on the
-  subscription, or from the checkout session for older ones. This is the value
+  subscription, or from the stored row or the checkout session for older ones. This is the value
   Stripe already holds as `client_reference_id`: no new data, no new recipient.
 - No schema change, no new route.

@@ -151,6 +151,101 @@ describe.each(['memory', 'postgres'])('two subscriptions on one account (%s)', (
     expect(await stored()).toEqual(['a', 'cus_a', 'active']);
   });
 
+  it('does not bring back one that ends while Stripe is being asked', async () => {
+    const [a, b] = [sub('a'), sub('b')];
+    const g = stripe([a, b]);
+    await paid(g, a);
+    await paid(g, b);
+    cancel(g, 'b');
+    const list = g.listOpenSubscriptions;
+    g.listOpenSubscriptions = async () => {
+      const found = await list();
+      g.listOpenSubscriptions = list;
+      cancel(g, 'a');
+      await deleted(g, 'a');
+      return found;
+    };
+    await deleted(g, 'b');
+    expect((await stored())?.[2]).toBe('canceled');
+    expect(await subscriptionActive(HASH, storage, Date.now())).toBe(false);
+  });
+
+  it('a failed re-read after the switch is made good by the retry', async () => {
+    const [a, b] = [sub('a'), sub('b')];
+    const g = stripe([a, b]);
+    await paid(g, a);
+    await paid(g, b);
+    cancel(g, 'b');
+    const read = g.retrieveSubscription;
+    g.retrieveSubscription = async () => {
+      throw new Error('stripe unreachable');
+    };
+    await expect(deleted(g, 'b')).rejects.toThrow('stripe unreachable');
+    expect((await stored())?.[0]).toBe('a');
+    cancel(g, 'a');
+    g.retrieveSubscription = read;
+    await deleted(g, 'b');
+    expect(await stored()).toEqual(['a', 'cus_a', 'canceled']);
+  });
+
+  it('finds the owner of one whose subscription does not name it', async () => {
+    const [a, b] = [sub('a'), sub('b')];
+    const g = stripe([a, b]);
+    const list = g.listOpenSubscriptions;
+    g.listOpenSubscriptions = async () => (await list()).map((s) => ({ ...s, tokenHash: null }));
+    await paid(g, a);
+    await paid(g, b);
+    cancel(g, 'b');
+    await deleted(g, 'b');
+    expect(await stored()).toEqual(['a', 'cus_a', 'active']);
+  });
+
+  it('recovers when the end of the stored one was never delivered', async () => {
+    const [a, b] = [sub('a'), sub('b')];
+    const g = stripe([a, b]);
+    await paid(g, a);
+    await paid(g, b);
+    cancel(g, 'b');
+    await send(g, 'customer.subscription.updated', { id: 'a' });
+    expect(await stored()).toEqual(['a', 'cus_a', 'active']);
+  });
+
+  it('a checkout whose subscription ends while it is stored is not left active', async () => {
+    const a = sub('a');
+    const g = stripe([a]);
+    const read = g.retrieveSubscription;
+    g.retrieveSubscription = async (id) => {
+      const info = await read(id);
+      g.retrieveSubscription = read;
+      cancel(g, 'a');
+      await deleted(g, 'a');
+      return info;
+    };
+    await paid(g, a);
+    expect(await stored()).toEqual(['a', 'cus_a', 'canceled']);
+  });
+
+  it('takes a row only when it names the ended one, or when there is none', async () => {
+    const row = (id: string, status = 'active') => ({
+      tokenHash: HASH,
+      stripeCustomerId: `cus_${id}`,
+      stripeSubscriptionId: id,
+      status,
+      currentPeriodEnd: LATER,
+    });
+    await storage.adoptSubscription('b', row('a'));
+    expect(await stored()).toBeNull();
+    await storage.adoptSubscription(null, row('b'));
+    await storage.adoptSubscription(null, row('a'));
+    await storage.adoptSubscription('b', row('a'));
+    expect(await stored()).toEqual(['b', 'cus_b', 'active']);
+    await storage.updateSubscriptionByStripeId('b', 'canceled', LATER);
+    await storage.adoptSubscription('c', row('a'));
+    expect(await stored()).toEqual(['b', 'cus_b', 'canceled']);
+    await storage.adoptSubscription('b', row('a'));
+    expect(await stored()).toEqual(['a', 'cus_a', 'active']);
+  });
+
   it('stores a live subscription no row names, and nothing over a live row', async () => {
     const [a, b] = [sub('a'), sub('b')];
     const g = stripe([a, b]);

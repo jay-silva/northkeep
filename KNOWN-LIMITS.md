@@ -560,11 +560,12 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   together can leave one account with two subscriptions. The server stores one.
   When that one ends, it asks Stripe for any other subscription of the same
   account that is still open and stores that one, so a customer still being
-  charged keeps syncing. Limits: an account whose stored subscription has a
-  failed payment (past due or unpaid) is refused until it is paid or ends, even
-  if a second one is paid; NorthKeep does not cancel or refund the extra one;
-  and the app's billing portal shows one at a time. Tested against a fake
-  Stripe, not the real service.
+  charged keeps syncing. Limits: an account whose stored subscription is past
+  due, unpaid or paused is refused until it is paid or ends, even if a second
+  one is paid; NorthKeep does not cancel or refund the extra one; the app's
+  billing portal shows the stored one only; and if Stripe's event is lost, the
+  switch waits for the next event about either one. Tested against a stand-in
+  for Stripe, not the real service.
 - **One subscription per account.** Starting a checkout while your subscription
   is live or has a failed payment is refused (HTTP 409); fix the card, change
   or cancel in the billing portal instead. A subscription whose first payment
@@ -574,8 +575,9 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   event arrives late. Stripe's billing portal must allow cancellation, or an
   unpaid account has no way out but support.
   Two checkout pages opened *before* either is paid can still both be completed,
-  which creates two subscriptions; the account follows the later one, and the
-  earlier one must be cancelled by support.
+  which creates two subscriptions, and both charge. The account follows the
+  later one. Support must cancel the earlier one, or it can be cancelled in the
+  portal after the later one ends.
 
 ## M10b/M10c (agent tools: web_fetch + the security engine), current
 
