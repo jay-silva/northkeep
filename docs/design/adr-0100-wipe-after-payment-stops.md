@@ -27,7 +27,7 @@ An account is paying when its token hash owns any listed subscription, or any cu
 
 The connector gets a table of `(account, nonce, mint day)`. Each valid attestation adds its nonce. Nonces more than 40 days older than the account's newest are dropped, so a lapsed account keeps its last ones. An inactive attestation's nonce is kept only for an account with no active one. The mint day is the attestation's expiry less its lifetime, not the day presented.
 
-The connector asks only about accounts that hold content (a row in `shared_entries`, `shared_answers` or `pending_replaces`), and sends every nonce it holds for one. So a wiped account is not asked about, and gets no email, until something is stored for it again. The sync server recomputes each subscriber's nonce for each day sent. The answer for the account:
+The connector asks only about accounts that hold content (a row in `shared_entries`, `shared_answers` or `pending_replaces`), and sends every nonce it holds for one. So a wiped account is not asked about, and gets no email, until something is stored for it again. An account with no content but rows in `connector_audit` is asked about apart: no email, and 15 x 24 hours after the end those rows go. The sync server recomputes each subscriber's nonce for each day sent. The answer for the account:
 
 | Nonces match | Answer |
 |---|---|
@@ -55,7 +55,7 @@ Steps are compared as times, not calendar dates:
 
 The half days let a daily job that runs a little early keep its day. The end line has none: no wipe lands before 15 x 24 hours. On time, the emails go in the runs after days 1 and 12 and the wipe in the first run after day 15. A late start, an outage or a late webhook moves every step. Subscriptions that ended before turn-on follow the same table. Only the latest ended subscription sends. 
 
-Emails go only while wipes are on, so no one is told of a deletion that cannot happen. Emails are first tried, with wipes off, on addresses Jay names. An ended subscription gets one pair. If the second email is over 30 days old and the account still holds content, one more pair goes out first, once; after that the account is left alone and counted for Jay.
+Emails go only while wipes are on (the connector says so in each question; a question that does not say so sends none), so no one is told of a deletion that cannot happen. Emails are first tried, with wipes off, on addresses Jay names. An ended subscription gets one pair. If the second email is over 30 days old and the account still holds content, one more pair goes out first, once; after that the account is left alone and counted for Jay.
 
 The apps show the earliest time a wipe could happen, as a date in the device's own time zone. The emails say "on or after" and name the zone. It can move later, never earlier. The app notice has its own switch, so report-only shows no date.
 
@@ -73,7 +73,7 @@ Deleted: `shared_entries`, `shared_answers`, `pending_replaces`, `pairing_codes`
 
 Kept: the account row (`vault_server`, `vault_version`, `entitled_until`, the never-wipe mark, the wipe count, the saved answer), `scope_tombstones`, and `pending_forgets`, which holds ids only. Without the row an unshare while lapsed recorded nothing, and a device behind could push after renewal (first review, W2, X2). Without the forgets, a memory an app was told to forget came back after renewal with nobody asked (second review, A1). A waiting replacement goes with its text; the old memory stays on the device.
 
-The saved answer is cleared by an active attestation or a "paying" answer. After the wipe the app notice says it was deleted and shows no date. An account holding no content is skipped and does not count toward N; a leftover key or nonce is not content. One refilled after a wipe, while still ended, is wiped again under the same rules.
+The saved answer is cleared by an active attestation or a "paying" answer. After the wipe the app notice says it was deleted and shows no date. An account holding no content is skipped and does not count toward N; a leftover key or nonce is not content. One refilled after a wipe, while still ended, is wiped again under the same rules, until section 4 leaves it alone.
 
 A renewal between step 2 and the commit, with no device contact in those seconds, is not seen. Devices push again after a renewal.
 
@@ -81,19 +81,19 @@ A renewal between step 2 and the commit, with no device contact in those seconds
 
 `/client/pending` and `/client/ack` open to an account whose saved answer is ended, from the first answer until it is cleared. They create nothing for a token with no row, and after a wipe they have nothing to send but the ids waiting to be forgotten. `/client/discard` and pushes stay refused.
 
-The Mac and the command line refuse today before applying anything: their check that a device may push asks hosted sync, which answers 402 for the same ended subscription (second review, finding 1). So Sync now gets a take-in-only mode. When hosted sync answers 402 and the connector says ended, it skips that check, takes in and applies as usual, commits to the vault on that device, and only then acknowledges. It does not push or discard. It says what it saved, that this device alone has it, and the date. Anything else waiting for an answer (a forget, a replacement) shows on the same list as today.
+The Mac and the command line refuse today before applying anything: their check that a device may push asks hosted sync, which answers 402 for the same ended subscription (second review, finding 1). So Sync now gets a take-in-only mode. When hosted sync answers 402 and the connector says ended, it skips that check, takes in and applies as usual, commits to the vault on that device, and only then acknowledges the saves. It does not push or discard. It says what it saved, that this device alone has it, and the date. Anything else waiting for an answer (a forget, a replacement) shows on the same list as today.
 
-The check it skips stops an old vault overwriting newer shared content, and keeps a device that is behind from writing more it must reconcile. Nothing is uploaded in this mode, and after a renewal the next sync makes the check before any push. A device known to be behind is told so first. ADR 0095 D6 and ADR 0092 D5 acknowledge only after the vault push lands; here they are acknowledged after the local save, because no push can land and the connector's copy is about to go. Settling a held project conflict uses the same mode. The phone takes in additions only, as today.
+The check it skips stops an old vault overwriting newer shared content, and keeps a device that is behind from writing more it must reconcile. Nothing is uploaded in this mode, and after a renewal the next sync makes the check before any push. A device known to be behind is told so first. Only app saves and project updates are acknowledged here. Replacements and Cloud answers keep ADR 0095 D6 and ADR 0092 D5: they wait for the vault push, so a renewal asks about them again, and a wipe takes them (section 5). Settling a held project conflict by keeping the device's version saves it and leaves the Cloud row waiting, because discard stays refused. The phone takes in additions only, as today.
 
 ## 7. Limits
 
-- Never wiped: accounts that lapsed before this ships and whose devices never return; a customer with no email or whose address is refused; a rotated nonce key; `unpaid`, `paused` or `past_due` kept open by Stripe's settings; an owner who also has an `incomplete_expired` subscription. The privacy wording must not promise every account is wiped.
+- Never wiped: accounts that lapsed before this ships and whose devices never return; a customer with no email or whose address is refused; a rotated nonce key; `unpaid`, `paused` or `past_due` kept open by Stripe's settings; an owner who also has an `incomplete_expired` subscription; an account left alone after two pairs (a stop of over 30 days twice, or a device that keeps refilling it), whose app notice then shows no date. The privacy wording must not promise every account is wiped.
 - Someone who pays under a new sync account with a different email, and whose devices do not contact the connector, reads as ended. Two emails go to the old address first.
 - Accepted is not delivered.
 - A save taken in while lapsed is on that device only. If another device uploads first after a renewal, the first must pull, and the pull asks before dropping it.
 - For someone holding both the nonce key and the connector's database, kept nonces link an account to a subscriber for as long as they are kept. Today that is about a day.
 - The database provider's restore history outlives the wipe.
-- For up to seven days after the end, the proof's grace period, pushes and app reads still work. If Stripe's message about an immediate cancel is lost, that lasts to the old period end plus seven days, and devices can refill a wiped account until it is wiped again.
+- For up to seven days after the end, the proof's grace period, pushes and app reads still work. If Stripe's message about an immediate cancel is lost, that lasts to the old period end plus seven days, and devices can refill a wiped account until it is wiped again or left alone.
 - A subscription to anything else in the same Stripe account, with no owner, stops every run until Jay labels it.
 - A person who cancels at once is wiped 15 days later even if the month was paid.
 
@@ -118,3 +118,5 @@ First draft, 2026-11-30: NOT CLEARED. Two kill shots (the stored status wiped a 
 Second draft, 2026-11-30, fresh: CLEARED WITH WOUNDS. No paying account wiped beyond the limits, no older device brought content back. Four wounds (the last sync refused on the Mac and command line; calendar dates allowed a wipe up to a day early; forgets lost; a token refresh in flight outlived the wipe) answered in sections 4 to 6. Unverified against Stripe itself; section 9 lists that read.
 
 Recheck, 2026-11-30: the four wounds closed. One new wound (the 30-day bound repeated emails without end, and an emptied account was wiped again) answered in sections 3 to 5.
+
+Second recheck, 2026-11-30: that wound closed, and a refresh racing a wipe on real Postgres left no sign-in. One new wound (a replacement acknowledged early could be silently undone) answered in section 6, with the log-only account in section 3.
