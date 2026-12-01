@@ -1116,7 +1116,9 @@ export function createConnectorServer(
       // new memory stays an ordinary addition. One that waits on a forget is
       // kept but not sent, since the user may still decline the forget.
       const rowScopes = new Map((await storage.listEntries(accountHash)).map((e) => [e.entryId, e.scope]));
-      const alive = (id: string, scope: string): boolean => rowScopes.get(id) === scope && !tombstonedScopes.has(scope);
+      // Tombstones are read after the queue (ADR 0050 Decision 3's rule): tombstonedScopes is older and can name a collection re-shared before the replace was queued.
+      const unshared = new Set((await storage.listTombstones(accountHash)).map((t) => t.scope));
+      const alive = (id: string, scope: string): boolean => rowScopes.get(id) === scope && !unshared.has(scope);
       // Another device's ack can rename ids between these reads; an entry whose ids moved is left for the next read, never dropped.
       const after = new Map((await storage.listPendingReplaces(accountHash)).map((r) => [r.replaceId, r]));
       const settledIds = queuedReplaces.filter((r) => after.get(r.replaceId)?.oldId === r.oldId && after.get(r.replaceId)?.newId === r.newId);
