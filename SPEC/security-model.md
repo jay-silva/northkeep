@@ -188,8 +188,8 @@ it is unchanged by ADR 0020.
 
 Unshare deletes the scope's memories, and any replacement waiting in it, from
 the connector immediately. An answer, cleanup or undo an app reported about the
-scope stays, hidden and encrypted, until a later pull, push or report, or until
-everything is unshared; the record of pairs already answered stays until a later
+scope stays, hidden and encrypted, until a later Mac pull, a push or a report, or
+until everything is unshared; the record of pairs already answered stays until a later
 push; the ids of memories an app asked to forget, the unshared scope's name and
 time, an undo that names no scope, the audit trail and the account records stay
 too (see KNOWN-LIMITS.md). A memory forgotten on a device is deleted from the

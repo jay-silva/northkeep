@@ -182,14 +182,14 @@ memories you choose. You can use it from the Mac app and from the iPhone app
 - **Connected apps can clean up shared memories.** An app can also apply a
   cleanup it reports you agreed to in chat: set memories aside so search skips
   them, keep one memory in place of others, or combine several into one new
-  text. We cannot check that you agreed. The result shows in all your connected
-  apps at once, and nothing waits for a second yes. A cleanup deletes nothing
-  from your vault, and any app you have connected can ask to undo it. A Mac that
-  takes cleanups in makes the same change in your vault at a Sync now, without
-  asking again, unless one of its checks refuses the cleanup, for example
-  because a memory in it has changed; any that would pass 200 memories changed
-  in one day wait for a later day. The iPhone app, and versions of the Mac app
-  without this feature, do not take cleanups in.
+  text. We cannot check that you agreed. The result shows at once in every app
+  connected to the connector, and nothing waits for a second yes. A cleanup
+  deletes nothing from your vault, and any app you have connected can ask to
+  undo it. A Mac that takes cleanups in makes the same change in your vault at a
+  Sync now, without asking again, unless one of its checks refuses the cleanup,
+  for example because a memory in it has changed; any that would pass 200
+  memories changed in one day wait for a later day. The iPhone app, and versions
+  of the Mac app without this feature, do not take cleanups in.
 - **What a cleanup leaves on the connector.** For each cleanup the connector
   keeps, encrypted at rest, details such as the scope, which memories it names,
   a fingerprint of the text of each, the words the app says you used (up to 200

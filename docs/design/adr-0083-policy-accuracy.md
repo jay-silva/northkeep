@@ -50,6 +50,7 @@ Other documents, changed 2026-11-30 because the code contradicted them:
 | SPEC/security-model, deletion | Unshare and forget both delete at once, and deletion removes exactly what was exposed | The same, plus `pushStatements` (a push deletes forgotten rows), `mcp.ts` `memory_forget` (queues only) and `applyForget` (deletes after the ack) |
 | `site/docs.html`, write tools; `integrations/cursor-plugin/README.md`, tool list | Left out `memory_resolve`, replacements (docs only) and the three cleanup tools | `apps/connector-server/src/mcp.ts` `memory_resolve`, `memory_remember` (`replaces`), `memory_tidy_scan`, `memory_tidy_apply`, `memory_tidy_undo` |
 | `site/docs.html`, `site/security.html`, SPEC/security-model and KNOWN-LIMITS, unshare and what stays visible | Named answers only | `storage.ts` `REPORT_ORIGINS`; `tidy.ts` `newTidyRecordId` |
+| `site/docs.html`, writes | Every write syncs into the vault | `packages/sync/src/connector-client.ts` (a cleanup needs a v5 pull) |
 | KNOWN-LIMITS, cleanup heading | "not yet released" for both parts | PR 113 is the Cloud part; release 0.31.0 has no `tidies` in `connector-client.ts` |
 | `site/docs.html`, `memory_forget` | Removes the memory on the next sync | `packages/sync/src/connector-client.ts` `planNeedsConfirmation`; ADR 0095 D3, D4 |
 | `site/start.html`, journal note | Summaries sit on the connector "until they sync"; the vault "keeps everything" | `neon-storage.ts` `ackEntry` keeps the row and clears `pending`; `unshareScope` deletes undelivered rows |
