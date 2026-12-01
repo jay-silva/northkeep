@@ -73,7 +73,7 @@ Unsharing a collection deletes its memories from Cloud Connect at once, and hide
 - **A report that is being filed while you unshare can land afterwards.** It is hidden, and deleted at the next sync. An upload from a device whose clock is ahead can make an old report show again.
 - **Undoing in a Cloud app a cleanup the Mac already took is listed on the Mac with a fixed line, not the words you said.** That undo names no collection, so it would outlive an unshare.
 
-## Cleanup in chat (ADR 0093), not yet released
+## Cleanup in chat (ADR 0093), Mac part not yet released
 
 An AI app can list memories a page at a time, ask you about them, and set aside, replace or combine what you agree to. It applies at once, with no second approval. Nothing is forgotten: every change is listed under Review in the Mac app and can be undone there or in chat. What it does not do:
 
@@ -1623,8 +1623,9 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   each shared scope holds, ciphertext sizes (which approximate content length),
   timestamps, entry hashes, whether each row came from your vault or from an
   app and whether it is still waiting to reach your vault, the scopes you
-  unshared and when, and the content-free audit trail. A memory's text and its
-  type are ciphertext (rows written before ADR 0020 encryption are the
+  unshared and when, the id, kind and time of each answer or cleanup an app
+  reports, and the content-free audit trail. A memory's text and its type are
+  ciphertext (rows written before ADR 0020 encryption are the
   exception, see below).
 - **Every connected AI provider sees what it retrieves.** Once an app is paired,
   its provider receives whatever it pulls from your shared scopes, under that
@@ -1633,15 +1634,15 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
 - **Unshare deletes a scope's memories server-side, but some records stay longer
   and copies already retrieved are gone.** Unsharing removes the scope's
   memories, and any replacement waiting for your yes, from the connector
-  immediately. These stay longer: an answer an app reported about that scope,
-  hidden and encrypted, until a Sync now on your Mac next completes, any device
-  pushes, or an app reports an answer (ADR 0099); the record of pairs already answered,
-  encrypted and with no words, until your Mac next pushes shared scopes (with no
-  scope still shared, nothing pushes); and the ids of memories an app asked to
-  forget, until a device settles them. After a subscription ends, pulls and
-  pushes are refused, so they stay, and unsharing everything deletes the
-  answers. Unsharing cannot recall anything an AI app already read while the
-  scope was shared.
+  immediately. These stay longer: an answer, cleanup or undo an app reported
+  about that scope, hidden and encrypted, until a Sync now on your Mac next
+  completes, any device pushes, or an app reports one (ADR 0099); the record of
+  pairs already answered, encrypted and with no words, until your Mac next
+  pushes shared scopes (with no scope still shared, nothing pushes); and the ids
+  of memories an app asked to forget, until a device settles them. After a
+  subscription ends, pulls and pushes are refused, so they stay, and unsharing
+  everything deletes the answers, cleanups and undos. Unsharing cannot recall
+  anything an AI app already read while the scope was shared.
 - **Unsharing never needs an active subscription (ADR 0061, 0.22.0).** Unshare
   is checked only against your device's connector credential, so it works
   after a subscription ends. It deletes the scope's rows, including memories an

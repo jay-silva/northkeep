@@ -166,7 +166,9 @@ vault-sync.
   lawyer's matter name is itself sensitive; pick neutral scope names if that
   matters), entry ids, per-scope memory counts, ciphertext lengths (which
   approximate content length), timestamps, `entry_hash` values, and the
-  content-free audit trail. Encryption at rest covers content, not this metadata.
+  content-free audit trail, and for each answer or cleanup an app reports its id (a
+  cleanup's carries its memory count), kind and time. Encryption at rest covers
+  content, not this metadata.
 
 | Aspect | Vault-sync server | Connector store |
 |---|---|---|
@@ -184,13 +186,16 @@ retrieves from shared scopes in full, under that provider's own policy. That las
 exposure is the same truth as local Connect (ADR 0013), now over the network, and
 it is unchanged by ADR 0020.
 
-Unshare deletes the scope's memories, and any replacement waiting in it, from the
-connector immediately. An answer an app reported about the scope, and the record
-of pairs already answered, stay encrypted until a later pull or push; the ids of
-memories an app asked to forget, the unshared scope's name and time, the audit
-trail and the account records stay too (see KNOWN-LIMITS.md). A memory forgotten
-on a device is deleted from the connector when that device next pushes. A memory
-an app asks to forget is hidden from connected apps at once, and deleted after the
-user approves it and a device tells the connector; one that never reached the vault
-is deleted without asking. Deletion cannot recall copies an AI app already retrieved
-while the scope was shared.
+Unshare deletes the scope's memories, and any replacement waiting in it, from
+the connector immediately. An answer, cleanup or undo an app reported about the
+scope stays, hidden and encrypted, until a later pull, push or report, or until
+everything is unshared; the record of pairs already answered stays until a later
+push; the ids of memories an app asked to forget, the unshared scope's name and
+time, an undo that names no scope, the audit trail and the account records stay
+too (see KNOWN-LIMITS.md). A memory forgotten on a device is deleted from the
+connector when that device next pushes. A memory an app asks to forget is hidden
+from connected apps at once, any waiting cleanup that names it is deleted, and
+the memory is deleted after the user approves it and a device tells the
+connector; one that never reached the vault is deleted without asking. A waiting
+cleanup's record stays when a device forgets a memory it names. Deletion cannot
+recall copies an AI app already retrieved while the scope was shared.

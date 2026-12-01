@@ -23,7 +23,7 @@ Each changed published claim, the wording it now has, and the code it rests on. 
 | "Never turning tools on or connecting a server means none…" (:367), dropped "Self-hosting" | Self-hosting does not stop Brave or MCP traffic |
 | "In practice we hold very little, such as:" | The old list omitted the encrypted vault |
 
-## Text updated 2026-11-30, against main d486a77
+## Text updated 2026-11-30, against main d486a77, then 843a23f
 
 Reviewed 2026-11-30 (below). Line numbers in the tables above are for the 2026-10-28 text; this table names sections instead.
 
@@ -36,7 +36,11 @@ Reviewed 2026-11-30 (below). Line numbers in the tables above are for the 2026-1
 | Privacy, What stays visible: replacement requests, answer record id, time and waiting flag, phone check | `neon-storage.ts` tables `pending_replaces` and `shared_answers`; ADR 0085; ADR 0095 D8 |
 | Privacy, The short version: the iPhone check | `apps/mobile/src/lib/vault-session.tsx` (15 minutes on unlock); `apps/mobile/app/review.tsx` |
 | Privacy, What we do not do: transcripts, and the quoted words of an answer | `answers.ts` `CloudAnswerPlain.said` |
-| Terms section 3: heading "We do not mine your shared content" (was "scan"; the owner chose it 2026-11-30); decrypts to answer requests, including search order and the save check; "analyze" removed | `apps/connector-server/src/mcp.ts` (save check); `search-rules.ts`; ADR 0085 D3, D4 |
+| Terms section 3: heading "We do not mine your shared content" (was "scan"; the owner chose it 2026-11-30); decrypts to answer requests, including search order, the save check and a cleanup's list and checks; "analyze" removed | `apps/connector-server/src/mcp.ts` (save check, `memory_tidy_scan`, `memory_tidy_apply`); `search-rules.ts`; ADR 0085 D3, D4 |
+| Privacy, Connected apps can clean up shared memories: what an app can do, that the result shows at once with no second yes, that the Mac re-checks it and changes at most 200 memories a day, and that the phone and older Macs do not take cleanups in | `apps/connector-server/src/mcp.ts` `memory_tidy_apply`, `memory_tidy_undo`, `tidiedEntries`; `tidy.ts` `tidyView`; `packages/core/src/vault.ts` `takeInTidy`, `tidyRoom`; `packages/sync/src/connector-client.ts` `applyDownSync` (the phone asks for v2; release 0.31.0 asks for v4) |
+| Privacy, What a cleanup leaves on the connector: what each record holds, its limits, and that it goes only after the Mac's upload | `tidy.ts` `CloudTidyPlain`, `SAID_MAX`, `TIDY_REASON_MAX`, `TIDY_TEXT_MAX`, `MAX_PENDING_TIDIES`, `TIDY_WAITING_ROWS_MAX`; `neon-storage.ts` `putCloudTidy`; `connector-client.ts` `ackTidiesAfterPush`, called in `apps/web/src/api.ts` and `packages/cli/src/shareCmd.ts` after the push; `create-server.ts` `GET /client/pending` below v5 (`textsTakenAway`) |
+| Privacy, What stays visible: a cleanup's id holds its memory count and an undo's id is made from its cleanup's; the request log holds the ids of memories a cleanup changes | `tidy.ts` `newTidyRecordId`, `undoRecordId`; `shared_answers` columns `origin`, `pending`, `created_at`; `mcp.ts` `tidyAudit` |
+| Privacy, Deletion: cleanups and undos follow answers on unshare; an undo with no scope does not; a device's forget leaves the record; an app's forget deletes it; a waiting combined text cannot be forgotten by an app; the rare cases after a cleanup | `storage.ts` `REPORT_ORIGINS`; `neon-storage.ts` `unshareScope`; `reports.ts` `sweepReports`; `mcp.ts` `memory_forget` (`dropTidies`, `tidied.combined`) and `memory_tidy_undo` (`scope: ''`); `tidy.ts` `tidyView`; ADR 0093 review log R1 and R2, and KNOWN-LIMITS |
 
 Other documents, changed 2026-11-30 because the code contradicted them:
 
@@ -44,7 +48,9 @@ Other documents, changed 2026-11-30 because the code contradicted them:
 |---|---|---|
 | KNOWN-LIMITS, unshare; `site/docs.html` and `site/security.html`, stop sharing | Unshare removes "the rows"; the vault keeps its copy | `neon-storage.ts` `unshareScope` deletes `shared_entries` (undelivered app writes included) and `pending_replaces`, and neither `shared_answers` nor `pending_forgets`; `create-server.ts` `GET /client/pending` drops an answer about an unshared scope; `packages/sync/src/connector-push.ts` `manualConnectorPush` returns before uploading when nothing is shared |
 | SPEC/security-model, deletion | Unshare and forget both delete at once, and deletion removes exactly what was exposed | The same, plus `pushStatements` (a push deletes forgotten rows), `mcp.ts` `memory_forget` (queues only) and `applyForget` (deletes after the ack) |
-| `site/docs.html`, write tools | Left out `memory_resolve` and replacements | `apps/connector-server/src/mcp.ts` `memory_resolve`, `memory_remember` (`replaces`) |
+| `site/docs.html`, write tools; `integrations/cursor-plugin/README.md`, tool list | Left out `memory_resolve`, replacements (docs only) and the three cleanup tools | `apps/connector-server/src/mcp.ts` `memory_resolve`, `memory_remember` (`replaces`), `memory_tidy_scan`, `memory_tidy_apply`, `memory_tidy_undo` |
+| `site/docs.html`, `site/security.html`, SPEC/security-model and KNOWN-LIMITS, unshare and what stays visible | Named answers only | `storage.ts` `REPORT_ORIGINS`; `tidy.ts` `newTidyRecordId` |
+| KNOWN-LIMITS, cleanup heading | "not yet released" for both parts | PR 113 is the Cloud part; release 0.31.0 has no `tidies` in `connector-client.ts` |
 | `site/docs.html`, `memory_forget` | Removes the memory on the next sync | `packages/sync/src/connector-client.ts` `planNeedsConfirmation`; ADR 0095 D3, D4 |
 | `site/start.html`, journal note | Summaries sit on the connector "until they sync"; the vault "keeps everything" | `neon-storage.ts` `ackEntry` keeps the row and clears `pending`; `unshareScope` deletes undelivered rows |
 
@@ -74,7 +80,7 @@ Fresh review of PR 75: the substance is **CLEARED WITH WOUNDS**. What changed be
 - Promises dropped though the code does not contradict them. Restored: the renewal-consent paragraph apart from the record sentence, the breach-notice sentence with "investigate promptly", "ever transits our server", and "Chat transcripts are never stored at all". "Deletion removes exactly what you chose to expose" became "Deletion removes the memories you chose to expose".
 - "None is treated as a material change" was not supportable. Replaced by the list below.
 
-A recheck on 2026-11-30 found these fixes CLEARED WITH WOUNDS. It asked for one more fix, that the words an app reports for a cleanup are kept too, which the privacy policy now says. Still open: the "[publication day]" placeholder, and how subscribers are told of the material changes. When the Cloud part of cleanup (ADR 0093) ships, the Shared scopes section must also say that the connector keeps a cleanup and its words until a device takes them.
+A recheck on 2026-11-30 found these fixes CLEARED WITH WOUNDS. It asked for one more fix, that the words an app reports for a cleanup are kept too, which the privacy policy now says. Still open: the "[publication day]" placeholder, and how subscribers are told of the material changes. The Cloud part of cleanup (ADR 0093, PR 113) merged as 843a23f the same day. The Shared scopes section now says what a cleanup and an undo leave on the connector, until when, and where they differ from answers (tables above). That text has had no adversarial review. A throwaway run of the connector on memory and in-process Postgres, not kept, showed the claims no existing test covers: a device's forget leaves the record and its combined text, an undo with no scope outlives one unshare and goes when everything is unshared, the Sync now preview deletes nothing, a v4 pull deletes hidden cleanups, and a save that repeats a set-aside text reaches only a v5 pull.
 
 ## Promises narrowed
 
@@ -93,7 +99,10 @@ Each published promise below now says less than it did, because the code contrad
 | Privacy, sync and Your rights | Closed lists of what is stored | The same, and the encrypted vault |
 | Privacy, Deletion | Unshare "deletes its rows"; an app's forget is deleted at the next sync; "removes exactly what you chose to expose" | `unshareScope`, which also deletes app writes that never synced; `planNeedsConfirmation` |
 | Privacy, shared scopes and tools | Self-hosting alone keeps data from us or stops tool traffic | The iPhone default; self-hosting does not change tool calls |
-| Privacy, transcripts | Only distilled memories are kept, on the device | `answers.ts` `said` |
+| Privacy, Connected apps can write | An app saves new memories and creates projects, and what it writes is downloaded when the Mac or iPhone syncs | An app can also change shared memories in a cleanup with no second yes, and the connector keeps the reported words, the reason and the combined text with no time limit (`mcp.ts` `memory_tidy_apply`; ADR 0093 D1, D5); `GET /client/pending` below v5 holds back a save that repeats a text set aside or taken away |
+| Privacy, request log | The ids of the entries returned | It also holds the ids of entries saved, forgotten or changed (`mcp.ts` `resultIds`) |
+| Privacy, Deletion, with a cleanup | A memory forgotten on a device leaves at its next sync; an app's forget removes the memory | A waiting cleanup's record keeps its combined text after a device's forget (`tidy.ts` `tidyView` only hides it); an app cannot forget a combined text no Mac has taken in (`mcp.ts` `memory_forget`); R1 and R2 of ADR 0093 |
+| Privacy, transcripts | Only distilled memories are kept, on the device | `answers.ts` `said`; `tidy.ts` `said`, `reason` |
 | `site/docs.html`, `site/security.html`, `site/start.html`, KNOWN-LIMITS, SPEC/security-model | Unshare deletes "the rows" and the vault keeps everything; self-hosting is fully anonymous; forget deletes at once | `unshareScope`; `memory_forget`; the iPhone default |
 
 Whether any of these needs advance notice under the Changes clauses is the founder's decision.

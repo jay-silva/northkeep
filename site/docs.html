@@ -62,7 +62,7 @@
 </div>
 
 <h2>Tools</h2>
-<p>Every tool is limited to the signed-in account. Read-only tools do not change anything. <code>memory_forget</code> hides a memory from your connected apps; it is deleted from your vault only after you approve that. The other write tools add or replace a memory, record which of two memories you said is right, or create or update a project. None of them call the open web.</p>
+<p>Every tool is limited to the signed-in account. Read-only tools do not change anything. <code>memory_forget</code> hides a memory from your connected apps; it is deleted from your vault only after you approve that. The other write tools add or replace a memory, record which of two memories you said is right, apply or undo a cleanup you agreed to, or create or update a project. None of them call the open web.</p>
 <table>
   <thead><tr><th>Tool</th><th>What it does</th><th>Kind</th></tr></thead>
   <tbody>
@@ -70,10 +70,13 @@
     <tr><td><code>memory_list</code></td><td>List shared memories.</td><td>Read-only</td></tr>
     <tr><td><code>search</code></td><td>Search shared memories and return short results.</td><td>Read-only</td></tr>
     <tr><td><code>fetch</code></td><td>Read one shared memory by the id <code>search</code> returned.</td><td>Read-only</td></tr>
+    <tr><td><code>memory_tidy_scan</code></td><td>List shared memories for a cleanup you asked for, a page at a time.</td><td>Read-only</td></tr>
     <tr><td><code>project_list</code></td><td>List shared projects.</td><td>Read-only</td></tr>
     <tr><td><code>project_get</code></td><td>Read one shared project document.</td><td>Read-only</td></tr>
     <tr><td><code>memory_remember</code></td><td>Save a new memory into a scope you already share. It can name a memory to replace, which happens only after you confirm it in NorthKeep.</td><td>Write</td></tr>
     <tr><td><code>memory_resolve</code></td><td>Record which of two shared memories you said is right. Your device decides at its next sync whether that is accepted or waits for your yes.</td><td>Write</td></tr>
+    <tr><td><code>memory_tidy_apply</code></td><td>Set aside, replace or combine shared memories in a cleanup you agreed to in chat. Connected apps see it at once, with no second approval. Your vault changes at a Sync now on a Mac that takes cleanups in.</td><td>Write</td></tr>
+    <tr><td><code>memory_tidy_undo</code></td><td>Undo a cleanup made through a connected app, while that is still possible.</td><td>Write</td></tr>
     <tr><td><code>project_create</code></td><td>Create a project after you agree to its milestones.</td><td>Write</td></tr>
     <tr><td><code>project_update</code></td><td>Update a project you already have. Passed milestones stay as they are.</td><td>Write</td></tr>
     <tr><td><code>memory_forget</code></td><td>Forget one shared memory by id. A project document cannot be forgotten this way.</td><td>Destructive</td></tr>
@@ -86,7 +89,7 @@
 
 <h2>Revoke access</h2>
 <ul>
-  <li><strong>Stop sharing a scope.</strong> In NorthKeep, open <strong>Connect</strong>, then <strong>Cloud</strong>, and unshare the scope. NorthKeep deletes that scope's memories, and any replacement waiting in it, from the connector. That includes anything an app wrote there that has not synced yet. An answer an app reported about the scope can stay longer, encrypted; the privacy policy says how long. Your vault keeps its own copy of what has synced.</li>
+  <li><strong>Stop sharing a scope.</strong> In NorthKeep, open <strong>Connect</strong>, then <strong>Cloud</strong>, and unshare the scope. NorthKeep deletes that scope's memories, and any replacement waiting in it, from the connector. That includes anything an app wrote there that has not synced yet. An answer or cleanup an app reported about the scope can stay longer, encrypted; the privacy policy says how long. Your vault keeps its own copy of what has synced.</li>
   <li><strong>Disconnect the app.</strong> Remove NorthKeep in the AI app's connector settings. That drops the app's token. You can also revoke it from the app if it offers that.</li>
   <li><strong>Ask us to delete the account.</strong> Email <a href="mailto:support@northkeep.ai">support@northkeep.ai</a> and we will delete the shared content and connector records for your account.</li>
 </ul>

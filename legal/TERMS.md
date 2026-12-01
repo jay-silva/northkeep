@@ -94,10 +94,11 @@ them. It is part of the hosted subscription.
 - **We do not mine your shared content.** We do not mine, index for advertising,
   train models on, or derive analytics from the memories you share. The server
   decrypts them only to answer requests from your own apps and devices, which
-  includes finding and ordering search results and checking whether a new memory
-  repeats or updates one you already shared. This describes how the connector
-  works today; if that ever changes, we will update these Terms and the Privacy
-  Policy and tell you before the change takes effect.
+  includes finding and ordering search results, checking whether a new memory
+  repeats or updates one you already shared, and listing memories for a cleanup
+  and checking its changes. This describes how the connector works today; if
+  that ever changes, we will update these Terms and the Privacy Policy and tell
+  you before the change takes effect.
 - **Takedown on notice.** If we receive a valid legal notice, or a report that
   shared content is unlawful, we may remove or disable access to the specific
   content or suspend the connector for the affected account. We act on notice; we
