@@ -65,7 +65,7 @@ When an AI app sees two memories that disagree in one search result, NorthKeep's
 
 Unsharing a collection deletes its memories from Cloud Connect at once, and hides the answers and cleanups apps reported about it at once. Those reports are sealed, so the connector deletes them only when it opens the account's key for other work.
 
-- **A hidden report stays on the connector until the next sync.** That is the next pull by your Mac, upload by any of your devices, or report from an app.
+- **A hidden report stays on the connector until the next sync.** That is the next completed Sync now on your Mac, upload by any of your devices, or report from an app.
 - **Unsharing everything deletes them all at once, with exceptions that keep them.** A project an app made, even one discarded since, counts as shared until you unshare it by name. So does an empty collection whose unshare left no record (more than 1,000 unshared, a name over 1,024 bytes, or an account with no payment stamp that does not pay now). Reports about that empty collection are not hidden either. Two devices unsharing the last two collections at the same instant also keep them, hidden, until any later unshare or sync.
 - **After a subscription ends, devices cannot sync.** Hidden reports stay until you unshare everything or ask us.
 - **The other direction, in one rare state.** A shared collection not uploaded since 2026-09-30, whose memories were all moved out by an upload that does not list it, does not count as shared. Unsharing the rest deletes a report waiting about it.
@@ -541,12 +541,14 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
 
 - **Paying on the hosted service creates a bounded payer↔vault link.** To bill,
   the server stores one new fact: your encrypted account's token hash next to
-  your Stripe customer/subscription id and status. Your **email and card never
+  your Stripe customer/subscription id and status. Stripe is given the same
+  token hash, as the checkout reference and on the subscription a checkout
+  starts. Your **email and card never
   touch NorthKeep**: they live only in Stripe, and Checkout is Stripe-hosted
   (no card data, no PCI scope on us). The honest cost: the operator can now
   correlate *which paying customer owns which encrypted vault*, never its
-  contents (still ciphertext-only). **Self-hosting stays fully anonymous** (no
-  Stripe, allowlist only).
+  contents (still ciphertext-only). **Self-hosting keeps account data away from us** when every app points at
+  your own servers (no Stripe, allowlist only); the iPhone app defaults to ours.
 - **The gate leans on Stripe webhooks.** A cancelled subscription flips your
   account off when Stripe delivers the `subscription.deleted` webhook; if that's
   delayed, the `current_period_end` time check is the backstop (you keep syncing
@@ -563,13 +565,15 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   charged keeps syncing. Limits: an account whose stored subscription is past
   due, unpaid or paused is refused until it is paid or ends, even if a second
   one is paid; NorthKeep does not cancel or refund the extra one; the app's
-  billing portal shows the stored one only; and if Stripe's event is lost, the
+  billing portal opens for the stored one's Stripe customer only; and if Stripe's event is lost, the
   switch waits for the next event about either one. Two events about the same
   account at the same moment can leave an older status until the next event,
   which can refuse a paid account or pass an unpaid one until then; an ended
   subscription does not come back this way, except when four or more end during
-  one event, until Stripe retries it. Tested against a stand-in
-  for Stripe, not the real service.
+  one event, until Stripe retries it. A billing record deleted while Stripe
+  still holds the subscription open comes back at Stripe's next update about it,
+  so a deletion holds only once the subscription has ended.
+  Tested against a stand-in for Stripe, not the real service.
 - **One subscription per account.** Starting a checkout while your subscription
   is live or has a failed payment is refused (HTTP 409); fix the card, change
   or cancel in the billing portal instead. A subscription whose first payment
@@ -1638,15 +1642,25 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   each shared scope holds, ciphertext sizes (which approximate content length),
   timestamps, entry hashes, whether each row came from your vault or from an
   app and whether it is still waiting to reach your vault, the scopes you
-  unshared and when, and the content-free audit trail. A memory's text and its
-  type are ciphertext (rows written before ADR 0020 encryption are the
+  unshared and when, the id, kind and time of each answer or cleanup an app
+  reports, and the content-free audit trail. A memory's text and its type are
+  ciphertext (rows written before ADR 0020 encryption are the
   exception, see below).
 - **Every connected AI provider sees what it retrieves.** Once an app is paired,
   its provider receives whatever it pulls from your shared scopes, under that
   provider's own policy. This is the same exposure as local Connect, now over the
   network.
-- **Unshare deletes server-side, but copies already retrieved are gone.**
-  Unsharing removes the rows from the connector immediately; it cannot recall
+- **Unshare deletes a scope's memories server-side, but some records stay longer
+  and copies already retrieved are gone.** Unsharing removes the scope's
+  memories, and any replacement waiting for your yes, from the connector
+  immediately. These stay longer: an answer, cleanup or undo an app reported
+  about that scope, hidden and encrypted, until a Sync now on your Mac next
+  completes, any device pushes, or an app reports one (ADR 0099); the record of
+  pairs already answered, encrypted and with no words, until your Mac next
+  pushes shared scopes (with no scope still shared, nothing pushes); and the ids
+  of memories an app asked to forget, until a device settles them. After a
+  subscription ends, pulls and pushes are refused, so they stay, and unsharing
+  everything deletes the answers, cleanups and undos. Unsharing cannot recall
   anything an AI app already read while the scope was shared.
 - **Unsharing never needs an active subscription (ADR 0061, 0.22.0).** Unshare
   is checked only against your device's connector credential, so it works

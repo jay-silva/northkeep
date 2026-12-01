@@ -8,9 +8,9 @@ The previous address, `https://northkeep-connector-server.vercel.app/mcp`, keeps
 
 ## What the tools do
 
-Read-only: `memory_retrieve`, `memory_list`, `search`, `fetch`, `project_list`, `project_get`.
+Read-only: `memory_retrieve`, `memory_list`, `search`, `fetch`, `memory_tidy_scan`, `project_list`, `project_get`.
 
-Writes that do not delete: `memory_remember`, `project_create`, `project_update`.
+Writes that do not delete: `memory_remember`, `memory_resolve`, `memory_tidy_apply`, `memory_tidy_undo`, `project_create`, `project_update`.
 
 Destructive: `memory_forget`.
 
