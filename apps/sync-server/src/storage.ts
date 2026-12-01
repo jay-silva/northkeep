@@ -111,6 +111,10 @@ export interface Storage {
     status: string,
     currentPeriodEnd: number,
   ): Promise<void>;
+  /** The account whose stored subscription this is, or null. */
+  tokenHashOfSubscription(stripeSubscriptionId: string): Promise<string | null>;
+  /** Store another subscription in place of one that ended; no-op if the row moved on or is not ended. */
+  replaceEndedSubscription(endedStripeId: string, sub: StoredSubscription): Promise<void>;
 }
 
 interface MemUpload {
@@ -160,6 +164,16 @@ export class InMemoryStorage implements Storage {
     // A late completion for an old, ended subscription must not replace a live one.
     if (cur && cur.stripeSubscriptionId !== sub.stripeSubscriptionId && !ENDED.has(cur.status) && ENDED.has(sub.status)) return;
     this.subs.set(sub.tokenHash, { ...sub });
+  }
+
+  async tokenHashOfSubscription(stripeSubscriptionId: string): Promise<string | null> {
+    for (const s of this.subs.values()) if (s.stripeSubscriptionId === stripeSubscriptionId) return s.tokenHash;
+    return null;
+  }
+
+  async replaceEndedSubscription(endedStripeId: string, sub: StoredSubscription): Promise<void> {
+    const cur = this.subs.get(sub.tokenHash);
+    if (cur && cur.stripeSubscriptionId === endedStripeId && ENDED.has(cur.status)) this.subs.set(sub.tokenHash, { ...sub });
   }
 
   async updateSubscriptionByStripeId(

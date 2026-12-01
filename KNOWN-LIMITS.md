@@ -556,6 +556,15 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   events out of order, so on every `subscription.updated` event the server asks
   Stripe for the subscription's current state rather than trusting the event.
   If Stripe can't be reached, the event fails and Stripe retries it.
+- **A second subscription is found when the first ends.** Two checkouts opened
+  together can leave one account with two subscriptions. The server stores one.
+  When that one ends, it asks Stripe for any other subscription of the same
+  account that is still open and stores that one, so a customer still being
+  charged keeps syncing. Limits: an account whose stored subscription has a
+  failed payment (past due or unpaid) is refused until it is paid or ends, even
+  if a second one is paid; NorthKeep does not cancel or refund the extra one;
+  and the app's billing portal shows one at a time. Tested against a fake
+  Stripe, not the real service.
 - **One subscription per account.** Starting a checkout while your subscription
   is live or has a failed payment is refused (HTTP 409); fix the card, change
   or cancel in the billing portal instead. A subscription whose first payment

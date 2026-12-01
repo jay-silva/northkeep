@@ -85,6 +85,12 @@ function fakeGateway() {
     async retrieveSubscription() {
       return { status: stripeStatus, currentPeriodEnd: Math.floor(Date.now() / 1000) + 30 * 24 * 3600 };
     },
+    async listOpenSubscriptions() {
+      return [];
+    },
+    async subscriptionOwner() {
+      return { tokenHash: null, customerId: null };
+    },
     verifyWebhook(rawBody: Buffer, signature: string) {
       if (signature !== 'good') throw new Error('bad signature');
       // Mirror the real gateway (createStripeGateway): Stripe events arrive as

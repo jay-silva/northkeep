@@ -193,3 +193,20 @@ load-bearing properties were verified empirically:
 - **The web GUI's generic 500 handler reflects `err.message`** to the same-origin
   localhost page (pre-existing across all routes since ADR 0009; the audience is
   the local vault owner). No M5b error path carries a Stripe secret.
+
+## Second subscription (added 2026-11-30)
+
+Two checkouts paid for one account left one row for two subscriptions. When the
+stored one was cancelled, the account was refused while the other kept charging.
+
+- When the stored subscription ends, the row is written ended first (so it fails
+  closed), then Stripe is asked for every active, trialing or past-due
+  subscription. Another one of the same account takes the row. If Stripe cannot
+  answer, the event fails and Stripe retries it.
+- An update for a live subscription that no row names is stored when the
+  account has no row, or only an ended one. This also recovers a lost
+  `checkout.session.completed`.
+- The account is read from `metadata.token_hash`, which new checkouts set on the
+  subscription, or from the checkout session for older ones. This is the value
+  Stripe already holds as `client_reference_id`: no new data, no new recipient.
+- No schema change, no new route.

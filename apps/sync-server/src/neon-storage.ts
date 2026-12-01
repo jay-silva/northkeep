@@ -370,6 +370,25 @@ export class NeonStorage implements Storage {
     `;
   }
 
+  async tokenHashOfSubscription(stripeSubscriptionId: string): Promise<string | null> {
+    await this.ensureSchema();
+    const rows = (await this.sql`
+      SELECT token_hash FROM subscriptions WHERE stripe_subscription_id = ${stripeSubscriptionId}
+    `) as unknown as Array<{ token_hash: string }>;
+    return rows[0]?.token_hash ?? null;
+  }
+
+  async replaceEndedSubscription(endedStripeId: string, sub: StoredSubscription): Promise<void> {
+    await this.ensureSchema();
+    await this.sql`
+      UPDATE subscriptions
+      SET stripe_customer_id = ${sub.stripeCustomerId}, stripe_subscription_id = ${sub.stripeSubscriptionId},
+          status = ${sub.status}, current_period_end = ${sub.currentPeriodEnd}, updated_at = now()
+      WHERE token_hash = ${sub.tokenHash} AND stripe_subscription_id = ${endedStripeId}
+        AND status IN ('canceled', 'incomplete_expired')
+    `;
+  }
+
   async updateSubscriptionByStripeId(
     stripeSubscriptionId: string,
     status: string,

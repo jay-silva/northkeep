@@ -37,6 +37,12 @@ function fakeGateway(subInfo: SubscriptionInfo = { status: 'active', currentPeri
     async retrieveSubscription() {
       return subInfo;
     },
+    async listOpenSubscriptions() {
+      return [];
+    },
+    async subscriptionOwner() {
+      return { tokenHash: null, customerId: null };
+    },
     verifyWebhook(rawBody, signature) {
       if (signature !== 'good') throw new Error('bad signature');
       return JSON.parse(rawBody.toString('utf8'));

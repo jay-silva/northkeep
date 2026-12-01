@@ -41,5 +41,7 @@ function missingDbStorage(): Storage {
     getSubscription: fail,
     upsertSubscription: fail,
     updateSubscriptionByStripeId: fail,
+    tokenHashOfSubscription: fail,
+    replaceEndedSubscription: fail,
   };
 }
