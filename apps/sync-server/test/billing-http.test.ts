@@ -25,6 +25,12 @@ async function start(storage: InMemoryStorage, gateway: Partial<StripeGateway> =
     async retrieveSubscription() {
       return { status: 'active', currentPeriodEnd: nowSec + 3600 };
     },
+    async listOpenSubscriptions() {
+      return [];
+    },
+    async subscriptionOwner() {
+      return { tokenHash: null, customerId: null };
+    },
     verifyWebhook(rawBody, signature) {
       if (signature !== 'good') throw new Error('bad signature');
       return JSON.parse(rawBody.toString('utf8'));
