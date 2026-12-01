@@ -475,8 +475,11 @@ UK, the GDPR's 72-hour notification rule, without undue delay.
   memories, on your device at any time.
 - **Hosted sync data:** cancel your subscription and request deletion at
   support@northkeep.ai, and we will delete your encrypted vault blob and billing
-  mapping. Because the stored blob is ciphertext we cannot read, deletion removes
-  bytes we could never interpret in the first place.
+  mapping. We delete the billing mapping once your subscription has ended at
+  Stripe; before then our server would store it again. Stripe's own record of
+  your subscription, which includes your hashed account identifier, is not
+  deleted by this. Because the stored blob is ciphertext we cannot read, deletion
+  removes bytes we could never interpret in the first place.
 - **Connector data:** unshare scopes as described above, or request deletion at
   support@northkeep.ai, and we will delete your shared content and the connector
   records linked to your account.
