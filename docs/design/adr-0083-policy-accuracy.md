@@ -49,7 +49,7 @@ Not reviewed. Main gained release 0.32.0 (PR 118), the second-subscription fix (
 | Claim (after) | Source |
 |---|---|
 | Privacy, Connected apps can clean up shared memories: "No released version of the Mac app takes cleanups in yet." is removed | Release v0.32.0 (commit 2219c71, published 2026-12-01): `connector-client.ts` `applyDownSync` (`tidies: full`, a v5 pull) and `ackTidiesAfterPush`; `apps/web/src/api.ts` `/api/share/sync`; `packages/cli/src/shareCmd.ts`. At v0.31.0 none of these names a cleanup. `apps/mobile/src/lib/vault-session.tsx` passes `additiveOnly: true` |
-| Privacy, If you subscribe: the hashed account identifier goes to Stripe as the checkout reference "and on the subscription that checkout starts" | `apps/sync-server/src/billing.ts` `subscription_data: { metadata: { token_hash } }`; `apps/sync-server/test/stripe-gateway.test.ts` |
+| Privacy, If you subscribe: the hashed account identifier goes to Stripe as the checkout reference "and on the subscription that checkout starts" | `apps/sync-server/src/billing.ts` `subscription_data: { metadata: { token_hash } }`; `apps/sync-server/test/stripe-gateway.test.ts`. Says more than the published sentence; same value, same recipient |
 | Privacy, If you subscribe: the billing record stays, marked as ended, until you ask us to delete it "or another subscription of your account takes its place" | `billing.ts` `settle`, `adoptUnknown`; `neon-storage.ts` `adoptSubscription`, `upsertSubscription`; table `subscriptions` has one row per `token_hash` |
 | Terms 2, consent: "We keep a record of your subscription." (was "We keep the record of the subscription it starts.", never published) | The same: the one row can come to name another subscription |
 | KNOWN-LIMITS, billing: Stripe is given the token hash; a billing record deleted while Stripe still holds the subscription open comes back at Stripe's next update | `billing.ts` `createCheckoutSession`, `adoptUnknown` |
@@ -115,7 +115,6 @@ Each published promise below now says less than it did, because the code contrad
 | Terms 1, contributions | Accepted under the Developer Certificate of Origin and contributor terms | The repo has neither |
 | Terms 2, consent | "We keep a record of that consent" | `billing.ts` sets no `consent_collection`; table `subscriptions` has no consent column |
 | Privacy, billing record | Stays, marked as ended, until you ask us to delete it | The account has one record, and another subscription can take it (`adoptSubscription`, PR 116; `upsertSubscription`) |
-| Privacy, what Stripe is given | The hashed account identifier, as the checkout reference | Checkout also puts it on the subscription (`billing.ts`, PR 116); same value, same recipient |
 | Terms 2, what it stores | A vault copy and a subscription record | `apps/sync-server/src/neon-storage.ts` also keeps upload records and technical details |
 | Terms 3, unshare | "deletes its content" | `unshareScope` keeps reported answers while anything else is shared, and never deletes `pending_forgets` |
 | Terms 3, records | "the Privacy Policy lists all of it" | The old list left out stored fields |
@@ -136,4 +135,5 @@ Whether any of these needs advance notice under the Changes clauses is the found
 ## Not changed, and why
 
 - Payment-provider and hosting settings behind published sentences are checked in each provider's dashboard before publication.
+- Privacy, retention: "cancel your subscription and request deletion ... and we will delete your encrypted vault blob and billing mapping". Since PR 116 a billing record deleted while Stripe still holds the subscription open, as after a cancellation set for the end of the paid period, is stored again at Stripe's next update about it (`billing.ts` `adoptUnknown`). Once the subscription has ended it does not come back. The promise stays as published, so a deletion must be made, or made again, after the subscription has ended at Stripe. KNOWN-LIMITS says so.
 - ADR 0100 (the wipe after payment stops) is accepted and not built, so the text says nothing about it and promises no wipe. When it is built, these become false and change in the same release: Privacy, Deletion, what stays after a subscription ends, that the connector refuses the device's syncs, and that the request log remains until you ask; "with no time limit" for a cleanup's records; that your email is held by Stripe, not us, and the list of service providers; and KNOWN-LIMITS on what stays after a subscription ends.
