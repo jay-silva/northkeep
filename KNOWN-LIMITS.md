@@ -541,7 +541,9 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
 
 - **Paying on the hosted service creates a bounded payer↔vault link.** To bill,
   the server stores one new fact: your encrypted account's token hash next to
-  your Stripe customer/subscription id and status. Your **email and card never
+  your Stripe customer/subscription id and status. Stripe is given the same
+  token hash, as the checkout reference and on the subscription a checkout
+  starts. Your **email and card never
   touch NorthKeep**: they live only in Stripe, and Checkout is Stripe-hosted
   (no card data, no PCI scope on us). The honest cost: the operator can now
   correlate *which paying customer owns which encrypted vault*, never its
@@ -568,8 +570,9 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   account at the same moment can leave an older status until the next event,
   which can refuse a paid account or pass an unpaid one until then; an ended
   subscription does not come back this way, except when four or more end during
-  one event, until Stripe retries it. Tested against a stand-in
-  for Stripe, not the real service.
+  one event, until Stripe retries it. A billing record deleted while Stripe
+  still holds the subscription open comes back at Stripe's next update about it.
+  Tested against a stand-in for Stripe, not the real service.
 - **One subscription per account.** Starting a checkout while your subscription
   is live or has a failed payment is refused (HTTP 409); fix the card, change
   or cancel in the billing portal instead. A subscription whose first payment

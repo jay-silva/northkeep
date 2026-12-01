@@ -2,7 +2,7 @@
 
 **Provider:** Silva Peak Labs, LLC d/b/a NorthKeep ("we," "us"), a Massachusetts
 limited liability company.
-**Contact:** support@northkeep.ai · **Effective date:** [publication day]
+**Contact:** support@northkeep.ai · **Effective date:** December 1, 2026
 
 NorthKeep is built on a simple promise: **your AI memory lives on your device,
 encrypted, and we never see its contents** (the exceptions are content you
@@ -83,14 +83,16 @@ transmitted to us. There is no account to create to use NorthKeep locally.
 mapping between your hashed account identifier and your **Stripe customer and
 subscription IDs, subscription status, and current period end,** and the time
 that record last changed. We pass your hashed account identifier to Stripe as
-the checkout reference, so the subscription can be matched to your account.
+the checkout reference and on the subscription that checkout starts, so the
+subscription can be matched to your account.
 Your **payment card and email are collected and held by Stripe**, our payment
 processor, not by us. Checkout is Stripe-hosted; card data never touches
 NorthKeep. See Stripe's privacy policy at https://stripe.com/privacy. The honest
 consequence: while a subscription is active, we can tell *which paying customer
 is associated with which encrypted vault*, but never that vault's contents,
 which remain ciphertext to us. The billing record stays after a subscription
-ends, marked as ended, until you ask us to delete it. Optional tips you leave at
+ends, marked as ended, until you ask us to delete it or another subscription of
+your account takes its place. Optional tips you leave at
 northkeep.ai/support are processed by Stripe the same way: Stripe collects your
 card and email, and we receive Stripe's record of the payment; our sync server
 keeps no record of it.
@@ -189,8 +191,7 @@ memories you choose. You can use it from the Mac app and from the iPhone app
   Sync now, without asking again, unless one of its checks refuses the cleanup,
   for example because a memory in it has changed; any that would pass 200
   memories changed in one day wait for a later day. The iPhone app, and versions
-  of the Mac app without this feature, do not take cleanups in. No released
-  version of the Mac app takes cleanups in yet.
+  of the Mac app without this feature, do not take cleanups in.
 - **What a cleanup leaves on the connector.** For each cleanup the connector
   keeps, encrypted at rest, details such as the scope, which memories it names,
   a fingerprint of the text of each, the words the app says you used (up to 200

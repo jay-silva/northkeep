@@ -2,7 +2,7 @@
 
 **Provider:** Silva Peak Labs, LLC d/b/a NorthKeep ("we," "us"), a Massachusetts
 limited liability company.
-**Contact:** support@northkeep.ai · **Effective date:** [publication day]
+**Contact:** support@northkeep.ai · **Effective date:** December 1, 2026
 
 These Terms govern your use of the NorthKeep software and the optional hosted
 sync service (together, the "Service"). By installing the software or using the
@@ -42,7 +42,7 @@ your devices.
   cancel, the recurring price, the billing frequency, and how to cancel) clearly
   and conspicuously at checkout, and we begin billing only after you give express
   affirmative consent to those terms. You give it by completing checkout, on a
-  page hosted by Stripe. We keep the record of the subscription it starts.
+  page hosted by Stripe. We keep a record of your subscription.
 - **Renewal reminders.** We send you a confirmation when you subscribe and, for
   any subscription that continues for a year or more, at least one renewal
   reminder per year. Each reminder states that the subscription auto-renews, the

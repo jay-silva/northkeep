@@ -6,7 +6,7 @@ Each changed published claim, the wording it now has, and the code it rests on. 
 
 | Claim (after) | Source |
 |---|---|
-| Consent to automatic renewal: the published sentence stays; "We keep a record of that consent" became "You give it by completing checkout, on a page hosted by Stripe. We keep the record of the subscription it starts." | `apps/sync-server/src/billing.ts` `custom_text.submit.message`, with no `consent_collection`; `apps/sync-server/test/checkout-session.test.ts`; `apps/sync-server/src/neon-storage.ts` table `subscriptions` |
+| Consent to automatic renewal: the published sentence stays; "We keep a record of that consent" became "You give it by completing checkout, on a page hosted by Stripe. We keep a record of your subscription." | `apps/sync-server/src/billing.ts` `custom_text.submit.message`, with no `consent_collection`; `apps/sync-server/test/checkout-session.test.ts`; `apps/sync-server/src/neon-storage.ts` table `subscriptions` |
 | Contributions: "you confirm you have the right to do so. We may ask you to agree to separate terms before we accept a contribution." (:29) | No CONTRIBUTING, CLA or DCO file exists; git authors are the founder, Claude and dependabot |
 | "the Privacy Policy describes them" (:86), was "lists all of it" | Privacy lists now read "such as" |
 | "We remind you of this in the app" (:164), was "when you subscribe and in the app" | The subscribe card (`apps/web/static/index.html`) shows no backup reminder; onboarding backup prompts exist |
@@ -29,7 +29,7 @@ Reviewed 2026-11-30 (below). Line numbers in the tables above are for the 2026-1
 
 | Claim (after) | Source |
 |---|---|
-| Effective date is "[publication day]" in all four files | Set on the day of publication |
+| Effective date (and "Last updated" on the pages) is December 1, 2026, in all four files | Set 2026-12-01; it must be the day of publication |
 | Privacy, Deletion, and Terms section 3: unshare deletes memories and waiting replacements, hides an answer an app reported and deletes it when a Sync now completes, at the next upload or app answer, or when everything is unshared; the record of pairs already answered stays until a Mac uploads, and forget-request ids until a device settles them. Rests on ADR 0099 (PR 115, merged as 75f8b776 on 2026-11-30) | `apps/connector-server/src/neon-storage.ts` `unshareScope` (CTE `reports`); `reports.ts` `sweepReports` and its callers in `create-server.ts` (push, `GET /client/pending` at v4 and above) and `mcp.ts` (`memory_resolve`); `packages/sync/src/connector-client.ts` (only the Mac sends `answers`; the phone's snapshot has no `answerStatesForPush`; `applyDownSync` asks for answers); `apps/web/src/api.ts` `/api/share/sync` (its preview does not) |
 | Privacy, Deletion: an app's forget hides the memory, and the user's yes deletes it; a memory that never reached the device is deleted without asking | `packages/sync/src/connector-client.ts` `settled_forgets`; `apps/connector-server/src/mcp.ts` `memory_forget`; `create-server.ts` `POST /client/ack` (`forgets`, `keep_forgets`); ADR 0095 D3, D4 |
 | Privacy, Connected apps can write: app name, replace, forget and answer reports, the quoted words and the right fact, three a day, answered pairs | `apps/connector-server/src/mcp.ts` `memory_resolve`; `answers.ts`; `crypto.ts` `RowPlain`; ADR 0092 D3, D5 |
@@ -37,12 +37,28 @@ Reviewed 2026-11-30 (below). Line numbers in the tables above are for the 2026-1
 | Privacy, The short version: the iPhone check | `apps/mobile/src/lib/vault-session.tsx` (15 minutes on unlock); `apps/mobile/app/review.tsx` |
 | Privacy, What we do not do: transcripts, and the quoted words of an answer | `answers.ts` `CloudAnswerPlain.said` |
 | Terms section 3: heading "We do not mine your shared content" (was "scan"; the owner chose it 2026-11-30); decrypts to answer requests, including search order, the save check and a cleanup's list and checks; "analyze" removed | `apps/connector-server/src/mcp.ts` (save check, `memory_tidy_scan`, `memory_tidy_apply`); `search-rules.ts`; ADR 0085 D3, D4 |
-| Privacy, Connected apps can clean up shared memories: what an app can do, that the result shows at once with no second yes, that the Mac re-checks it and changes at most 200 memories a day, that the phone and older Macs do not take cleanups in, and that no released Mac does yet | `apps/connector-server/src/mcp.ts` `memory_tidy_apply`, `memory_tidy_undo`, `tidiedEntries`; `tidy.ts` `tidyView`; `packages/core/src/vault.ts` `takeInTidy`, `tidyRoom`; `packages/sync/src/connector-client.ts` `applyDownSync` (the phone asks for v2; release 0.31.0 asks for v4) |
+| Privacy, Connected apps can clean up shared memories: what an app can do, that the result shows at once with no second yes, that the Mac re-checks it and changes at most 200 memories a day, and that the phone and older Macs do not take cleanups in | `apps/connector-server/src/mcp.ts` `memory_tidy_apply`, `memory_tidy_undo`, `tidiedEntries`; `tidy.ts` `tidyView`; `packages/core/src/vault.ts` `takeInTidy`, `tidyRoom`; `packages/sync/src/connector-client.ts` `applyDownSync` (the phone asks for v2; release 0.31.0 asks for v4, release 0.32.0 for v5) |
 | Privacy, What a cleanup leaves on the connector: what each record holds, its limits, and that it goes only after the Mac's upload | `tidy.ts` `CloudTidyPlain`, `SAID_MAX`, `TIDY_REASON_MAX`, `TIDY_TEXT_MAX`, `MAX_PENDING_TIDIES`, `TIDY_WAITING_ROWS_MAX`; `neon-storage.ts` `putCloudTidy`; `connector-client.ts` `ackTidiesAfterPush`, called in `apps/web/src/api.ts` and `packages/cli/src/shareCmd.ts` after the push; `create-server.ts` `GET /client/pending` below v5 (`textsTakenAway`) |
 | Privacy, What stays visible: a cleanup's id holds its memory count and an undo's id is made from its cleanup's; the request log holds the ids of memories a cleanup changes | `tidy.ts` `newTidyRecordId`, `undoRecordId`; `shared_answers` columns `origin`, `pending`, `created_at`; `mcp.ts` `tidyAudit` |
 | Privacy, Deletion: cleanups and undos follow answers on unshare; an undo with no scope does not; a device's forget leaves the record; an app's forget deletes it; a waiting combined text cannot be forgotten by an app; the rare cases after a cleanup | `storage.ts` `REPORT_ORIGINS`; `neon-storage.ts` `unshareScope`; `reports.ts` `sweepReports`; `mcp.ts` `memory_forget` (`dropTidies`, `tidied.combined`) and `memory_tidy_undo` (`scope: ''`); `tidy.ts` `tidyView`; ADR 0093 review log R1 to R3, and KNOWN-LIMITS, the cleanup section |
 
-Other documents, changed 2026-11-30 because the code contradicted them:
+## Text updated 2026-12-01, against main 0e421d3
+
+Not reviewed. Main gained release 0.32.0 (PR 118), the second-subscription fix (PR 116) and ADR 0100 (PR 117, not built).
+
+| Claim (after) | Source |
+|---|---|
+| Privacy, Connected apps can clean up shared memories: "No released version of the Mac app takes cleanups in yet." is removed | Release v0.32.0 (commit 2219c71, published 2026-12-01): `connector-client.ts` `applyDownSync` (`tidies: full`, a v5 pull) and `ackTidiesAfterPush`; `apps/web/src/api.ts` `/api/share/sync`; `packages/cli/src/shareCmd.ts`. At v0.31.0 none of these names a cleanup. `apps/mobile/src/lib/vault-session.tsx` passes `additiveOnly: true` |
+| Privacy, If you subscribe: the hashed account identifier goes to Stripe as the checkout reference "and on the subscription that checkout starts" | `apps/sync-server/src/billing.ts` `subscription_data: { metadata: { token_hash } }`; `apps/sync-server/test/stripe-gateway.test.ts` |
+| Privacy, If you subscribe: the billing record stays, marked as ended, until you ask us to delete it "or another subscription of your account takes its place" | `billing.ts` `settle`, `adoptUnknown`; `neon-storage.ts` `adoptSubscription`, `upsertSubscription`; table `subscriptions` has one row per `token_hash` |
+| Terms 2, consent: "We keep a record of your subscription." (was "We keep the record of the subscription it starts.", never published) | The same: the one row can come to name another subscription |
+| KNOWN-LIMITS, billing: Stripe is given the token hash; a billing record deleted while Stripe still holds the subscription open comes back at Stripe's next update | `billing.ts` `createCheckoutSession`, `adoptUnknown` |
+
+Read and left alone: SPEC/security-model, `site/docs.html`, `site/security.html` and `site/start.html` say nothing these changes make false. "A Mac that takes cleanups in" is now 0.32.0 or later.
+
+## Other documents
+
+Changed 2026-11-30 because the code contradicted them:
 
 | Document | Was | Source for the new wording |
 |---|---|---|
@@ -51,7 +67,7 @@ Other documents, changed 2026-11-30 because the code contradicted them:
 | `site/docs.html`, write tools; `integrations/cursor-plugin/README.md`, tool list | Left out `memory_resolve`, replacements (docs only) and the three cleanup tools | `apps/connector-server/src/mcp.ts` `memory_resolve`, `memory_remember` (`replaces`), `memory_tidy_scan`, `memory_tidy_apply`, `memory_tidy_undo` |
 | `site/docs.html`, `site/security.html`, SPEC/security-model and KNOWN-LIMITS, unshare and what stays visible | Named answers only | `storage.ts` `REPORT_ORIGINS`; `tidy.ts` `newTidyRecordId` |
 | `site/docs.html`, writes | Every write syncs into the vault | `packages/sync/src/connector-client.ts` (a cleanup needs a v5 pull) |
-| KNOWN-LIMITS, cleanup heading | "not yet released" for both parts | PR 113 is the Cloud part; release 0.31.0 has no `tidies` in `connector-client.ts` |
+| KNOWN-LIMITS, cleanup heading | "not yet released" | Release 0.32.0, published 2026-12-01, takes cleanups in; the heading says "Mac 0.32.0" (PR 118) |
 | `site/docs.html`, `memory_forget` | Removes the memory on the next sync | `packages/sync/src/connector-client.ts` `planNeedsConfirmation`; ADR 0095 D3, D4 |
 | `site/start.html`, journal note | Summaries sit on the connector "until they sync"; the vault "keeps everything" | `neon-storage.ts` `ackEntry` keeps the row and clears `pending`; `unshareScope` deletes undelivered rows |
 
@@ -81,13 +97,13 @@ Fresh review of PR 75: the substance is **CLEARED WITH WOUNDS**. What changed be
 - Promises dropped though the code does not contradict them. Restored: the renewal-consent paragraph apart from the record sentence, the breach-notice sentence with "investigate promptly", "ever transits our server", and "Chat transcripts are never stored at all". "Deletion removes exactly what you chose to expose" became "Deletion removes the memories you chose to expose".
 - "None is treated as a material change" was not supportable. Replaced by the list below.
 
-A recheck on 2026-11-30 found these fixes CLEARED WITH WOUNDS. It asked for one more fix, that the words an app reports for a cleanup are kept too, which the privacy policy now says. Still open: the "[publication day]" placeholder, and how subscribers are told of the material changes. The Cloud part of cleanup (ADR 0093, PR 113) merged as 843a23f the same day. The Shared scopes section now says what a cleanup and an undo leave on the connector, until when, and where they differ from answers (tables above). A throwaway run of the connector on memory and in-process Postgres, not kept, showed the claims no existing test covers: a device's forget leaves the record and its combined text, an undo with no scope outlives one unshare and goes when everything is unshared, the Sync now preview deletes nothing, a v4 pull deletes hidden cleanups, and a save that repeats a set-aside text reaches only a v5 pull.
+A recheck on 2026-11-30 found these fixes CLEARED WITH WOUNDS. It asked for one more fix, that the words an app reports for a cleanup are kept too, which the privacy policy now says. Open then: the date, set to December 1, 2026 on 2026-12-01, and, still open, how subscribers are told of the material changes. The Cloud part of cleanup (ADR 0093, PR 113) merged as 843a23f the same day. The Shared scopes section now says what a cleanup and an undo leave on the connector, until when, and where they differ from answers (tables above). A throwaway run of the connector on memory and in-process Postgres, not kept, showed the claims no existing test covers: a device's forget leaves the record and its combined text, an undo with no scope outlives one unshare and goes when everything is unshared, the Sync now preview deletes nothing, a v4 pull deletes hidden cleanups, and a save that repeats a set-aside text reaches only a v5 pull.
 
 That text was reviewed on 2026-11-30 at d1b1f4f: **CLEARED WITH WOUNDS**, no false sentence. Wording fixes after it, not reviewed again:
 
 - Deletion: one sentence merged separate gaps. It is now short sentences for the memory that shows again and for R1 to R3, and points to KNOWN-LIMITS.
 - Connected apps can write: the exception to downloading names the point that holds it.
-- Connected apps can clean up shared memories: added "No released version of the Mac app takes cleanups in yet." Remove it, and update "Mac part not yet released" in KNOWN-LIMITS, at the release that takes them in.
+- Connected apps can clean up shared memories: added "No released version of the Mac app takes cleanups in yet." Removed on 2026-12-01: release 0.32.0 takes them in.
 - Deletion is split into sub-points. The words are the same and in the same order; "unshare" became "Unshare".
 
 ## Promises narrowed
@@ -98,6 +114,8 @@ Each published promise below now says less than it did, because the code contrad
 |---|---|---|
 | Terms 1, contributions | Accepted under the Developer Certificate of Origin and contributor terms | The repo has neither |
 | Terms 2, consent | "We keep a record of that consent" | `billing.ts` sets no `consent_collection`; table `subscriptions` has no consent column |
+| Privacy, billing record | Stays, marked as ended, until you ask us to delete it | The account has one record, and another subscription can take it (`adoptSubscription`, PR 116; `upsertSubscription`) |
+| Privacy, what Stripe is given | The hashed account identifier, as the checkout reference | Checkout also puts it on the subscription (`billing.ts`, PR 116); same value, same recipient |
 | Terms 2, what it stores | A vault copy and a subscription record | `apps/sync-server/src/neon-storage.ts` also keeps upload records and technical details |
 | Terms 3, unshare | "deletes its content" | `unshareScope` keeps reported answers while anything else is shared, and never deletes `pending_forgets` |
 | Terms 3, records | "the Privacy Policy lists all of it" | The old list left out stored fields |
@@ -118,3 +136,4 @@ Whether any of these needs advance notice under the Changes clauses is the found
 ## Not changed, and why
 
 - Payment-provider and hosting settings behind published sentences are checked in each provider's dashboard before publication.
+- ADR 0100 (the wipe after payment stops) is accepted and not built, so the text says nothing about it and promises no wipe. When it is built, these become false and change in the same release: Privacy, Deletion, what stays after a subscription ends, that the connector refuses the device's syncs, and that the request log remains until you ask; "with no time limit" for a cleanup's records; that your email is held by Stripe, not us, and the list of service providers; and KNOWN-LIMITS on what stays after a subscription ends.
