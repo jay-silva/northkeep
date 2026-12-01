@@ -564,7 +564,11 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   due, unpaid or paused is refused until it is paid or ends, even if a second
   one is paid; NorthKeep does not cancel or refund the extra one; the app's
   billing portal shows the stored one only; and if Stripe's event is lost, the
-  switch waits for the next event about either one. Tested against a stand-in
+  switch waits for the next event about either one. Two events about the same
+  account at the same moment can leave an older status until the next event,
+  which can refuse a paid account or pass an unpaid one until then; an ended
+  subscription does not come back this way, except when four or more end during
+  one event, until Stripe retries it. Tested against a stand-in
   for Stripe, not the real service.
 - **One subscription per account.** Starting a checkout while your subscription
   is live or has a failed payment is refused (HTTP 409); fix the card, change
