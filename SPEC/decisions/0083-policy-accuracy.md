@@ -1,6 +1,6 @@
 # ADR 0083: Privacy policy and terms state only what the code does today
 
-Status: Proposed 2026-10-28, text updated 2026-11-30 · Review: CLEARED on recheck for the 2026-10-28 text; an adversarial review of PR 75 on 2026-11-30 found the substance of the 2026-11-30 text CLEARED WITH WOUNDS, and a recheck of the fixes the same day was CLEARED WITH WOUNDS (open: the date placeholder, the notice decision for material changes, and a review of the cleanup text added after PR 113)
+Status: Proposed 2026-10-28, text updated 2026-11-30 · Review: CLEARED on recheck for the 2026-10-28 text; CLEARED WITH WOUNDS on 2026-11-30 for the substance of the 2026-11-30 text (PR 75), for a recheck of its fixes, and for the cleanup text at d1b1f4f, with wording fixes after it (open: the date placeholder and the notice decision for material changes)
 
 ## Context
 A 2026-10-28 audit read PRIVACY.md and TERMS.md against the code. Several published claims promised more than the system enforces: a stored record of auto-renewal consent, contributor terms that do not exist, "Self-hosting is fully anonymous" while the iPhone app defaults to hosted servers, a visible-fields list missing connector metadata, an update check that did not name GitHub, and "the Privacy Policy lists all of it". Under the review gate, a false claim is a defect.
