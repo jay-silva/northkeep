@@ -26,6 +26,7 @@
  */
 
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { tidyRecordRows } from './tidy.js';
 import { findTombstoneConflicts, shouldKeepTombstone, TombstoneConflictError } from './tombstones.js';
 
 /** An authorization-code record, bound to an account once the pairing code is accepted. */
@@ -112,19 +113,34 @@ export interface PendingReplace {
   createdAt: string;
 }
 
+/** ADR 0093: one cleanup record to store. The fields beside the content are checked, never stored. */
+export interface CloudTidyPut {
+  recordId: string;
+  content: string;
+  cap: number;
+  rowsMax: number;
+  named: string[];
+  scope: string;
+}
+
 /**
  * ADR 0092: one answer record. In the clear: the id, the origin, the pending
  * flag and the time. Everything else is inside the "nka1:" ciphertext.
  * `connector`: a Cloud app's answer waiting for a device. `vault`: the one
- * record holding the device's answered pairs, state and date only.
+ * record holding the device's answered pairs, state and date only. `tidy`:
+ * one cleanup change from a Cloud app, waiting for a device (ADR 0093).
  */
 export interface SharedAnswer {
   answerId: string;
-  origin: 'vault' | 'connector';
+  /** 'vault', 'connector', 'tidy', or a kind a newer build wrote. */
+  origin: string;
   pending: boolean;
   content: string;
   createdAt: string;
 }
+
+/** The record kinds that hold what an app reported, as opposed to the device's own `vault` record (ADR 0099). */
+export const REPORT_ORIGINS: readonly string[] = ['connector', 'tidy'];
 
 /** The answer id of an account's `vault` record: there is one per account. */
 export const VAULT_ANSWERS_ID = 'vault';
@@ -395,12 +411,25 @@ export interface ConnectorStorage {
   // --- answers (ADR 0092) ---
   /** Store a Cloud app's answer as pending, in one statement that counts first. False when `cap` already wait. */
   putCloudAnswer(accountHash: string, answerId: string, content: string, cap: number): Promise<boolean>;
-  /** Every answer record for the account, oldest first. */
-  listAnswers(accountHash: string): Promise<SharedAnswer[]>;
+  /** Every sealed record, oldest first, with the tombstoned scope names, read as one snapshot (ADR 0099 D6). */
+  readReports(accountHash: string): Promise<{ records: SharedAnswer[]; tombstoned: Set<string> }>;
+  /** Delete app reports whose id and exact sealed bytes both match, so a newer record under the same id stays. */
+  dropReports(accountHash: string, reports: { answerId: string; content: string }[]): Promise<void>;
   /** Replace the account's `vault` record with this sealed set. */
   replaceVaultAnswers(accountHash: string, content: string): Promise<void>;
   /** Delete pending Cloud answers by id, once a device took them in. Returns how many went. */
   dropAnswers(accountHash: string, answerIds: string[]): Promise<number>;
+  /**
+   * ADR 0093: as putCloudAnswer, for a cleanup record; counted apart from
+   * answers. Also false, in the same step, when the waiting records would
+   * change more than `rowsMax` memories, when a forget of one in `named` waits,
+   * or when `scope` was unshared.
+   */
+  putCloudTidy(accountHash: string, record: CloudTidyPut): Promise<boolean>;
+  /** readReports, after any save already in flight has landed. */
+  readReportsSettled(accountHash: string): ReturnType<ConnectorStorage['readReports']>;
+  /** Delete cleanup records by id, once a device settled them. Returns how many went. */
+  dropTidies(accountHash: string, recordIds: string[]): Promise<number>;
 
   // --- audit ---
   appendAudit(entry: ConnectorAuditEntry): Promise<void>;
@@ -717,6 +746,17 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
       }
     }
     this.tombstones.set(accountHash, list);
+    // ADR 0099 D4: no other live scope has a row or a counter above 0, so no report is about a shared one.
+    const unshared = new Set([scope, ...list.map((t) => t.scope)]);
+    const counterStart = this.seqKey(accountHash, '');
+    const sharedRow = [...(byId?.values() ?? [])].some((e) => !unshared.has(e.scope));
+    const sharedCounter = [...this.scopeSeq].some(
+      ([key, seq]) => seq > 0 && key.startsWith(counterStart) && !unshared.has(key.slice(counterStart.length)),
+    );
+    if (!sharedRow && !sharedCounter) {
+      const answers = this.answers.get(accountHash);
+      for (const [id, a] of [...(answers?.entries() ?? [])]) if (REPORT_ORIGINS.includes(a.origin)) answers!.delete(id);
+    }
     return { deleted: n, newTombstones };
   }
 
@@ -887,18 +927,47 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
   }
 
   async putCloudAnswer(accountHash: string, answerId: string, content: string, cap: number): Promise<boolean> {
+    return this.putAnswerRecord('connector', accountHash, answerId, content, cap);
+  }
+
+  async putCloudTidy(accountHash: string, record: CloudTidyPut): Promise<boolean> {
+    const held = [...(this.answers.get(accountHash)?.values() ?? [])].filter((a) => a.origin === 'tidy');
+    const rows = held.reduce((n, a) => n + tidyRecordRows(a.answerId), 0);
+    if (rows + tidyRecordRows(record.recordId) > record.rowsMax) return false;
+    if (record.named.some((id) => this.pendingForgets.get(accountHash)?.has(id) === true)) return false;
+    if ((this.tombstones.get(accountHash) ?? []).some((t) => t.scope === record.scope)) return false;
+    return this.putAnswerRecord('tidy', accountHash, record.recordId, record.content, record.cap);
+  }
+
+  async readReportsSettled(accountHash: string): ReturnType<ConnectorStorage['readReports']> {
+    return this.readReports(accountHash);
+  }
+
+  private putAnswerRecord(origin: 'connector' | 'tidy', accountHash: string, answerId: string, content: string, cap: number): boolean {
     let byId = this.answers.get(accountHash);
     if (!byId) {
       byId = new Map();
       this.answers.set(accountHash, byId);
     }
-    if ([...byId.values()].filter((a) => a.origin === 'connector').length >= cap) return false;
-    if (!byId.has(answerId)) byId.set(answerId, { answerId, origin: 'connector', pending: true, content, createdAt: new Date().toISOString() });
+    if ([...byId.values()].filter((a) => a.origin === origin).length >= cap) return false;
+    if (origin === 'tidy' && byId.has(answerId)) return false;
+    if (!byId.has(answerId)) byId.set(answerId, { answerId, origin, pending: true, content, createdAt: new Date().toISOString() });
     return true;
   }
 
-  async listAnswers(accountHash: string): Promise<SharedAnswer[]> {
-    return [...(this.answers.get(accountHash)?.values() ?? [])].map((a) => ({ ...a }));
+  async readReports(accountHash: string): Promise<{ records: SharedAnswer[]; tombstoned: Set<string> }> {
+    return {
+      records: [...(this.answers.get(accountHash)?.values() ?? [])].map((a) => ({ ...a })),
+      tombstoned: new Set((this.tombstones.get(accountHash) ?? []).map((t) => t.scope)),
+    };
+  }
+
+  async dropReports(accountHash: string, reports: { answerId: string; content: string }[]): Promise<void> {
+    const byId = this.answers.get(accountHash);
+    for (const r of reports) {
+      const held = byId?.get(r.answerId);
+      if (held && REPORT_ORIGINS.includes(held.origin) && held.content === r.content) byId!.delete(r.answerId);
+    }
   }
 
   async replaceVaultAnswers(accountHash: string, content: string): Promise<void> {
@@ -912,10 +981,18 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
   }
 
   async dropAnswers(accountHash: string, answerIds: string[]): Promise<number> {
+    return this.dropAnswerRecords('connector', accountHash, answerIds);
+  }
+
+  async dropTidies(accountHash: string, recordIds: string[]): Promise<number> {
+    return this.dropAnswerRecords('tidy', accountHash, recordIds);
+  }
+
+  private dropAnswerRecords(origin: 'connector' | 'tidy', accountHash: string, answerIds: string[]): number {
     const byId = this.answers.get(accountHash);
     let n = 0;
     for (const id of new Set(answerIds)) {
-      if (byId?.get(id)?.origin === 'connector' && byId.delete(id)) n++;
+      if (byId?.get(id)?.origin === origin && byId.delete(id)) n++;
     }
     return n;
   }
