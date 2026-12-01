@@ -16,7 +16,7 @@ import {
  * server falls back to DEV_KEK_PEPPER. These helpers derive KEKs with the SAME
  * pepper so their wraps interoperate with the server's.
  */
-const TEST_PEPPER = DEV_KEK_PEPPER;
+export const TEST_PEPPER = DEV_KEK_PEPPER;
 
 /**
  * ADR 0020 test helpers. Since encryption-at-rest, `shared_entries.content` is

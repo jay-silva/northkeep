@@ -8,7 +8,7 @@ Vaults fill with repeats, stale facts and old notes. The November draft merged e
 ## Decision
 - D1: The Mac's server and Cloud Connect both get `memory_tidy_scan`, `memory_tidy_apply` (with the user's words) and `memory_tidy_undo`. No step waits for a tap.
 - D2: Three kinds: set aside (the archive mark), keep one and retire the rest, combine into one text. None forgets or confirms.
-- D3: Apply names live ids; an edit makes a new id, so a changed memory refuses. A Cloud record also seals each text's hash.
+- D3: Apply names live ids; a changed memory refuses. A Cloud record also seals each text's hash, and any later act on its memories ends it.
 - D4: A combined text invents no number (swapping two passes). An item with a user-confirmed memory goes alone. At most 200 memories change a day.
 - D5: A Cloud call is recorded on the connector, sealed, and shows to Cloud apps at once. The Mac applies it at its next Sync now, re-checking every rule, with no question.
 - D6: Every change keeps the reported words, is listed on the Mac, and can be undone there or in chat. Undo restores the original rows or says why it cannot.
@@ -27,7 +27,7 @@ Vaults fill with repeats, stale facts and old notes. The November draft merged e
 - A background pull: Jay dropped it (ADR 0096).
 
 ## What leaves the machine
-To the app: pages of excerpts inside its grant, masked like a search on the Mac. To the connector, Shared scopes only, in ciphertext: ids, kind, reason, user's words, combined text, app and time, until the Mac's vault push lands. In the clear: record id, origin, time.
+To the app: pages of excerpts inside its grant, masked like a search on the Mac. To the connector, Shared scopes only, in ciphertext: ids, kind, reason, user's words, combined text, app and time, until the Mac's vault push lands. In the clear: record id (with its memory count), origin, time.
 
 ## Links
 Design and review log: docs/design/adr-0093-tidies-itself.md · Depends on: ADRs 0084, 0085, 0092, 0095 · Narrows: plan rule 19, ADR 0085 O2
