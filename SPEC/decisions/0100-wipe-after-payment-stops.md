@@ -12,7 +12,7 @@ Shared content stays on the connector after a subscription ends, until the perso
 - D4: Allowlisted, ever-allowlisted and self-hosted accounts are never wiped. A missing allowlist stops the run.
 - D5: Until the wipe a device may take in what apps saved, without asking hosted sync. Pushing and app reads stay refused.
 - D6: Notices: in the Mac and phone apps with the date, and two emails, on days 1 and 12, to the address Stripe holds.
-- D7: The email spacing wins over the date. The second goes 11 days or more after the first; the wipe 14 days or more after the first and 3 or more after the second. Times, not calendar dates. Late steps move the wipe later.
+- D7: The email spacing wins over the date. The second goes about 11 days after the first, the wipe about 14 after the first and 3 after the second, never less by over half a day. Late steps move the wipe later.
 - D8: Deleted: memories, reports, saves, keys, sign-ins, request log. Kept, so nothing comes back: the account row with its version numbers, ids waiting to be forgotten, and names and times of unshared collections.
 - D9: The wipe re-asks Stripe, then locks the account row. A write begun before a wipe cannot land after it. Report-only mode sends and deletes nothing. Runs are capped. Jay turns on each step.
 
