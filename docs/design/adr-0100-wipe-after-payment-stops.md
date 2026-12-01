@@ -27,7 +27,7 @@ An account is paying when its token hash owns any listed subscription, or any cu
 
 The connector gets a table of `(account, nonce, mint day)`. Each valid attestation adds its nonce. Nonces more than 40 days older than the account's newest are dropped, so a lapsed account keeps its last ones. An inactive attestation's nonce is kept only for an account with no active one. The mint day is the attestation's expiry less its lifetime, not the day presented.
 
-The connector asks only about accounts that hold content (a row in `shared_entries`, `shared_answers` or `pending_replaces`), and sends every nonce it holds for one. So a wiped account is not asked about, and gets no email, until something is stored for it again. An account with no content but rows in `connector_audit` is asked about apart: no email, and 15 x 24 hours after the end those rows go. The sync server recomputes each subscriber's nonce for each day sent. The answer for the account:
+The connector asks only about accounts that hold content (a row in `shared_entries`, `shared_answers` or `pending_replaces`), and sends every nonce it holds for one. So a wiped account is not asked about, and gets no email, until something is stored for it again. An account with no content but rows in `connector_audit` is asked about apart: no email, and 15 x 24 hours after the end those rows, the keys and the nonces go, under the same switch, allowlist, never-wipe mark, fresh question and row lock as a wipe. Its app shows no date. The sync server recomputes each subscriber's nonce for each day sent. The answer for the account:
 
 | Nonces match | Answer |
 |---|---|
@@ -83,7 +83,7 @@ A renewal between step 2 and the commit, with no device contact in those seconds
 
 The Mac and the command line refuse today before applying anything: their check that a device may push asks hosted sync, which answers 402 for the same ended subscription (second review, finding 1). So Sync now gets a take-in-only mode. When hosted sync answers 402 and the connector says ended, it skips that check, takes in and applies as usual, commits to the vault on that device, and only then acknowledges the saves. It does not push or discard. It says what it saved, that this device alone has it, and the date. Anything else waiting for an answer (a forget, a replacement) shows on the same list as today.
 
-The check it skips stops an old vault overwriting newer shared content, and keeps a device that is behind from writing more it must reconcile. Nothing is uploaded in this mode, and after a renewal the next sync makes the check before any push. A device known to be behind is told so first. Only app saves and project updates are acknowledged here. Replacements and Cloud answers keep ADR 0095 D6 and ADR 0092 D5: they wait for the vault push, so a renewal asks about them again, and a wipe takes them (section 5). Settling a held project conflict by keeping the device's version saves it and leaves the Cloud row waiting, because discard stays refused. The phone takes in additions only, as today.
+The check it skips stops an old vault overwriting newer shared content, and keeps a device that is behind from writing more it must reconcile. Nothing is uploaded in this mode, and after a renewal the next sync makes the check before any push. A device known to be behind is told so first. Only app saves and project updates are acknowledged here. Replacements and Cloud answers keep ADR 0095 D6 and ADR 0092 D5: they wait for the vault push, so a renewal asks about them again (unless the save one names is itself dropped), and a wipe takes them (section 5). Settling a held project conflict by keeping the device's version saves the Cloud text as a memory and leaves the Cloud row waiting, because discard stays refused. Taking the Cloud version works, as a project update does. The phone takes in additions only, as today.
 
 ## 7. Limits
 
@@ -120,3 +120,5 @@ Second draft, 2026-11-30, fresh: CLEARED WITH WOUNDS. No paying account wiped be
 Recheck, 2026-11-30: the four wounds closed. One new wound (the 30-day bound repeated emails without end, and an emptied account was wiped again) answered in sections 3 to 5.
 
 Second recheck, 2026-11-30: that wound closed, and a refresh racing a wipe on real Postgres left no sign-in. One new wound (a replacement acknowledged early could be silently undone) answered in section 6, with the log-only account in section 3.
+
+Third recheck, 2026-11-30: nothing open in the text. The grade stays CLEARED WITH WOUNDS because Stripe itself has not been read (section 9).
