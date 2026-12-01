@@ -1,6 +1,6 @@
 # Design record: ADR 0100, wipe after payment stops
 
-Status: Proposed 2026-11-30, second draft. Nothing is built or run.
+Status: Proposed 2026-11-30, second draft with its review answered. Nothing is built or run.
 
 ## 1. Why neither service can decide from what it holds
 
@@ -45,17 +45,17 @@ New route: one on the sync server, server to server, secret of its own, fails cl
 
 The sync server keeps one row per ended subscription id: when it first saw it ended, and when each email was accepted. A new subscription gets a new row, so old emails never count. It emails only subscribers the connector asked about, so a person who only used hosted sync gets none. In report-only mode none are sent.
 
-By UTC date:
+Steps are compared as times, not calendar dates:
 
 | Step | Not before |
 |---|---|
-| Email 1 | end + 1 |
-| Email 2 | end + 12, and email 1 + 11 |
-| Wipe | end + 15, email 1 + 14, and email 2 + 3 |
+| Email 1 | end + 24 hours |
+| Email 2 | end + 12 days, and email 1 + 10.5 days |
+| Wipe | end + 15 days, email 1 + 13.5 days, and email 2 + 2.5 days |
 
-On time: days 1, 12 and 15. A late start, an outage or a late webhook moves every step, never closer together. Subscriptions that ended before turn-on follow the same table, so their first email is turn-on day. `wipe_ok` is true only when the wipe's line is met.
+The half days let a daily job that runs a little early keep its day. The end line has none: no wipe lands before 15 x 24 hours. On time, the emails go in the runs after days 1 and 12 and the wipe in the first run after day 15. A late start, an outage or a late webhook moves every step. Subscriptions that ended before turn-on follow the same table. Only the latest ended subscription sends. `wipe_ok` also needs the second email to be under 30 days old; otherwise a new pair goes out first.
 
-The apps show the date from the connector's latest answer. It can move later, never earlier.
+The apps show the earliest time a wipe could happen, as a date in the device's own time zone. The emails say "on or after" and name the zone. It can move later, never earlier. The app notice has its own switch, so report-only shows no date.
 
 ## 5. The wipe
 
@@ -63,26 +63,36 @@ The connector's daily route is called by a schedule, behind a secret that fails 
 
 1. Ask about accounts, a page at a time. Save the date shown to devices.
 2. For at most N with `wipe_ok`, ask again about that one account, which re-reads Stripe.
-3. One transaction: lock the account row; stop if any attestation, push or pairing arrived since step 1; delete. A push's write takes the same lock and checks that the wrapped key it read is still the one stored, so a push in flight fails instead of leaving rows nothing can open.
+3. One transaction: lock the account row; stop if any attestation, push or pairing arrived since step 1; raise the row's wipe count; delete.
 
-Deleted: `shared_entries`, `shared_answers`, `pending_forgets`, `pending_replaces`, `pairing_codes`, `oauth_codes`, `oauth_tokens`, `scope_seq`, `connector_audit`, the wrapped keys, the nonces. `oauth_clients` has no account and stays.
+Every request that stores a sealed row or a wrapped key (push, pairing, code exchange, token refresh, app write, report) reads the wipe count when it starts, and its write takes the row lock and lands only if the count is the same. So a push or a refresh in flight fails instead of leaving rows or sign-ins nothing can open. It compares a count, not the wrapped key, so a pepper rotation does not fail a push. A refresh that fails this way tells the app to sign in again.
 
-Kept: the account row (`vault_server`, `vault_version`, `entitled_until`, the never-wipe mark) and `scope_tombstones`. Without the row an unshare while lapsed recorded nothing, and a device behind could push after renewal (first review, W2, X2).
+Deleted: `shared_entries`, `shared_answers`, `pending_replaces`, `pairing_codes`, `oauth_codes`, `oauth_tokens`, `scope_seq`, `connector_audit`, the wrapped keys, the nonces. `oauth_clients` has no account and stays. `entitlement_nonces` expires as today.
+
+Kept: the account row (`vault_server`, `vault_version`, `entitled_until`, the never-wipe mark, the wipe count, the saved answer), `scope_tombstones`, and `pending_forgets`, which holds ids only. Without the row an unshare while lapsed recorded nothing, and a device behind could push after renewal (first review, W2, X2). Without the forgets, a memory an app was told to forget came back after renewal with nobody asked (second review, A1). A waiting replacement goes with its text; the old memory stays on the device.
+
+The saved answer is cleared by an active attestation or a "paying" answer. An account with nothing left to delete is skipped and does not count toward N. One refilled after a wipe, while still ended, is wiped again under the same rules.
 
 A renewal between step 2 and the commit, with no device contact in those seconds, is not seen. Devices push again after a renewal.
 
 ## 6. The last sync
 
-`/client/pending` and `/client/ack` open to an account whose saved answer is ended and that has not been wiped. They create nothing for a token with no row. The connector keeps the saved answer, so this needs no proof from the device. `/client/discard` and pushes stay refused; the client acknowledges without them, and says the save worked.
+`/client/pending` and `/client/ack` open to an account whose saved answer is ended, from the first answer until it is cleared. They create nothing for a token with no row, and after a wipe they have nothing to send but the ids waiting to be forgotten. `/client/discard` and pushes stay refused.
+
+The Mac and the command line refuse today before applying anything: their check that a device may push asks hosted sync, which answers 402 for the same ended subscription (second review, finding 1). So Sync now gets a take-in-only mode. When hosted sync answers 402 and the connector says ended, it skips that check, takes in and applies as usual, commits to the vault on that device, and only then acknowledges. It does not push or discard. It says what it saved, that this device alone has it, and the date. Anything else waiting for an answer (a forget, a replacement) shows on the same list as today.
+
+The check it skips stops an old vault overwriting newer shared content. Nothing is uploaded in this mode, and after a renewal the next sync makes the check before any push. The phone takes in additions only, as today.
 
 ## 7. Limits
 
-- Never wiped: accounts that lapsed before this ships and whose devices never return; a customer with no email or whose address is refused; a rotated nonce key; `unpaid`, `paused` or `past_due` kept open by Stripe's settings. The privacy wording must not promise every account is wiped.
+- Never wiped: accounts that lapsed before this ships and whose devices never return; a customer with no email or whose address is refused; a rotated nonce key; `unpaid`, `paused` or `past_due` kept open by Stripe's settings; an owner with an `incomplete_expired` first payment after a canceled one, if Stripe gives it no end date. The privacy wording must not promise every account is wiped.
 - Someone who pays under a new sync account with a different email, and whose devices do not contact the connector, reads as ended. Two emails go to the old address first.
 - Accepted is not delivered.
 - For someone holding both the nonce key and the connector's database, kept nonces link an account to a subscriber for as long as they are kept. Today that is about a day.
 - The database provider's restore history outlives the wipe.
-- For up to seven days after the end, the proof's grace period, pushes and app reads still work.
+- For up to seven days after the end, the proof's grace period, pushes and app reads still work. If Stripe's message about an immediate cancel is lost, that lasts to the old period end plus seven days, and devices can refill a wiped account until it is wiped again.
+- A subscription to anything else in the same Stripe account, with no owner, stops every run until Jay labels it.
+- A stored customer Stripe no longer has counts as having no email; it does not stop a run.
 - A person who cancels at once is wiped 15 days later even if the month was paid.
 
 ## 8. Jay's answers
@@ -102,3 +112,5 @@ A review of this draft; one live read of Stripe's test mode for sections 2 and 3
 ## Reviews
 
 First draft, 2026-11-30: NOT CLEARED. Two kill shots (the stored status wiped a paying customer; both emails and the wipe could land on one day) and six wounds (no end date stored, lapsed accounts not identifiable, unshare silent after a wipe, the older-vault guard removed, a lost allowlist protected nobody, an unpaid customer told to renew and refused). Answered by sections 2 to 5. The last wound is existing billing behavior: here `unpaid` is never ended, so no notice tells that person to renew.
+
+Second draft, 2026-11-30, fresh: CLEARED WITH WOUNDS. No paying account wiped beyond the limits, no older device brought content back. Four wounds (the last sync refused on the Mac and command line; calendar dates allowed a wipe up to a day early; forgets lost; a token refresh in flight outlived the wipe) answered in sections 4 to 6. Unverified against Stripe itself; section 9 lists that read.
