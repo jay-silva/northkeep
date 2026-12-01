@@ -191,5 +191,6 @@ memories an app asked to forget, the unshared scope's name and time, the audit
 trail and the account records stay too (see KNOWN-LIMITS.md). A memory forgotten
 on a device is deleted from the connector when that device next pushes. A memory
 an app asks to forget is hidden from connected apps at once, and deleted after the
-user approves it and a device tells the connector. Deletion cannot recall copies
-an AI app already retrieved while the scope was shared.
+user approves it and a device tells the connector; one that never reached the vault
+is deleted without asking. Deletion cannot recall copies an AI app already retrieved
+while the scope was shared.

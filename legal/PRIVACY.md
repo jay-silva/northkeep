@@ -214,35 +214,39 @@ memories you choose. You can use it from the Mac app and from the iPhone app
 - **Deletion:** unshare a scope and we delete its memories, and any replacement
   waiting for your yes, from the connector immediately, whether or not your
   subscription is active. An answer an app reported about that scope is hidden
-  from your apps and devices immediately, and deleted when you next choose Sync
-  now on your Mac, when any of your devices next uploads shared scopes, or when
-  an app next reports an answer. Unshare everything and all such answers are
-  deleted immediately. In rare cases, such as a project an app created that you
-  have not unshared, or a scope that held no memories, an answer stays longer or
-  is not hidden. The record of pairs already answered stays, encrypted and with
-  no words, until your Mac next uploads shared scopes, or, if no scope is still
-  shared, until you share one again or ask us to delete it. Forget a memory on
-  your device and it is deleted from the connector the next time that device
-  syncs with it. If an app asks to forget a memory, the connector hides it from
-  your connected apps right away and deletes it after you approve the deletion
-  on your Mac or iPhone and that change syncs. If you say No, it stays and your
-  apps can see it again. **After your subscription ends, that syncing stops:**
-  the connector refuses your device's syncs, so a memory you forget on your
-  device, or that an app asked to forget before the subscription ended, stays on
-  the connector until you unshare its scope or subscribe again. To remove shared
-  content after a subscription ends, unshare the scope. A hidden answer then
-  stays, encrypted, until you unshare everything, subscribe again and sync, or
-  ask us at support@northkeep.ai to delete it. The record of pairs already
-  answered stays until you subscribe again and your Mac uploads shared scopes,
-  or you ask us to delete it. Deletion cannot recall copies an AI app already
-  retrieved. The records listed above (unshared scope names, the request log,
-  and connected-app registrations) remain until you ask us to delete them, as
-  does anything an app writes that your device holds back without adding (for
+  from your apps and devices immediately, and deleted when a Sync now on your
+  Mac next completes, when any of your devices next uploads shared scopes, or
+  when an app next reports an answer. Unshare everything and all such answers
+  are deleted immediately. In rare cases, such as a project an app created that
+  you have not unshared, or a scope that held no memories, an answer stays
+  longer or is not hidden. The record of pairs already answered stays, encrypted
+  and with no words, until your Mac next uploads shared scopes, or, if no scope
+  is still shared, until you share one again or ask us to delete it. The
+  identifiers of memories an app asked to forget stay too, with none of their
+  words, until your Mac or iPhone settles the request, or you ask us to delete
+  them. Forget a memory on your device and it is deleted from the connector the
+  next time that device syncs with it. If an app asks to forget a memory, the
+  connector hides it from your connected apps right away and deletes it after
+  you approve the deletion on your Mac or iPhone and that change syncs. If you
+  say No, it stays and your apps can see it again. A memory an app wrote that
+  never reached your device is deleted without asking. **After your subscription
+  ends, that syncing stops:** the connector refuses your device's syncs, so a
+  memory you forget on your device, or that an app asked to forget before the
+  subscription ended, stays on the connector until you unshare its scope or
+  subscribe again. To remove shared content after a subscription ends, unshare
+  the scope. A hidden answer then stays, encrypted, until you unshare
+  everything, subscribe again and sync, or ask us at support@northkeep.ai to
+  delete it. The record of pairs already answered stays until you subscribe
+  again and your Mac uploads shared scopes, or you ask us to delete it. Deletion
+  removes the memories you chose to expose; it cannot recall copies an AI app
+  already retrieved. The records listed above (unshared scope names, the request
+  log, and connected-app registrations) remain until you ask us to delete them,
+  as does anything an app writes that your device holds back without adding (for
   example, into a project that already exists on your device but is not shared).
 
 Pointing every app at a connector you host yourself, or simply never sharing a
-scope and never connecting an app to ours, means no shared memory transits our
-server.
+scope and never connecting an app to ours, means no shared memory ever transits
+our server.
 
 ## What we do not do
 
@@ -258,9 +262,10 @@ server.
   vault server, whose arguments stay on your machine (see "Tools" below).
   Everything you keep private, and every tool you leave off, stays on your
   device, apart from what you send to an AI provider you choose (see "Data you
-  send to AI providers you choose" below). (Chat transcripts are not stored.
-  What is kept is distilled memories you can see and undo, and, when an app
-  reports your answer about two memories, the words it says you used.)
+  send to AI providers you choose" below). (Chat transcripts are never
+  stored at all; only distilled memories you can see and undo are kept, on your
+  device, and, when an app reports your answer about two memories, the words it
+  says you used.)
 - We do **not** sell, rent, or share your data with advertisers or data brokers.
 - We do **not** run analytics or embed trackers.
 - We do **not** create server-side embeddings, logs, or analytics derived from
@@ -406,11 +411,11 @@ we describe the honest limits of our connector design above and in
 `KNOWN-LIMITS.md`.
 
 **Breach notification.** If we discover a security incident that compromises
-personal data we hold or the shared content on the connector, we will notify
-affected users without undue delay where applicable law requires it, and notify
-regulators where the law requires that, for example under the Massachusetts
-data-breach statute (M.G.L. c. 93H), other U.S. state breach-notification laws,
-and, for users in the EU or UK, the GDPR.
+personal data we hold or the shared content on the connector, we will investigate
+promptly and notify affected users, and any regulators, as and when required by
+applicable law, for example the Massachusetts data-breach statute (M.G.L.
+c. 93H), other U.S. state breach-notification laws, and, for users in the EU or
+UK, the GDPR's 72-hour notification rule, without undue delay.
 
 ## Data retention and deletion
 

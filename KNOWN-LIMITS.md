@@ -65,7 +65,7 @@ When an AI app sees two memories that disagree in one search result, NorthKeep's
 
 Unsharing a collection deletes its memories from Cloud Connect at once, and hides the answers apps reported about it at once. Those answers are sealed, so the connector deletes them only when it opens the account's key for other work.
 
-- **A hidden answer stays on the connector until the next sync.** That is the next pull by your Mac, upload by any of your devices, or answer an app reports.
+- **A hidden answer stays on the connector until the next sync.** That is the next completed Sync now on your Mac, upload by any of your devices, or answer an app reports.
 - **Unsharing everything deletes them all at once, with exceptions that keep them.** A project an app made, even one discarded since, counts as shared until you unshare it by name. So does an empty collection whose unshare left no record (more than 1,000 unshared, a name over 1,024 bytes, or an account with no payment stamp that does not pay now). Answers about that empty collection are not hidden either. Two devices unsharing the last two collections at the same instant also keep them, hidden, until any later unshare or sync.
 - **After a subscription ends, devices cannot sync.** Hidden answers stay until you unshare everything or ask us.
 - **The other direction, in one rare state.** A shared collection not uploaded since 2026-09-30, whose memories were all moved out by an upload that does not list it, does not count as shared. Unsharing the rest deletes an answer waiting about it.
@@ -1630,8 +1630,8 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   and copies already retrieved are gone.** Unsharing removes the scope's
   memories, and any replacement waiting for your yes, from the connector
   immediately. These stay longer: an answer an app reported about that scope,
-  hidden and encrypted, until your Mac next pulls, any device pushes, or an app
-  reports an answer (ADR 0099); the record of pairs already answered,
+  hidden and encrypted, until a Sync now on your Mac next completes, any device
+  pushes, or an app reports an answer (ADR 0099); the record of pairs already answered,
   encrypted and with no words, until your Mac next pushes shared scopes (with no
   scope still shared, nothing pushes); and the ids of memories an app asked to
   forget, until a device settles them. After a subscription ends, pulls and

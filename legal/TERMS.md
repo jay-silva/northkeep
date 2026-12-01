@@ -37,11 +37,12 @@ your devices.
 
 - **Price:** $10.00 USD per month, billed through Stripe. Subscriptions renew
   automatically each month until cancelled.
-- **Automatic renewal.** You subscribe on a checkout page hosted by Stripe.
-  Before you pay, that page shows the monthly price and states that your
-  subscription renews automatically each month at that price until you cancel,
-  and that you can cancel at any time in the billing portal. Your subscription
-  starts when you complete checkout.
+- **Your consent to automatic renewal.** Before your first charge, we present the
+  automatic-renewal terms (that your subscription continues and renews until you
+  cancel, the recurring price, the billing frequency, and how to cancel) clearly
+  and conspicuously at checkout, and we begin billing only after you give express
+  affirmative consent to those terms. You give it by completing checkout, on a
+  page hosted by Stripe. We keep the record of the subscription it starts.
 - **Renewal reminders.** We send you a confirmation when you subscribe and, for
   any subscription that continues for a year or more, at least one renewal
   reminder per year. Each reminder states that the subscription auto-renews, the
