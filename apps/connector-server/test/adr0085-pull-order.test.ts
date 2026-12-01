@@ -155,7 +155,7 @@ for (const kind of ['memory', 'pglite'] as const) {
       });
 
       // After its last read a pull has decided, so a later change counts as one that follows the pull.
-      for (const again of v === 3 ? [false, true] : []) {
+      for (const again of [false, true]) {
         it(`v${v}: an unshare${again ? ' and a re-share' : ''} before the last read: its replacement is not sent, another's is`, async () => {
           const found = await everyGap(
             v,
