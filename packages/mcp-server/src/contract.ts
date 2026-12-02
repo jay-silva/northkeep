@@ -154,6 +154,10 @@ export const RELEASED_CONTRACT_RENDER_SHA256: ReadonlySet<string> = new Set([
   '639c7a6f933cca0480882364c819d88ff07b0905bbad6d15700966bf9823a9d0',
   'e3fc82603cb21967d047831eba9ac7de20ef91bf51573acf3a61b16e966aac0f',
   '9226f0fa596affe0743a5da8deaa4ce77623db5c99ec1876da5d5cea57d0ccfe',
+  // ADR 0101: FOUND_FIRST_INSTRUCTION calls brain_brief first, then page_get / project_get / memory_retrieve.
+  '30be096dd1619c5955e0c912b9e5e849e07cf1fa4cfc066e24fcef822d784e89',
+  '7a19b1c09e2265921aef7149ce851782cf641c7635e5111870c93fd5005a6481',
+  '4924dcb9e39ffc3ed597eabc1a43cbc339f61bd5550dbd9bffa015192961f5f6',
 ]);
 
 function classifyReplaced(existing: string, rendered: string): ReplacedContract {

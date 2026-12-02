@@ -91,6 +91,8 @@ function missingDbStorage(): ConnectorStorage {
     getEntry: fail,
     readScopeSeq: fail,
     writeConnectorRows: fail,
+    readDocSeq: fail,
+    writeConnectorPageRows: fail,
     discardPending: fail,
     getVaultOrder: fail,
     listPendingEntries: fail,

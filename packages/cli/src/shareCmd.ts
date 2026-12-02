@@ -1,4 +1,4 @@
-import { devicePhrase, loadDeviceSecret, projectScope, type Vault } from '@northkeep/core';
+import { devicePhrase, extractLivingPageMeta, isProjectScope, loadDeviceSecret, parseLivingPageKey, projectScope, type Vault } from '@northkeep/core';
 import {
   ackHeldAfterPush,
   ackTidiesAfterPush,
@@ -232,7 +232,9 @@ const REASONS: Record<ConflictReason, string> = {
 };
 
 function conflictLine(c: DownSyncConflict): string {
-  return `${c.project}: ${REASONS[c.reason]} (id ${c.server_id})`;
+  return c.kind === 'page'
+    ? `[page ${c.scope}] ${c.page_key ?? c.project}: ${REASONS[c.reason]} (id ${c.server_id})`
+    : `${c.project}: ${REASONS[c.reason]} (id ${c.server_id})`;
 }
 
 function plural(n: number, one: string, many: string): string {
@@ -250,10 +252,14 @@ export function describePlan(plan: DownSyncPlan): string[] {
   const lines: string[] = [];
   const memories = plan.additions.filter((a) => a.kind === 'memory');
   const projects = plan.additions.filter((a) => a.kind === 'project');
+  const pages = plan.additions.filter((a) => a.kind === 'page');
   if (memories.length > 0) lines.push(`  ${plural(memories.length, 'new memory', 'new memories')} from your apps (${byScope(memories)})`);
   for (const p of projects) lines.push(`  New project from an app: ${heldSlug(p.scope)}`);
+  for (const p of pages) lines.push(`  New Living Page from an app (${p.scope}): ${p.page?.key ?? p.scope}`);
   if (plan.replacements.length > 0) {
-    lines.push(`  ${plural(plan.replacements.length, 'project', 'projects')} would be replaced by the cloud version (the current one stays in history): ${plan.replacements.map((r) => r.project).join(', ')}`);
+    lines.push(
+      `  ${plural(plan.replacements.length, 'project', 'projects')} would be replaced by the cloud version (the current one stays in history): ${plan.replacements.map((r) => (r.kind === 'page' ? `${r.scope}/${r.page?.key ?? r.project}` : r.project)).join(', ')}`,
+    );
   }
   if (plan.forgets.length > 0) {
     lines.push(`  ${plural(plan.forgets.length, 'memory', 'memories')} would be forgotten:`);
@@ -307,7 +313,7 @@ export async function shareSyncCmd(options: { yes?: boolean }, deps: ShareDeps, 
   }
   const entitlement = await maybeEntitlement(deviceSecret);
   const conn = { server: cfg.server, deviceSecret, ...(entitlement ? { entitlement } : {}) };
-  const pending = await fetchPending(conn);
+  const pending = await fetchPending({ ...conn, replaces: true, answers: true, tidies: true, pages: true });
   const plan = await deps.withVault((vault) => planDownSync({ vault, pending }));
   const described = describePlan(plan);
   if (described.length > 0) {
@@ -347,7 +353,8 @@ export async function shareSyncCmd(options: { yes?: boolean }, deps: ShareDeps, 
   const unshown = down.needs_review.replacements.length + down.needs_review.forgets.length + down.needs_review.cloud_replaces.length;
   if (unshown > 0) console.log(`  ${plural(unshown, 'change', 'changes')} arrived after the preview and wait for the next sync.`);
   for (const c of down.conflicts) {
-    console.log(`  Conflict, not applied: ${conflictLine(c)}. Resolve it with: northkeep share resolve ${c.project} --take-theirs | --keep-mine`);
+    const targetCmd = c.kind === 'page' ? `${c.page_key ?? c.project} --scope ${c.scope}` : c.project;
+    console.log(`  Conflict, not applied: ${conflictLine(c)}. Resolve it with: northkeep share resolve ${targetCmd} --take-theirs | --keep-mine`);
     for (const line of takeTheirsWarnings(c)) console.log(`    ${line}`);
   }
   const after = await deps.withVault((vault) => vault.sharedScopes());
@@ -396,20 +403,41 @@ export function takenPassChanges(changes: MilestonePassChange[]): string[] {
   return ['Milestone changes that came with the cloud version:', ...said];
 }
 
-/** `northkeep share conflicts [--show <slug>]`: what D1 is holding, and both texts side by side. */
-export async function shareConflictsCmd(options: { show?: string }, deps: ShareDeps, fail: (m: string) => never): Promise<void> {
+/** `northkeep share conflicts [--show <slug>] [--scope <scope>]`: what D1 is holding, and both texts side by side. */
+export async function shareConflictsCmd(options: { show?: string; scope?: string }, deps: ShareDeps, fail: (m: string) => never): Promise<void> {
   const cfg = requireConfig(fail);
   const deviceSecret = deviceSecretOrFail(fail);
   const entitlement = await maybeEntitlement(deviceSecret);
-  const pending = await fetchPending({ server: cfg.server, deviceSecret, ...(entitlement ? { entitlement } : {}) });
+  const pending = await fetchPending({ server: cfg.server, deviceSecret, ...(entitlement ? { entitlement } : {}), replaces: true, answers: true, tidies: true, pages: true });
+  const isPageQuery = options.show !== undefined && (options.scope !== undefined || (parseLivingPageKey(options.show) !== null && options.show.includes(':')));
   const report = await deps.withVault((vault) => {
     const plan = planDownSync({ vault, pending });
-    if (options.show === undefined) return { conflicts: plan.conflicts, local: null, history: [] as string[] };
+    if (options.show === undefined) return { conflicts: plan.conflicts, local: null, history: [] as string[], isPage: false };
+    if (isPageQuery) {
+      const parsed = parseLivingPageKey(options.show);
+      if (!parsed) return { conflicts: [], local: null, history: [], invalidPage: true, isPage: true };
+      const targetScope = options.scope?.trim();
+      if (targetScope !== undefined && (targetScope.length === 0 || isProjectScope(targetScope))) {
+        return { conflicts: [], local: null, history: [], invalidScope: true, isPage: true };
+      }
+      const matching = plan.conflicts.filter((c) => c.kind === 'page' && c.page_key === parsed.key && (targetScope === undefined || c.scope === targetScope));
+      const scope = targetScope ?? matching[0]?.scope;
+      if (!scope) return { conflicts: matching, local: null, history: [] as string[], isPage: true };
+      const rows = vault.list({ scope, type: 'working', includeSuperseded: true }).filter((r) => extractLivingPageMeta(r)?.key === parsed.key);
+      const head = rows.filter((r) => r.superseded_at === null);
+      return {
+        conflicts: matching.filter((c) => c.scope === scope),
+        local: head.length === 1 ? { id: head[0]!.id, content: head[0]!.content } : null,
+        history: rows.filter((r) => r.superseded_at !== null).map((r) => r.content),
+        isPage: true,
+        scope,
+      };
+    }
     let scope: string;
     try {
       scope = projectScope(options.show);
     } catch {
-      return { conflicts: [], local: null, history: [], invalid: true };
+      return { conflicts: [], local: null, history: [], invalid: true, isPage: false };
     }
     const rows = vault.list({ scope, type: 'working', includeSuperseded: true });
     const head = rows.filter((r) => r.superseded_at === null);
@@ -417,20 +445,23 @@ export async function shareConflictsCmd(options: { show?: string }, deps: ShareD
       conflicts: plan.conflicts.filter((c) => c.scope === scope),
       local: head.length === 1 ? { id: head[0]!.id, content: head[0]!.content } : null,
       history: rows.filter((r) => r.superseded_at !== null).map((r) => r.content),
+      isPage: false,
     };
   });
   if ('invalid' in report) fail('Project slug is invalid: use lowercase letters, digits and hyphens.');
+  if ('invalidPage' in report) fail('Living Page key is invalid.');
+  if ('invalidScope' in report) fail('Scope must be a collection scope name.');
   if (report.conflicts.length === 0) {
-    console.log(options.show === undefined ? 'No conflicts are waiting.' : `No conflict is waiting for project ${options.show}.`);
+    console.log(options.show === undefined ? 'No conflicts are waiting.' : `No conflict is waiting for ${report.isPage ? `Living Page ${options.show}` : `project ${options.show}`}.`);
     return;
   }
   if (options.show === undefined) {
     console.log(`${plural(report.conflicts.length, 'conflict is', 'conflicts are')} waiting:`);
     for (const c of report.conflicts) console.log(`  ${conflictLine(c)}`);
-    console.log('  See both versions: northkeep share conflicts --show <project>');
+    console.log('  See both versions: northkeep share conflicts --show <project|page>');
     return;
   }
-  console.log(report.local ? `${Here}'s version (revision ${report.local.id}):` : `${Here} has no current version of this project.`);
+  console.log(report.local ? `${Here}'s version (revision ${report.local.id}):` : `${Here} has no current version of this ${report.isPage ? 'Living Page' : 'project'}.`);
   if (report.local) console.log(report.local.content);
   for (const c of report.conflicts) {
     console.log(`Cloud version (id ${c.server_id}; ${REASONS[c.reason]}):`);
@@ -438,25 +469,35 @@ export async function shareConflictsCmd(options: { show?: string }, deps: ShareD
     if (report.history.includes(c.content)) console.log('This cloud version is already in your history.');
     for (const line of takeTheirsWarnings(c)) console.log(line);
   }
+  const scopeFlag = report.isPage && 'scope' in report && report.scope ? ` --scope ${report.scope}` : '';
   console.log(
-    `Keep one: northkeep share resolve ${options.show} --keep-mine, or --take-theirs${report.local ? ` --expected-revision ${report.local.id}` : ''} (refused if ${here}'s version changes first)`,
+    `Keep one: northkeep share resolve ${options.show}${scopeFlag} --keep-mine, or --take-theirs${report.local ? ` --expected-revision ${report.local.id}` : ''} (refused if ${here}'s version changes first)`,
   );
 }
 
-/** `northkeep share resolve <slug> --take-theirs|--keep-mine [--id <server id>]`, then push. */
+/** `northkeep share resolve <slug> --take-theirs|--keep-mine [--id <server id>] [--scope <scope>]`, then push. */
 export async function shareResolveCmd(
   slug: string,
-  options: { takeTheirs?: boolean; keepMine?: boolean; id?: string; expectedRevision?: string },
+  options: { takeTheirs?: boolean; keepMine?: boolean; id?: string; expectedRevision?: string; scope?: string },
   deps: ShareDeps,
   fail: (m: string) => never,
 ): Promise<void> {
   if (options.takeTheirs === options.keepMine) fail('Choose one: --take-theirs or --keep-mine.');
   const cfg = requireConfig(fail);
   const deviceSecret = deviceSecretOrFail(fail);
-  try {
-    projectScope(slug);
-  } catch {
-    fail('Project slug is invalid: use lowercase letters, digits and hyphens.');
+  const targetScope = options.scope?.trim();
+  if (targetScope !== undefined && (targetScope.length === 0 || isProjectScope(targetScope))) {
+    fail('Scope must be a collection scope name.');
+  }
+  const isPage = targetScope !== undefined || (parseLivingPageKey(slug) !== null && slug.includes(':'));
+  if (isPage) {
+    if (!parseLivingPageKey(slug)) fail('Living Page key is invalid.');
+  } else {
+    try {
+      projectScope(slug);
+    } catch {
+      fail('Project slug is invalid: use lowercase letters, digits and hyphens.');
+    }
   }
   try {
     await assertDeviceCanPush({ vaultPath: deps.vaultPath, deviceSecret });
@@ -473,7 +514,7 @@ export async function shareResolveCmd(
         server: cfg.server,
         deviceSecret,
         vault,
-        project: slug,
+        ...(isPage ? { kind: 'page' as const, page: slug, ...(targetScope ? { scope: targetScope } : {}) } : { project: slug }),
         choice,
         now,
         ...(options.id ? { server_id: options.id } : {}),
@@ -485,11 +526,15 @@ export async function shareResolveCmd(
     fail(message(err));
   }
   if (resolved.choice === 'take-theirs') {
-    console.log(`✓ Project ${slug} now has the cloud version. Your previous version is in its history (northkeep projects history ${slug}).`);
+    console.log(
+      isPage
+        ? `✓ Living Page ${slug} now has the cloud version.`
+        : `✓ Project ${slug} now has the cloud version. Your previous version is in its history (northkeep projects history ${slug}).`,
+    );
     for (const line of takenPassChanges(resolved.pass_changes)) console.log(line);
   } else {
     console.log(
-      `✓ Kept ${here}'s version of ${slug}. The cloud version was saved as a memory in project:${slug} titled "Cloud version not kept, ${now.toISOString().slice(0, 10)}".`,
+      `✓ Kept ${here}'s version of ${slug}. The cloud version was saved as a memory${isPage ? '' : ` in project:${slug}`} titled "Cloud version not kept, ${now.toISOString().slice(0, 10)}".`,
     );
   }
   try {

@@ -10,13 +10,16 @@ import { parseProjectSlug } from './project-doc.js';
 
 export const SHARED_ENTRY_CAP_BYTES = 8 * 1024;
 export const SHARED_PROJECT_ENTRY_CAP_BYTES = 64 * 1024;
+export const SHARED_LIVING_PAGE_CAP_BYTES = SHARED_PROJECT_ENTRY_CAP_BYTES;
 /** The project page shows Current Status as its summary; longer stops being readable. */
 export const PROJECT_STATUS_AGENT_MAX_CHARS = 1000;
 
 const utf8Encoder = new TextEncoder();
 
-export function sharedEntryCapBytes(scope: string): number {
-  return parseProjectSlug(scope) !== null ? SHARED_PROJECT_ENTRY_CAP_BYTES : SHARED_ENTRY_CAP_BYTES;
+export function sharedEntryCapBytes(scope: string, opts: { isLivingPage?: boolean } = {}): number {
+  return parseProjectSlug(scope) !== null || opts.isLivingPage === true
+    ? SHARED_PROJECT_ENTRY_CAP_BYTES
+    : SHARED_ENTRY_CAP_BYTES;
 }
 
 function kb(bytes: number): string {
@@ -24,8 +27,12 @@ function kb(bytes: number): string {
 }
 
 /** Null when `content` fits the connector's cap for a shared `scope`. */
-export function sharedEntryTooLargeMessage(scope: string, content: string): string | null {
-  const cap = sharedEntryCapBytes(scope);
+export function sharedEntryTooLargeMessage(
+  scope: string,
+  content: string,
+  opts: { isLivingPage?: boolean } = {},
+): string | null {
+  const cap = sharedEntryCapBytes(scope, opts);
   const bytes = utf8Encoder.encode(content).byteLength;
   if (bytes <= cap) return null;
   return (

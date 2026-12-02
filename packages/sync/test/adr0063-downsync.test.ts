@@ -138,9 +138,9 @@ describe('ADR 0063 fast-forward and D3 approval', () => {
     expect((await fetchPending(conn())).forgets).toEqual([]);
   });
 
-  it('asks for rows with ?v=5 (ADR 0093), a superset of ?v=4, and never falls back when the connector answers it', async () => {
+  it('asks for rows with ?v=6 (ADR 0101), a superset of ?v=5, and never falls back when the connector answers it', async () => {
     await applyDownSync(conn());
-    expect(fake.requests().filter((r) => r.startsWith('GET /client/pending'))).toEqual(['GET /client/pending?v=5']);
+    expect(fake.requests().filter((r) => r.startsWith('GET /client/pending'))).toEqual(['GET /client/pending?v=6']);
   });
 });
 

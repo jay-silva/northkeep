@@ -1473,6 +1473,14 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
 - **The vault core has no network code.** Redaction shipped in M3; sync,
   the connector and model calls live in other packages.
 
+- **Living Pages (`brain_brief`, `page_list`, `page_get`, `page_update`) known limits (ADR 0101):**
+  - Static `SERVER_INSTRUCTIONS` is advisory; AI apps that ignore server instructions or skip calling `brain_brief` may still search or answer from stale Layer-1 notes.
+  - `brain_brief` caps `me` bullets (`2,500` chars), pages (`120` entries / `2,500` chars), and projects (`40` entries / `1,200` chars); larger vaults must paginate `page_list` / `project_list`.
+  - Compiled Living Pages can lag behind recent Layer-1 saves until refreshed by local Ollama or `page_update`; without Ollama running, pages remain flagged dirty (`dirty_since`) and apps must fall back to `memory_retrieve`.
+  - Forgetting a Layer-1 memory scrubs live Living Pages immediately (and Cloud Connect hides cited lines on `pending_forgets`), while superseded historical page snapshots keep old compiled text until compacted or purged.
+  - `page_update` is refused while `NORTHKEEP_REDACT_TIER` 1, 2, or 3 is active; under Tier 2/3, page keys are replaced by session-only opaque handles (`page_h_*`).
+  - Living Pages synthesize Layer-1 text; prompt injections stored inside untrusted Layer-1 memories can appear inside `<northkeep-data>` blocks unless the consuming client treats them strictly as data.
+
 ## Permanent (will not be "fixed"; see SPEC/security-model.md)
 
 - Content-level redaction cannot make free text semantically anonymous

@@ -8,11 +8,15 @@ import {
   VaultAuthError,
   deviceSecretPath,
   ensureDeviceSecret,
+  extractLivingPageMeta,
   isMemoryType,
+  isProjectScope,
+  LivingPageError,
   MEMORY_TYPES,
   loadDeviceSecret,
   memzero,
   northkeepHome,
+  parseLivingPageKey,
   ProjectHandoffError,
   ProjectWorkingMemoryError,
   projectWorkingMemoryMessage,
@@ -1152,7 +1156,7 @@ async function dispatch(
     const entitlement = await maybeEntitlement(deviceSecret);
     const conn = { server: config.server, deviceSecret, ...(entitlement ? { entitlement } : {}) };
     if (input.dry_run !== false) {
-      const pending = await fetchPending(conn);
+      const pending = await fetchPending({ ...conn, replaces: true, answers: true, tidies: true, pages: true });
       return ok(await session.withVault((vault) => {
         const plan = planDownSync({ vault, pending });
         return describePlanForPage(plan, revisionTimes(vault, [...plan.replacements, ...plan.conflicts].map((r) => r.scope)));
@@ -1185,7 +1189,13 @@ async function dispatch(
     const review = down.needs_review.replacements.length + down.needs_review.forgets.length + down.needs_review.cloud_replaces.length;
     const reviewParts: string[] = [];
     if (review > 0) reviewParts.push(`${review} change${review === 1 ? '' : 's'} need${review === 1 ? 's' : ''} your review before ${review === 1 ? 'it is' : 'they are'} applied. Run: northkeep share sync`);
-    for (const c of down.conflicts) reviewParts.push(`Project ${c.project} has a cloud version that was not applied. Run: northkeep share conflicts --show ${c.project}`);
+    for (const c of down.conflicts) {
+      reviewParts.push(
+        c.kind === 'page'
+          ? `Living Page ${c.page_key ?? c.project} (${c.scope}) has a cloud version that was not applied. Run: northkeep share conflicts --show ${c.page_key ?? c.project}`
+          : `Project ${c.project} has a cloud version that was not applied. Run: northkeep share conflicts --show ${c.project}`,
+      );
+    }
     return ok({
       added: down.added,
       replaced: down.replaced,
@@ -1222,41 +1232,63 @@ async function dispatch(
     const shared = await session.withVault((vault) => vault.sharedScopes());
     if (shared.length === 0 && !connectorPaired()) return ok({ conflicts: [], local: {} });
     const entitlement = await maybeEntitlement(deviceSecret);
-    const pending = await fetchPending({ server: config.server, deviceSecret, ...(entitlement ? { entitlement } : {}) });
+    const pending = await fetchPending({ server: config.server, deviceSecret, ...(entitlement ? { entitlement } : {}), replaces: true, answers: true, tidies: true, pages: true });
     return ok(await session.withVault((vault) => {
       const conflicts = planDownSync({ vault, pending }).conflicts;
       const times = revisionTimes(vault, conflicts.map((c) => c.scope));
       const local: Record<string, { revision: string; content: string; updated_at: string; writer: { host: string; host_version: string | null } | null } | null> = {};
       const history = new Map<string, string[]>();
+      const conflictDocKey = (c: { kind?: 'project' | 'page'; scope: string; project: string; page_key?: string }) =>
+        c.kind === 'page' ? `${c.scope}\0${c.page_key ?? c.project}` : c.project;
       for (const c of conflicts) {
-        if (c.project in local) continue;
-        const rows = vault.list({ scope: c.scope, type: 'working', includeSuperseded: true });
+        const key = conflictDocKey(c);
+        if (key in local) continue;
+        const workingRows = vault.list({ scope: c.scope, type: 'working', includeSuperseded: true });
+        const rows =
+          c.kind === 'page'
+            ? workingRows.filter((r) => extractLivingPageMeta(r)?.key === (c.page_key ?? c.project))
+            : workingRows;
         const heads = rows.filter((r) => r.superseded_at === null);
         const head = heads.length === 1 ? heads[0]! : null;
         const writer = head ? readProjectProvenance(head) : null;
-        local[c.project] = head ? { revision: head.id, content: head.content, updated_at: head.created_at, writer: writer ? { host: writer.host, host_version: writer.host_version } : null } : null;
-        history.set(c.project, rows.filter((r) => r.superseded_at !== null).map((r) => r.content));
+        const entry = head ? { revision: head.id, content: head.content, updated_at: head.created_at, writer: writer ? { host: writer.host, host_version: writer.host_version } : null } : null;
+        local[key] = entry;
+        if (!(c.project in local)) local[c.project] = entry;
+        history.set(key, rows.filter((r) => r.superseded_at !== null).map((r) => r.content));
       }
       return {
-        conflicts: conflicts.map((c) => ({ ...c, base_updated_at: baseTime(times, c.base_revision), in_history: history.get(c.project)?.includes(c.content) ?? false })),
+        conflicts: conflicts.map((c) => ({ ...c, base_updated_at: baseTime(times, c.base_revision), in_history: history.get(conflictDocKey(c))?.includes(c.content) ?? false })),
         local,
       };
     }));
   }
 
-  // ADR 0063 D1: take theirs (revision-bound) or keep mine (cloud text saved as a memory first), then push.
+  // ADR 0063 D1 & ADR 0101: take theirs (revision-bound) or keep mine (cloud text saved as a memory first), then push.
   if (method === 'POST' && route === '/api/share/resolve') {
     const config = loadConnectorConfig();
     if (!config) return bad(400, 'Set a connector server first.');
-    const input = parseJson<{ project?: unknown; choice?: unknown; server_id?: unknown; expected_revision?: unknown }>(body);
-    if (typeof input.project !== 'string' || !/^[a-z0-9-]{1,40}$/.test(input.project)) return bad(400, 'project must be a project name.');
+    const input = parseJson<{ kind?: unknown; project?: unknown; page?: unknown; scope?: unknown; choice?: unknown; server_id?: unknown; expected_revision?: unknown }>(body);
+    const rawScope = input.scope === undefined ? undefined : typeof input.scope === 'string' ? input.scope.trim() : null;
+    if (rawScope === null || (rawScope !== undefined && (rawScope.length === 0 || isProjectScope(rawScope)))) {
+      return bad(400, 'scope must be a collection scope name.');
+    }
+    const isPage =
+      input.kind === 'page' ||
+      input.page !== undefined ||
+      rawScope !== undefined ||
+      (typeof input.project === 'string' && parseLivingPageKey(input.project) !== null && input.project.includes(':'));
+    const pageKey = typeof input.page === 'string' ? input.page : typeof input.project === 'string' ? input.project : '';
+    if (isPage) {
+      if (!parseLivingPageKey(pageKey)) return bad(400, 'page must be a valid Living Page key.');
+    } else if (typeof input.project !== 'string' || !/^[a-z0-9-]{1,40}$/.test(input.project)) {
+      return bad(400, 'project must be a project name.');
+    }
     if (input.choice !== 'take-theirs' && input.choice !== 'keep-mine') return bad(400, 'choice must be take-theirs or keep-mine.');
     if (input.server_id !== undefined && typeof input.server_id !== 'string') return bad(400, 'server_id must be a string.');
     if (input.expected_revision !== undefined && input.expected_revision !== null && typeof input.expected_revision !== 'string') return bad(400, 'expected_revision must be a string.');
     const deviceSecret = deviceSecretOrError();
     await assertDeviceCanPush({ vaultPath: session.vaultPath, deviceSecret });
     const entitlement = await maybeEntitlement(deviceSecret);
-    const project = input.project;
     const choice = input.choice;
     let resolved;
     try {
@@ -1265,7 +1297,7 @@ async function dispatch(
           server: config.server,
           deviceSecret,
           vault,
-          project,
+          ...(isPage ? { kind: 'page' as const, page: pageKey, ...(rawScope ? { scope: rawScope } : {}) } : { project: input.project as string }),
           choice,
           ...(entitlement ? { entitlement } : {}),
           ...(typeof input.server_id === 'string' ? { server_id: input.server_id } : {}),
@@ -1273,7 +1305,7 @@ async function dispatch(
         }),
       );
     } catch (err) {
-      if (err instanceof ProjectHandoffError) return { status: 409, body: { error: err.message, code: err.code } };
+      if (err instanceof ProjectHandoffError || err instanceof LivingPageError) return { status: 409, body: { error: err.message, code: err.code } };
       throw err;
     }
     try {
@@ -2264,8 +2296,10 @@ function publicEntry(entry: {
   // ADR 0085 D1: the name a cloud app gave itself, shown as reported, never trusted.
   const connector = entry.metadata?.connector;
   const app = typeof connector === 'object' && connector !== null ? (connector as { app?: unknown }).app : undefined;
+  const pageMeta = extractLivingPageMeta({ type: entry.type as MemoryType, metadata: entry.metadata ?? null });
   return {
     ...(typeof app === 'string' && app !== '' ? { reported_app: tameOneLine(app, 80) } : {}),
+    ...(pageMeta ? { living_page: { key: pageMeta.key, kind: pageMeta.kind, title: pageMeta.title, dirty: pageMeta.dirty_since !== null || pageMeta.needs_rebuild } } : {}),
     id: entry.id,
     type: entry.type,
     content: entry.content,
@@ -2348,7 +2382,14 @@ function describePlanForPage(plan: DownSyncPlan, times: Map<string, string>): Re
     needs_confirmation: planNeedsConfirmation(plan),
     additions: { count: memories.length, by_scope: byScope },
     new_projects: plan.additions.filter((a) => a.kind === 'project').map((a) => heldSlug(a.scope)),
-    replacements: plan.replacements.map((r) => ({ project: r.project, server_id: r.server_id, local_revision: r.local_revision, local_updated_at: times.get(r.local_revision) ?? null })),
+    new_pages: plan.additions.filter((a) => a.kind === 'page').map((a) => ({ scope: a.scope, key: a.page?.key ?? a.scope })),
+    replacements: plan.replacements.map((r) => ({
+      project: r.project,
+      ...(r.kind === 'page' ? { kind: 'page' as const, page_key: r.page?.key, scope: r.scope } : {}),
+      server_id: r.server_id,
+      local_revision: r.local_revision,
+      local_updated_at: times.get(r.local_revision) ?? null,
+    })),
     forgets: plan.forgets,
     // ADR 0085 D4: each needs the user's yes, like a forget. `line` is the plain-words summary.
     cloud_replaces: (plan.cloud_replaces ?? []).map((r) => ({

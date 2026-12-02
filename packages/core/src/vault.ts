@@ -76,6 +76,7 @@ import {
   SCHEMA_VERSION,
   VaultSyncGenerationError,
   isMemoryType,
+  scopeAllowed,
   type Embedder,
   type ExportedMemory,
   type ListFilter,
@@ -139,7 +140,42 @@ import {
   type TidyShape,
   type TidyUndoResult,
 } from './tidy.js';
-import { ARCHIVE_METADATA_KEY, CONFIRMED_BOOST, CONFIRMED_METADATA_KEY, confirmationLevel, isConfirmed, isMarkedArchive, isProjectPaperwork, lengthPenalty, saveNormalForm, searchTerms, compareSearchResults, weightedMatch, wordWeights } from './search-rules.js';
+import { ARCHIVE_METADATA_KEY, CONFIRMED_BOOST, CONFIRMED_METADATA_KEY, confirmationLevel, isConfirmed, isLiveLivingPageDoc, isLivingPageDoc, isMarkedArchive, isProjectPaperwork, lengthPenalty, saveNormalForm, searchTerms, compareSearchResults, weightedMatch, wordWeights } from './search-rules.js';
+import {
+  LIVING_PAGE_CONFIRM_MESSAGE,
+  LIVING_PAGE_FORGET_REFUSAL_MESSAGE,
+  LIVING_PAGE_REPLACE_MESSAGE,
+  extractCitedIds,
+  formatBrainBrief,
+  isProjectScope,
+  livingPageCompoundKey,
+  livingPageSummaryLine,
+  mergeLivingPageSections,
+  parseLivingPageDoc,
+  parseLivingPageKey,
+  parseLivingPageMeta,
+  scrubForgottenCitations,
+  serializeLivingPageDoc,
+  tamePageTitle,
+  validateLivingPageContent,
+  type BrainBriefMeItem,
+  type LivingPageMeta,
+} from './living-page-doc.js';
+import {
+  LivingPageError,
+  assertLivingPageAuthorityPreserved,
+  extractLivingPageMeta,
+  toLivingPageSummary,
+  type GetLivingPageOptions,
+  type ListLivingPagesOptions,
+  type ListLivingPagesResult,
+  type LivingPageCitationStatus,
+  type LivingPageRevisionSummary,
+  type LivingPageSummary,
+  type LivingPageView,
+  type UpdateLivingPageInput,
+} from './living-pages.js';
+import { listProjectViews } from './project-handoff.js';
 
 /**
  * Vault file format (.nkv) — see SPEC/security-model.md and ADR 0001:
@@ -792,9 +828,15 @@ export class Vault {
     }
     const row = matches[0]!;
     if (actor === 'agent' && isLiveProjectDocument(row)) throw new Error(PROJECT_DOCUMENT_FORGET_MESSAGE);
+    const entryRow = rowToEntry(row);
+    if (actor === 'agent' && isLiveLivingPageDoc(entryRow)) throw new Error(LIVING_PAGE_FORGET_REFUSAL_MESSAGE);
     const forgottenAt = new Date().toISOString();
-    const serverId = connectorRowId(rowToEntry(row).metadata);
+    const serverId = connectorRowId(entryRow.metadata);
+    const forgottenPage = extractLivingPageMeta(entryRow);
+    let auto: AutoCompaction | null = null;
+    this.autoCompaction = null;
     this.db.transaction(() => {
+      const lineage = isLivingPageDoc(entryRow) ? null : this.collectForgetLineage(row.id);
       this.db
         .prepare("UPDATE memories SET content = '', metadata = NULL, forgotten_at = ? WHERE id = ?")
         .run(forgottenAt, row.id);
@@ -803,8 +845,15 @@ export class Vault {
         ids.push(serverId);
         this.setMeta(FORGOTTEN_CONNECTOR_IDS_KEY, JSON.stringify(ids.slice(-FORGOTTEN_CONNECTOR_IDS_KEPT)));
       }
+      if (forgottenPage !== null) {
+        this.markDeletedLivingPage(entryRow.scope, forgottenPage.key);
+      }
+      if (lineage !== null && lineage.size > 0) {
+        auto = this.scrubLivingPagesForForgotten(lineage, forgottenAt);
+      }
     })();
-    return { ...rowToEntry(row), content: '', metadata: null, forgotten_at: forgottenAt };
+    this.finishAutoCompaction(auto);
+    return { ...entryRow, content: '', metadata: null, forgotten_at: forgottenAt };
   }
 
   /**
@@ -828,6 +877,7 @@ export class Vault {
       throw new Error(`Scope "${scope}" is outside this connection's grant.`);
     }
     const old = this.resolveEditable(idOrPrefix, allowedScopes);
+    if (isLiveLivingPageDoc(old)) throw new Error(LIVING_PAGE_REPLACE_MESSAGE);
     if (old.scope === scope) return old; // already there — nothing to do
     assertNotNewProjectWorkingMemory(old, { type: old.type, scope });
     return this.supersedeEntry(old, { scope });
@@ -881,6 +931,9 @@ export class Vault {
       (changes.type !== undefined && changes.type !== old.type);
     if (!wouldChange) return old; // nothing actually differs
     const after = { type: changes.type ?? old.type, scope: changes.scope ?? old.scope, content: changes.content ?? old.content };
+    if (isLiveLivingPageDoc(old) || isLivingPageDoc({ ...after, metadata: old.metadata })) {
+      throw new Error(LIVING_PAGE_REPLACE_MESSAGE);
+    }
     const wasDocument = isLiveProjectDocument(old);
     if (actor === 'agent' && wasDocument && (after.type !== old.type || after.scope !== old.scope)) {
       throw new Error(PROJECT_DOCUMENT_RETYPE_MESSAGE);
@@ -923,6 +976,7 @@ export class Vault {
     this.assertOpen();
     const old = this.resolveEditable(idOrPrefix, allowedScopes);
     if (isProjectPaperwork(old)) throw new Error(PROJECT_DOCUMENT_REPLACE_MESSAGE);
+    if (isLivingPageDoc(old)) throw new Error(LIVING_PAGE_REPLACE_MESSAGE);
     if (input.scope !== undefined && (input.scope.trim() || 'personal') !== old.scope) {
       throw new Error(`The memory to replace is in the "${old.scope}" scope, not "${input.scope.trim() || 'personal'}". Nothing was saved.`);
     }
@@ -944,11 +998,15 @@ export class Vault {
     const next = this.resolveEditable(newId);
     if (old.id === next.id) throw new Error('A memory cannot replace itself.');
     if (isProjectPaperwork(old) || isProjectPaperwork(next)) throw new Error(PROJECT_DOCUMENT_REPLACE_MESSAGE);
+    if (isLivingPageDoc(old) || isLivingPageDoc(next)) throw new Error(LIVING_PAGE_REPLACE_MESSAGE);
     if (old.scope !== next.scope) throw new Error('A memory can only replace one in its own scope.');
     // A restored copy's history check expects an edit, not a link to an older row: marking it breaks the consolidation screen.
     if (isRestoredCopy(old)) throw new Error('A memory restored from a consolidation cannot be replaced this way.');
     const now = new Date().toISOString();
-    this.db.prepare('UPDATE memories SET superseded_at = ?, superseded_by = ? WHERE id = ?').run(now, next.id, old.id);
+    this.db.transaction(() => {
+      this.db.prepare('UPDATE memories SET superseded_at = ?, superseded_by = ? WHERE id = ?').run(now, next.id, old.id);
+      this.markLivingPagesDirtyForIds([old.id], now);
+    })();
     return { ...old, superseded_at: now, superseded_by: next.id };
   }
 
@@ -1580,6 +1638,9 @@ export class Vault {
     };
     this.addTidyChange(change);
     this.countTidied(changed.length, ctx.now);
+    if (shape.kind === 'set_aside') {
+      this.markLivingPagesDirtyForIds(changed.map((row) => row.id), at);
+    }
     return change;
   }
 
@@ -1638,6 +1699,7 @@ export class Vault {
       }
       const undone: TidyChange = { ...change, undone_at: at, undone_by: input.by, undone_said: said };
       this.writeTidyChanges(all.map((c) => (c.id === change.id ? undone : c)));
+      this.markLivingPagesDirtyForIds([...change.from, ...change.to], at);
       return { change: undone, restored, left: change.from.length - restored.length, combined_stays: combinedStays };
     })();
     return result;
@@ -2164,6 +2226,7 @@ export class Vault {
     const old = this.resolveEditable(idOrPrefix);
     if (isConfirmed(old.metadata)) return old;
     if (isLiveProjectDocument(old)) throw new Error('A project document cannot be confirmed; confirm the facts in it as separate memories.');
+    if (isLiveLivingPageDoc(old)) throw new Error(LIVING_PAGE_CONFIRM_MESSAGE);
     return this.supersedeEntry(old, {}, 'owner', { [CONFIRMED_METADATA_KEY]: { by: 'user', at: new Date().toISOString() } });
   }
 
@@ -2257,6 +2320,547 @@ export class Vault {
       metadata: { [PROJECT_RESTORE_METADATA_KEY]: { from_revision: row.id } },
       ...(request.writer !== undefined ? { writer: request.writer } : {}),
     }, { actor: 'owner' }, allowedScopes);
+  }
+
+  // ---- ADR 0101: Living Pages ----
+
+  private allLiveLivingPages(allowedScopes?: string[]): Array<{ entry: MemoryEntry; meta: LivingPageMeta }> {
+    const out: Array<{ entry: MemoryEntry; meta: LivingPageMeta }> = [];
+    for (const entry of this.list({ type: 'working', allowedScopes })) {
+      if (isProjectScope(entry.scope)) continue;
+      const meta = extractLivingPageMeta(entry);
+      if (meta !== null) out.push({ entry, meta });
+    }
+    return out;
+  }
+
+  private citationStatusFor(ids: readonly string[]): LivingPageCitationStatus[] {
+    const stmt = this.db.prepare('SELECT id, superseded_at, forgotten_at FROM memories WHERE id = ?');
+    return ids.map((id) => {
+      const row = stmt.get(id) as { id: string; superseded_at: string | null; forgotten_at: string | null } | undefined;
+      if (!row) return { id, status: 'missing' };
+      if (row.forgotten_at !== null) return { id, status: 'forgotten' };
+      if (row.superseded_at !== null) return { id, status: 'superseded' };
+      return { id, status: 'live' };
+    });
+  }
+
+  private buildLivingPageView(
+    entry: MemoryEntry,
+    meta: LivingPageMeta,
+    revisions?: LivingPageRevisionSummary[],
+  ): LivingPageView {
+    const doc = parseLivingPageDoc(entry.content);
+    return {
+      key: meta.key,
+      kind: meta.kind,
+      slug: meta.slug,
+      title: meta.title,
+      entity_kind: meta.entity_kind,
+      scope: entry.scope,
+      revision: entry.id,
+      content: entry.content,
+      sections: doc.sections,
+      dirty: meta.dirty_since !== null || meta.needs_rebuild,
+      dirty_since: meta.dirty_since,
+      needs_rebuild: meta.needs_rebuild,
+      user_edited_at: meta.user_edited_at,
+      last_compiled_at: meta.last_compiled_at,
+      cited_ids: meta.cited_ids,
+      compiler: meta.compiler,
+      updated_at: entry.created_at,
+      citation_status: this.citationStatusFor(meta.cited_ids),
+      ...(revisions ? { revisions } : {}),
+    };
+  }
+
+  private livingPageRevisionsFor(scope: string, pageKey: string, allowedScopes?: string[]): LivingPageRevisionSummary[] {
+    const rows = this.list({ scope, type: 'working', includeSuperseded: true, includeForgotten: false, allowedScopes });
+    const out: LivingPageRevisionSummary[] = [];
+    for (const row of rows) {
+      const meta = extractLivingPageMeta(row);
+      if (meta === null || meta.key !== pageKey) continue;
+      out.push({
+        revision: row.id,
+        created_at: row.created_at,
+        source: row.source,
+        needs_rebuild: meta.needs_rebuild,
+        dirty_since: meta.dirty_since,
+        user_edited_at: meta.user_edited_at,
+        compiler: meta.compiler,
+      });
+    }
+    return out.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+
+  listLivingPages(options: ListLivingPagesOptions = {}): ListLivingPagesResult {
+    this.assertOpen();
+    if (options.scope !== undefined && isProjectScope(options.scope)) {
+      throw new LivingPageError('invalid_request', 'Project scopes contain project documents, not Living Pages. Use project_list or project_get.');
+    }
+    if (options.scope !== undefined && !scopeAllowed(options.scope, options.allowedScopes)) {
+      throw new LivingPageError('scope_denied', `Scope "${options.scope}" is outside this connection grant.`);
+    }
+    const items = this.allLiveLivingPages(options.allowedScopes)
+      .filter(({ entry, meta }) => {
+        if (options.kind !== undefined && meta.kind !== options.kind) return false;
+        if (options.scope !== undefined && entry.scope !== options.scope) return false;
+        if (options.staleOnly === true && meta.dirty_since === null && !meta.needs_rebuild) return false;
+        return true;
+      })
+      .map(({ entry, meta }) => toLivingPageSummary(entry, meta))
+      .sort((a, b) =>
+        b.updated_at.localeCompare(a.updated_at) ||
+        a.scope.localeCompare(b.scope) ||
+        a.key.localeCompare(b.key),
+      );
+    const limit = Math.max(1, Math.min(200, options.limit ?? 50));
+    let start = 0;
+    if (options.cursor !== undefined && options.cursor !== '') {
+      const idx = items.findIndex((p) => `${p.scope}\0${p.key}` === options.cursor || p.revision === options.cursor);
+      start = idx === -1 ? items.length : idx + 1;
+    }
+    const slice = items.slice(start, start + limit);
+    const last = slice[slice.length - 1];
+    const nextCursor = start + slice.length < items.length && last ? `${last.scope}\0${last.key}` : null;
+    return { pages: slice, next_cursor: nextCursor, total: items.length };
+  }
+
+  getLivingPage(input: { key: string; scope?: string }, options: GetLivingPageOptions = {}): LivingPageView {
+    this.assertOpen();
+    const parsedKey = parseLivingPageKey(input.key);
+    if (!parsedKey) {
+      throw new LivingPageError('invalid_request', `Invalid Living Page key "${input.key}".`);
+    }
+    const targetScope = input.scope?.trim() || options.scope?.trim();
+    if (targetScope !== undefined && isProjectScope(targetScope)) {
+      throw new LivingPageError('invalid_request', 'Project scopes contain project documents, not Living Pages. Use project_get.');
+    }
+    if (targetScope !== undefined && !scopeAllowed(targetScope, options.allowedScopes)) {
+      throw new LivingPageError('scope_denied', `Scope "${targetScope}" is outside this connection grant.`);
+    }
+
+    const matches = this.allLiveLivingPages(options.allowedScopes).filter(({ entry, meta }) =>
+      meta.key === parsedKey.key && (targetScope === undefined || entry.scope === targetScope),
+    );
+    if (matches.length === 0) {
+      throw new LivingPageError('not_found', `No Living Page found for "${parsedKey.key}".`);
+    }
+    const scopes = [...new Set(matches.map((m) => m.entry.scope))];
+    if (scopes.length > 1) {
+      throw new LivingPageError(
+        'page_conflict',
+        `Multiple collections hold Living Page "${parsedKey.key}" (${scopes.join(', ')}). Pass scope to select one.`,
+      );
+    }
+    if (matches.length > 1) {
+      throw new LivingPageError('page_conflict', `Living Page "${parsedKey.key}" has multiple current heads.`);
+    }
+    const resolvedScope = scopes[0]!;
+    const head = matches[0]!;
+
+    if (options.revision !== undefined) {
+      const revRows = this.list({
+        scope: resolvedScope,
+        type: 'working',
+        includeSuperseded: true,
+        includeForgotten: true,
+        allowedScopes: options.allowedScopes,
+      });
+      const rev = revRows.find((r) => r.id === options.revision);
+      if (!rev) throw new LivingPageError('not_found', `Revision "${options.revision}" was not found for "${parsedKey.key}".`);
+      if (rev.forgotten_at !== null) throw new LivingPageError('not_found', PROJECT_RESTORE_BLANKED_MESSAGE);
+      const revMeta = extractLivingPageMeta(rev);
+      if (!revMeta || revMeta.key !== parsedKey.key) {
+        throw new LivingPageError('not_found', `Revision "${options.revision}" does not belong to "${parsedKey.key}".`);
+      }
+      return this.buildLivingPageView(rev, revMeta);
+    }
+
+    const revisions = options.history ? this.livingPageRevisionsFor(resolvedScope, parsedKey.key, options.allowedScopes) : undefined;
+    return this.buildLivingPageView(head.entry, head.meta, revisions);
+  }
+
+  updateLivingPage(input: UpdateLivingPageInput, allowedScopes?: string[]): LivingPageView {
+    this.assertOpen();
+    const parsedKey = parseLivingPageKey(input.key);
+    if (!parsedKey) throw new LivingPageError('invalid_request', `Invalid Living Page key "${input.key}".`);
+    const scope = (input.scope?.trim() || 'personal');
+    if (isProjectScope(scope)) {
+      throw new LivingPageError('invalid_request', 'Living Pages live inside collection scopes (personal, work, client:*), never project:* scopes.');
+    }
+    if (!scopeAllowed(scope, allowedScopes)) {
+      throw new LivingPageError('scope_denied', `Scope "${scope}" is outside this connection grant.`);
+    }
+    const tamedTitle = tamePageTitle(input.title);
+    if (!tamedTitle) throw new LivingPageError('invalid_request', 'Living Page title must not be empty.');
+    const nowIso = (input.now ?? new Date()).toISOString();
+
+    let nextContent = input.content;
+    if (nextContent === undefined && input.sections === undefined) {
+      throw new LivingPageError('invalid_request', 'Provide Living Page content or sections to update.');
+    }
+
+    this.autoCompaction = null;
+    let auto: AutoCompaction | null = null;
+    this.db.transaction(() => {
+      const matches = this.allLiveLivingPages(allowedScopes).filter(({ entry, meta }) =>
+        entry.scope === scope && meta.key === parsedKey.key,
+      );
+      if (matches.length > 1) {
+        throw new LivingPageError('page_conflict', `Living Page "${parsedKey.key}" has multiple current heads.`);
+      }
+      const current = matches[0] ?? null;
+      if (current === null && input.expectedRevision !== null) {
+        throw new LivingPageError('stale_page', `Living Page "${parsedKey.key}" does not exist yet or changed.`);
+      }
+      if (current !== null && input.expectedRevision !== current.entry.id) {
+        throw new LivingPageError(
+          'stale_page',
+          `Living Page "${parsedKey.key}" changed after it was read.`,
+          this.buildLivingPageView(current.entry, current.meta),
+        );
+      }
+
+      if (nextContent === undefined && input.sections !== undefined) {
+        const baseDoc = current ? parseLivingPageDoc(current.entry.content) : { preamble: '', sections: [] };
+        nextContent = serializeLivingPageDoc(mergeLivingPageSections(baseDoc, input.sections));
+      }
+      let citedIds: string[];
+      try {
+        citedIds = validateLivingPageContent(nextContent!);
+      } catch (err) {
+        throw new LivingPageError('invalid_request', err instanceof Error ? err.message : String(err));
+      }
+
+      if (this.sharedScopes().includes(scope)) {
+        const tooLarge = sharedEntryTooLargeMessage(scope, nextContent!, { isLivingPage: true });
+        if (tooLarge !== null) throw new LivingPageError('invalid_request', tooLarge);
+      }
+
+      const liveConfirmed = new Set<string>();
+      const confRows = this.db
+        .prepare("SELECT id, metadata FROM memories WHERE scope = ? AND forgotten_at IS NULL AND superseded_at IS NULL AND metadata IS NOT NULL")
+        .all(scope) as Array<{ id: string; metadata: string }>;
+      for (const r of confRows) {
+        try {
+          if (confirmationLevel(JSON.parse(r.metadata) as Record<string, unknown>) === 2) liveConfirmed.add(r.id);
+        } catch { /* ignore */ }
+      }
+
+      assertLivingPageAuthorityPreserved({
+        actor: input.actor,
+        oldContent: current?.entry.content ?? null,
+        oldMeta: current?.meta ?? null,
+        newContent: nextContent!,
+        newCitedIds: citedIds,
+        liveConfirmedIdsInScope: liveConfirmed,
+      });
+
+      const nextMeta = parseLivingPageMeta({
+        version: 1,
+        key: parsedKey.key,
+        kind: parsedKey.kind,
+        slug: parsedKey.slug,
+        title: tamedTitle,
+        entity_kind: input.entityKind !== undefined ? input.entityKind : (current?.meta.entity_kind ?? null),
+        last_compiled_at: nowIso,
+        dirty_since: null,
+        needs_rebuild: false,
+        user_edited_at: input.actor === 'owner' ? nowIso : (current?.meta.user_edited_at ?? null),
+        cited_ids: citedIds,
+        compiler: input.compiler !== undefined ? input.compiler : (current?.meta.compiler ?? null),
+      });
+      if (!nextMeta) throw new LivingPageError('invalid_request', 'Invalid Living Page metadata.');
+
+      const built: Record<string, unknown> = current?.entry.metadata
+        ? (JSON.parse(JSON.stringify(current.entry.metadata)) as Record<string, unknown>)
+        : {};
+      delete built.connector;
+      built.page = nextMeta;
+
+      const head = this.makeProjectEntry(
+        'working',
+        nextContent!,
+        scope,
+        input.source?.trim() || (input.actor === 'owner' ? 'northkeep:page-edit' : 'mcp'),
+        built,
+        this.getMeta('chain_head'),
+        nowIso,
+      );
+      this.prepareEntryInsert().run(this.entryParams(head));
+      if (current) {
+        const changed = this.db
+          .prepare('UPDATE memories SET superseded_at=?, superseded_by=? WHERE id=? AND forgotten_at IS NULL AND superseded_at IS NULL')
+          .run(nowIso, head.id, current.entry.id).changes;
+        if (changed !== 1) throw new LivingPageError('stale_page', `Living Page "${parsedKey.key}" changed before the save could complete.`);
+        auto = this.autoCompactLivingPage(scope, parsedKey.key, nowIso);
+      }
+      this.clearDeletedLivingPage(scope, parsedKey.key);
+      this.setMeta('chain_head', head.entry_hash);
+    })();
+    this.finishAutoCompaction(auto);
+    return this.getLivingPage({ key: parsedKey.key, scope }, { allowedScopes, history: true });
+  }
+
+  replaceLivingPageContent(
+    input: {
+      key: string;
+      scope: string;
+      content: string;
+      page: LivingPageMeta;
+      expectedRevision: string | null;
+      source: string;
+      metadata?: Record<string, unknown>;
+    },
+    allowedScopes?: string[],
+  ): LivingPageView {
+    this.assertOpen();
+    const parsedKey = parseLivingPageKey(input.key);
+    const meta = parseLivingPageMeta(input.page);
+    if (!parsedKey || !meta || meta.key !== parsedKey.key) {
+      throw new LivingPageError('invalid_request', 'Living Page key or metadata is invalid.');
+    }
+    if (isProjectScope(input.scope)) {
+      throw new LivingPageError('invalid_request', 'Living Pages cannot live in project:* scopes.');
+    }
+    if (!scopeAllowed(input.scope, allowedScopes)) {
+      throw new LivingPageError('scope_denied', `Scope "${input.scope}" is outside this connection grant.`);
+    }
+    if (typeof input.content !== 'string' || input.content.trim().length === 0) {
+      throw new LivingPageError('invalid_request', 'Living Page content must not be empty.');
+    }
+    if (input.content.length > 16384) {
+      throw new LivingPageError('invalid_request', 'Living Page content exceeds 16384 characters.');
+    }
+    this.autoCompaction = null;
+    let auto: AutoCompaction | null = null;
+    this.db.transaction(() => {
+      const matches = this.allLiveLivingPages(allowedScopes).filter(({ entry, meta: m }) =>
+        entry.scope === input.scope && m.key === parsedKey.key,
+      );
+      if (matches.length > 1) throw new LivingPageError('page_conflict', `Living Page "${parsedKey.key}" has multiple current heads.`);
+      const current = matches[0] ?? null;
+      if (current === null && input.expectedRevision !== null) {
+        throw new LivingPageError('stale_page', `Living Page "${parsedKey.key}" changed after it was read.`);
+      }
+      if (current !== null && input.expectedRevision !== current.entry.id) {
+        throw new LivingPageError(
+          'stale_page',
+          `Living Page "${parsedKey.key}" changed after it was read.`,
+          this.buildLivingPageView(current.entry, current.meta),
+        );
+      }
+      const nowIso = new Date().toISOString();
+      const built: Record<string, unknown> = current?.entry.metadata
+        ? (JSON.parse(JSON.stringify(current.entry.metadata)) as Record<string, unknown>)
+        : {};
+      delete built.connector;
+      Object.assign(built, input.metadata ?? {});
+      built.page = meta;
+      const head = this.makeProjectEntry('working', input.content, input.scope, input.source, built, this.getMeta('chain_head'), nowIso);
+      this.prepareEntryInsert().run(this.entryParams(head));
+      if (current) {
+        const changed = this.db
+          .prepare('UPDATE memories SET superseded_at=?, superseded_by=? WHERE id=? AND forgotten_at IS NULL AND superseded_at IS NULL')
+          .run(nowIso, head.id, current.entry.id).changes;
+        if (changed !== 1) throw new LivingPageError('stale_page', `Living Page "${parsedKey.key}" changed before the update could be applied.`);
+        auto = this.autoCompactLivingPage(input.scope, parsedKey.key, nowIso);
+      }
+      this.clearDeletedLivingPage(input.scope, parsedKey.key);
+      this.setMeta('chain_head', head.entry_hash);
+    })();
+    this.finishAutoCompaction(auto);
+    return this.getLivingPage({ key: parsedKey.key, scope: input.scope }, { allowedScopes, history: true });
+  }
+
+  buildBrainBriefData(options: { allowedScopes?: string[] } = {}): string {
+    this.assertOpen();
+    const allowed = options.allowedScopes;
+    const disputedIds = new Set<string>();
+    if (this.hasQuestions()) {
+      for (const q of this.questionRecords()) {
+        if (q.state !== 'waiting') continue;
+        if (allowed !== undefined && !allowed.includes(q.scope)) continue;
+        const h1 = this.liveHead(q.first_id);
+        if (h1 && h1.forgotten_at === null) disputedIds.add(h1.id);
+        const h2 = q.second_id ? this.liveHead(q.second_id) : null;
+        if (h2 && h2.forgotten_at === null) disputedIds.add(h2.id);
+      }
+    }
+
+    const pages = this.listLivingPages({ allowedScopes: allowed, limit: 200 }).pages;
+    const meCited = new Set<string>();
+    for (const p of pages) {
+      if (p.kind !== 'me') continue;
+      const view = this.getLivingPage({ key: p.key, scope: p.scope }, { allowedScopes: allowed });
+      for (const id of view.cited_ids) meCited.add(id);
+    }
+
+    const meFacts: BrainBriefMeItem[] = [];
+    const seenMe = new Set<string>();
+    for (const entry of this.list({ allowedScopes: allowed })) {
+      if (entry.superseded_at !== null || isProjectPaperwork(entry) || isLivingPageDoc(entry)) continue;
+      if (entry.type !== 'identity' && !meCited.has(entry.id)) continue;
+      const lvl = confirmationLevel(entry.metadata);
+      const authority: BrainBriefMeItem['authority'] | null = disputedIds.has(entry.id)
+        ? 'disputed'
+        : lvl === 2
+          ? 'confirmed_by_user'
+          : lvl === 1
+            ? 'confirmed_in_chat'
+            : null;
+      if (!authority || seenMe.has(entry.id)) continue;
+      seenMe.add(entry.id);
+      meFacts.push({ id: entry.id, authority, text: entry.content, scope: entry.scope });
+    }
+
+    const projects = listProjectViews(this, allowed).map((p) => ({
+      slug: p.project,
+      scope: p.scope,
+      summary_line: p.status ?? '',
+      active: true,
+      updated_at: p.updated_at ?? '',
+    }));
+
+    return formatBrainBrief({
+      meFacts,
+      pages: pages.map((p) => ({
+        key: p.key,
+        kind: p.kind,
+        title: p.title,
+        scope: p.scope,
+        summary_line: p.summary_line,
+        dirty: p.dirty,
+        needs_rebuild: p.needs_rebuild,
+        updated_at: p.updated_at,
+      })),
+      projects,
+    });
+  }
+
+  /** Collect all lineage ids (edits, set_aside aliases, combines) derived from `rootId`. */
+  private collectForgetLineage(rootId: string): Set<string> {
+    const lineage = new Set<string>([rootId]);
+    const queue = [rootId];
+    const backStmt = this.db.prepare('SELECT id, superseded_at, valid_from FROM memories WHERE superseded_by = ?');
+    const changes = parseTidyChanges(this.getMetaOptional(TIDY_CHANGES_KEY)).filter((c) => c.state === 'applied');
+    for (let currentId = queue.shift(); currentId !== undefined; currentId = queue.shift()) {
+      const cur = this.rowById(currentId);
+      const push = (id: string) => {
+        if (!lineage.has(id)) {
+          lineage.add(id);
+          queue.push(id);
+        }
+      };
+      if (cur?.superseded_by) {
+        const next = this.rowById(cur.superseded_by);
+        if (next && next.created_at === cur.superseded_at && next.valid_from === cur.valid_from) {
+          push(next.id);
+        }
+      }
+      for (const prev of backStmt.all(currentId) as Array<{ id: string; superseded_at: string | null; valid_from: string | null }>) {
+        if (cur && prev.superseded_at === cur.created_at && prev.valid_from === cur.valid_from) {
+          push(prev.id);
+        }
+      }
+      for (const c of changes) {
+        if (c.kind === 'set_aside') {
+          c.from.forEach((f, i) => {
+            if (f === currentId && c.to[i]) push(c.to[i]!);
+            if (c.to[i] === currentId) push(f);
+          });
+        } else if (c.kind === 'combine' && c.from.includes(currentId) && c.to[0]) {
+          push(c.to[0]);
+        }
+      }
+    }
+    return lineage;
+  }
+
+  /**
+   * ADR 0101 §7.3 (W-2): scrub any live Living Page referencing forgotten ids.
+   * Runs inside the caller's transaction.
+   */
+  private scrubLivingPagesForForgotten(lineageIds: ReadonlySet<string>, nowIso: string): AutoCompaction | null {
+    if (lineageIds.size === 0) return null;
+    let lastAuto: AutoCompaction | null = null;
+    const rows = this.db
+      .prepare("SELECT * FROM memories WHERE type = 'working' AND forgotten_at IS NULL AND superseded_at IS NULL AND metadata IS NOT NULL")
+      .all() as EntryRow[];
+    for (const raw of rows) {
+      const entry = rowToEntry(raw);
+      if (isProjectScope(entry.scope)) continue;
+      const meta = extractLivingPageMeta(entry);
+      if (meta === null) continue;
+      const contentCited = extractCitedIds(entry.content);
+      const citesAny =
+        meta.cited_ids.some((id) => lineageIds.has(id)) ||
+        contentCited.some((id) => lineageIds.has(id));
+      if (!citesAny) continue;
+      const scrubbed = scrubForgottenCitations(entry.content, meta, lineageIds, nowIso);
+      if (!scrubbed.changed) continue;
+      const built: Record<string, unknown> = entry.metadata
+        ? (JSON.parse(JSON.stringify(entry.metadata)) as Record<string, unknown>)
+        : {};
+      built.page = scrubbed.page;
+      const next = this.makeProjectEntry('working', scrubbed.content, entry.scope, 'northkeep:forget-scrub', built, this.getMeta('chain_head'), nowIso);
+      this.prepareEntryInsert().run(this.entryParams(next));
+      this.db.prepare('UPDATE memories SET superseded_at = ?, superseded_by = ? WHERE id = ?').run(nowIso, next.id, entry.id);
+      this.setMeta('chain_head', next.entry_hash);
+      lastAuto = this.autoCompactLivingPage(entry.scope, meta.key, nowIso) ?? lastAuto;
+    }
+    return lastAuto;
+  }
+
+  /** Mark any live Living Page citing any of `affectedIds` dirty for recompile. Runs inside caller tx. */
+  private markLivingPagesDirtyForIds(affectedIds: readonly string[], nowIso: string): void {
+    if (affectedIds.length === 0) return;
+    const affected = new Set(affectedIds);
+    const rows = this.db
+      .prepare("SELECT * FROM memories WHERE type = 'working' AND forgotten_at IS NULL AND superseded_at IS NULL AND metadata IS NOT NULL")
+      .all() as EntryRow[];
+    for (const raw of rows) {
+      const entry = rowToEntry(raw);
+      if (isProjectScope(entry.scope)) continue;
+      const meta = extractLivingPageMeta(entry);
+      if (meta === null || meta.dirty_since !== null) continue;
+      const contentCited = extractCitedIds(entry.content);
+      if (!meta.cited_ids.some((id) => affected.has(id)) && !contentCited.some((id) => affected.has(id))) continue;
+      const nextMeta: LivingPageMeta = { ...meta, dirty_since: nowIso };
+      const built: Record<string, unknown> = entry.metadata
+        ? (JSON.parse(JSON.stringify(entry.metadata)) as Record<string, unknown>)
+        : {};
+      built.page = nextMeta;
+      const next = this.makeProjectEntry('working', entry.content, entry.scope, 'northkeep:page-dirty', built, this.getMeta('chain_head'), nowIso);
+      this.prepareEntryInsert().run(this.entryParams(next));
+      this.db.prepare('UPDATE memories SET superseded_at = ?, superseded_by = ? WHERE id = ?').run(nowIso, next.id, entry.id);
+      this.setMeta('chain_head', next.entry_hash);
+    }
+  }
+
+  private autoCompactLivingPage(scope: string, pageKey: string, nowIso: string): AutoCompaction | null {
+    const rows = this.db
+      .prepare(
+        "SELECT id, content, metadata FROM memories WHERE scope = ? AND type = 'working' " +
+          "AND superseded_at IS NOT NULL AND forgotten_at IS NULL AND metadata IS NOT NULL ORDER BY created_at DESC, rowid DESC",
+      )
+      .all(scope) as Array<{ id: string; content: string; metadata: string }>;
+    const candidates: Array<{ id: string; content: string }> = [];
+    for (const row of rows) {
+      try {
+        const parsed = JSON.parse(row.metadata) as Record<string, unknown>;
+        if (parseLivingPageMeta(parsed?.page)?.key === pageKey) {
+          candidates.push({ id: row.id, content: row.content });
+        }
+      } catch { /* ignore */ }
+    }
+    const beyond = candidates.slice(PROJECT_COMPACT_DEFAULT_KEEP);
+    if (beyond.length === 0) return null;
+    this.blankRevisions(beyond.map((r) => r.id), nowIso);
+    let bytes = 0;
+    for (const r of beyond) bytes += Buffer.byteLength(r.content, 'utf8');
+    return { project: pageKey, blanked: beyond.length, bytes_freed: bytes };
   }
 
   /**
@@ -3178,7 +3782,11 @@ export class Vault {
       markSuperseded.run(now, next.id, old.id);
       // The superseded row keeps the old scope and type, so a project document
       // edited or moved away still leaves a revision behind in its project scope.
-      if (old.type === 'working') auto = this.autoCompactScope(old.scope);
+      if (old.type === 'working') {
+        const pageMeta = extractLivingPageMeta(old);
+        if (pageMeta) auto = this.autoCompactLivingPage(old.scope, pageMeta.key, now);
+        else auto = this.autoCompactScope(old.scope);
+      }
     })();
     this.finishAutoCompaction(auto);
     return next;
@@ -3202,13 +3810,47 @@ export class Vault {
     }
   }
 
+  private livingPageTombstoneTag(scope: string, pageKey: string): string {
+    return blake2bHex(`nk-page-del:${this.getVaultId()}:${livingPageCompoundKey(scope, pageKey)}`);
+  }
+
+  private deletedLivingPageTags(): string[] {
+    const raw = this.getMetaOptional(FORGOTTEN_LIVING_PAGES_KEY);
+    if (raw === undefined) return [];
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((tag): tag is string => typeof tag === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private markDeletedLivingPage(scope: string, pageKey: string): void {
+    const tag = this.livingPageTombstoneTag(scope, pageKey);
+    const next = this.deletedLivingPageTags().filter((t) => t !== tag);
+    next.push(tag);
+    this.setMeta(FORGOTTEN_LIVING_PAGES_KEY, JSON.stringify(next.slice(-FORGOTTEN_LIVING_PAGES_KEPT)));
+  }
+
+  private clearDeletedLivingPage(scope: string, pageKey: string): void {
+    const tag = this.livingPageTombstoneTag(scope, pageKey);
+    const current = this.deletedLivingPageTags();
+    if (!current.includes(tag)) return;
+    this.setMeta(FORGOTTEN_LIVING_PAGES_KEY, JSON.stringify(current.filter((t) => t !== tag)));
+  }
+
+  hasDeletedLivingPage(scope: string, pageKey: string): boolean {
+    this.assertOpen();
+    return this.deletedLivingPageTags().includes(this.livingPageTombstoneTag(scope, pageKey));
+  }
+
   /** Live rows a search ranks; with skipProjectPaperwork, project documents and archives are left out (ADR 0084 D3). */
   private searchCandidates(options: RetrieveOptions): MemoryEntry[] {
     return this.list({
       type: options.type,
       scope: options.scope,
       allowedScopes: options.allowedScopes,
-    }).filter((entry) => entry.superseded_at === null && !(options.skipProjectPaperwork === true && isProjectPaperwork(entry)));
+    }).filter((entry) => entry.superseded_at === null && !(options.skipProjectPaperwork === true && (isProjectPaperwork(entry) || isLivingPageDoc(entry))));
   }
 
   /**
@@ -3663,6 +4305,8 @@ export function computeEntryHash(entry: MemoryEntry, provider?: CryptoProvider):
 const FORGOTTEN_CONNECTOR_IDS_KEY = 'forgotten_connector_ids';
 /** Enough for any backlog of unacknowledged rows; old ids fall off the front. */
 const FORGOTTEN_CONNECTOR_IDS_KEPT = 2000;
+const FORGOTTEN_LIVING_PAGES_KEY = 'forgotten_living_pages';
+const FORGOTTEN_LIVING_PAGES_KEPT = 200;
 const TIDY_CHANGES_KEY = 'tidy_changes';
 const TIDY_DAY_KEY = 'tidy_day';
 /** A combined text is an app's wording, so it starts a little below a saved fact. */
@@ -3715,6 +4359,9 @@ function assertSettleable(first: MemoryEntry, second: MemoryEntry): void {
   if (first.scope !== second.scope) throw new AnswerRefusedError('Nothing was recorded: the two memories are in different collections.');
   if (isProjectPaperwork(first) || isProjectPaperwork(second)) {
     throw new AnswerRefusedError('Nothing was recorded: project paperwork is settled with the project tools.');
+  }
+  if (isLivingPageDoc(first) || isLivingPageDoc(second)) {
+    throw new AnswerRefusedError('Nothing was recorded: Living Pages are updated with page_update.');
   }
   if (isRestoredCopy(first) || isRestoredCopy(second)) {
     throw new AnswerRefusedError('Nothing was recorded: a memory restored from a consolidation cannot be settled this way.');

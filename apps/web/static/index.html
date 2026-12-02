@@ -3510,7 +3510,15 @@
       for (const b of [keep, take, cancel]) b.disabled = true;
       err.replaceChildren();
       try {
-        const result = await api('/api/share/resolve', { method:'POST', json:{ project: slug, choice, server_id: c.server_id, ...(choice === 'take-theirs' ? { expected_revision: local.revision } : {}) } });
+        const result = await api('/api/share/resolve', {
+          method: 'POST',
+          json: {
+            ...(c.kind === 'page' ? { kind: 'page', page: c.page_key || slug, scope: c.scope } : { project: slug }),
+            choice,
+            server_id: c.server_id,
+            ...(choice === 'take-theirs' ? { expected_revision: local.revision } : {}),
+          },
+        });
         if (!await projectWriteCurrent(slug, requestId)) return;
         root.replaceChildren();
         await refreshProjectDecisions();
@@ -3839,6 +3847,7 @@
       const newest = peers.reduce((a, b) => (a.created_at > b.created_at ? a : b));
       return newest.id === m.id;
     };
+    const isLiveLivingPage = (m) => m.type === 'working' && !String(m.scope).startsWith('project:') && Boolean(m.living_page);
     keepTypedValue($('addMemContent'), () => { keepTypedValue($('q'), () => { $('memList').innerHTML = (memories.length === 0
       ? '<p class="muted">No memories match.</p>'
       : memories.map((m) => `
@@ -3849,7 +3858,9 @@
             <span>${esc(m.scope)}</span>
             ${isLiveProjectDoc(m)
               ? `<span class="badge project" title="Live project document. Agents read this at session start and update it when a session ends.">LIVE PROJECT</span>`
-              : ''}
+              : isLiveLivingPage(m)
+                ? `<span class="badge project" title="Living Page (${esc(m.living_page.key)}). Compiled page with grounded citations for ${esc(m.living_page.title || m.living_page.key)}.">LIVING PAGE</span>`
+                : ''}
             ${String(m.source).startsWith('connector')
               ? `<span class="badge shared" title="A connected AI app wrote this memory through Cloud Connect. You own the final say: edit or forget it any time.">APP-WRITTEN${m.source.includes(':') ? ' · ' + esc(m.source.split(':')[1]) : ''}</span>${m.reported_app ? `<span title="The app gave this name itself. NorthKeep cannot check it.">Saved by ${esc(m.reported_app)}, as the app reported</span>` : ''}`
               : String(m.source).startsWith('mcp:')
@@ -3870,7 +3881,7 @@
           </div>
         </div>`).join(''));
     for (const m of memories) {
-      if (!isLiveProjectDoc(m)) continue;
+      if (!isLiveProjectDoc(m) && !isLiveLivingPage(m)) continue;
       const card = document.getElementById('mem-' + m.id);
       if (!card) continue;
       card.dataset.rawContent = m.content;

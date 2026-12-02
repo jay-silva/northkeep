@@ -18,4 +18,6 @@ export {
   confirmationLevel,
   isMarkedArchive,
   isProjectPaperwork,
+  isLivingPageDoc,
+  isLiveLivingPageDoc,
 } from '@northkeep/domain';

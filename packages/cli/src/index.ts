@@ -112,6 +112,7 @@ import {
 } from './reviewCmd.js';
 import { runLauncher } from './launcher.js';
 import { projectsMilestonesCmd, projectsPassCmd } from './milestonesCmd.js';
+import { pagesCompileCmd, pagesListCmd } from './pagesCmd.js';
 
 // Register the Node platform adapters (crypto/sqlite/storage) exactly once,
 // before any vault or crypto operation runs (ADR 0018 platform seam).
@@ -1013,6 +1014,33 @@ projects
     }
   });
 
+const pages = program
+  .command('pages')
+  .description('List and compile Living Pages stored in your vault (ADR 0101)');
+
+pages
+  .command('list')
+  .description('List Living Pages in the vault')
+  .option('--scope <scope>', 'filter to one collection scope')
+  .option('--kind <kind>', 'filter by kind: me, person, org, property, topic')
+  .option('--stale', 'only show dirty Living Pages needing recompilation')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (options: { scope?: string; kind?: string; stale?: boolean; json?: boolean }) => {
+    await pagesListCmd(options, withVault, fail);
+  });
+
+pages
+  .command('compile')
+  .description('Compile or refresh Living Pages from Layer-1 memories via local Ollama')
+  .argument('[page]', 'Living Page key (e.g., me, person:riley)')
+  .option('--scope <scope>', 'collection scope (default: personal when creating)')
+  .option('--all', 'compile all dirty Living Pages across collections')
+  .option('--model <model>', 'override Ollama model')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (page: string | undefined, options: { scope?: string; all?: boolean; model?: string; json?: boolean }) => {
+    await pagesCompileCmd(page, options, withVault, fail);
+  });
+
 const share = program
   .command('share')
   .description('Share specific scopes with the hosted connector so your cloud AI apps (Claude, ChatGPT) can read them');
@@ -1076,21 +1104,23 @@ share
 
 share
   .command('conflicts')
-  .description('List cloud project versions that were not applied because this device changed too')
+  .description('List cloud project or Living Page versions that were not applied because this device changed too')
   .option('--show <slug>', "show this device's version and the cloud version side by side")
-  .action(async (options: { show?: string }) => {
+  .option('--scope <scope>', 'scope name when showing a Living Page conflict')
+  .action(async (options: { show?: string; scope?: string }) => {
     await withShareDeps((deps) => shareConflictsCmd(options, deps, fail));
   });
 
 share
   .command('resolve')
   .description('Settle a conflict: take the cloud version, or keep this one (the cloud text is saved as a memory)')
-  .argument('<slug>', 'project slug')
+  .argument('<slug>', 'project slug or Living Page key')
+  .option('--scope <scope>', 'scope name when resolving a Living Page conflict')
   .option('--take-theirs', 'make the cloud version current; this version stays in history')
-  .option('--keep-mine', 'keep this version; save the cloud text as a memory in the project')
+  .option('--keep-mine', 'keep this version; save the cloud text as a memory in the project or scope')
   .option('--id <server-id>', 'which cloud version, when several are waiting')
   .option('--expected-revision <id>', 'with --take-theirs: refuse unless ' + devicePhrase(process.platform) + "'s version is still this one (from share conflicts --show)")
-  .action(async (slug: string, options: { takeTheirs?: boolean; keepMine?: boolean; id?: string; expectedRevision?: string }) => {
+  .action(async (slug: string, options: { takeTheirs?: boolean; keepMine?: boolean; id?: string; expectedRevision?: string; scope?: string }) => {
     await withShareDeps((deps) => shareResolveCmd(slug, options, deps, fail));
   });
 
