@@ -1,6 +1,6 @@
 # Design record: ADR 0103, encrypted operation-log sync and E2E encrypted shared brains
 
-Status: Proposed (2026-12-01) · Review: Round 1 NOT CLEARED (4 kill shots, 6 wounds, 4 scar tissue items resolved below); recheck pending. Short form: [0103-encrypted-oplog-sync.md](../../SPEC/decisions/0103-encrypted-oplog-sync.md).
+Status: Proposed (2026-12-01) · Review: Round 1 & Recheck NOT CLEARED (all findings resolved below); Round 2 pending. Short form: [0103-encrypted-oplog-sync.md](../../SPEC/decisions/0103-encrypted-oplog-sync.md).
 
 ---
 
@@ -25,7 +25,7 @@ All invariants in `CLAUDE.md` and `SPEC/security-model.md` remain unchanged:
 
 - **Invariant #1 (default private):** Nothing leaves the machine in plaintext. Shared-brain ops are E2E encrypted under a per-scope `scope_key`; Cloud Connect (`apps/connector-server`) remains separate and strictly opt-in.
 - **Invariant #2 (ciphertext-only sync server):** `apps/sync-server` stores ciphertext, opaque identifiers, key epoch integers, sizes, and sequence numbers only. It never receives passphrases, `device.secret`, `master_key`, `scope_key`, human scope names for private scopes, or plaintext memory/project content.
-- **Invariant #3 & #7 (libsodium / audited primitives & mobile crypto):** All core cryptography goes through `CryptoProvider` (`packages/core/src/crypto-provider.ts`). On desktop/CLI (`@northkeep/platform-node`), primitives use `sodium-native`. On mobile (`packages/platform-mobile/src/sodium-api.ts`), `SodiumApi` currently exposes only `crypto_generichash` and `randombytes_buf` (`react-native-libsodium`), while XChaCha20-Poly1305 runs through `@noble/ciphers` (in `apps/mobile/package.json` dependencies and `packages/platform-mobile` `devDependencies`) because `react-native-libsodium` lacked binary AAD support, and Argon2id runs via `argon2.ts`. For Step 3 (`crypto_kx` X25519 + `crypto_sign` Ed25519), we will either add `@noble/curves` (pure-JS audited companion to `@noble/ciphers` and `@noble/hashes` already in `apps/mobile`, requiring Jay's dependency approval per Invariant #7) or verify native JSI bindings in `react-native-libsodium` >= 1.7.0, gated by byte-exact tests against `sodium-native` and `libsodium-wrappers-sumo` plus an explicit adversarial review per Invariant #3.
+- **Invariant #3 & #7 (libsodium / audited primitives & mobile crypto, W-3):** All core cryptography goes through `CryptoProvider` (`packages/core/src/crypto-provider.ts`). On desktop/CLI (`@northkeep/platform-node`), primitives use `sodium-native`. On mobile (`packages/platform-mobile/src/sodium-api.ts`), `SodiumApi` currently exposes only `crypto_generichash` and `randombytes_buf` (`react-native-libsodium`), while XChaCha20-Poly1305 runs through `@noble/ciphers` (in `apps/mobile/package.json` dependencies and `packages/platform-mobile` `devDependencies`) because `react-native-libsodium` lacked binary AAD support, and Argon2id runs via `argon2.ts`. For Step 3 asymmetric primitives, `CryptoProvider` standardizes on **X25519 key agreement (`crypto_scalarmult` / `crypto_kx`) + Ed25519 signatures (`crypto_sign`)**, and key wrapping uses **ephemeral X25519 ECDH + BLAKE2b-256 + XChaCha20-Poly1305-IETF** (reusing the proven XChaCha20-Poly1305 AEAD rather than introducing XSalsa20 `crypto_box_seal`). On mobile, we will either add `@noble/curves` (`x25519` + `ed25519`, pure-JS audited companion to `@noble/ciphers` and `@noble/hashes` already in `apps/mobile`, requiring Jay's dependency approval per Invariant #7) or verify native JSI bindings in `react-native-libsodium` >= 1.7.0, gated by byte-exact tests against `sodium-native` and `libsodium-wrappers-sumo` plus an explicit adversarial review per Invariant #3.
 
 ---
 
@@ -117,12 +117,18 @@ Every operation is encrypted with `XChaCha20-Poly1305-IETF` (`aeadEncrypt`, fres
     prev_op_hash
   }))
   ```
-- **Unified `op_hash` (`prev_op_hash`) raw-byte framing (W-6):** Every device chain computes the next `prev_op_hash` identically over raw bytes (no base64/JSON ambiguity):
-  ```text
-  op_hash = BLAKE2b-256( aad_bytes || 0x00 || raw_nonce_24B || raw_ciphertext_bytes )
-  ```
-  and for Shared Brains (`scope_op` and `brain_control`), `author_sig = Ed25519.sign(member_signing_sk, aad_bytes || 0x00 || raw_nonce_24B || raw_ciphertext_bytes)` (or `owner_signing_sk` for `brain_control`).
-- **Why this binding holds:** `target_id`, `envelope_kind`, `scope_id`, `epoch`, `op_id`, `device_id`, `device_seq`, `hlc`, and `prev_op_hash` are all Poly1305-authenticated before Postgres sees the op, blocking cross-account replay, cross-scope transplants, epoch downgrades, and silent reordering/truncation. `server_seq` is assigned by Postgres outside AAD purely as an incremental pull cursor.
+- **Unified `op_hash` (`prev_op_hash`) raw-byte framing (W-6, KS-5):** Every device chain computes the next `prev_op_hash` identically over raw bytes (no base64/JSON ambiguity):
+  - For encrypted ops (`scope_op`, `vault_control`):
+    ```text
+    op_hash = BLAKE2b-256( aad_bytes || 0x00 || raw_nonce_24B || raw_ciphertext_bytes )
+    ```
+    and for Shared Brain `scope_op`, `author_sig = Ed25519.sign(member_signing_sk, aad_bytes || 0x00 || raw_nonce_24B || raw_ciphertext_bytes)`.
+  - For unencrypted `brain_control` ops (`KS-5`): `nonce` is omitted (`""`) and `payload` is canonical UTF-8 JSON (Section 7.1), so:
+    ```text
+    op_hash    = BLAKE2b-256( aad_bytes || 0x00 || utf8(canonical_control_payload) )
+    author_sig = Ed25519.sign(owner_signing_sk, aad_bytes || 0x00 || utf8(canonical_control_payload))
+    ```
+- **Why this binding holds:** `target_id`, `envelope_kind`, `scope_id`, `epoch`, `op_id`, `device_id`, `device_seq`, `hlc`, and `prev_op_hash` are all Poly1305-authenticated (or Ed25519-signed for `brain_control`) before Postgres sees the op, blocking cross-account replay, cross-scope transplants, epoch downgrades, and silent reordering/truncation. `server_seq` is assigned by Postgres outside AAD purely as an incremental pull cursor.
 
 ### 4.3 Padding note
 
@@ -138,24 +144,24 @@ All DDL statements in `apps/sync-server/src/neon-storage.ts` are single-statemen
 - `sync_v2_snapshot_parts (snapshot_id TEXT NOT NULL REFERENCES sync_v2_snapshots(snapshot_id) ON DELETE CASCADE, n INT NOT NULL, b64 TEXT NOT NULL, PRIMARY KEY (snapshot_id, n))`
 - `shared_brains`, `shared_brain_control`, `shared_brain_members`, `shared_brain_pairing` (Section 7).
 
-**Concurrency & cursor guarantees (W-2):**
+**Concurrency & cursor guarantees (Neon HTTP driver compatible, W-1, W-2):**
+`apps/sync-server/src/neon-storage.ts` (`:1,22-25,236`) uses the `neon()` serverless HTTP driver, which runs single SQL statements or non-interactive `sql.transaction([...])` batches — **not** interactive `SELECT ... FOR UPDATE` across client round-trips. Therefore, every mutating server route uses a **single-statement data-modifying CTE** (the exact pattern proven in `commitUpload` at `neon-storage.ts:240-270`) or a non-interactive `sql.transaction([...])` batch with SQL `WHERE` predicate guards (unless `apps/sync-server` explicitly adopts Neon WebSocket `Pool`):
+
 - `GET /api/v2/status`: returns `{ latest_seq, compacted_before_seq, latest_snapshot, genesis_snapshot, migration_epoch, cap_bytes }`.
-- `POST /api/v2/ops`: accepts `{ target_id, client_cursor, ops: [...] }`. Executes inside a single Postgres transaction:
-  1. Verifies `token_hash -> target_id` binding (personal `account_id` or active `shared_brain_members` row, else `403`).
-  2. Acquires row lock: `SELECT latest_seq, compacted_before_seq, min_active_epoch FROM ... WHERE ... FOR UPDATE`.
-  3. If `client_cursor < compacted_before_seq`, aborts with **`410 CompactionRequired`** `{ snapshot_id, snapshot_seq }` so the client rebases before pushing stale ops.
-  4. For Shared Brains, if any op has `epoch < min_active_epoch`, aborts with **`409 EpochStale`** `{ min_active_epoch }`.
-  5. Deduplicates on `(target_id, op_id)` (`ON CONFLICT DO NOTHING` returns existing `server_seq` for retry idempotency) and assigns contiguous `server_seq = latest_seq + 1..k` while updating `latest_seq`.
+- `POST /api/v2/ops`: accepts `{ target_id, client_cursor, ops: [...] }`. Executes in **one atomic CTE statement** (with `target_id` ownership verified against `token_hash` — personal `account_id` or active `shared_brain_members` row, else `403`):
+  1. Claims the parent row (`sync_v2_accounts` or `shared_brains`) by conditionally bumping `latest_seq = latest_seq + new_op_count WHERE target_id = $1 AND compacted_before_seq <= $client_cursor AND ($is_brain = false OR min_active_epoch <= $min_op_epoch) RETURNING ...` (PostgreSQL row-locks the parent row for the duration of that single statement, serializing concurrent writers!).
+  2. Deduplicates on `(target_id, op_id)` (`ON CONFLICT (target_id, op_id) DO NOTHING` returning existing `server_seq` for retry idempotency; duplicate retries do not inflate `latest_seq`).
+  3. If the parent update matched 0 rows, a read-only check distinguishes `410 CompactionRequired` (`client_cursor < compacted_before_seq`, returning `{ snapshot_id, snapshot_seq }`) from `409 EpochStale` (`min_active_epoch > min_op_epoch`, returning `{ min_active_epoch }`) or `403` (unauthorized/revoked).
 - `GET /api/v2/ops?target_id=...&since=<seq>&limit=<n>`: if `since < compacted_before_seq`, returns `410 CompactionRequired` with `latest_snapshot`; otherwise streams ops `server_seq > since` ordered by `server_seq ASC`.
 - **Snapshot commit (`POST /api/v2/snapshots/uploads/:id/commit`):** Reuses ADR 0078's atomic CTE upload-claim + SHA-256 parts check, and enforces **`WHERE target_id = $1 AND compacted_before_seq < $snapshot_seq AND $snapshot_seq <= latest_seq`** before setting `compacted_before_seq = $snapshot_seq`, updating `latest_snapshot_id`, and deleting `sync_v2_ops WHERE target_id = $1 AND server_seq <= $snapshot_seq`. `is_genesis = true` snapshots are **never** deleted by compaction.
 
 ---
 
-## 5. Deterministic materialization, linear hash chain, and `410` rebase
+## 5. Deterministic materialization, Schema `1.0` causal DAG, and `410` rebase
 
-### 5.1 Atomic local op generation & schema `0.6` tables
+### 5.1 Atomic local op generation & Schema `1.0` tables
 
-Inside `vault.nkv` (Schema `0.6`):
+Inside `vault.nkv` (Schema `1.0` — major bump per `SPEC/memory-schema.md:216-218` for DAG `verifyChain()` semantics):
 - `oplog_pending (local_seq INTEGER PRIMARY KEY AUTOINCREMENT, target_id TEXT, op_id TEXT UNIQUE, scope_id TEXT, epoch INT, envelope_json TEXT, created_at TEXT)`
 - `oplog_applied (target_id TEXT, op_id TEXT, device_id TEXT, device_seq INT, hlc TEXT, op_hash TEXT, PRIMARY KEY (target_id, op_id))`
 - `oplog_heads (target_id TEXT, scope_id TEXT, device_id TEXT, last_seq INT, last_op_hash TEXT, PRIMARY KEY (target_id, scope_id, device_id))`
@@ -165,7 +171,7 @@ Inside `vault.nkv` (Schema `0.6`):
 
 Every `Vault` mutation updates rows, updates `sync_lww_registers`, and inserts into `oplog_pending` inside the **same SQLite transaction** before `save()` (under the ADR 0097 file lock + `VaultChangedError` check). Network pushes run outside the vault lock (ADR 0044 D5).
 
-### 5.2 Per-register HLC persistence in snapshots & `410` rebase protocol (KS-1)
+### 5.2 Per-register HLC persistence in snapshots & `410` rebase protocol (KS-1, W-2)
 
 **The compaction/HLC problem:** `memories`, `scopes`, `vault_meta`, and `questions` (`packages/core/src/schema.ts:5-76`) do not carry per-slot HLC metadata. Deleting compacted ops from `sync_v2_ops` and pruning `oplog_applied` would erase the winning HLC of compacted LWW slots, causing an offline iPhone (`hlc=100`) to disagree with compacted Mac state (`hlc=200`).
 
@@ -183,25 +189,25 @@ Every `Vault` mutation updates rows, updates `sync_lww_registers`, and inserts i
 2. **Exact `410 CompactionRequired` rebase protocol:**
    When a client receives `410 CompactionRequired { snapshot_id, snapshot_seq }` on `GET` or `POST /api/v2/ops`:
    1. Under the vault lock, snapshot `oplog_pending` (decrypting locally authored payloads with local keys) and record the local vault's current SHA.
-   2. Download and verify `snapshot_id` (plus any tail ops `server_seq > snapshot_seq`) outside the vault lock.
-   3. In a clean staging vault initialized from `snapshot_id` (which already includes `sync_lww_registers`, `oplog_heads`, and `scope_keys`), fold tail ops `> snapshot_seq` and then replay each local `oplog_pending` op through the exact deterministic fold rules (comparing against `sync_lww_registers`!).
-   4. For each local pending op whose mutation still has effect (including creating a `project_conflict` or `pair` Review row when conflicting with compacted state), re-link its `device_seq` and `prev_op_hash` onto the post-snapshot head in `oplog_heads`, keep its original `hlc`, re-encrypt under the current `epoch` (`scope_key`), and re-sign if a Shared Brain op.
-   5. Atomically swap the staged vault in under the vault lock (keeping `.nkv.pre-rebase.bak`; checking `LocalChangedError` if another local process wrote during download — if so, restart from step 1) and push the rebased `oplog_pending` with `client_cursor = latest_seq`.
+   2. **For Shared Brains (W-2): pull `/api/v2/brains/:brain_id/control` FIRST**, verify `owner_signing_sig` against pinned `owner_signing_pk`, check active membership, and unwrap `scope_key[epoch]` so the client holds the snapshot's epoch key *before* downloading/decrypting the snapshot.
+   3. Download and verify `snapshot_id` (plus any tail ops `server_seq > snapshot_seq`) outside the vault lock.
+   4. In a clean staging vault initialized from `snapshot_id` (which already includes `sync_lww_registers`, `oplog_heads`, and `scope_keys`), fold tail ops `> snapshot_seq` and then replay each local `oplog_pending` op through the exact deterministic fold rules (comparing against `sync_lww_registers`!).
+   5. For each local pending op whose mutation still has effect (including creating a `project_conflict` or `pair` Review row when conflicting with compacted state), re-link its `device_seq` and `prev_op_hash` onto the post-snapshot head in `oplog_heads`, keep its original `hlc`, re-encrypt under the current `epoch` (`scope_key`), and re-sign if a Shared Brain op.
+   6. Atomically swap the staged vault in under the vault lock (keeping `.nkv.pre-rebase.bak`; checking `LocalChangedError` if another local process wrote during download — if so, restart from step 1) and push the rebased `oplog_pending` with `client_cursor = latest_seq`.
 
-### 5.3 Preserving linear `memories` chain, `validateRestoredSet()`, and `SPEC/memory-schema.md` (KS-3)
+### 5.3 Immutable creation hashes, Schema `1.0` causal hash DAG, and `ConsolidationMetadata` (KS-3)
 
-In `packages/core/src/vault.ts`:
-- `Vault.verifyChain()` (`vault.ts:3516-3547`) checks a single linear `rowid`-ordered `prev_hash -> entry_hash` chain ending at `chain_head`.
-- `Vault.validateRestoredSet()` (`vault.ts:3024-3073`) asserts `entries[0].prev_hash === predecessor.entry_hash` in `rowid` order, and `validateConsolidation()` (`vault.ts:3007`) checks `source.entry_hash === meta.source_hashes[index]`.
-- `SPEC/memory-schema.md` (`:93-94, 158, 187, 216-218`) mandates a single linear chain + single `chain_head` and states that changing existing field semantics requires a **major** schema version.
+**Why post-hoc re-chaining is mathematically broken (`packages/core/src/vault.ts:2835-2848, 3000-3022`):**
+1. `snapshotHash(entry)` and `consolidationRequestHash('consolidate', ...)` hash the **full `MemoryEntry` including `prev_hash` and `entry_hash`**, and `validatePersistedConsolidation()` checks all three (`source_hashes`, `source_snapshot_hashes`, AND `request_hash`), while `RestoreMetadata.request_hash` (`vault.ts:2683`) hashes full `expected_result`.
+2. When an entry `F` is created and forgotten on Mac (`content = ""`, `metadata = null`, retaining its creation-time `entry_hash`) before pulling an earlier-HLC op `A` from iPhone, iPhone pulled `A` before creating/forgetting `F`. Shifting `F` behind `A` on Mac would force Mac to re-hash the blanked `F` while iPhone still holds `F`'s original-plaintext `entry_hash`, permanently diverging `entry_hash`, `chain_head`, and `validatePersistedConsolidation()`.
 
-**Chosen design — Deterministic Canonical HLC Linear Re-chaining (Schema `0.6`, minor version):**
-- **Sync authenticity lives in the op-log (`op_hash` + `prev_op_hash` + AEAD AAD + `author_sig`), NOT in `memories.prev_hash`.**
-- In materialized SQLite (`memories`) and exports, rows are ordered deterministically by **canonical creation HLC** `(hlc.wall_ms, hlc.logical, device_id, op_id, sub_index)` (where `sub_index` preserves contiguous insertion order for multi-row operations like `restoreConsolidation` and `checkpointProject` + archive).
-- When remote ops insert *before* the tail of the local `memories` table (merging an offline fork), the fold transaction:
-  1. Re-writes affected rows from the fork point forward in canonical HLC order (`rowid` order matching canonical HLC order) and re-links `prev_hash -> entry_hash` sequentially (reusing the `Vault.rehashChain` pattern at `vault.ts:561-571`).
-  2. For any `ConsolidationMetadata` or `RestoreMetadata` in the re-chained suffix, deterministically updates `meta.source_hashes[i]` to the source entry's canonical `entry_hash` (`source_snapshot_hashes` is invariant to `prev_hash`) before recomputing `result.entry_hash` and `chain_head`.
-- **Guarantees:** `Vault.verifyChain()`, `Vault.validateRestoredSet()`, `Vault.export()`, and `chain_head` all pass **unmodified** and converge to the **exact same `chain_head`** on Mac and iPhone without breaking `SPEC/memory-schema.md` compatibility.
+**Chosen design — Creation-Immutable Hashes + Formal Schema `1.0` Causal Hash DAG:**
+- **`prev_hash` and `entry_hash` are immutable at creation:** Every `remember` / `supersede` / `page_edit` / `consolidateMemories` / `restoreConsolidation` sets `prev_hash` to the creating device's current tip (`device_chain_head`, or `GENESIS_HASH` on an empty vault) and computes `entry_hash` once with the frozen `computeEntryHash()` rule. Neither `prev_hash` nor `entry_hash` **ever** changes during sync or replay, so `ConsolidationMetadata`, `RestoreMetadata`, and forgotten-row hashes never mutate or diverge across devices.
+- **Schema `1.0` bump (`SPEC/memory-schema.md:216-218`):** Because `verifyChain()` moves from a single insertion-order sequence to a causal DAG, `SCHEMA_VERSION` bumps cleanly to `1.0` (older `0.5` builds refuse `1.0` via `VaultSchemaError`):
+  1. `Vault.verifyChain()` (`vault.ts:3516-3547`) verifies that: (a) every entry's `prev_hash` is either `GENESIS_HASH` (`"0".repeat(64)`) or the `entry_hash` of another entry in `memories` with **zero cycles** (no orphan links), (b) non-forgotten entries match `computeEntryHash(entry)`, and (c) `chain_heads` matches all tips with out-degree 0 (`chain_head` in `vault_meta` stores the canonical HLC-maximum tip hash for single-value callers).
+  2. `Vault.validateRestoredSet()` (`vault.ts:3024-3073`) retains `entries[i].prev_hash === entries[i - 1].entry_hash` for `i > 0` (sequentially inserted by one device during `restoreConsolidation`), and replaces the `rowid <` check (`vault.ts:3067-3070`) for `entries[0].prev_hash` with a causal ancestor check (`entries[0].prev_hash === GENESIS_HASH` or an entry present in `memories` with causal/HLC precedence, not a future `rowid`).
+  3. `Vault.export()` (`vault.ts:3550-3593`) emits `schema_version: "1.0"`, orders `memories` deterministically by `(hlc_wall_ms, hlc_logical, device_id, op_id, sub_index)` (falling back to `rowid` for pre-`1.0` rows), and exports `chain_heads: string[]` alongside deterministic `chain_head` so Mac and iPhone produce **byte-identical exports**.
+  4. **Pre-`1.0` migration (`0.5 -> 1.0`):** Every existing `0.5` linear chain is already a valid single-branch causal DAG (`chain_heads = [chain_head]`); migration preserves all existing `prev_hash` and `entry_hash` values untouched.
 
 ### 5.4 Checkpoints, compaction, and real cryptographic deletion (`forget`)
 
@@ -220,7 +226,7 @@ Every op carries `{ wall_ms, logical, device_id }`, monotonic per causal chain w
 
 | Mutation / Entity | Concurrent Mac + iPhone behavior | Guarantee |
 |---|---|---|
-| **`remember`** | Grow-only set keyed by UUID `id`; linearized in canonical HLC order. | Zero loss; commutes cleanly. |
+| **`remember`** | Grow-only set keyed by UUID `id`; creation `prev_hash` / `entry_hash` preserved in Schema `1.0` causal DAG. | Zero loss; commutes cleanly. |
 | **`forget`** vs any op on same `id` | **Absorbing tombstone lattice** (`live/superseded < forgotten`), tracked in `sync_lww_registers['memory_forget', id]`. Once forgotten, `id` stays blanked forever. | Fixes ADR 0044/0095 phone-revives-forget bug. |
 | **`forget(E0)`** vs concurrent **`supersede(E0 -> E1)`** | `E0` stays blanked (privacy wins). New entry `E1` is preserved and flagged `review_required: 'parent_forgotten'` in Review so the user decides whether to keep or forget `E1`. | Deleted text never returns; offline work isn't silently dropped. |
 | **Concurrent `supersede`** (`E0 -> E1`, `E0 -> E2`) | `sync_lww_registers['memory_supersede_winner', E0]` picks deterministic `E0.superseded_by`; **both `E1` and `E2` stay live** and a `questions` row (`kind: 'pair'`) surfaces in Review (ADR 0092 / ADR 0095). | Zero silent overwrite. |
@@ -233,38 +239,58 @@ Every op carries `{ wall_ms, logical, device_id }`, monotonic per causal chain w
 
 ## 7. Step 3 — E2E encrypted shared brains (Jay + Ryan)
 
-### 7.1 Owner-signed membership & epoch transitions (KS-4)
+### 7.1 Owner-signed membership, `brain_control` encoding, and epoch transitions (KS-4, KS-5, W-3)
 
 - **Pinned root of trust:** Every Shared Brain has an immutable root `owner_signing_pk` pinned out-of-band by each collaborator at pairing time.
-- **Signed control chain:** Membership and key-epoch transitions are **owner-signed `brain_control` ops** (`brain_member_add`, `brain_member_revoke`, `brain_epoch_rotate`) signed by `owner_signing_sk` over `(aad_bytes || 0x00 || raw_nonce_24B || raw_ciphertext_bytes)` (or canonical control record + `prev_control_hash`), containing:
-  - `brain_id`, `scope_id`, `epoch` (`prev_epoch + 1`), `prev_control_hash`
-  - `active_members`: `[{ member_id, member_signing_pk, member_kx_pk, role }]`
-  - `wrapped_scope_keys`: `{ [member_id]: sealed_box(scope_key[epoch], member_kx_pk) }` (using `crypto_kx` / `crypto_box` so each active member unwraps `scope_key[epoch]` locally).
+- **`brain_control` unencrypted payload & signature (`KS-5`):** Because new invitees and `409`/`410` lagging peers must verify roster updates and unwrap `scope_key[epoch]` *before* they hold `scope_key[epoch]`, `brain_control` ops use `envelope_kind: "brain_control"` with `nonce: ""` and an **unencrypted canonical UTF-8 JSON `payload`** containing **ONLY**:
+  ```json
+  {
+    "kind": "brain_member_add | brain_member_revoke | brain_epoch_rotate",
+    "brain_id": "<64 hex>",
+    "scope_id": "<64 hex>",
+    "epoch": 2,
+    "prev_control_hash": "<64 hex>",
+    "owner_signing_pk": "<base64 Ed25519 pk>",
+    "roster": [
+      { "member_id": "<hex>", "member_signing_pk": "<base64>", "member_kx_pk": "<base64>", "role": "owner | member" }
+    ],
+    "wrapped_scope_keys": {
+      "<member_id>": "<base64(eph_x25519_pk_32B || nonce_24B || xchacha20_poly1305_ct)>"
+    }
+  }
+  ```
+  It contains **zero** memory content, **zero** human scope names, and **zero** plaintext secrets. Each `brain_control` op is signed with `author_sig = Ed25519.sign(owner_signing_sk, aad_bytes || 0x00 || utf8(canonical_control_payload))`.
+- **Key wrapping (`W-3`):** Each `wrapped_scope_keys[member_id]` uses **ephemeral X25519 ECDH + BLAKE2b-256 + XChaCha20-Poly1305-IETF**:
+  ```text
+  wrap_key = BLAKE2b-256("nk-brain-wrap-v1:" || brain_id || ":" || u32be(epoch) || ":" || member_id,
+                         X25519(eph_sk, member_kx_pk))
+  wrapped  = eph_pk || nonce_24B || XChaCha20-Poly1305(scope_key[epoch], aad = brain_id || epoch || member_id || eph_pk, nonce_24B, wrap_key)
+  ```
 - **Client verification:** Before applying any `scope_op` or accepting `min_active_epoch`, every peer verifies the `brain_control` chain from `epoch = 1` using its pinned `owner_signing_pk`, and verifies `author_sig` on every `scope_op` against the active member's `member_signing_pk` at that op's `epoch`. A compromised server **cannot** add a rogue member, feed post-revocation ops from Ryan, or spoof `min_active_epoch` to DoS active devices.
 
 ### 7.2 Out-of-band key exchange (server never sees `scope_key`)
 
 1. **Direct Out-of-Band (QR / Local Share):** Jay's QR/invite contains `{ server_url, brain_id, scope_id, epoch, scope_key, owner_signing_pk, invite_token }`. Ryan scans it and registers `{ member_id, member_signing_pk, member_kx_pk, member_token_hash }`. Zero key material crosses the server.
-2. **Remote Pairing with Short Authentication String (SAS):** Creator posts ephemeral `owner_kx_pk` + `owner_signing_pk`; peer posts `peer_kx_pk` + `peer_signing_pk`. Both derive a session key via `crypto_kx` and compute:
+2. **Remote Pairing with Short Authentication String (SAS):** Creator posts ephemeral `owner_kx_pk` + `owner_signing_pk`; peer posts `peer_kx_pk` + `peer_signing_pk`. Both compute an X25519 ECDH key (`crypto_scalarmult` / `crypto_kx`) and a 6-word/6-digit **SAS**:
    ```text
    sas = BLAKE2b-256("nk-brain-sas-v1" || brain_id || owner_signing_pk || peer_signing_pk || owner_kx_pk || peer_kx_pk)
    ```
-   Jay and Ryan verify the 6-word/6-digit SAS over voice/Signal before Jay encrypts `scope_key[epoch]` to Ryan's `peer_kx_pk`.
+   Jay and Ryan verify the SAS over voice/Signal before Jay sends `wrapped_scope_keys[ryan]` (X25519 + BLAKE2b-256 + XChaCha20-Poly1305) to Ryan's verified `peer_kx_pk`.
 
-### 7.3 Revocation, `expected_epoch` CAS, and `409 EpochStale` pending-op rebase (KS-4)
+### 7.3 Revocation, owner auth + `expected_epoch` CAS, and `410`/`409` rebase (KS-4, W-2, W-3)
 
-1. **Atomic server rotation (`expected_epoch` CAS):** `POST /api/v2/brains/:brain_id/rotate` (and `/revoke`) takes `expected_epoch` and executes:
+1. **Server owner enforcement & atomic rotation (`expected_epoch` CAS, W-3):** `POST /api/v2/brains/:brain_id/rotate` and `/revoke` require **`caller_token_hash === shared_brains.owner_token_hash`** (else `403`, enforced in addition to verifying the `owner_signing_pk` signature on the `brain_control` op), take `expected_epoch`, and execute in one SQL statement/CTE:
    ```sql
    UPDATE shared_brains SET min_active_epoch = $expected + 1
-   WHERE brain_id = $brain_id AND min_active_epoch = $expected
+   WHERE brain_id = $brain_id AND owner_token_hash = $caller_token_hash AND min_active_epoch = $expected
    RETURNING min_active_epoch
    ```
-   returning `409` on concurrent race so two rotations cannot split `epoch + 1`. Revoked `member_token_hash` rows are deleted in the same transaction (`403` immediately for Ryan), and an owner-signed `brain_epoch_rotate` control op wrapping `scope_key[epoch + 1]` only for remaining active members is appended alongside a live-only checkpoint snapshot at `epoch + 1` (pruning `<= epoch` ops).
-2. **`409 EpochStale` client rebase protocol (e.g., Jay's offline iPhone):**
-   When an active peer pushes `oplog_pending` under `epoch = 1` and receives `409 EpochStale { min_active_epoch: 2 }`:
-   1. Peer fetches owner-signed `brain_control` ops from `/api/v2/brains/:brain_id/control` (and latest snapshot if compacted).
+   returning `409` on concurrent race so two rotations cannot split `epoch + 1`. Revoked `member_token_hash` rows are deleted in the same atomic transaction/batch (`403` immediately for Ryan), and the owner-signed `brain_epoch_rotate` `brain_control` op wrapping `scope_key[epoch + 1]` only for remaining active members is appended alongside a live-only checkpoint snapshot at `epoch + 1` (pruning `<= epoch` ops).
+2. **`410 CompactionRequired` & `409 EpochStale` client rebase protocol (W-2):**
+   When an active peer receives **`410 CompactionRequired`** or **`409 EpochStale { min_active_epoch }`** on a Shared Brain:
+   1. Peer **first** fetches unencrypted `brain_control` ops from `/api/v2/brains/:brain_id/control` (always fetched before decrypting any `410` snapshot so the peer holds the snapshot's `epoch` key).
    2. Peer verifies `owner_signing_sig` against pinned `owner_signing_pk` and `prev_control_hash` continuity. If its own `member_id` is absent from `active_members`, it halts syncing that brain and surfaces "Removed from Shared Brain" (preserving local read-only copy).
-   3. Otherwise it unwraps `scope_key[2]` using `member_kx_sk`, merges any `epoch = 1..2` state into a staging vault, re-chains remaining `oplog_pending` ops onto its current `oplog_heads` (`device_seq`, `prev_op_hash`), **re-encrypts** their `payload` under `scope_key[2]` with `epoch: 2` in AAD + fresh 24B nonce, and **re-signs** `author_sig` with `member_signing_sk`.
+   3. Otherwise it unwraps `scope_key[epoch]` using `member_kx_sk` (via X25519 + BLAKE2b-256 + XChaCha20-Poly1305), downloads/decrypts any `410` snapshot + tail ops into a staging vault, re-chains remaining `oplog_pending` ops onto its current `oplog_heads` (`device_seq`, `prev_op_hash`), **re-encrypts** their `payload` under `scope_key[epoch]` with current `epoch` in AAD + fresh 24B nonce, and **re-signs** `author_sig` with `member_signing_sk`.
    4. Peer commits the updated `scope_keys` + `oplog_pending` locally and retries the push cleanly.
 
 ### 7.4 Cloud Connect policy & honest limits (must enter `KNOWN-LIMITS.md` on build)
@@ -282,7 +308,7 @@ Every op carries `{ wall_ms, logical, device_id }`, monotonic per causal chain w
 1. **Dual-stack deployment:** `apps/sync-server` serves `v1` and `v2` side by side until an account opts in.
 2. **Pre-cutover convergence:** Upgrading device pulls/reconciles any ahead `v1` state and saves `vault.nkv.pre-oplog.bak`.
 3. **Immutable Genesis Snapshot + `expected_v1_version = 0` support:**
-   - Upgrading device migrates `vault.nkv` to Schema `0.6` (keeping `scopes` rows as `shared = 0` tombstones on future unshares), builds the **Epoch-1 Genesis Snapshot** (`is_genesis = true`, `snapshot_seq = 0`), uploads its parts, and calls `POST /api/v2/migrate-from-v1` with `{ snapshot_id, expected_v1_version }`.
+   - Upgrading device migrates `vault.nkv` to Schema `1.0` (preserving `prev_hash`/`entry_hash` as a valid single-branch causal DAG, and keeping `scopes` rows as `shared = 0` tombstones on future unshares), builds the **Epoch-1 Genesis Snapshot** (`is_genesis = true`, `snapshot_seq = 0`), uploads its parts, and calls `POST /api/v2/migrate-from-v1` with `{ snapshot_id, expected_v1_version }`.
    - **If `expected_v1_version === 0` (account never pushed a `v1` blob, W-5):** The atomic Postgres transaction verifies no `sync_blobs` row exists (or inserts a sentinel `sync_blobs` row with `version = 0, migrated_to_v2 = true ON CONFLICT DO NOTHING`), creates `sync_v2_accounts (genesis_snapshot_id = snapshot_id, latest_snapshot_id = snapshot_id)`, and rejects concurrent `v1` pushes.
    - **If `expected_v1_version > 0`:** The transaction atomically checks `sync_blobs.version = expected_v1_version AND migrated_to_v2 = false` (returning `409` on race) and sets `migrated_to_v2 = true`.
    - `genesis_snapshot_id` is **exempt from compaction pruning** so lagging devices always have the exact cutover baseline.
@@ -295,7 +321,7 @@ Every op carries `{ wall_ms, logical, device_id }`, monotonic per causal chain w
   - Memories present locally but absent in `genesis_snapshot` -> emit `remember` ops.
   - Memories forgotten locally (`forgotten_at !== null`) where `genesis_snapshot` had them live -> emit `forget` ops.
   - Project heads where local `head.id !== genesis_head.id` -> emit `page_edit` with `base_revision = genesis_head.id` (producing a Review `project_conflict` if `v2` moved on).
-  - **`scopes` ambiguity fail-closed:** Because pre-`0.6` `Vault.setScopeShared(s, false)` (`vault.ts:3458`) deleted the `scopes` row without a tombstone, if local `.nkv` lacks a `scopes` row while `genesis_snapshot` or `v2` shows `shared = 1`, the client **never auto-shares** — it keeps `shared = 0` or asks the user ("Scope X is shared on other devices, private here — keep private or share?").
+  - **`scopes` ambiguity fail-closed:** Because pre-`1.0` `Vault.setScopeShared(s, false)` (`vault.ts:3458`) deleted the `scopes` row without a tombstone, if local `.nkv` lacks a `scopes` row while `genesis_snapshot` or `v2` shows `shared = 1`, the client **never auto-shares** — it keeps `shared = 0` or asks the user ("Scope X is shared on other devices, private here — keep private or share?").
 
 ### 8.3 Billing and ADR 0100 interaction (ST-3)
 
@@ -304,20 +330,23 @@ Every op carries `{ wall_ms, logical, device_id }`, monotonic per causal chain w
 
 ---
 
-## 9. Adversarial Review Log (Round 1 — NOT CLEARED -> Fixed)
+## 9. Adversarial Review Log (Round 1 & Recheck — NOT CLEARED -> Fixed)
 
 | ID | Finding | Resolution in this revision |
 |---|---|---|
-| **KS-1** | Compaction erased HLCs; late offline ops (`410`) could not resolve deterministically | Added `sync_lww_registers` persisted in SQLite & checkpoint snapshots (`Section 5.2`) + 5-step `410 CompactionRequired` local `oplog_pending` rebase protocol. |
+| **KS-1** | Compaction erased HLCs; late offline ops (`410`) could not resolve deterministically | Added `sync_lww_registers` persisted in SQLite & checkpoint snapshots (`Section 5.2`) + `410 CompactionRequired` local `oplog_pending` rebase protocol. |
 | **KS-2** | `v1->v2` diff failed after compaction, on `DELETE FROM scopes`, and on pre-bumped `sync_generation` | Added permanent `is_genesis` snapshot (`Section 4.4`, `8.1`), `shared = 0` tombstone in `setScopeShared` (`Section 5.1`, `6.2`), and content-only conservative diff ignoring `sync_generation` + failing closed on missing `scopes` (`Section 8.2`). |
-| **KS-3** | Causal DAG broke `validateRestoredSet()`, `verifyChain()`, and `SPEC/memory-schema.md` | Replaced DAG in `memories` with deterministic HLC-ordered linear re-chaining (`Section 5.3`) + refreshing `ConsolidationMetadata.source_hashes`, keeping `verifyChain()`, `validateRestoredSet()`, and `0.6` minor schema intact. |
-| **KS-4** | Unsigned brain roster/`min_active_epoch`, rotation race, `409 EpochStale` stranding | Added owner-signed `brain_control` chain pinned to `owner_signing_pk`, `expected_epoch` CAS on rotation, and 4-step `409 EpochStale` key-unwrap + op re-encryption/re-sign rebase (`Section 7.1`, `7.3`). |
-| **W-1** | No `account_id <-> token_hash` binding | Bound `token_hash` (PK) to `UNIQUE account_id` in `sync_v2_accounts` and enforced caller ownership on every `/api/v2/*` route (`Section 3.1`, `4.4`). |
-| **W-2** | Missing `FOR UPDATE` lock, `410` on `POST`, and `compacted_before_seq` guard | Added `SELECT ... FOR UPDATE`, `client_cursor < compacted_before_seq` -> `410` on `POST`, and `compacted_before_seq < $snapshot_seq <= latest_seq` on commit (`Section 4.4`). |
-| **W-3** | Magic `"__vault_control__"` scope & ambiguous `scope_id` length | Replaced with `envelope_kind: 'vault_control'`, rejected internal scope names in `Vault.remember`/`rescope`/`editMemory`, and fixed all `scope_id`s to 64 hex chars (`Section 3.1`, `4.2`). |
-| **W-4** | Wrong method names (`shareScope`), missing consolidation/autoCompact ops, missing `scope_keys` in snapshots | Fixed Table `4.1` (`setScopeShared`, `consolidateMemories`, `restoreConsolidation`, `autoCompactScope`) and included `scope_keys` + `brain_identities` in personal snapshots (`Section 3.2`, `4.1`, `5.4`). |
-| **W-5** | `expected_v1_version = 0`, 7 `v1` routes, `v0.32.0` `AutoSync.fail()` retry behavior | Handled `expected_v1_version = 0` in `migrate-from-v1`, gated all 7 `v1` routes with `426`, and documented `v0.32.0` hourly retry limit (`Section 8.1`, `8.2`). |
-| **W-6** | Personal epoch forward-secrecy claim, `prev_op_hash` framing, mobile crypto deps | Removed false personal forward-secrecy claim, unified raw-byte `op_hash` framing (`aad_bytes || 0x00 || raw_nonce_24B || raw_ciphertext_bytes`), and specified exact `platform-mobile` / `@noble/ciphers` / `@noble/curves` path (`Section 2`, `3.1`, `4.2`). |
+| **KS-3 (reopened)** | Post-hoc re-chaining broke `ConsolidationMetadata` (`snapshotHash`/`request_hash`, `vault.ts:2835-2848,3000-3022`) and diverged on forgotten rows (`vault.ts:561-571`) | Dropped post-hoc re-chaining; kept `memories.prev_hash` and `entry_hash` **immutable at creation**, bumped `SCHEMA_VERSION` to `1.0` (`SPEC/memory-schema.md:216-218`), updated `verifyChain()` & `validateRestoredSet()` for an acyclic causal hash DAG, and defined deterministic HLC-ordered `export()` with `chain_heads` (`Section 5.3`). |
+| **KS-4** | Unsigned brain roster/`min_active_epoch`, rotation race, `409 EpochStale` stranding | Added owner-signed `brain_control` chain pinned to `owner_signing_pk`, `expected_epoch` CAS on rotation, and `409 EpochStale` key-unwrap + op re-encryption/re-sign rebase (`Section 7.1`, `7.3`). |
+| **KS-5** | `brain_control` AEAD encryption key unspecified | Specified `brain_control` as unencrypted canonical UTF-8 JSON (`nonce: ""`) containing only public keys and X25519-wrapped `scope_key` ciphertexts, signed by `owner_signing_sk` (`Section 4.2`, `7.1`). |
+| **W-1 (R1)** | No `account_id <-> token_hash` binding | Bound `token_hash` (PK) to `UNIQUE account_id` in `sync_v2_accounts` and enforced caller ownership on every `/api/v2/*` route (`Section 3.1`, `4.4`). |
+| **W-2 (R1) + W-1 (Recheck)** | Missing concurrency safety + Neon HTTP driver has no interactive `SELECT ... FOR UPDATE` (`neon-storage.ts:1,22-25,236`) | Used **single-statement data-modifying CTEs** (or `sql.transaction([...])` batches) with SQL `WHERE compacted_before_seq <= $client_cursor` guards, `410` on `POST`, and `compacted_before_seq < $snapshot_seq <= latest_seq` on commit (`Section 4.4`). |
+| **W-2 (Recheck)** | Shared Brain `410` snapshot could not be decrypted before unwrapping new epoch key | Specified in `Section 5.2` and `7.3` that `410` fetches `/api/v2/brains/:brain_id/control` **first**, verifies owner signatures, and unwraps `scope_key[epoch]` before decrypting the snapshot. |
+| **W-3 (R1)** | Magic `"__vault_control__"` scope & ambiguous `scope_id` length | Replaced with `envelope_kind: 'vault_control'`, rejected internal scope names in `Vault.remember`/`rescope`/`editMemory`, and fixed all `scope_id`s to 64 hex chars (`Section 3.1`, `4.2`). |
+| **W-3 (Recheck)** | Mixed `crypto_box_seal` vs `XChaCha20-Poly1305` naming & `/rotate`/`/revoke` caller auth | Standardized on ephemeral **X25519 ECDH + BLAKE2b-256 + XChaCha20-Poly1305** (`Section 2`, `7.1`), and required `caller_token_hash === shared_brains.owner_token_hash` on `/rotate` and `/revoke` (`Section 7.3`). |
+| **W-4 (R1)** | Wrong method names (`shareScope`), missing consolidation/autoCompact ops, missing `scope_keys` in snapshots | Fixed Table `4.1` (`setScopeShared`, `consolidateMemories`, `restoreConsolidation`, `autoCompactScope`) and included `scope_keys` + `brain_identities` in personal snapshots (`Section 3.2`, `4.1`, `5.4`). |
+| **W-5 (R1)** | `expected_v1_version = 0`, 7 `v1` routes, `v0.32.0` `AutoSync.fail()` retry behavior | Handled `expected_v1_version = 0` in `migrate-from-v1`, gated all 7 `v1` routes with `426`, and documented `v0.32.0` hourly retry limit (`Section 8.1`, `8.2`). |
+| **W-6 (R1)** | Personal epoch forward-secrecy claim, `prev_op_hash` framing, mobile crypto deps | Removed false personal forward-secrecy claim, unified raw-byte `op_hash` framing (`aad_bytes || 0x00 || raw_nonce_24B || raw_ciphertext_bytes`), and specified exact `platform-mobile` / `@noble/ciphers` / `@noble/curves` path (`Section 2`, `3.1`, `4.2`). |
 | **ST-1..4** | Cross-brain `device_id` correlation, owner billing link, brain billing/ADR 0100 D5, cross-boundary `rescope` | Added per-brain pseudonymous `device_id`s (`4.2`), disclosed owner-to-`brain_id` billing link (`7.4`), specified owner billing check + ADR 0100 D5 local queuing (`8.3`), and forbade cross-boundary `rescope` (`6.2`). |
 
 ---
@@ -325,6 +354,6 @@ Every op carries `{ wall_ms, logical, device_id }`, monotonic per causal chain w
 ## 10. Acceptance test plan (required before merge)
 
 1. **Crypto & mobile parity tests:** Byte-exact `XChaCha20-Poly1305`, `BLAKE2b-256`, `Ed25519`, and `X25519` vectors across `sodium-native`, `libsodium-wrappers-sumo`, and `@noble/*` mobile adapters; tamper tests for every AAD field (`target_id`, `envelope_kind`, `scope_id`, `epoch`, `op_id`, `device_id`, `device_seq`, `hlc`, `prev_op_hash`).
-2. **Real Postgres / PGlite concurrency tests:** `FOR UPDATE` concurrent `POST /api/v2/ops`, `op_id` retry idempotency, `410` on stale `client_cursor`, `expected_v1_version = 0` migration, `409` on `v1` race, `426` on all 7 `v1` routes, and `expected_epoch` CAS on rotation.
-3. **Offline convergence & `forget` compaction E2E:** Mac + iPhone offline concurrent `remember`, `forget` vs `edit`, `consolidateMemories` + `restoreConsolidation` + `verifyChain()` / `validateRestoredSet()`, `project:<slug>` conflict Review, `410` rebase of pending ops, and post-compaction verification that forgotten plaintext is absent from server DB.
-4. **Shared Brain E2E:** Jay + Ryan SAS pairing, signed ops, revocation + `epoch + 1` rotation, verifying Ryan's `403`, rejection of server-forged unsigned roster changes, and Jay's offline iPhone `409 EpochStale` pending-op re-encryption rebase.
+2. **Real Postgres / PGlite concurrency tests:** Single-statement CTE concurrent `POST /api/v2/ops`, `op_id` retry idempotency, `410` on stale `client_cursor`, `expected_v1_version = 0` migration, `409` on `v1` race, `426` on all 7 `v1` routes, `owner_token_hash` enforcement on `/rotate` & `/revoke`, and `expected_epoch` CAS on rotation.
+3. **Offline convergence, Schema `1.0` DAG & `forget` compaction E2E:** Mac + iPhone offline concurrent `remember`, `forget` vs `edit` (specifically testing Mac create+forget of `F` before pulling earlier `A` from iPhone), `consolidateMemories` + `restoreConsolidation` + Schema `1.0` `verifyChain()` / `validateRestoredSet()`, `project:<slug>` conflict Review, `410` rebase of pending ops, and post-compaction verification that forgotten plaintext is absent from server DB.
+4. **Shared Brain E2E:** Jay + Ryan SAS pairing, signed ops, unencrypted `brain_control` verification, revocation + `epoch + 1` rotation, verifying Ryan's `403`, rejection of server-forged unsigned roster changes, and Jay's offline iPhone pulling `/control` on `410` before snapshot decryption and `409 EpochStale` pending-op re-encryption rebase.
