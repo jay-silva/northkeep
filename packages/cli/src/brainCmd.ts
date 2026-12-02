@@ -218,11 +218,23 @@ export async function brainSyncCmd(
   fail: (m: string) => never,
 ): Promise<void> {
   const opts = getSyncClientOpts(fail);
-  const res = await withVault((vault) =>
-    syncSharedBrainClient({ vault, opts, brainId }),
-  );
+  let res: Awaited<ReturnType<typeof syncSharedBrainClient>>;
+  try {
+    res = await withVault((vault) =>
+      syncSharedBrainClient({ vault, opts, brainId }),
+    );
+  } catch (err) {
+    if ((err as { status?: number })?.status === 403) {
+      fail('Access denied: your membership in this Shared Brain was revoked or you are no longer an active member.');
+    }
+    throw err;
+  }
   if (options.json) {
     console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+  if (res.status === 'removed') {
+    console.log(`Shared brain ${brainId}: removed (your membership was revoked by the owner).`);
     return;
   }
   console.log(`Shared brain ${brainId}: ${res.status} (epoch ${res.epoch}, seq ${res.latestSeq}, pulled ${res.pulledOps}, pushed ${res.pushedOps})`);

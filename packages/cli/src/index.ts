@@ -417,7 +417,8 @@ program
   .option('--limit <n>', 'max results', (v) => parseInt(v, 10), 8)
   .action(async (queryStr: string, options: { type?: string; scope?: string; limit: number }) => {
     await withVault(async (vault) => {
-      const r = await vault.retrieveSemantic(queryStr, createOllamaEmbedder(), {
+      const r = await vault.searchWithSidecar(queryStr, {
+        embedder: createOllamaEmbedder(),
         type: options.type as MemoryType | undefined,
         scope: options.scope,
         limit: options.limit,
