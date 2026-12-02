@@ -2743,7 +2743,7 @@ export class Vault {
   private collectForgetLineage(rootId: string): Set<string> {
     const lineage = new Set<string>([rootId]);
     const queue = [rootId];
-    const backStmt = this.db.prepare('SELECT id, superseded_at, valid_from FROM memories WHERE superseded_by = ?');
+    const backStmt = this.db.prepare('SELECT id FROM memories WHERE superseded_by = ?');
     const changes = parseTidyChanges(this.getMetaOptional(TIDY_CHANGES_KEY)).filter((c) => c.state === 'applied');
     for (let currentId = queue.shift(); currentId !== undefined; currentId = queue.shift()) {
       const cur = this.rowById(currentId);
@@ -2755,12 +2755,12 @@ export class Vault {
       };
       if (cur?.superseded_by) {
         const next = this.rowById(cur.superseded_by);
-        if (next && next.created_at === cur.superseded_at && next.valid_from === cur.valid_from) {
+        if (next) {
           push(next.id);
         }
       }
-      for (const prev of backStmt.all(currentId) as Array<{ id: string; superseded_at: string | null; valid_from: string | null }>) {
-        if (cur && prev.superseded_at === cur.created_at && prev.valid_from === cur.valid_from) {
+      for (const prev of backStmt.all(currentId) as Array<{ id: string }>) {
+        if (cur) {
           push(prev.id);
         }
       }

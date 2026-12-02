@@ -82,6 +82,7 @@ describe('M1 acceptance — MCP server', () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual([
+      'brain_brief',
       'memory_edit',
       'memory_forget',
       'memory_list',
@@ -91,6 +92,9 @@ describe('M1 acceptance — MCP server', () => {
       'memory_tidy_apply',
       'memory_tidy_scan',
       'memory_tidy_undo',
+      'page_get',
+      'page_list',
+      'page_update',
       'project_board',
       'project_checkpoint',
       'project_create',

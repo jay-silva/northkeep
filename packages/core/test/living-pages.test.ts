@@ -196,6 +196,36 @@ describe('Vault Living Pages (ADR 0101)', () => {
     }
   });
 
+  it('walks markReplaced lineage with distinct timestamps on vault.forget', async () => {
+    const { vault, dir } = await makeTempVault();
+    try {
+      const oldFact = vault.remember({ type: 'semantic', content: 'Riley Vale works at Northwind.', scope: 'personal' });
+      const replacement = vault.remember({ type: 'semantic', content: 'Riley Vale founded Rainier.', scope: 'personal' });
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      vault.markReplaced(oldFact.id, replacement.id);
+
+      vault.updateLivingPage({
+        key: 'person:riley-vale',
+        scope: 'personal',
+        title: 'Riley Vale',
+        content: `## Summary\nFounded Rainier [m:${replacement.id}].`,
+        expectedRevision: null,
+        actor: 'owner',
+      });
+
+      vault.forget(oldFact.id, { actor: 'owner' });
+      const after = vault.getLivingPage({ key: 'person:riley-vale', scope: 'personal' });
+      expect(after.dirty).toBe(true);
+      expect(after.needs_rebuild).toBe(true);
+      expect(after.content).toContain(REDACTED_FORGOTTEN_MARKER);
+      expect(after.content).not.toContain('Founded Rainier');
+      expect(vault.verifyChain().ok).toBe(true);
+    } finally {
+      vault.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('compacts superseded snapshots per (scope, pageKey) and builds scope-safe brain_brief', async () => {
     const { vault, dir } = await makeTempVault();
     try {
