@@ -1,34 +1,27 @@
 # Open risks
 
-Open questions where a record contradicts itself, contradicts the code, or may make a false claim. Each needs Jay's decision or a review; none is fixed by editing this file. Re-verified against the ADRs and code on 2026-10-15. Source: the ADR length pass (2026-09).
+Open questions where a record contradicts itself, contradicts the code, or still awaits Jay's physical-device / App Store Connect verification. None is resolved by prose alone; update alongside the code or human verification that closes it. Updated 2026-12-01 alongside ADR 0104.
 
-## Needs Jay's decision first
+## Needs Jay's physical-device or App Store Connect verification
 
-- **ADR 0026, App Store privacy label: likely false public claim.** D5 says the label is "Data Not Collected", and the record quotes "BYOK keys and the vault never leave the device except the vault ciphertext to the user's own sync account". Cloud Converse on the phone sends redacted text to the provider the user picked (ADR 0025), and Cloud Connect stores shared scopes and a request log. `docs/appstore-privacy-label.md` already says the blanket "Data Not Collected" cannot be used. Check the live App Store Connect label, then correct ADR 0026 or the label.
-
-## Status says shipped, but required checks are not recorded
-
-- **ADRs 0023, 0024, 0025** (mobile crypto, device linking, on-device models): "Accepted (shipped in the iOS app)", yet each body says it stays Proposed until a review or evaluation runs (the invariant #3 key review, the on-device spike, the leak-corpus eval on a device). No record logs the result. Record the results or downgrade the status.
-- **ADR 0020** (connector encryption at rest): the header says review completed; the closing line says a code-level review gates the merge. No code-level verdict is recorded.
-- **ADR 0019** (hosted connector): a full-surface review was required before the C5 beta. No record shows it ran.
-
-## Records that disagree with the code or themselves
-
-- **ADR 0049:** forbids starting a service automatically, but D7's search warmer can start Ollama. The record marks this open.
-- **ADR 0025:** the phone code has moved past the record (per-kind NER adapters in `packages/platform-mobile/src/local-model/`), which the record does not describe.
+- **ADR 0026, App Store Connect live label check:** ADR 0026 D5 and `docs/appstore-privacy-label.md` are now aligned with `legal/PRIVACY.md` (no `"Data Not Collected"`, mobile Converse/chat removed by ADR 0104). Remaining human ops step: Jay verifies the live App Store Connect nutrition label matches `docs/appstore-privacy-label.md` (`Other User Content`, `User ID`, and recommended `Product Interaction`) before public App Store submission.
+- **ADRs 0023 & 0024, physical iPhone checks & invariant #3 sign-off:** Both ADRs are reconciled with the code (`byte-exact.test.ts` passes 34/34 in Node; ADR 0024 narrowed to mobile receiver + manual paste since no desktop QR generator exists). Remaining human/device steps before public App Store release: run the RN crypto bindings, `.tmp`/`.bak` recovery, `expo-secure-store` (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`, `requireAuthentication` biometric paths), and camera scan on a physical iPhone, and record formal invariant-#3 review sign-off in `docs/evidence/` (plus `NLTagger` eval in `apps/mobile/app/model-eval.tsx` if that diagnostic screen is kept).
 
 ## Re-checked and still accurate
 
-- **ADR 0039:** "two machines editing before sync still lose one side" holds for whole-vault sync. ADR 0063 guards cloud project writes, not vault sync.
+- **ADR 0039:** "two machines editing before sync still lose one side" holds for whole-vault sync until ADR 0103 (encrypted oplog sync) ships. ADR 0063 guards cloud project writes, not vault sync.
 
 ## Already fixed (dropped)
 
-- ADR 0042: now states the byte limit (2048, then 4096, 4608 since ADR 0089).
-- ADR 0050: D4 now says every row in the group is applied, including the semantic row a review found.
-- ADR 0059: D2 now names the AWS exact-length exception.
+- ADR 0049: D1 and D7 reconciled with `docs/design/adr-0049-local-search-controls.md:47-49` (embedding warmer exception); `"Open:"` dropped.
+- ADR 0025: mobile Converse, BYOK, and on-device chat redaction superseded by ADR 0104 (with only `NLTagger` diagnostic noted if `model-eval.tsx` stays).
+- ADR 0019 & ADR 0020: verified code/review/test verdicts recorded (`crypto.test.ts`, `crypto-review.test.ts`, `encryption.test.ts`, `c3-property.test.ts`, `security-review-2026-10.test.ts`, and ADR 0061 `code-r2-recheck.md` CLEARED).
+- ADR 0042: states the byte limit (2048, then 4096, 4608 since ADR 0089).
+- ADR 0050: D4 says every row in the group is applied, including the semantic row a review found.
+- ADR 0059: D2 names the AWS exact-length exception.
 - ADR 0061: no decisions listed as pending.
 - ADR 0018: notes that its ADR 0019 citation landed as 0024.
 - ADR 0011: names `packages/converse/src/catalog.ts`.
 - ADR 0017: says later ADRs added outbound hosts.
 
-When an item is resolved, delete it here in the same pull request.
+When an item is resolved, delete or close it here in the same pull request.

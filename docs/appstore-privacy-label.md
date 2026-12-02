@@ -42,14 +42,11 @@ servers from the phone is:
   of a second device-secret-derived token (`packages/sync/src/creds.ts:52-57`,
   `apps/connector-server/src/create-server.ts:949-953`).
 
-Separately, and not to NorthKeep: a Converse message, with the memories
-retrieved for it, after on-device redaction, goes directly to the AI provider
-the user configured with their own key; on an Apple Intelligence device,
-Converse can run on the phone with no network call
-(`packages/platform-mobile/src/local-model/apple-fm.ts`). This build has no
-in-app purchase, so the app itself creates no billing record; the app never
-touches card or email data (Stripe-hosted checkout happens off-app on
-desktop/web).
+Converse (BYOK cloud chat and Apple Intelligence on-device chat) was removed
+after `v0.32-legacy-converse` (ADR 0104), so the iPhone app has no AI chat
+or BYOK provider key path. This build has no in-app purchase, so the app
+itself creates no billing record; the app never touches card or email data
+(Stripe-hosted checkout happens off-app on desktop/web).
 
 ## Start here: is there ANY collection in the reviewed build?
 

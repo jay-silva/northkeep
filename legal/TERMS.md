@@ -107,46 +107,26 @@ them. It is part of the hosted subscription.
   whatever it retrieves from your shared scopes, under its own terms. Private
   scopes are never sent.
 
-## 4. Third-party tools you connect
+## 4. Retired client tools (legacy Converse)
 
-NorthKeep can optionally use third-party services you enable or connect: web
-search (Brave Search), web fetch (any site you allow a fetch to), and MCP
-servers (local programs you install, or remote HTTPS services you sign in to
-with OAuth). What each of these transmits, and to whom, is described in the
-Privacy Policy. This section covers your responsibilities, and the limits of
-ours, when you use them.
+NorthKeep's legacy Converse client (including built-in web search via Brave
+Search, web fetch, and third-party MCP client tools) was retired after the
+archival `v0.32-legacy-converse` release. Current NorthKeep releases do not
+connect to Brave Search, fetch web pages, or call third-party MCP servers on
+your behalf.
 
-- **They are third-party services, not ours.** Brave Search, a site you allow a
-  fetch to, an MCP server you install, and any remote MCP provider you sign in
-  to are operated by parties other than us, under their own terms and privacy
-  policies. Once we transmit your approved, masked request to one of them, we
-  do not control what they do with it. Review their terms before connecting
-  them, particularly a remote MCP provider: signing in creates a standing
-  authorization at your own account there, described further below and in the
-  Privacy Policy.
-- **You are responsible for what you connect and approve.** You choose which
-  sites to allow a fetch to, which MCP servers to install or sign in to, and
-  which calls to approve. You are responsible for having the right to send the
-  data those calls contain, and for complying with the applicable third
-  party's own terms (including, where applicable, Brave's terms and the API
-  terms of any service you connect through an MCP server).
-- **A local MCP server runs with your own privileges.** It is software you
-  chose to install. What it does after receiving arguments from NorthKeep,
-  including forwarding them to a service of its own, is that program's
-  conduct, not something we control, monitor, or are responsible for.
-- **Your OAuth grants are yours to manage.** Signing in to a remote MCP server
-  creates a standing, scoped authorization at that provider, to your own
-  account there. We cannot revoke it; you revoke it directly at the provider.
-  We store the resulting tokens, and any client credentials you create for
-  that connection, only in the macOS Keychain, and never receive them.
-- **Acceptable use extends to these tools.** Section 7 (Acceptable Use) applies
-  to your use of these tools as it does to the rest of the Service: do not use
-  them for unlawful purposes, to store or transmit unlawful content, or to
-  infringe others' rights.
-- **No warranty as to third-party services.** We make no representation about
-  the availability, accuracy, security, or data practices of Brave Search, any
-  site you fetch, or any MCP server you connect. Section 8 (Disclaimers)
-  applies to your use of them.
+- **Previously granted OAuth authorizations remain yours to manage.** If you
+  signed in to a remote MCP server in `v0.32-legacy-converse` or earlier, that
+  standing authorization remains at your own account with that provider. We
+  cannot revoke it; you revoke it directly at the provider. Local cleanup
+  (`northkeep cleanup-converse`) deletes locally stored tokens from the macOS
+  Keychain and local tool configs without contacting any provider.
+- **If you build or run the archival `v0.32-legacy-converse` release,** Brave
+  Search, any site you fetch, and any MCP server you install or sign in to are
+  third-party services governed by their own terms and privacy policies, not
+  ours; Section 7 (Acceptable Use) and Section 8 (Disclaimers) apply, and we
+  make no representation about their availability, accuracy, security, or data
+  practices.
 
 ## 5. Personal vs. business use
 

@@ -11,7 +11,7 @@ import { createConnectorServer } from '../src/create-server.js';
 import { SAVE_HOLD_ADVICE } from '../src/mcp.js';
 import { InMemoryConnectorStorage, type ConnectorStorage } from '../src/storage.js';
 import { NeonConnectorStorage } from '../src/neon-storage.js';
-import { tameAppName, tameOneLine } from '../src/text-safe.js';
+import { tameAppName, tameOneLine } from '../src/generated/text-safe.js';
 import { pgliteAsNeon, startServer, TEST_PEPPER_B64, withEnv, REDIRECT_URI } from './adr0061-support.js';
 import { plantWorkingRow } from '../../../packages/core/test/support/plant-working-row.js';
 

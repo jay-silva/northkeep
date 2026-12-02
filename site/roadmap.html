@@ -88,7 +88,7 @@
 <p>Your AI apps summarize your conversations into your vault automatically, so your history survives switching apps. Step 7 in the <a href="./start.html">getting-started guide</a>.</p></div>
 <div class="card"><span class="tag live">Live</span>
 <h3>Tiered on-device redaction, up to Tier 3</h3>
-<p>Identifiers such as keys with a known issuer prefix, card numbers, addresses, and record numbers, plus names and dates at the higher tiers, masked on your machine before a cloud memory review, or a message in legacy Converse, is sent. A key with no recognizable prefix or a password is not caught.</p></div>
+<p>Identifiers such as keys with a known issuer prefix, card numbers, addresses, and record numbers, plus names and dates at the higher tiers, masked on your machine before a cloud memory review is sent or when you route text through <code>northkeep redact</code>. A key with no recognizable prefix or a password is not caught.</p></div>
 
 <div class="card"><span class="tag live">Live</span>
 <h3>A review pass over your vault</h3>
@@ -97,13 +97,7 @@
 <h2>In testing</h2>
 <div class="card"><span class="tag">Beta</span>
 <h3>iPhone app</h3>
-<p>Your vault, legacy Converse chat with masking, and the privacy proof screen on your phone. Currently with design partners on TestFlight.</p></div>
-<div class="card"><span class="tag">Beta</span>
-<h3>PDF attachments on the phone</h3>
-<p>The same on-device extraction the Mac app uses: the PDF never leaves your phone, only its redacted text does.</p></div>
-<div class="card"><span class="tag">Beta</span>
-<h3>On-phone name recognition pass</h3>
-<p>An extra on-phone pass, using the name recognizer built into iOS, that pseudonymizes names the deterministic rules do not know. It runs on every cloud chat turn in the iPhone app built from this release.</p></div>
+<p>Your projects, memories, vault sync, Cloud Connect sharing, and the Review tab for app changes on your phone. Currently with design partners on TestFlight.</p></div>
 <div class="card"><span class="tag">Beta</span>
 <h3>Set up from your phone, no Mac required</h3>
 <p>Create your vault, back up your recovery secret, turn on Sync and Cloud Connect, and pair your AI apps entirely from the iPhone app. In the TestFlight build now.</p></div>
@@ -118,20 +112,20 @@
 <h3>Windows and Intel Mac builds</h3>
 <p>Both run from source today; packaged builds are on the list.</p></div>
 
-<h2>Legacy: Converse</h2>
-<p>These shipped as part of Converse, NorthKeep's own chat with masking. Converse wasn't getting much use, so NorthKeep now focuses on Connect, Projects and memory review. Converse still runs in the iPhone app (beta) and from a source install, but we are not adding to it, and it will be retired over time.</p>
-<div class="card"><span class="tag">Legacy</span>
+<h2>Retired: Converse (removed after v0.32-legacy-converse)</h2>
+<p>These shipped as part of Converse, NorthKeep's own chat with masking. Converse wasn't getting much use, so NorthKeep now focuses on Connect, Projects, and memory review, and Converse was removed after the archival <code>v0.32-legacy-converse</code> release (buildable from source on GitHub if needed).</p>
+<div class="card"><span class="tag">Retired</span>
 <h3>Web search and fetch, with per-call approval</h3>
-<p>Your chat can look things up on the web. The first call to any site stops and asks, showing the exact search or address it is about to send, and you can allow it once, allow that site from then on, or refuse. Each reply then lists the calls it made and the sites they went to. Off unless you turn it on.</p></div>
-<div class="card"><span class="tag">Legacy</span>
+<p>Let Converse look things up on the web with per-call or per-site approval and a call summary on each reply. Retired after <code>v0.32-legacy-converse</code>.</p></div>
+<div class="card"><span class="tag">Retired</span>
 <h3>Your own tools, under the same approval gate</h3>
-<p>Your chat can use MCP servers you configure, starting with your vault itself, so it can search your memories while it answers. You approve what a server offers before it can run anything, and it stops working if those tools change. Tools that only read can be remembered; anything that changes something asks every time.</p></div>
-<div class="card"><span class="tag">Legacy</span>
+<p>Let Converse call MCP servers you configured locally, with pinned tool schemas and per-call approval for consequential tools. Retired after <code>v0.32-legacy-converse</code>.</p></div>
+<div class="card"><span class="tag">Retired</span>
 <h3>Connect a service you sign in to</h3>
-<p>Beyond tools that run on your Mac, your chat can use a remote MCP service you sign in to with your own account. Signing in needs your vault passphrase, and NorthKeep shows you where the service wants to send you before any browser opens. Its call arguments always get the Tier-1 masking floor, and a chat you have pinned private refuses them outright. Providers like Google require you to create the OAuth client yourself, so this is a paste-two-values setup, not one click.</p></div>
-<div class="card"><span class="tag">Legacy</span>
+<p>Let Converse call remote HTTPS MCP services over OAuth with Tier-1 argument masking. Retired after <code>v0.32-legacy-converse</code>; revoke any standing OAuth grants at each provider.</p></div>
+<div class="card"><span class="tag">Retired</span>
 <h3>Model concierge</h3>
-<p>Automatic model routing per message, under a privacy ceiling you set. A chat you have pinned private is never silently escalated to a cloud model, and every reply tells you which model answered, and in Auto mode why.</p></div>
+<p>Automatic model routing per message under a privacy ceiling in Converse. Retired after <code>v0.32-legacy-converse</code>.</p></div>
 
 <h2>Suggest a feature</h2>
 <p>This list is shaped by the people using NorthKeep on real work. If something is missing, slow, or wrong, tell us. A human reads every note.</p>

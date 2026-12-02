@@ -6,6 +6,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, normalize, relative, resolve, sep, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkSharedDomainSync } from './sync-shared-domain.mjs';
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
 
@@ -266,13 +267,17 @@ function main() {
   const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
   const versions = checkVersions(root);
   const links = checkLinks(root);
+  const domainSync = existsSync(join(root, 'packages/domain/src'))
+    ? checkSharedDomainSync(root)
+    : { problems: [] };
   for (const n of versions.notes) console.log(`note: ${n}`);
   const all = [
     ...versions.problems.map((p) => ['Version drift', p]),
     ...links.problems.map((p) => ['Dead file reference', p]),
+    ...domainSync.problems.map((p) => ['Shared domain drift', p]),
   ];
   if (all.length === 0) {
-    console.log('Drift check passed: versions agree and every Markdown file reference exists.');
+    console.log('Drift check passed: versions agree, shared domain files match, and every Markdown file reference exists.');
     return 0;
   }
   console.error(`Drift check failed with ${all.length} problem(s):\n`);

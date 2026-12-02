@@ -11,7 +11,7 @@
 
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { hextets } from './ip-key.js';
+import { hextets } from './generated/ip-key.js';
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
 
 const MAX_DOCUMENT_BYTES = 16 * 1024;

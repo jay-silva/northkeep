@@ -19,6 +19,7 @@ on:
       - 'apps/connector-server/**'
       # The connector's workspace dependencies: a change here redeploys it.
       - 'packages/core/**'
+      - 'packages/domain/**'
       - 'packages/platform-node/**'
       - 'packages/sync/**'
       - 'scripts/probe-hosted.sh'

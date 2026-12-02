@@ -5,11 +5,10 @@ limited liability company.
 **Contact:** support@northkeep.ai · **Posted:** December 1, 2026 · **Effective date:** December 16, 2026
 
 NorthKeep is built on a simple promise: **your AI memory lives on your device,
-encrypted, and we never see its contents** (the exceptions are content you
-deliberately choose to share or send: a scope you share with the optional
+encrypted, and we never see its contents** (the only exception is content you
+deliberately choose to share: a scope you share with the optional
 connector, or a project one of your connected apps creates there, described
-below, and the arguments of a tool call you approve,
-described in "Tools" below). This policy explains the little data that does
+below). This policy explains the little data that does
 exist, where it lives, and what we do, and don't, do with it. It covers the
 NorthKeep app for Mac, the NorthKeep app for iPhone, our optional hosted sync
 and connector services, and the northkeep.ai website. The statements below
@@ -26,12 +25,11 @@ this policy and, for material changes, tell you before the change takes effect
   your encrypted vault, sharing a scope with the connector, a check for requests
   waiting for your yes (on an iPhone that uses Cloud Connect, when you open the
   app, at most once every 15 minutes, or its Review tab), reaching an AI
-  provider you connect, or, on the Mac, a local model download you click
-  (performed by Ollama), an update check when you click "Check for updates"
-  (which asks GitHub, where we publish releases, for the latest version), or
-  (each off by default until you turn it on) a web search or fetch you approve,
-  or an MCP server, local or remote, that you connect. We do not collect usage
-  data, and there are no third-party trackers in it.
+  provider you connect on a Mac for a cloud memory review, or, on the Mac, a
+  local model download you click (performed by Ollama) or an update check when
+  you click "Check for updates" (which asks GitHub, where we publish releases,
+  for the latest version). We do not collect usage data, and there are no
+  third-party trackers in it.
 - If you use our **optional hosted sync**, our server stores an **encrypted
   blob it cannot decrypt** plus the bookkeeping needed to serve it (such as a
   version number, its size, a checksum, and when it last changed), never a key,
@@ -49,14 +47,11 @@ this policy and, for material changes, tell you before the change takes effect
 **On your device (not sent to us):** your memories, their scopes, provenance,
 your passphrase, and the credentials NorthKeep stores in your device's
 keychain. On a Mac, that is the **macOS Keychain**, which holds your AI
-provider API keys, your Brave Search key (if you enable web search), and any
-OAuth tokens and client credentials for the remote MCP servers you connect. On
+provider API keys (used for cloud memory review). On
 an iPhone, that is the **iOS Keychain**, which holds your device secret, your
-AI provider API keys, your sync and connector settings, and, if you turn on
-Face ID unlock, a copy of your vault key that the Keychain releases only after
-Face ID succeeds. (On a platform
-without a Keychain, API keys fall back to an environment variable you supply,
-and remote MCP sign-in is not available at all.) On an iPhone, the encrypted
+sync and connector settings, and, if you turn on Face ID unlock, a copy of your
+vault key that the Keychain releases only after Face ID succeeds. (On a platform
+without a Keychain, API keys fall back to an environment variable you supply.) On an iPhone, the encrypted
 vault file can be included in your device or iCloud backup like other app
 data; it remains encrypted there. If you turn on the optional
 local project mirror on a Mac, NorthKeep also writes your project documents as
@@ -301,23 +296,17 @@ our server.
 
 ## What we do not do
 
-- We do **not** collect, read, store, or transmit the contents of your memories
-  or conversations, with two exceptions you turn on yourself: (1) a scope you
+- We do **not** collect, read, store, or transmit the contents of your memories,
+  with one exception you turn on yourself: a scope you
   deliberately share with the optional connector, or a project one of your
-  connected apps creates there, with what those apps report about either (see
+  connected apps creates there, with what those apps report about it (see
   "Shared scopes" above), which is stored there encrypted at rest and briefly
-  decrypted per request so your own AI apps can read it, and (2) the arguments
-  of a tool call you approve (a web search, a web fetch, or a call to an MCP
-  server you've connected), which are screened and masked by our redaction floor
-  before they're sent to that destination, except for a local server that is
-  marked "trusted," such as NorthKeep's own vault server, whose arguments stay
-  on your machine (see "Tools" below). Everything you keep private, and every
-  tool you leave off, stays on your device, apart from what you send to an AI
-  provider you choose (see "Data you send to AI providers you choose" below).
-  (Chat transcripts are never stored at all; only distilled memories you can see
-  and undo are kept, on your device, and, when an app reports your answer about
-  two memories, or a cleanup you agreed to or took back, the words it says you
-  used and any reason it gives.)
+  decrypted per request so your own AI apps can read it. Everything you keep
+  private stays on your device, apart from what you send to an AI provider you
+  choose for a Mac cloud memory review (see "Data you send to AI providers you
+  choose" below). (When an app on the connector reports your answer about two
+  memories, or a cleanup you agreed to or took back, the words it says you used
+  and any reason it gives are kept encrypted at rest as described above.)
 - We do **not** sell, rent, or share your data with advertisers or data brokers.
 - We do **not** run analytics or embed trackers.
 - We do **not** create server-side embeddings, logs, or analytics derived from
@@ -327,27 +316,13 @@ our server.
 
 NorthKeep can send text to AI models **you** connect:
 
-- In **Chat**, which runs in the iPhone app and, on a Mac, through the
-  `northkeep converse` command line, your message, the earlier turns of that conversation, the
-  text of any file you attach, and the memories retrieved to answer it, after
-  on-device redaction, are sent to the model provider you
-  selected (for example a local model on your own machine, or a cloud provider
-  using your own API key). When it's a cloud provider, that provider receives
-  your redacted text and handles it under **their** privacy policy; we are not
-  in that path and do not receive a copy. Redaction can be turned off only for
-  a model at a private network address (your own machine or a private
-  network), never for a cloud provider. On
-  an iPhone with
-  Apple Intelligence, you can instead chat with the model built into the phone,
-  which runs on the device. After a cloud chat on an iPhone, the "What left
-  this device" view shows the exact text sent to the provider on the most
-  recent turn.
 - **Memory review on a cloud model (Mac, optional).** Memory review runs on a
   local model by default. If you choose a cloud provider for a review instead,
   you pick a redaction tier (1, 2 or 3; redaction cannot be turned off for a
   review) and confirm the send on the screen that names the provider. The text
-  of the memories being compared is then masked on your Mac at that tier, as in
-  Chat, and sent to that provider under its privacy policy. If Tier 2's local
+  of the memories being compared is then masked on your Mac at that tier and
+  sent to that provider under its privacy policy; we are not in that path and do
+  not receive a copy. If Tier 2's local
   name model is unavailable, nothing is sent; if Tier 3's is unavailable, the
   review continues with the other Tier 3 masking only. Some details still
   leave as written: each memory's identifier and type; the name of its scope,
@@ -360,98 +335,11 @@ NorthKeep can send text to AI models **you** connect:
   **its** provider. NorthKeep cannot redact what you type into another app, and
   does not receive that traffic.
 
-You control which providers you use and can disconnect them at any time.
-
-## Tools: web search, web fetch, and MCP servers
-
-On a Mac, NorthKeep's command line (`northkeep converse`) can optionally let
-the model take actions beyond answering from your vault: searching the web, fetching a page, or calling a tool
-exposed by an MCP server you connect. The iPhone app has none of these tools.
-**All of this is off by default.** Turning any of it on creates data flows to
-third parties you choose, described here.
-
-### Web search and web fetch
-
-When you enable tools, the model can ask to search the web or fetch a specific
-page.
-
-- **Web search.** Your search query is sent to **Brave Search**, a third-party
-  search API, authenticated with a key you supply and that NorthKeep stores in
-  the macOS Keychain. Brave receives the query text; see Brave's own privacy
-  and API terms for how it handles that (Brave's published API privacy notice
-  states it does not collect identifiers linking a query to an individual and
-  retains query logs for a maximum of 90 days, for billing and
-  troubleshooting).
-- **Web fetch.** A URL is requested directly from the site it points to. That
-  site receives the URL and whatever a normal web request discloses (for
-  example, your IP address), under its own privacy policy.
-- **Controls.** Every call is screened on-device for secret shapes, protected
-  names, and vault content before it runs. You approve each call at a prompt
-  showing the exact query or URL, unless you've granted that specific site
-  "always," which you can revoke at any time. Before anything is sent, the
-  arguments are passed through a deterministic redaction pass that masks them.
-  In NorthKeep's command-line chat on the Mac, each reply names the redaction
-  tier it ran at and lists the tool calls it made, and each call to an MCP
-  server shows the masked arguments it sent. We keep a content-free audit log recording that
-  a call happened, not what was in it.
-- **The honest limit.** Screening and masking reduce, they do not eliminate,
-  what a query or URL can disclose. Using web search or web fetch means
-  choosing to send a query or URL to a third party we don't control. **A
-  conversation pinned "Private only" does not block web search or web fetch**
-  (see the remote MCP servers section below for what "Private only" does
-  block).
-
-### MCP servers
-
-You can connect "MCP servers": programs or services that expose tools to the
-model, so it can act beyond your vault (for example, reading your email).
-There are two kinds, with different exposure.
-
-- **Local MCP servers** are programs you install and run on your own machine,
-  under your own privileges. When you approve a tool call, its arguments are
-  masked by NorthKeep's redaction floor first and then passed to that program,
-  unless the server is marked "trusted," in which case they are passed
-  unmasked. NorthKeep's own vault server is marked trusted when you add it from
-  NorthKeep's list (or confirm that an existing entry is it), because it saves
-  what you ask it to remember into your vault on this machine and sends
-  nothing anywhere; any other local server is trusted only if you mark it so
-  in its configuration file. What that program does with them
-  afterward is outside NorthKeep: many wrap a third-party cloud API, and a
-  program forwarding what it's given to that API is its own egress, not ours.
-  NorthKeep never sends a local server your vault or your conversation, only
-  the approved arguments.
-- **Remote MCP servers** are HTTPS services you sign in to, such as a
-  provider's own MCP endpoint. Connecting one creates a direct,
-  NorthKeep-to-provider data flow:
-  - Signing in creates a **standing, scoped OAuth authorization** to your own
-    account at that provider. It is not a one-time grant. **We cannot revoke
-    it; you revoke it at the provider**, not through NorthKeep. Sign-in
-    happens in your browser, at the provider's own authorization page; we
-    never see your credentials there.
-  - The resulting tokens, and any client credentials you create for that
-    connection, are stored only in the macOS Keychain. **We never receive
-    them.**
-  - The arguments of an approved call, always masked by our redaction floor
-    first (a remote server can never be marked "trusted"), are sent from your
-    device to that provider.
-  - Results come back into your conversation and, if you're using a cloud
-    model to answer, travel on to that model provider too. Reading data
-    through a remote MCP server and then answering with a cloud model means
-    **two** third parties see it, not one.
-  - **A conversation pinned "Private only" refuses remote MCP tools
-    outright.**
-  - Each call is approved at a live prompt naming the server and its origin,
-    or runs under a standing grant you created at such a prompt and can
-    revoke at any time. Only tools you've explicitly marked read-only can hold
-    a standing grant; anything else asks every time.
-- **What your model provider also learns.** The tool names and descriptions of
-  the MCP servers you connect (text written by that server, not by us) are
-  included in what we send your model provider, so it knows which tools it can
-  call. That means your model provider can learn which services you've
-  connected, separately from anything a call's results return.
-
-Never turning tools on or connecting a server means none of the data flows in
-this section happen.
+You control which providers you use and can disconnect them at any time. Legacy
+Converse (terminal and iPhone chat, web search/fetch, and third-party MCP
+client tools) was removed after the archival `v0.32-legacy-converse` release;
+if you previously authorized a remote MCP server in Converse, revoke that OAuth
+grant directly at the provider.
 
 ## How we protect the little data we hold
 

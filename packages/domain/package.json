@@ -1,0 +1,15 @@
+{
+  "name": "@northkeep/domain",
+  "version": "0.1.0",
+  "description": "Zero-Node, zero-crypto shared domain rules for NorthKeep core, MCP server, and hosted servers",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

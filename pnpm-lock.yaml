@@ -310,6 +310,10 @@ importers:
         version: link:../redact
 
   packages/core:
+    dependencies:
+      '@northkeep/domain':
+        specifier: workspace:*
+        version: link:../domain
     devDependencies:
       '@types/better-sqlite3':
         specifier: ^7.6.13
@@ -317,6 +321,8 @@ importers:
       better-sqlite3:
         specifier: ^12.2.0
         version: 12.11.1
+
+  packages/domain: {}
 
   packages/extract:
     dependencies:
@@ -343,6 +349,9 @@ importers:
       '@northkeep/core':
         specifier: workspace:*
         version: link:../core
+      '@northkeep/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@northkeep/librarian':
         specifier: workspace:*
         version: link:../librarian
@@ -361,6 +370,21 @@ importers:
       zod:
         specifier: ^3.25.0
         version: 3.25.76
+
+  packages/models:
+    dependencies:
+      '@anthropic-ai/sdk':
+        specifier: ^0.110.0
+        version: 0.110.0(zod@4.4.3)
+      '@northkeep/core':
+        specifier: workspace:*
+        version: link:../core
+      '@northkeep/librarian':
+        specifier: workspace:*
+        version: link:../librarian
+      '@northkeep/redact':
+        specifier: workspace:*
+        version: link:../redact
 
   packages/platform-mobile:
     dependencies:
@@ -4654,6 +4678,13 @@ snapshots:
       standardwebhooks: 1.0.0
     optionalDependencies:
       zod: 3.25.76
+
+  '@anthropic-ai/sdk@0.110.0(zod@4.4.3)':
+    dependencies:
+      json-schema-to-ts: 3.1.1
+      standardwebhooks: 1.0.0
+    optionalDependencies:
+      zod: 4.4.3
 
   '@babel/code-frame@7.29.7':
     dependencies:

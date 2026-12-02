@@ -1,10 +1,12 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error plain Node script without type declarations
 import { checkLinks, checkVersions } from '../check-drift.mjs';
+// @ts-expect-error plain Node script without type declarations
+import { CONNECTOR_SHARED_FILES, SYNC_SHARED_FILES, syncSharedDomain } from '../sync-shared-domain.mjs';
 
 const script = join(__dirname, '..', 'check-drift.mjs');
 const roots: string[] = [];
@@ -159,5 +161,28 @@ describe('command line', () => {
     const good = spawnSync(process.execPath, [script, repo(release({}))], { encoding: 'utf8' });
     expect(good.status).toBe(0);
     expect(good.stdout).toContain('Drift check passed');
+  });
+
+  it('flags out-of-sync generated domain files and passes after sync --write', () => {
+    const domainFiles: Record<string, string> = {};
+    for (const file of new Set([...CONNECTOR_SHARED_FILES, ...SYNC_SHARED_FILES])) {
+      domainFiles[`packages/domain/src/${file}`] = readFileSync(join(__dirname, '..', '..', 'packages/domain/src', file), 'utf8');
+    }
+    const root = repo({ ...release({}), ...domainFiles });
+    // Before sync: missing generated files fail check-drift.
+    const missing = spawnSync(process.execPath, [script, root], { encoding: 'utf8' });
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain('Shared domain drift');
+
+    // After sync --write: check-drift passes.
+    expect(syncSharedDomain(root, { write: true }).problems).toEqual([]);
+    const synced = spawnSync(process.execPath, [script, root], { encoding: 'utf8' });
+    expect(synced.status).toBe(0);
+
+    // Tampering a generated file triggers drift failure again.
+    writeFileSync(join(root, 'apps/connector-server/src/generated/project-doc.ts'), '// tampered\n');
+    const tampered = spawnSync(process.execPath, [script, root], { encoding: 'utf8' });
+    expect(tampered.status).toBe(1);
+    expect(tampered.stderr).toContain('Out-of-sync generated file: apps/connector-server/src/generated/project-doc.ts');
   });
 });

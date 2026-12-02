@@ -40,7 +40,7 @@ import { ClientSecretBinder, clientSecretState, scrubForStorage, secretMatchesHa
 import { CONSENT_PAGE_HEADERS, renderConsentPage } from './consent.js';
 import { sha256hex, randomToken } from './hash.js';
 import { resolveCimdClient, type CimdLookup } from './cimd.js';
-import { tameAppName } from './text-safe.js';
+import { tameAppName } from './generated/text-safe.js';
 import {
   ConnectorCryptoError,
   KEK_LABEL_AUTH_CODE,
