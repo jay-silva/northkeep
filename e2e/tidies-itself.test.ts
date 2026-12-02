@@ -236,9 +236,9 @@ describe('ADR 0093 acceptance: an app walks the user through a cleanup in chat',
     expect((await callRaw(tier2, '7c. Names masked.', 'memory_tidy_apply', { items: [{ kind: 'set_aside', ids: [plain] }], said: 'Yes.' })).isError).toBe(true);
   });
 
-  it('keeps every row, forgets nothing, verifies, and stays on schema 0.5', async () => {
+  it('keeps every row, forgets nothing, verifies, and stays on schema 0.6', async () => {
     const doc = exportVault();
-    expect(doc.northkeep_export.schema_version).toBe('0.5');
+    expect(doc.northkeep_export.schema_version).toBe('0.6');
     expect(doc.memories.filter((m) => m.validity.forgotten_at !== null)).toEqual([]);
     expect(doc.memories.every((m) => m.content !== '')).toBe(true);
     expect(doc.tidy!.length).toBeGreaterThanOrEqual(6);
