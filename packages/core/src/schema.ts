@@ -117,3 +117,88 @@ CREATE INDEX IF NOT EXISTS idx_entity_links_scope_subj ON entity_links(scope, su
 CREATE INDEX IF NOT EXISTS idx_entity_links_scope_obj  ON entity_links(scope, object);
 CREATE INDEX IF NOT EXISTS idx_entity_links_memory     ON entity_links(memory_id);
 `;
+
+/**
+ * ADR 0103 (schema 1.0): soft unshare tombstone on `scopes` so concurrent
+ * v2 ops / lagging v1 diffs never lose an unshare decision.
+ */
+export const SCOPES_10_ALTERS: readonly string[] = [
+  'ALTER TABLE scopes ADD COLUMN unshared_at TEXT',
+];
+
+/**
+ * ADR 0103 (schema 1.0): op-log sync queue, applied set, causal device heads,
+ * per-register HLC state for compaction durability, and Shared Brain key material.
+ */
+export const SCHEMA_10_DDL = `
+CREATE TABLE IF NOT EXISTS oplog_pending (
+  local_seq     INTEGER PRIMARY KEY AUTOINCREMENT,
+  target_id     TEXT NOT NULL,
+  op_id         TEXT NOT NULL UNIQUE,
+  scope_id      TEXT NOT NULL,
+  epoch         INTEGER NOT NULL,
+  envelope_json TEXT NOT NULL,
+  created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS oplog_applied (
+  target_id  TEXT NOT NULL,
+  op_id      TEXT NOT NULL,
+  device_id  TEXT NOT NULL,
+  device_seq INTEGER NOT NULL,
+  hlc        TEXT NOT NULL,
+  op_hash    TEXT NOT NULL,
+  PRIMARY KEY (target_id, op_id)
+);
+
+CREATE TABLE IF NOT EXISTS oplog_heads (
+  target_id    TEXT NOT NULL,
+  scope_id     TEXT NOT NULL,
+  device_id    TEXT NOT NULL,
+  last_seq     INTEGER NOT NULL,
+  last_op_hash TEXT NOT NULL,
+  PRIMARY KEY (target_id, scope_id, device_id)
+);
+
+CREATE TABLE IF NOT EXISTS sync_lww_registers (
+  entity_kind   TEXT NOT NULL,
+  entity_key    TEXT NOT NULL,
+  hlc_wall_ms   INTEGER NOT NULL,
+  hlc_logical   INTEGER NOT NULL,
+  hlc_device_id TEXT NOT NULL,
+  hlc_op_id     TEXT NOT NULL,
+  value_state   TEXT,
+  PRIMARY KEY (entity_kind, entity_key)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS scope_keys (
+  brain_id         TEXT NOT NULL,
+  scope_id         TEXT NOT NULL,
+  local_scope_name TEXT NOT NULL,
+  epoch            INTEGER NOT NULL,
+  scope_key_b64    TEXT NOT NULL,
+  active           INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+  updated_at       TEXT NOT NULL,
+  PRIMARY KEY (scope_id, epoch)
+);
+
+CREATE TABLE IF NOT EXISTS brain_identities (
+  brain_id               TEXT PRIMARY KEY,
+  scope_id               TEXT NOT NULL UNIQUE,
+  local_scope_name       TEXT NOT NULL UNIQUE,
+  role                   TEXT NOT NULL CHECK (role IN ('owner', 'member')),
+  member_id              TEXT NOT NULL,
+  owner_signing_pk       TEXT NOT NULL,
+  owner_signing_sk_b64   TEXT,
+  member_signing_pk      TEXT NOT NULL,
+  member_signing_sk_b64  TEXT NOT NULL,
+  member_kx_pk           TEXT NOT NULL,
+  member_kx_sk_b64       TEXT NOT NULL,
+  brain_device_id        TEXT NOT NULL,
+  brain_token            TEXT NOT NULL,
+  current_epoch          INTEGER NOT NULL DEFAULT 1,
+  revoked                INTEGER NOT NULL DEFAULT 0 CHECK (revoked IN (0, 1)),
+  created_at             TEXT NOT NULL,
+  updated_at             TEXT NOT NULL
+);
+`;

@@ -190,8 +190,56 @@ describe('ADR 0065 K4: milestones through the Cloud connector, end to end', () =
   });
 
   it('the owner passes M1 on the Mac, and the connector then refuses to change or forge a pass (step 3)', async () => {
-    // `projects pass` needs a terminal; `script` supplies one, as KNOWN-LIMITS says a program can.
-    const passed = spawnSync('script', ['-qec', `${process.execPath} ${cliPath} projects pass k4-test M1`, '/dev/null'], { env: env(), input: 'yes\n', encoding: 'utf8' });
+    // `projects pass` needs a terminal; supply a real PTY across both Linux (`script`) and macOS (`python3 pty`).
+    const passed =
+      process.platform === 'darwin'
+        ? spawnSync(
+            'python3',
+            [
+              '-c',
+              [
+                'import os, pty, select, subprocess, sys',
+                'pid, fd = pty.fork()',
+                'if pid == 0:',
+                '    os.execv(sys.argv[1], sys.argv[1:])',
+                'os.write(fd, b"yes\\n")',
+                'out = bytearray()',
+                'exited_status = None',
+                'while True:',
+                '    r, _, _ = select.select([fd], [], [], 0.05)',
+                '    if r:',
+                '        try:',
+                '            chunk = os.read(fd, 4096)',
+                '        except OSError:',
+                '            break',
+                '        if not chunk:',
+                '            break',
+                '        out.extend(chunk)',
+                '    else:',
+                '        wpid, st = os.waitpid(pid, os.WNOHANG)',
+                '        if wpid != 0:',
+                '            exited_status = st',
+                '            break',
+                'os.close(fd)',
+                'if exited_status is None:',
+                '    _, exited_status = os.waitpid(pid, 0)',
+                'sys.stdout.buffer.write(out)',
+                'sys.exit(os.waitstatus_to_exitcode(exited_status))',
+              ].join('\n'),
+              process.execPath,
+              cliPath,
+              'projects',
+              'pass',
+              'k4-test',
+              'M1',
+            ],
+            { env: env(), encoding: 'utf8' },
+          )
+        : spawnSync('script', ['-qec', `${process.execPath} ${cliPath} projects pass k4-test M1`, '/dev/null'], {
+            env: env(),
+            input: 'yes\n',
+            encoding: 'utf8',
+          });
     expect(passed.status, passed.stdout + passed.stderr).toBe(0);
     expect((await cli(['share', 'sync', '--yes'])).code).toBe(0);
 

@@ -94,5 +94,46 @@ export function createMobileCryptoProvider({ sodium, argon2id }: MobileCryptoDep
       // Best effort: plain overwrite. No sodium_memzero fence on this backend.
       target.fill(0);
     },
+
+    x25519Keypair() {
+      if (!sodium.crypto_box_keypair) {
+        throw new Error('X25519 keypair requires native JSI or approved mobile curves support (ADR 0103).');
+      }
+      const kp = sodium.crypto_box_keypair();
+      return { publicKey: asBuffer(kp.publicKey), secretKey: asBuffer(kp.privateKey) };
+    },
+
+    x25519Scalarmult(secretKey, publicKey) {
+      if (!sodium.crypto_scalarmult) {
+        throw new Error('X25519 scalarmult requires native JSI or approved mobile curves support (ADR 0103).');
+      }
+      return asBuffer(sodium.crypto_scalarmult(new Uint8Array(secretKey), new Uint8Array(publicKey)));
+    },
+
+    ed25519Keypair() {
+      if (!sodium.crypto_sign_keypair) {
+        throw new Error('Ed25519 keypair requires native JSI or approved mobile curves support (ADR 0103).');
+      }
+      const kp = sodium.crypto_sign_keypair();
+      return { publicKey: asBuffer(kp.publicKey), secretKey: asBuffer(kp.privateKey) };
+    },
+
+    ed25519Sign(message, secretKey) {
+      if (!sodium.crypto_sign_detached) {
+        throw new Error('Ed25519 signing requires native JSI or approved mobile curves support (ADR 0103).');
+      }
+      return asBuffer(sodium.crypto_sign_detached(new Uint8Array(message), new Uint8Array(secretKey)));
+    },
+
+    ed25519Verify(signature, message, publicKey) {
+      if (!sodium.crypto_sign_verify_detached) {
+        throw new Error('Ed25519 verification requires native JSI or approved mobile curves support (ADR 0103).');
+      }
+      return sodium.crypto_sign_verify_detached(
+        new Uint8Array(signature),
+        new Uint8Array(message),
+        new Uint8Array(publicKey),
+      );
+    },
   };
 }

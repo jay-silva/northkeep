@@ -184,6 +184,8 @@ export interface VaultExport {
     vault_id: string;
     exported_at: string;
     chain_head: string;
+    /** ADR 0103 (1.0): sorted tip hashes of the causal memory DAG. */
+    chain_heads?: string[];
     /**
      * Monotonic counter sealed inside the vault (ADR 0038 addendum). Missing
      * on pre-0.4 exports; readers must treat that as 0.
@@ -253,8 +255,109 @@ export interface QuestionApplied {
   marked: string[];
 }
 
-export const SCHEMA_VERSION = '0.6';
+export const SCHEMA_VERSION = '1.0';
 export const GENESIS_HASH = '0'.repeat(64);
+
+export type OplogEnvelopeKind = 'scope_op' | 'vault_control' | 'brain_control';
+
+export type OplogOpKind =
+  | 'remember'
+  | 'supersede'
+  | 'confirm'
+  | 'archive'
+  | 'consolidate'
+  | 'restore_consolidation'
+  | 'forget'
+  | 'page_edit'
+  | 'question_resolve'
+  | 'tidy'
+  | 'scope_mark'
+  | 'meta_sync';
+
+export interface OplogEnvelope {
+  v: 2;
+  envelope_kind: OplogEnvelopeKind;
+  target_id: string;
+  op_id: string;
+  device_id: string;
+  device_seq: number;
+  hlc: string;
+  prev_op_hash: string;
+  scope_id: string;
+  epoch: number;
+  nonce: string;
+  payload: string;
+  author_sig?: string;
+}
+
+export interface OplogOpPayload {
+  kind: OplogOpKind;
+  scope: string;
+  data: Record<string, unknown>;
+}
+
+export type BrainControlKind =
+  | 'brain_member_add'
+  | 'brain_member_revoke'
+  | 'brain_epoch_rotate';
+
+export interface BrainRosterMember {
+  member_id: string;
+  member_signing_pk: string;
+  member_kx_pk: string;
+  role: 'owner' | 'member';
+}
+
+export interface BrainControlPayload {
+  kind: BrainControlKind;
+  brain_id: string;
+  scope_id: string;
+  epoch: number;
+  prev_control_hash: string;
+  owner_signing_pk: string;
+  roster: BrainRosterMember[];
+  wrapped_scope_keys: Record<string, string>;
+}
+
+export interface LwwRegisterRecord {
+  entity_kind: string;
+  entity_key: string;
+  hlc_wall_ms: number;
+  hlc_logical: number;
+  hlc_device_id: string;
+  hlc_op_id: string;
+  value_state: string | null;
+}
+
+export interface ScopeKeyRecord {
+  brain_id: string;
+  scope_id: string;
+  local_scope_name: string;
+  epoch: number;
+  scope_key_b64: string;
+  active: boolean;
+  updated_at: string;
+}
+
+export interface BrainIdentityRecord {
+  brain_id: string;
+  scope_id: string;
+  local_scope_name: string;
+  role: 'owner' | 'member';
+  member_id: string;
+  owner_signing_pk: string;
+  owner_signing_sk_b64: string | null;
+  member_signing_pk: string;
+  member_signing_sk_b64: string;
+  member_kx_pk: string;
+  member_kx_sk_b64: string;
+  brain_device_id: string;
+  brain_token: string;
+  current_epoch: number;
+  revoked: boolean;
+  created_at: string;
+  updated_at: string;
+}
 
 /** Thrown when vault_meta.sync_generation is present but not a non-negative integer. */
 export class VaultSyncGenerationError extends Error {

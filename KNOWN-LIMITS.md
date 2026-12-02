@@ -1486,6 +1486,13 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   - iOS `NLEmbedding` and on-device `SFSpeechRecognizer` vary by OS language/locale support and remain device-unverified until tested on physical iPhone hardware.
   - `vault.nkv.bak` (and mobile `.auto-pull.bak` / `.pre-import.bak`) retention rules in `SPEC/security-model.md` still apply to the vault itself; `index.nkx` keeps no `.bak` copy.
 
+- **Encrypted Op-Log Sync & Shared Brains (ADR 0103):**
+  - Shared Brains are never auto-pushed to Cloud Connect; `Vault.rescope()` refuses crossing personal and Shared Brain trust boundaries directly (explicit user confirmation is required to copy/move items).
+  - Revoking a Shared Brain member stops them from decrypting `epoch + 1` ops and snapshots, but cannot claw back plaintext they already decrypted while active (or cached inside their local vault).
+  - The sync server still learns metadata: opaque `target_id` / `scope_id` hashes, active member `token_hash` values, `epoch` numbers, `server_seq` cursors, ciphertext byte sizes, timestamps, and the owner billing link for Shared Brains.
+  - Pre-v2 clients (`<= v0.32.0`) hitting `426 Upgrade Required` after `migrate-from-v1` cannot sync until upgraded (their `AutoSync` backs off cleanly rather than overwriting the account).
+  - Personal scope epochs are deterministically derived from `vault_sync_key` for compaction and scope isolation rather than post-compromise forward secrecy against a stolen master key.
+
 ## Permanent (will not be "fixed"; see SPEC/security-model.md)
 
 - Content-level redaction cannot make free text semantically anonymous

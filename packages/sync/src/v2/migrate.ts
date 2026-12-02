@@ -1,0 +1,300 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import {
+  derivePersonalScopeKey,
+  deriveScopeId,
+  deriveScopeIdKey,
+  deriveVaultControlScopeId,
+  getPlatform,
+  memzero,
+  parseProjectSlug,
+  Vault,
+  type OplogOpPayload,
+  type Platform,
+} from '@northkeep/core';
+import {
+  enqueueSealedV2Op,
+  packEncryptedV2Snapshot,
+  unpackEncryptedV2Snapshot,
+  v2FetchJson,
+  type V2ClientOptions,
+  type V2RemoteStatus,
+} from './client.js';
+
+export interface MigrateToV2Params {
+  vault: Vault;
+  opts: V2ClientOptions;
+  accountId: string;
+  masterKey: Buffer;
+  vaultSyncKey: Buffer;
+  expectedV1Version: number;
+  deviceId: string;
+  snapshotId?: string;
+  platform?: Platform;
+}
+
+export interface MigrateToV2Result {
+  status: V2RemoteStatus;
+  backupPath: string;
+  genesisSnapshotId: string;
+}
+
+/**
+ * Migrates an existing unlocked Schema 1.0 vault and v1 server account to v2 encrypted op-log sync:
+ * 1. Writes `<vault>.pre-oplog.bak` before making any v2 server transition.
+ * 2. Encrypts Epoch-1 genesis personal snapshot (`personal_snapshot_v1`) under `vault_sync_key`.
+ * 3. Calls `POST /api/v2/migrate-from-v1` with `expected_v1_version`.
+ */
+export async function migrateVaultToV2(params: MigrateToV2Params): Promise<MigrateToV2Result> {
+  const platform = params.platform ?? getPlatform();
+  const vaultPath = params.vault.getPath();
+  const backupPath = `${vaultPath}.pre-oplog.bak`;
+  if (fs.existsSync(vaultPath)) {
+    fs.copyFileSync(vaultPath, backupPath);
+  }
+
+  const snapshotId = params.snapshotId ?? randomBytes(16).toString('hex');
+  const image = params.vault.exportSnapshotImage();
+  const { blob, sha256 } = packEncryptedV2Snapshot({
+    targetId: params.accountId,
+    snapshotSeq: 0,
+    epoch: 1,
+    key: params.vaultSyncKey,
+    payload: {
+      kind: 'personal_snapshot_v1',
+      sqlite_b64: image.toString('base64'),
+    },
+    platform,
+  });
+
+  const resp = await v2FetchJson<{ status: V2RemoteStatus }>(params.opts, '/api/v2/migrate-from-v1', {
+    method: 'POST',
+    body: {
+      account_id: params.accountId,
+      snapshot_id: snapshotId,
+      expected_v1_version: params.expectedV1Version,
+      snapshot_sha256: sha256,
+      snapshot_size_bytes: blob.length,
+      snapshot_parts: 0,
+      snapshot_b64: blob.toString('base64'),
+    },
+  });
+
+  params.vault.setSyncMeta('oplog_v2_target_id', params.accountId);
+  params.vault.setSyncMeta('oplog_v2_device_id', params.deviceId);
+  params.vault.setSyncMeta('oplog_v2_cursor', String(resp.status.latest_seq));
+  params.vault.setSyncMeta('oplog_v2_genesis_snapshot', resp.status.genesis_snapshot_id);
+  params.vault.save();
+
+  return {
+    status: resp.status,
+    backupPath,
+    genesisSnapshotId: resp.status.genesis_snapshot_id,
+  };
+}
+
+export interface DiffAgainstGenesisResult {
+  emittedOpIds: string[];
+  failClosedScopes: string[];
+}
+
+/**
+ * Compares a lagging pre-v2 peer's local vault state against the downloaded Epoch-1
+ * genesis personal snapshot — deliberately ignoring `sync_generation` — and emits
+ * local v2 `remember`, `forget`, `supersede`, `page_edit`, and `scope_mark` ops into `oplog_pending`.
+ */
+export function diffLaggingVaultAgainstGenesis(params: {
+  localVault: Vault;
+  genesisSnapshotBlob: Buffer;
+  genesisSnapshotSha256?: string;
+  accountId: string;
+  masterKey: Buffer;
+  vaultSyncKey: Buffer;
+  deviceId: string;
+  epoch?: number;
+  platform?: Platform;
+}): DiffAgainstGenesisResult {
+  const platform = params.platform ?? getPlatform();
+  const crypto = platform.crypto;
+  const epoch = params.epoch ?? 1;
+  const decoded = unpackEncryptedV2Snapshot({
+    blob: params.genesisSnapshotBlob,
+    expectedSha256: params.genesisSnapshotSha256,
+    targetId: params.accountId,
+    snapshotSeq: 0,
+    epoch: 1,
+    key: params.vaultSyncKey,
+    platform,
+  });
+  if (decoded.kind !== 'personal_snapshot_v1') {
+    throw new Error('Expected personal_snapshot_v1 for genesis diff.');
+  }
+
+  const header = params.localVault.getHeaderParams();
+  const stagingVault = Vault.openFromSnapshotImage(
+    `:memory:genesis-diff-${randomUUID()}`,
+    Buffer.from(decoded.sqlite_b64, 'base64'),
+    params.masterKey,
+    { salt: header.salt, kdf: header.kdf },
+    platform,
+  );
+
+  const scopeIdKey = deriveScopeIdKey(params.masterKey, crypto);
+  const ctrlScopeId = deriveVaultControlScopeId(scopeIdKey, crypto);
+  const emittedOpIds: string[] = [];
+  const failClosedScopes: string[] = [];
+
+  try {
+    const localEntries = params.localVault.list({ includeForgotten: true, includeSuperseded: true });
+    const genesisEntries = stagingVault.list({ includeForgotten: true, includeSuperseded: true });
+    const genesisById = new Map(genesisEntries.map((e) => [e.id, e]));
+
+    // Emit missing remember ops (creation hashes untouched) and supersede/page_edit differences.
+    for (const local of localEntries) {
+      const gen = genesisById.get(local.id);
+      const scopeId = deriveScopeId(local.scope, scopeIdKey, crypto);
+      const scopeKey = derivePersonalScopeKey(local.scope, epoch, params.vaultSyncKey, crypto);
+      try {
+        if (!gen) {
+          if (local.forgotten_at !== null) {
+            // Forgotten locally before ever reaching genesis: keep tombstone silent on push, or record forget tombstone.
+            const opId = randomUUID();
+            enqueueSealedV2Op(params.localVault, {
+              envelopeKind: 'scope_op',
+              targetId: params.accountId,
+              scopeId,
+              epoch,
+              deviceId: params.deviceId,
+              opId,
+              scopeKey,
+              opPayload: {
+                kind: 'forget',
+                scope: local.scope,
+                data: { id: local.id, forgotten_at: local.forgotten_at },
+              },
+              platform,
+            });
+            emittedOpIds.push(opId);
+            continue;
+          }
+          const proj = parseProjectSlug(local.scope);
+          const payload: OplogOpPayload =
+            proj && local.type === 'working'
+              ? {
+                  kind: 'page_edit',
+                  scope: local.scope,
+                  data: { project: proj, entry: local, base_revision: null },
+                }
+              : {
+                  kind: 'remember',
+                  scope: local.scope,
+                  data: { entry: local },
+                };
+          const opId = randomUUID();
+          enqueueSealedV2Op(params.localVault, {
+            envelopeKind: 'scope_op',
+            targetId: params.accountId,
+            scopeId,
+            epoch,
+            deviceId: params.deviceId,
+            opId,
+            scopeKey,
+            opPayload: payload,
+            platform,
+          });
+          emittedOpIds.push(opId);
+        } else {
+          if (local.forgotten_at !== null && gen.forgotten_at === null) {
+            const opId = randomUUID();
+            enqueueSealedV2Op(params.localVault, {
+              envelopeKind: 'scope_op',
+              targetId: params.accountId,
+              scopeId,
+              epoch,
+              deviceId: params.deviceId,
+              opId,
+              scopeKey,
+              opPayload: {
+                kind: 'forget',
+                scope: local.scope,
+                data: { id: local.id, forgotten_at: local.forgotten_at },
+              },
+              platform,
+            });
+            emittedOpIds.push(opId);
+          }
+          if (local.superseded_by && !gen.superseded_by) {
+            const nextEntry = localEntries.find((e) => e.id === local.superseded_by);
+            if (nextEntry) {
+              const opId = randomUUID();
+              enqueueSealedV2Op(params.localVault, {
+                envelopeKind: 'scope_op',
+                targetId: params.accountId,
+                scopeId,
+                epoch,
+                deviceId: params.deviceId,
+                opId,
+                scopeKey,
+                opPayload: {
+                  kind: 'supersede',
+                  scope: local.scope,
+                  data: {
+                    old_id: local.id,
+                    entry: nextEntry,
+                    superseded_at: local.superseded_at ?? nextEntry.created_at,
+                  },
+                },
+                platform,
+              });
+              emittedOpIds.push(opId);
+            }
+          }
+        }
+      } finally {
+        memzero(scopeKey, crypto);
+      }
+    }
+
+    // Compare scopes (fail closed if an unexpected missing scope row is encountered for a shared marker).
+    const localShared = new Set(params.localVault.sharedScopes());
+    const genShared = new Set(stagingVault.sharedScopes());
+    const allScopes = new Set([...localShared, ...genShared]);
+    const ctrlKey = Buffer.from(params.vaultSyncKey);
+    try {
+      for (const s of allScopes) {
+        const isLocal = localShared.has(s);
+        const isGen = genShared.has(s);
+        if (isLocal !== isGen) {
+          const opId = randomUUID();
+          enqueueSealedV2Op(params.localVault, {
+            envelopeKind: 'vault_control',
+            targetId: params.accountId,
+            scopeId: ctrlScopeId,
+            epoch,
+            deviceId: params.deviceId,
+            opId,
+            scopeKey: ctrlKey,
+            opPayload: {
+              kind: 'scope_mark',
+              scope: 'personal',
+              data: { scope: s, shared: isLocal },
+            },
+            platform,
+          });
+          emittedOpIds.push(opId);
+          if (!isLocal) failClosedScopes.push(s);
+        }
+      }
+    } finally {
+      memzero(ctrlKey, crypto);
+    }
+
+    params.localVault.setSyncMeta('oplog_v2_target_id', params.accountId);
+    params.localVault.setSyncMeta('oplog_v2_device_id', params.deviceId);
+    params.localVault.save();
+    return { emittedOpIds, failClosedScopes };
+  } finally {
+    memzero(scopeIdKey, crypto);
+    stagingVault.close();
+  }
+}

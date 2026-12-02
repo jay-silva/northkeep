@@ -53,4 +53,19 @@ export interface CryptoProvider {
 
   /** Zero a buffer in place (best-effort scrubbing of key material). */
   secureZero(buf: Uint8Array): void;
+
+  /** ADR 0103: X25519 keypair (32-byte publicKey, 32-byte secretKey) for Shared Brain key wrapping / SAS. */
+  x25519Keypair?(): { publicKey: Buffer; secretKey: Buffer };
+
+  /** ADR 0103: X25519 Diffie-Hellman shared secret (32 bytes). */
+  x25519Scalarmult?(secretKey: Uint8Array, publicKey: Uint8Array): Buffer;
+
+  /** ADR 0103: Ed25519 signing keypair (32-byte publicKey, 64-byte secretKey). */
+  ed25519Keypair?(): { publicKey: Buffer; secretKey: Buffer };
+
+  /** ADR 0103: Ed25519 detached signature (64 bytes). */
+  ed25519Sign?(message: Uint8Array, secretKey: Uint8Array): Buffer;
+
+  /** ADR 0103: Ed25519 detached signature verification. */
+  ed25519Verify?(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean;
 }

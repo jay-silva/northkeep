@@ -98,7 +98,7 @@ describe('Schema 0.6 lifecycle, entity links, temporal fields, inbox, and mobile
     v.addEntityLink({ memory_id: m.id, subject: 'Passport', predicate: 'about', object: 'Travel' });
 
     const exp = v.export();
-    expect(exp.northkeep_export.schema_version).toBe('0.6');
+    expect(exp.northkeep_export.schema_version).toBe('1.0');
     expect(exp.project_states).toHaveLength(1);
     expect(exp.entity_links).toHaveLength(1);
     const exportedMem = exp.memories.find((x) => x.id === m.id)!;
@@ -120,7 +120,7 @@ describe('Schema 0.6 lifecycle, entity links, temporal fields, inbox, and mobile
     // Opening on Mac migrates sequentially to 0.6.
     const mac = Vault.open({ path: phonePath, passphrase: PASSPHRASE, deviceSecret: secret });
     expect(mac.hasSchema06Support()).toBe(true);
-    expect(mac.export().northkeep_export.schema_version).toBe('0.6');
+    expect(mac.export().northkeep_export.schema_version).toBe('1.0');
     mac.save();
     mac.close();
 

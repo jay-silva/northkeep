@@ -179,3 +179,4 @@ export {
   type PushBlockedReason,
   type SharedSnapshot,
 } from './connector-push.js';
+export * from './v2/index.js';
