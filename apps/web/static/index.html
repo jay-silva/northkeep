@@ -1077,7 +1077,7 @@
     <div class="page-head">
       <div><h2>Pages</h2><p class="muted">Wiki-style summary pages built from your Memories, with source receipts on every fact.</p></div>
       <div class="row">
-        <button class="btn primary" id="pagesCompileBtn" type="button">Compile with Ollama</button>
+        <button class="btn" id="pagesCompileBtn" type="button">Compile offline (local model)</button>
         <button class="btn" id="pageNewBtn" type="button">New page</button>
         <button class="btn" id="pagesRefreshBtn" type="button">Refresh</button>
       </div>
@@ -1108,9 +1108,9 @@
             <div><strong>3. Self-cleaning</strong>Forget a memory later and every page citing it scrubs that line out.</div>
           </div>
           <div class="row" style="gap:8px;flex-wrap:wrap">
-            <button class="btn primary" id="pageBuildMeBtn" type="button">Build my "Me" page with Ollama</button>
-            <button class="btn" id="pageCopyPromptBtn" type="button">Copy prompt for Claude / Cursor</button>
+            <button class="btn primary" id="pageCopyPromptBtn" type="button">Copy prompt for Claude / Cursor</button>
             <button class="btn" id="pageEmptyNewBtn" type="button">Create manually</button>
+            <button class="btn" id="pageBuildMeBtn" type="button">Build Me page offline (local model)</button>
           </div>
           <p class="muted" id="pageLocalModelNote" hidden style="margin:12px 0 0;font-size:13px">
             <span id="pageLocalModelText"></span>
@@ -1124,7 +1124,7 @@
               <p id="pageReaderMeta" class="muted" style="margin:0;font-size:12px"></p>
             </div>
             <div class="row" style="gap:8px">
-              <button class="btn" id="pageReaderRefreshBtn" type="button">Recompile with Ollama</button>
+              <button class="btn" id="pageReaderRefreshBtn" type="button">Refresh offline (local model)</button>
               <button class="btn primary" id="pageReaderEditBtn" type="button">Edit</button>
             </div>
           </div>
@@ -7368,7 +7368,7 @@
       $('pagesCompileBtn').hidden = !avail;
       $('pageBuildMeBtn').hidden = !avail;
       $('pageReaderRefreshBtn').hidden = !avail;
-      $('pageCopyPromptBtn').className = avail ? 'btn' : 'btn primary';
+      $('pageCopyPromptBtn').className = 'btn primary';
       $('pageLocalModelNote').hidden = avail;
       if (!avail) {
         const msg = st && st.state === 'no-models'
@@ -7381,7 +7381,7 @@
       const emptyEl = $('pagesList').querySelector('p[data-empty-pages="1"]');
       if (emptyEl) {
         emptyEl.textContent = avail
-          ? 'No Living Pages yet. Use "Build my Me page with Ollama" on the right, or ask Claude / Cursor to call page_update.'
+          ? 'No Living Pages yet. Copy the prompt on the right for Claude / Cursor, create manually, or compile offline.'
           : 'No Living Pages yet. Copy the prompt on the right for Claude / Cursor, or click Create manually.';
       }
     } catch {
@@ -7455,7 +7455,7 @@
         empty.style.fontSize = '13px';
         empty.textContent = $('pagesCompileBtn').hidden
           ? 'No Living Pages yet. Copy the prompt on the right for Claude / Cursor, or click Create manually.'
-          : 'No Living Pages yet. Use "Build my Me page with Ollama" on the right, or ask Claude / Cursor to call page_update.';
+          : 'No Living Pages yet. Copy the prompt on the right for Claude / Cursor, create manually, or compile offline.';
         listEl.appendChild(empty);
         if (!currentLoadedPage && $('pageEditorPanel').hidden) showPagesPane('empty');
         return;
