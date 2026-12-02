@@ -966,6 +966,7 @@
   <button data-view="projects" class="active"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6l2 2h8v11H4zM4 7V5h7l2 2"/></svg>Projects</button>
   <button data-view="memories"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6"/></svg>Memories</button>
   <button data-view="curation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v5H5zM5 13h14v7H5zM8 6.5h8M8 16.5h5"/></svg>Review</button>
+  <button data-view="pages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h6v18H6a2 2 0 0 1-2-2V5zM12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6V3z"/></svg>Pages</button>
   <button id="connectToggle" class="nav-disclosure" type="button" aria-expanded="false" aria-controls="connectNavChildren"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M8 17l-1 1a4 4 0 0 1-5-5l4-4a4 4 0 0 1 5 0M16 7l1-1a4 4 0 0 1 5 5l-4 4a4 4 0 0 1-5 0"/></svg>Connect</button>
   <div id="connectNavChildren" hidden>
     <button data-view="connect" class="sub">Desktop</button>
@@ -1043,6 +1044,65 @@
         <div id="projectLive" role="status" aria-live="polite"></div>
         <div id="projectDecision" class="project-decision"></div>
         <div id="projectDetail"></div>
+      </div>
+    </div>
+  </section>
+  <section id="view-pages" hidden>
+    <div class="page-head">
+      <div><h2>Pages</h2><p class="muted">Living Wiki Pages, Quick Inbox Capture, and Gardener Brief.</p></div>
+      <div class="row">
+        <button class="btn" id="pagesRefreshBtn" type="button">Refresh</button>
+        <button class="btn" id="pageNewBtn" type="button">New page</button>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <h3>Quick Capture &rarr; Inbox</h3>
+      <p class="muted" style="margin:0 0 10px;font-size:13px">Capture a raw note into <code>inbox</code> so Agents and the Gardener can triage it later.</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input id="captureContent" type="text" placeholder="Capture a quick note, task, or idea…" style="flex:1;min-width:220px">
+        <select id="captureType">
+          <option value="semantic">semantic</option>
+          <option value="episodic">episodic</option>
+          <option value="procedural">procedural</option>
+          <option value="identity">identity</option>
+        </select>
+        <input id="captureDue" type="date" title="Optional due date" style="width:150px">
+        <button class="btn primary" id="captureBtn" type="button">Capture</button>
+      </div>
+      <p class="muted" id="captureStatus" role="status" aria-live="polite" style="margin:8px 0 0;font-size:13px"></p>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <h3>Gardener Brief &amp; Inbox Triage</h3>
+      <div id="gardenerLines" class="muted" style="font-size:13px;white-space:pre-line">Loading…</div>
+      <div id="gardenerInboxList" style="margin-top:10px"></div>
+    </div>
+    <div class="row" style="align-items:flex-start;gap:16px;flex-wrap:wrap">
+      <div class="card" style="flex:1;min-width:260px">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+          <h3 style="margin:0">Living Pages</h3>
+          <select id="pagesKindFilter">
+            <option value="">All kinds</option>
+            <option value="me">me</option>
+            <option value="person">person</option>
+            <option value="org">org</option>
+            <option value="property">property</option>
+            <option value="topic">topic</option>
+          </select>
+        </div>
+        <div id="pagesList"></div>
+      </div>
+      <div class="card" id="pageEditorPanel" style="flex:2;min-width:300px">
+        <h3 style="margin:0 0 8px">Page Editor</h3>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <input id="pageKey" type="text" placeholder="Key (e.g. me or topic:rust)" style="flex:1;min-width:160px">
+          <input id="pageScope" type="text" placeholder="Scope (default: personal)" value="personal" style="width:140px">
+          <input id="pageTitle" type="text" placeholder="Page title" style="flex:1;min-width:160px">
+        </div>
+        <textarea id="pageContent" rows="10" placeholder="## Summary&#10;- Fact [m:<memory-id>]&#10;" style="width:100%;font-family:var(--mono);font-size:12px"></textarea>
+        <div class="row" style="justify-content:space-between;align-items:center;margin-top:8px">
+          <span class="muted" id="pageEditorStatus" role="status" aria-live="polite" style="font-size:13px"></span>
+          <button class="btn primary" id="pageSaveBtn" type="button">Save page</button>
+        </div>
       </div>
     </div>
   </section>
@@ -1252,6 +1312,40 @@
       <p class="muted" style="margin:10px 0 0;font-size:13px">NorthKeep now syncs on its own: it pushes a few
         seconds after every change and pulls when you open or return to the app, only when <span data-place>this computer</span> has
         nothing unsynced. The buttons stay for when you want to force it.</p>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h3>Delta Sync (v2) &amp; Shared Brains</h3>
+      <p id="v2StatusLine" class="muted" style="margin:0 0 10px;font-size:13px">Checking v2 status…</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <button class="btn" id="v2MigrateBtn" type="button">Upgrade to Delta Sync (v2)</button>
+        <button class="btn" id="v2SyncBtn" type="button">Sync v2 Delta</button>
+      </div>
+      <p id="v2ActionResult" class="muted" role="status" aria-live="polite" style="margin:0 0 12px;font-size:13px"></p>
+      <h4 style="margin:0 0 6px">Shared Brains</h4>
+      <div id="brainsList" style="margin-bottom:10px"></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <input id="brainCreateScope" type="text" placeholder="Local scope (e.g. family)" style="flex:1;min-width:160px">
+        <button class="btn" id="brainCreateBtn" type="button">Create Shared Brain</button>
+      </div>
+      <details style="margin-top:8px">
+        <summary class="muted" style="cursor:pointer;font-size:13px">Join or approve a member</summary>
+        <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px">
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <input id="brainJoinId" type="text" placeholder="Brain ID">
+            <input id="brainJoinPairingId" type="text" placeholder="Pairing ID">
+            <input id="brainJoinScope" type="text" placeholder="Local scope">
+            <input id="brainJoinOwnerPk" type="text" placeholder="Owner signing pk (optional)">
+            <button class="btn" id="brainJoinBtn" type="button">Respond</button>
+            <button class="btn" id="brainCompleteJoinBtn" type="button">Complete Join</button>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <input id="brainApproveId" type="text" placeholder="Owner Brain ID">
+            <input id="brainApprovePairingId" type="text" placeholder="Pairing ID to approve">
+            <button class="btn" id="brainApproveBtn" type="button">Approve Member</button>
+          </div>
+          <p id="brainSasLine" class="muted" style="margin:0;font-size:13px"></p>
+        </div>
+      </details>
     </div>
     <p class="muted" style="font-size:13px">A second machine needs the same
       <code>device.secret</code> file and your passphrase. Copy <code>~/.northkeep/device.secret</code>
@@ -1702,13 +1796,14 @@
   });
 
   // --- views: top-level tabs, plus a Settings group.
-  const sections = ['memories', 'projects', 'curation', 'connect', 'sharing', 'models', 'import', 'activity', 'sync', 'keepwatch', 'about'];
+  const sections = ['memories', 'projects', 'curation', 'pages', 'connect', 'sharing', 'models', 'import', 'activity', 'sync', 'keepwatch', 'about'];
   let currentSub = 'import';
   function runLoader(v) {
     if (v === 'activity') loadLog();
     else if (v === 'memories') { loadMemories(); loadScopes(); }
     else if (v === 'projects') { loadProjects(); renderContractOffer(); }
     else if (v === 'curation') { loadReviewPanel(); loadReviewCollections(); loadCurationCollections(); $('tidyStatus').textContent = ''; loadTidy(); }
+    else if (v === 'pages') loadPagesView();
     else if (v === 'models') loadProviders();
     else if (v === 'sync') loadSyncStatus();
     else if (v === 'connect') loadConnect();
@@ -5755,6 +5850,7 @@
   }
 
   async function loadSyncStatus() {
+    loadV2AndBrainsStatus().catch(() => {});
     const line = $('syncStatusLine'), serverLine = $('syncServerLine');
     try {
       const s = await api('/api/sync/status');
@@ -6916,6 +7012,320 @@
     } finally {
       box.disabled = false;
     }
+  });
+
+  // --- Second Brain: Living Pages, Quick Capture, Gardener, Delta Sync v2, Shared Brains ---
+  let currentEditingPageRevision = null;
+
+  function clearChildren(el) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  async function loadPagesView() {
+    await Promise.allSettled([loadGardener(), loadLivingPages()]);
+  }
+
+  async function loadGardener() {
+    const linesEl = $('gardenerLines');
+    const inboxEl = $('gardenerInboxList');
+    clearChildren(inboxEl);
+    try {
+      const g = await api('/api/gardener');
+      linesEl.textContent = (Array.isArray(g.lines) && g.lines.length > 0) ? g.lines.join('\n') : 'Brain is tidy.';
+      const previews = g.inbox && Array.isArray(g.inbox.previews) ? g.inbox.previews : [];
+      for (const item of previews) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.style.cssText = 'gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px solid var(--border)';
+        const text = document.createElement('span');
+        text.style.cssText = 'flex:1;font-size:13px';
+        text.textContent = item.preview || item.id;
+        const sel = document.createElement('select');
+        for (const sc of ['personal', 'work']) {
+          const opt = document.createElement('option');
+          opt.value = sc;
+          opt.textContent = sc;
+          sel.appendChild(opt);
+        }
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn';
+        btn.textContent = 'Promote';
+        btn.addEventListener('click', () => promoteInboxItem(item.id, sel.value));
+        row.appendChild(text);
+        row.appendChild(sel);
+        row.appendChild(btn);
+        inboxEl.appendChild(row);
+      }
+    } catch (e) {
+      linesEl.textContent = e.message === 'locked' ? 'Unlock the vault to view Gardener brief.' : e.message;
+    }
+  }
+
+  async function promoteInboxItem(id, targetScope) {
+    try {
+      await api('/api/inbox/promote', { method: 'POST', json: { id, target_scope: targetScope } });
+      await loadPagesView();
+      refreshStatus().catch(() => {});
+    } catch (e) {
+      $('captureStatus').textContent = e.message;
+    }
+  }
+
+  async function loadLivingPages() {
+    const listEl = $('pagesList');
+    clearChildren(listEl);
+    const kind = $('pagesKindFilter').value;
+    const qs = kind ? '?kind=' + encodeURIComponent(kind) : '';
+    try {
+      const res = await api('/api/pages' + qs);
+      const pages = Array.isArray(res.pages) ? res.pages : [];
+      if (pages.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'muted';
+        empty.style.fontSize = '13px';
+        empty.textContent = 'No Living Pages yet. Use New page or compile via CLI.';
+        listEl.appendChild(empty);
+        return;
+      }
+      for (const p of pages) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn';
+        btn.style.cssText = 'display:block;width:100%;text-align:left;margin-bottom:6px';
+        const tag = p.dirty ? ' [dirty]' : p.needs_rebuild ? ' [needs rebuild]' : '';
+        btn.textContent = p.title + ' (' + p.key + ' · ' + p.scope + ')' + tag;
+        btn.addEventListener('click', () => openLivingPage(p.key, p.scope));
+        listEl.appendChild(btn);
+      }
+    } catch (e) {
+      const err = document.createElement('p');
+      err.className = 'muted';
+      err.textContent = e.message === 'locked' ? 'Unlock the vault to inspect Living Pages.' : e.message;
+      listEl.appendChild(err);
+    }
+  }
+
+  async function openLivingPage(key, scope) {
+    $('pageEditorStatus').textContent = 'Loading…';
+    try {
+      const view = await api('/api/pages/get?key=' + encodeURIComponent(key) + '&scope=' + encodeURIComponent(scope || 'personal'));
+      $('pageKey').value = view.key || '';
+      $('pageScope').value = view.scope || 'personal';
+      $('pageTitle').value = view.title || '';
+      $('pageContent').value = view.content || '';
+      currentEditingPageRevision = view.revision || null;
+      $('pageEditorStatus').textContent = 'Loaded revision ' + String(view.revision || '').slice(0, 8);
+    } catch (e) {
+      $('pageEditorStatus').textContent = e.message;
+    }
+  }
+
+  $('pageNewBtn').addEventListener('click', () => {
+    $('pageKey').value = '';
+    $('pageScope').value = 'personal';
+    $('pageTitle').value = '';
+    $('pageContent').value = '## Summary\n';
+    currentEditingPageRevision = null;
+    $('pageEditorStatus').textContent = 'Editing new page.';
+  });
+
+  $('pagesRefreshBtn').addEventListener('click', () => loadPagesView());
+  $('pagesKindFilter').addEventListener('change', () => loadLivingPages());
+
+  $('pageSaveBtn').addEventListener('click', async () => {
+    const key = $('pageKey').value.trim();
+    const scope = $('pageScope').value.trim() || 'personal';
+    const title = $('pageTitle').value.trim();
+    const content = $('pageContent').value;
+    $('pageEditorStatus').textContent = 'Saving…';
+    try {
+      const saved = await api('/api/pages/update', {
+        method: 'POST',
+        json: { key, scope, title, content, expected_revision: currentEditingPageRevision },
+      });
+      currentEditingPageRevision = saved.revision || null;
+      $('pageEditorStatus').textContent = 'Saved revision ' + String(saved.revision || '').slice(0, 8);
+      await loadLivingPages();
+    } catch (e) {
+      $('pageEditorStatus').textContent = e.message;
+    }
+  });
+
+  $('captureBtn').addEventListener('click', async () => {
+    const content = $('captureContent').value.trim();
+    const type = $('captureType').value;
+    const dueRaw = $('captureDue').value.trim();
+    if (!content) { $('captureStatus').textContent = 'Enter a note to capture.'; return; }
+    $('captureBtn').disabled = true;
+    $('captureStatus').textContent = 'Saving to inbox…';
+    try {
+      await api('/api/capture', {
+        method: 'POST',
+        json: { content, type, due_at: dueRaw ? new Date(dueRaw).toISOString() : undefined },
+      });
+      $('captureContent').value = '';
+      $('captureDue').value = '';
+      $('captureStatus').textContent = 'Captured to inbox.';
+      await loadGardener();
+      refreshStatus().catch(() => {});
+    } catch (e) {
+      $('captureStatus').textContent = e.message;
+    } finally {
+      $('captureBtn').disabled = false;
+    }
+  });
+
+  async function loadV2AndBrainsStatus() {
+    const line = $('v2StatusLine');
+    const brainsEl = $('brainsList');
+    clearChildren(brainsEl);
+    try {
+      const st = await api('/api/sync/v2/status');
+      if (st.locked) {
+        line.textContent = 'Unlock the vault to inspect Delta Sync (v2) status.';
+        return;
+      }
+      line.textContent = st.migrated
+        ? 'Delta Sync v2 active (cursor ' + st.cursor + ', device ' + (st.device_id || 'default') + ').'
+        : 'Still on v1 snapshot sync. Click Upgrade to switch to Delta Sync (v2).';
+      $('v2MigrateBtn').disabled = Boolean(st.migrated || !st.configured);
+      $('v2SyncBtn').disabled = Boolean(!st.migrated || !st.configured);
+      const brainsRes = await api('/api/brains');
+      const brains = Array.isArray(brainsRes.brains) ? brainsRes.brains : [];
+      if (brains.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'muted';
+        empty.style.fontSize = '13px';
+        empty.textContent = 'No shared brains configured yet.';
+        brainsEl.appendChild(empty);
+      } else {
+        for (const b of brains) {
+          const row = document.createElement('div');
+          row.className = 'row';
+          row.style.cssText = 'justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--border);gap:8px';
+          const lbl = document.createElement('span');
+          lbl.style.fontSize = '13px';
+          lbl.textContent = b.local_scope + ' (' + b.role + ', epoch ' + b.epoch + (b.revoked ? ', REVOKED' : '') + ') [' + String(b.brain_id).slice(0, 10) + '…]';
+          const btns = document.createElement('div');
+          btns.className = 'row';
+          btns.style.gap = '6px';
+          const syncBtn = document.createElement('button');
+          syncBtn.type = 'button';
+          syncBtn.className = 'btn';
+          syncBtn.textContent = 'Sync';
+          syncBtn.addEventListener('click', async () => {
+            $('v2ActionResult').textContent = 'Syncing shared brain…';
+            try {
+              const r = await api('/api/brains/sync', { method: 'POST', json: { brain_id: b.brain_id } });
+              $('v2ActionResult').textContent = 'Shared brain ' + b.local_scope + ': ' + r.status + ' (epoch ' + r.epoch + ').';
+            } catch (e) { $('v2ActionResult').textContent = e.message; }
+          });
+          btns.appendChild(syncBtn);
+          if (b.role === 'owner' && !b.revoked) {
+            const invBtn = document.createElement('button');
+            invBtn.type = 'button';
+            invBtn.className = 'btn';
+            invBtn.textContent = 'Invite';
+            invBtn.addEventListener('click', async () => {
+              try {
+                const r = await api('/api/brains/invite', { method: 'POST', json: { brain_id: b.brain_id } });
+                $('brainSasLine').textContent = 'Invite pairing_id: ' + r.pairingId + ' | owner_pk: ' + r.initiatorSigningPk;
+              } catch (e) { $('brainSasLine').textContent = e.message; }
+            });
+            btns.appendChild(invBtn);
+          }
+          row.appendChild(lbl);
+          row.appendChild(btns);
+          brainsEl.appendChild(row);
+        }
+      }
+    } catch (e) {
+      if (e.message !== 'locked') line.textContent = e.message;
+    }
+  }
+
+  $('v2MigrateBtn').addEventListener('click', async () => {
+    $('v2ActionResult').textContent = 'Migrating vault to Delta Sync v2…';
+    $('v2MigrateBtn').disabled = true;
+    try {
+      const r = await api('/api/sync/v2/migrate', { method: 'POST', json: {} });
+      $('v2ActionResult').textContent = 'Migrated to Delta Sync v2. Backup: ' + r.backup_path;
+      await loadV2AndBrainsStatus();
+    } catch (e) {
+      $('v2ActionResult').textContent = e.message;
+      $('v2MigrateBtn').disabled = false;
+    }
+  });
+
+  $('v2SyncBtn').addEventListener('click', async () => {
+    $('v2ActionResult').textContent = 'Running Delta Sync v2…';
+    $('v2SyncBtn').disabled = true;
+    try {
+      const r = await api('/api/sync/v2/sync', { method: 'POST', json: {} });
+      $('v2ActionResult').textContent = 'v2 sync complete: seq ' + r.latestSeq + ', pulled ' + r.pulledCount + ', pushed ' + r.pushedCount + '.';
+      await loadV2AndBrainsStatus();
+    } catch (e) {
+      $('v2ActionResult').textContent = e.message;
+    } finally {
+      $('v2SyncBtn').disabled = false;
+    }
+  });
+
+  $('brainCreateBtn').addEventListener('click', async () => {
+    const scope = $('brainCreateScope').value.trim();
+    if (!scope) { $('v2ActionResult').textContent = 'Enter a local scope name.'; return; }
+    try {
+      const r = await api('/api/brains/create', { method: 'POST', json: { local_scope: scope } });
+      $('v2ActionResult').textContent = 'Created Shared Brain ' + r.brain_id + ' (' + r.local_scope + ').';
+      $('brainCreateScope').value = '';
+      await loadV2AndBrainsStatus();
+    } catch (e) { $('v2ActionResult').textContent = e.message; }
+  });
+
+  $('brainJoinBtn').addEventListener('click', async () => {
+    try {
+      const r = await api('/api/brains/join', {
+        method: 'POST',
+        json: {
+          brain_id: $('brainJoinId').value.trim(),
+          pairing_id: $('brainJoinPairingId').value.trim(),
+          owner_pk: $('brainJoinOwnerPk').value.trim() || undefined,
+        },
+      });
+      $('brainSasLine').textContent = 'SAS: ' + (r.sas ? r.sas.digits + ' (' + r.sas.words.join(' ') + ')' : '') + '. Confirm matching SAS with owner, then click Complete Join.';
+    } catch (e) { $('brainSasLine').textContent = e.message; }
+  });
+
+  $('brainCompleteJoinBtn').addEventListener('click', async () => {
+    try {
+      const r = await api('/api/brains/join', {
+        method: 'POST',
+        json: {
+          brain_id: $('brainJoinId').value.trim(),
+          pairing_id: $('brainJoinPairingId').value.trim(),
+          local_scope: $('brainJoinScope').value.trim(),
+          owner_pk: $('brainJoinOwnerPk').value.trim() || undefined,
+          complete: true,
+        },
+      });
+      $('brainSasLine').textContent = 'Joined brain ' + r.brain_id + ' as ' + r.local_scope + ' (epoch ' + r.epoch + ').';
+      await loadV2AndBrainsStatus();
+    } catch (e) { $('brainSasLine').textContent = e.message; }
+  });
+
+  $('brainApproveBtn').addEventListener('click', async () => {
+    try {
+      const r = await api('/api/brains/approve', {
+        method: 'POST',
+        json: {
+          brain_id: $('brainApproveId').value.trim(),
+          pairing_id: $('brainApprovePairingId').value.trim(),
+        },
+      });
+      $('brainSasLine').textContent = 'Approved member ' + r.memberId + ' (SAS: ' + (r.sas ? r.sas.digits + ' / ' + r.sas.words.join(' ') : '') + ').';
+      await loadV2AndBrainsStatus();
+    } catch (e) { $('brainSasLine').textContent = e.message; }
   });
 
   refreshStatus().catch(() => { $('countPill').textContent = 'no connection'; });

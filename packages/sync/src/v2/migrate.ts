@@ -84,6 +84,13 @@ export async function migrateVaultToV2(params: MigrateToV2Params): Promise<Migra
   params.vault.setSyncMeta('oplog_v2_device_id', params.deviceId);
   params.vault.setSyncMeta('oplog_v2_cursor', String(resp.status.latest_seq));
   params.vault.setSyncMeta('oplog_v2_genesis_snapshot', resp.status.genesis_snapshot_id);
+  const initialMarkers: string[] = [];
+  for (const entry of params.vault.list({ includeForgotten: true, includeSuperseded: true })) {
+    initialMarkers.push(`rem:${entry.id}`);
+    if (entry.forgotten_at !== null) initialMarkers.push(`fgt:${entry.id}`);
+    if (entry.superseded_by) initialMarkers.push(`sup:${entry.id}:${entry.superseded_by}`);
+  }
+  params.vault.setSyncMeta('oplog_v2_staged_ops', JSON.stringify(initialMarkers));
   params.vault.save();
 
   return {

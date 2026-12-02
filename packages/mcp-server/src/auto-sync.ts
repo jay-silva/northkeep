@@ -85,7 +85,8 @@ export function describeConnectorEvent(event: ConnectorAutoPushEvent): string {
 }
 
 /** Why a paused engine is paused, in the wording the event line already uses. */
-function pauseReasonText(reason: 'subscription' | 'private'): string {
+function pauseReasonText(reason: 'subscription' | 'private' | 'upgrade'): string {
+  if (reason === 'upgrade') return 'upgrade required (v2 delta sync)';
   return reason === 'subscription' ? 'subscription required' : 'private server';
 }
 
@@ -122,7 +123,7 @@ export type FlushOutcome = 'flushed' | 'failed' | 'timeout';
 export interface FlushableEngine {
   flush(): Promise<void>;
   stop(): void;
-  status(): { phase: AutoSyncPhase; pushPending: boolean; pausedReason: 'subscription' | 'private' | null };
+  status(): { phase: AutoSyncPhase; pushPending: boolean; pausedReason: 'subscription' | 'private' | 'upgrade' | null };
 }
 
 export async function flushBounded(

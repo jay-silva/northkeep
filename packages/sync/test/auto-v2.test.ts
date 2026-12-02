@@ -1,0 +1,177 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  deriveMasterKey,
+  deriveVaultSyncKey,
+  generateDeviceSecret,
+  KDF_INTERACTIVE,
+  Vault,
+} from '@northkeep/core';
+import { AutoSync, type AutoSyncEvent } from '../src/auto.js';
+import { setSyncServer } from '../src/config.js';
+import { deriveSyncCreds } from '../src/creds.js';
+import { compactOplogV2, migrateVaultToV2, syncPersonalV2Cycle } from '../src/v2/index.js';
+import { createSyncServer } from '../../../apps/sync-server/dist/server.js';
+import { InMemoryStorage } from '../../../apps/sync-server/dist/storage.js';
+
+describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
+  const passphrase = 'auto v2 test passphrase';
+  const deviceSecret = generateDeviceSecret();
+  const savedEnv = { ...process.env };
+  let dirA: string;
+  let dirB: string;
+  let server: import('node:http').Server;
+  let serverUrl: string;
+  let engine: AutoSync | null = null;
+
+  beforeEach(async () => {
+    dirA = fs.mkdtempSync(path.join(os.tmpdir(), 'nk-autov2-a-'));
+    dirB = fs.mkdtempSync(path.join(os.tmpdir(), 'nk-autov2-b-'));
+    process.env.NORTHKEEP_SYNC_OPEN = '1';
+    server = createSyncServer(new InMemoryStorage(), null);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    serverUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+
+  afterEach(async () => {
+    engine?.stop();
+    engine = null;
+    process.env = { ...savedEnv };
+    await new Promise((r) => server.close(r));
+    fs.rmSync(dirA, { recursive: true, force: true });
+    fs.rmSync(dirB, { recursive: true, force: true });
+  });
+
+  it('auto-stages Vault mutations and syncs bidirectionally across two migrated peers (including 410 rebase)', async () => {
+    process.env.NORTHKEEP_HOME = dirA;
+    const vaultA = path.join(dirA, 'vault.nkv');
+    const vaultB = path.join(dirB, 'vault.nkv');
+    const vInit = Vault.create({ path: vaultA, passphrase, deviceSecret });
+    vInit.remember({ content: 'Seed baseline', type: 'semantic', scope: 'personal' });
+    vInit.save();
+    vInit.close();
+    fs.copyFileSync(vaultA, vaultB);
+
+    const hdr = Vault.readHeader(vaultA);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    const vaultSyncKey = deriveVaultSyncKey(masterKey);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
+    setSyncServer(serverUrl, accountId);
+
+    const vOpenA = Vault.openWithKey(vaultA, Buffer.from(masterKey));
+    await migrateVaultToV2({
+      vault: vOpenA,
+      opts: { serverUrl, token },
+      accountId,
+      masterKey,
+      vaultSyncKey,
+      expectedV1Version: 0,
+      deviceId: 'mac-auto',
+    });
+    vOpenA.close();
+
+    // Device B (copied before migration) also registers its local v2 state pointing at targetId
+    const vOpenB = Vault.openWithKey(vaultB, Buffer.from(masterKey));
+    vOpenB.setSyncMeta('oplog_v2_target_id', accountId);
+    vOpenB.setSyncMeta('oplog_v2_device_id', 'iphone-auto');
+    vOpenB.setSyncMeta('oplog_v2_cursor', '0');
+    vOpenB.setSyncMeta(
+      'oplog_v2_staged_ops',
+      JSON.stringify(vOpenB.list({ includeForgotten: true, includeSuperseded: true }).map((e) => `rem:${e.id}`)),
+    );
+    vOpenB.remember({ content: 'Created on phone via ordinary Vault.remember()', type: 'semantic', scope: 'personal' });
+    vOpenB.save();
+    vOpenB.close();
+
+    // Phone runs syncPersonalV2Cycle -> auto-stages its ordinary remember() and pushes!
+    const phoneCycle = await syncPersonalV2Cycle({ vaultPath: vaultB, masterKey, deviceSecret, serverUrl });
+    expect(phoneCycle.pushedCount).toBe(1);
+
+    // Mac runs AutoSync wake() -> delegates cleanly to v2 and pulls phone's entry!
+    const events: AutoSyncEvent[] = [];
+    engine = new AutoSync({
+      vaultPath: vaultA,
+      getMasterKey: () => Buffer.from(masterKey),
+      loadDeviceSecret: () => Buffer.from(deviceSecret),
+      onEvent: (ev) => events.push(ev),
+    });
+    await engine.wake();
+    expect(events.some((e) => e.type === 'pulled')).toBe(true);
+
+    const macAfter = Vault.openWithKey(vaultA, Buffer.from(masterKey));
+    expect(macAfter.list().map((e) => e.content)).toContain('Created on phone via ordinary Vault.remember()');
+    // Write on Mac -> flush via AutoSync push -> compact -> lagging B still rebases!
+    const macNote = macAfter.remember({ content: 'Written on Mac AutoSync', type: 'semantic', scope: 'personal' });
+    macAfter.save();
+    macAfter.close();
+
+    engine.notifyWrite(vaultA);
+    await engine.flush();
+    expect(engine.status().phase).toBe('synced');
+
+    // Compact at seq 2 so a brand new v2 vault at cursor 0 hits 410 and rebases
+    const vCompact = Vault.openWithKey(vaultA, Buffer.from(masterKey));
+    await compactOplogV2(vCompact, { serverUrl, token }, {
+      targetId: accountId,
+      snapshotSeq: 2,
+      epoch: 1,
+      key: vaultSyncKey,
+    });
+    vCompact.close();
+
+    const phoneAfter = Vault.openWithKey(vaultB, Buffer.from(masterKey));
+    phoneAfter.setSyncMeta('oplog_v2_cursor', '0'); // force 410 against compacted_before_seq=2
+    phoneAfter.save();
+    phoneAfter.close();
+
+    const phoneRebase = await syncPersonalV2Cycle({ vaultPath: vaultB, masterKey, deviceSecret, serverUrl });
+    expect(phoneRebase.rebased).toBe(true);
+    const phoneFinal = Vault.openWithKey(vaultB, Buffer.from(masterKey));
+    expect(phoneFinal.list().some((e) => e.id === macNote.id)).toBe(true);
+    phoneFinal.close();
+  });
+
+  it('pauses legacy v1 AutoSync cleanly with pausedReason="upgrade" when server returns HTTP 426', async () => {
+    process.env.NORTHKEEP_HOME = dirA;
+    const vaultA = path.join(dirA, 'vault.nkv');
+    const vaultLegacy = path.join(dirB, 'vault.nkv');
+    const vInit = Vault.create({ path: vaultA, passphrase, deviceSecret });
+    vInit.save();
+    vInit.close();
+    fs.copyFileSync(vaultA, vaultLegacy);
+
+    const hdr = Vault.readHeader(vaultA);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    const vaultSyncKey = deriveVaultSyncKey(masterKey);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
+    setSyncServer(serverUrl, accountId);
+
+    const vOpenA = Vault.openWithKey(vaultA, Buffer.from(masterKey));
+    await migrateVaultToV2({
+      vault: vOpenA,
+      opts: { serverUrl, token },
+      accountId,
+      masterKey,
+      vaultSyncKey,
+      expectedV1Version: 0,
+      deviceId: 'mac-mig',
+    });
+    vOpenA.close();
+
+    // Legacy v1 AutoSync (not yet migrated to v2) wakes against upgraded account -> pauses with 'upgrade'!
+    const events: AutoSyncEvent[] = [];
+    engine = new AutoSync({
+      vaultPath: vaultLegacy,
+      allowAnyVault: true,
+      getMasterKey: () => Buffer.from(masterKey),
+      loadDeviceSecret: () => Buffer.from(deviceSecret),
+      onEvent: (ev) => events.push(ev),
+    });
+    await engine.wake();
+    expect(engine.status().phase).toBe('paused');
+    expect(engine.status().pausedReason).toBe('upgrade');
+    expect(events).toContainEqual({ type: 'paused', reason: 'upgrade' });
+  });
+});
