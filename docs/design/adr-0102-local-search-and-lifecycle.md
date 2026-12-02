@@ -1,6 +1,6 @@
 # ADR 0102: Encrypted Local Search Sidecar, Schema 0.6 Lifecycle Extensions, and Capture/Gardener Loops
 
-Status: Proposed (2026-12-01) — awaiting adversarial review and Jay's acceptance.
+Status: Proposed (2026-12-01) — revised after Round 1 adversarial review (NOT CLEARED -> fixes applied; awaiting re-review and Jay's acceptance).
 Short ADR: `SPEC/decisions/0102-local-search-and-lifecycle.md`.
 
 ## 1. Problem & Motivation
@@ -25,11 +25,15 @@ ADR 0067 rejected an encrypted sidecar cache at the time to avoid introducing de
 - `index.nkx` is **strictly local, never synced, never uploaded to sync-server or Cloud Connect, and never included in JSON or git exports** (Invariant #4).
 - `index.nkx` is **100% disposable**: deleting it never loses user state or provenance, and any vault open can deterministically rebuild it from `vault.nkv`.
 
-### 2.2 Storage Location & Wire Format (`NKX1`)
+### 2.2 Storage Location, Sidecar Cleanup & Wire Format (`NKX1`)
 
-`index.nkx` lives beside the vault file (for `.../vault.nkv`, sibling `.../index.nkx`; if a custom vault filename `<name>.nkv` is used, `<name>.index.nkx`). Unlike `vault.nkv`, **`index.nkx` keeps no `.bak` file** so deleted or forgotten tokens/vectors never linger in a stale backup copy. Writes go to `index.nkx.tmp-<pid>` with `fsync`, then atomic rename over `index.nkx`.
+`index.nkx` lives beside the vault file (for `.../vault.nkv`, sibling `.../index.nkx`; for a custom `<name>.nkv`, `<name>.index.nkx`). Unlike `vault.nkv`, **`index.nkx` keeps no `.bak` copy** so deleted or forgotten tokens/vectors never linger in a stale backup. Writes acquire a dedicated `index.nkx.lock` (separate from `vault.nkv.lock`), write `index.nkx.tmp-<pid>` with `fsync`, and atomically rename over `index.nkx`.
 
-Because `index.nkx` holds derived plaintext index structures (FTS5 lexemes, doc IDs, vector floats, entity references), the entire SQLite image is encrypted at rest using XChaCha20-Poly1305-IETF — matching `vault.nkv`'s whole-image AEAD design rather than per-row encryption so that table sizes, term counts, and vocabulary shapes cannot leak from SQLite pages on disk.
+To ensure clean wipe/rotation across desktop and mobile:
+- `VaultStorage` (`packages/core/src/vault-storage.ts`) adds an optional `unlink?(path: string): void` (plus temp-glob cleanup on Node) so core/session wipe paths remove `index.nkx` and any `index.nkx.tmp-*`.
+- On mobile, `vaultSidecarPaths()` (`apps/mobile/src/lib/paths.ts`) must include `index.nkx` and `index.nkx.tmp` beside `vault.nkv` so `signOutWipe()` (`apps/mobile/src/lib/vault-session.tsx`) deletes all search sidecar artifacts.
+
+Because `index.nkx` holds derived plaintext index structures (FTS5 lexemes, doc IDs, vector floats), the entire SQLite image is encrypted at rest using XChaCha20-Poly1305-IETF — matching `vault.nkv`'s whole-image AEAD design rather than per-row encryption so that table sizes, term counts, and vocabulary shapes cannot leak from SQLite pages on disk.
 
 ```text
 [ magic "NKX1" (4B) | vault_id (36B ASCII UUID) | nonce (24B) | ciphertext ]
@@ -39,7 +43,7 @@ Because `index.nkx` holds derived plaintext index structures (FTS5 lexemes, doc 
 - **Fresh nonce:** Every write generates a fresh 24-byte random nonce via `provider.randomBytes(NONCE_BYTES)`.
 - **No KDF parameters in header:** `index.nkx` never stores Argon2id parameters or salts; opening it requires an already-unlocked `master_key`.
 
-### 2.3 Key Derivation (Libsodium Only — Invariant #3)
+### 2.3 Key Derivation & RAM Lifecycle (Libsodium Only — Invariant #3)
 
 Per `SPEC/security-model.md` and `packages/core/src/crypto-provider.ts`, all crypto uses libsodium primitives only (`sodium-native` on Node, `react-native-libsodium` on mobile):
 
@@ -47,99 +51,123 @@ Per `SPEC/security-model.md` and `packages/core/src/crypto-provider.ts`, all cry
 search_key = crypto_generichash(message = "NKX1_SEARCH_KEY", key = master_key)
 ```
 
-- Implemented via `CryptoProvider.generichashSecure(SEARCH_KEY_LABEL, masterKey)` (keyed BLAKE2b-256, 32-byte output in guarded `sodium_malloc` memory on Node), paralleling `deriveNotesKey` (`'nk-notes-key-v1'`) in `packages/core/src/crypto.ts`.
-- Domain separation guarantees `search_key` is cryptographically independent of `master_key`, `notes_key`, and sync keys. Compromising `search_key` alone cannot decrypt `vault.nkv` (though on an unlocked machine `master_key` is already in process memory).
-- **Key lifecycle:** Derived when unlocking or opening the vault (before `Vault.openWithKey` zeroes an input buffer, or held on the unlocked handle) and scrubbed via `memzero` (`sodium_memzero`) in `close()`, lock, and error paths.
+- Implemented via `deriveSearchKey(masterKey, provider)` in `packages/core/src/crypto.ts` using `provider.generichash(SEARCH_KEY_LABEL, masterKey)` (matching `deriveNotesKey` with `'nk-notes-key-v1'`) — or `provider.generichashSecure(SEARCH_KEY_LABEL, masterKey)` when held for a session on Node (`sodium_malloc` guarded memory; byte-identical output on mobile per `CryptoProvider`).
+- Domain separation (`"NKX1_SEARCH_KEY"`) guarantees `search_key` is cryptographically independent of `master_key`, `notes_key`, and sync keys.
+- **Key & session lifecycle (`UiSession` + CLI + mobile):**
+  - On `apps/web/src/session.ts`, `UiSession` derives `search_key` via a `searchKey()` helper (mirroring `notesKey()`), or caches it strictly while unlocked, and zeroes both `heldKey` and any cached `search_key` / index handle / vector buffers in `UiSession.lock()`.
+  - `UiSession.lock()` also increments a monotonic `lockEpoch` and clears in-memory index buffers so any in-flight background backfill sees `lockEpoch` changed, aborts before writing, and zeroes its key copy via `memzero` (`sodium_memzero`).
 
 ### 2.4 Internal SQLite Schema (`index.nkx`)
 
-Inside the decrypted in-memory SQLite database (with `PRAGMA secure_delete = ON`):
+Inside the decrypted in-memory SQLite database (with `PRAGMA secure_delete = ON` set on creation and every open):
 
 1. **`nkx_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`**
    - `nkx_version`: `"1"`
    - `vault_id`: must match `vault_meta.vault_id`
-   - `indexed_chain_head`: last `vault_meta.chain_head` reflected in `index.nkx`
-   - `indexed_sync_generation`: last `vault_meta.sync_generation` reflected in `index.nkx`
+   - `indexed_vault_nonce`: hex of the 24-byte `vault.nkv` header nonce observed when the indexed snapshot was read
+   - `indexed_mutation_counter`: decimal integer string matching `vault_meta.mutation_counter`
    - `indexed_schema_version`: vault `schema_version` at index time
-   - `embedder_model`: active embedding model identifier (e.g. `apple:nl-sentence-v1`, `coreml:minilm-l6-v2`, `ollama:nomic-embed-text`)
+   - `embedder_model`: active embedding model identifier (e.g. `apple:nl-sentence-en-v1`, `ollama:nomic-embed-text`)
    - `embedder_dim`: integer vector dimension
+   - `vector_coverage`: `'complete' | 'partial' | 'none'` (explicit coverage state for Invariant #6)
    - `updated_at`: ISO 8601 UTC timestamp
 2. **`indexed_docs`**
    - `memory_id TEXT PRIMARY KEY`
    - `scope TEXT NOT NULL`
    - `type TEXT NOT NULL`
    - `entry_hash TEXT NOT NULL`
-   - `content_hash TEXT NOT NULL` (unkeyed BLAKE2b-256 of normalized `content` for fast skip when embedding)
-   - `is_paperwork INTEGER NOT NULL CHECK (is_paperwork IN (0, 1))` (mirrors `isProjectPaperwork` in `packages/core/src/search-rules.ts` so `memory_retrieve` filters project docs/archives in SQL)
+   - `content_hash TEXT NOT NULL` (unkeyed BLAKE2b-256 of normalized `content`)
+   - `is_paperwork INTEGER NOT NULL CHECK (is_paperwork IN (0, 1))` (mirrors `isProjectPaperwork` in `packages/core/src/search-rules.ts`)
    - `confirmed_level INTEGER NOT NULL DEFAULT 0`
    - `created_at TEXT NOT NULL`
 3. **`memories_fts`**
    - `CREATE VIRTUAL TABLE memories_fts USING fts5(memory_id UNINDEXED, content, tokenize = 'porter unicode61 remove_diacritics 1')`
-   - Supports Porter stemming (`running` ↔ `run`, `policies` ↔ `policy`), prefix queries, phrase matching, and native SQLite `bm25()` scoring.
+   - Supports Porter stemming, literal-quoted term matching, and native SQLite `bm25()`.
+   - **Test-driver note:** `packages/platform-mobile/test/byte-exact.test.ts` uses `sql.js` compiled without FTS5. Core `index.nkx` tests for FTS5 run against `better-sqlite3` and device-side `expo-sqlite`; when a test driver lacks FTS5 (`sqlite_compileoption_used('ENABLE_FTS5') = 0`), the capability check degrades loudly to keyword scan without breaking `byte-exact.test.ts`.
 4. **`vectors`**
    - `memory_id TEXT NOT NULL`
    - `model TEXT NOT NULL`
    - `dim INTEGER NOT NULL`
    - `content_hash TEXT NOT NULL`
-   - `vec BLOB NOT NULL` (little-endian IEEE 754 `Float32Array`, normalized to unit length on write for fast dot-product cosine)
+   - `vec BLOB NOT NULL` (little-endian IEEE 754 `Float32Array`, unit-normalized)
    - `updated_at TEXT NOT NULL`
    - `PRIMARY KEY (memory_id, model)`
 
-### 2.5 On-Device Embedders: Zero-Ollama Baseline + Optional Upgrade
+### 2.5 On-Device Embedders: Platform Reality & Invariant #6
 
-Semantic search must work out of the box without requiring the user to install Ollama or configure terminal services:
+Semantic search must degrade loudly and honestly across platforms without requiring Ollama:
 
-| Platform | Default Zero-Install Embedder | Optional Upgrade | Fallback (Invariant #6) |
+| Platform | Out-of-the-box Baseline | Optional Upgrade | Fallback & Honest Limits (Invariant #6) |
 |---|---|---|---|
-| **macOS Desktop / CLI** | Bundled small on-device embedder (CoreML / Apple `NaturalLanguage` `NLEmbedding` or bundled small quantized embedding model via native helper) | Localhost Ollama (`nomic-embed-text` via `@northkeep/librarian`) when running | FTS5 Porter + BM25 keyword mode with loud `semanticAvailable: false` banner/note |
-| **iOS (`apps/mobile`)** | Apple `NaturalLanguage` (`NLEmbedding`) / CoreML small embedding model (no separate download required; matches `AppleFMModel` OS-resident philosophy in `packages/platform-mobile/src/local-model/apple-fm.ts`) | Future re-linked `LlamaRnModel` embedding support (currently stubbed in `packages/platform-mobile/src/local-model/llama-rn.ts` pending CocoaPods header fix) | FTS5 BM25 keyword mode with loud `semanticAvailable: false` status |
-| **Linux / Headless** | Bundled CPU small model if packaged, else none | Localhost Ollama (`nomic-embed-text`) | FTS5 Porter + BM25 keyword mode with loud `semanticAvailable: false` status |
+| **iOS (`apps/mobile`)** | Native Swift bridge to Apple `NaturalLanguage` (`NLEmbedding.sentenceEmbedding(for:)`) or bundled CoreML small embedding model | Future `LlamaRnModel` embeddings (currently stubbed in `packages/platform-mobile/src/local-model/llama-rn.ts` due to CocoaPods header issue) | `NLEmbedding` covers specific OS-supported languages (primarily English and major locales); unsupported locales/devices return `null` and fall back loudly to FTS5 BM25 (`semanticAvailable: false`). Unverified on hardware until device acceptance runs. |
+| **macOS Desktop & CLI** | **No Swift/`NaturalLanguage` bridge exists in Node today.** Out-of-the-box zero-Ollama semantic search on Mac requires either a small signed macOS native helper/N-API module wrapping `NaturalLanguage`/`CoreML` OR a bundled offline ONNX/GGUF embedding runtime shipped inside the app bundle. Until that native/bundled embedder ships, Mac baseline is FTS5 Porter + BM25 unless Ollama is running. | Localhost Ollama (`nomic-embed-text` via `@northkeep/librarian`) | Without a local embedder ready, Mac uses FTS5 Porter + BM25 and sets `semanticAvailable: false` with a visible reason (no silent semantic claim). |
+| **Linux / Headless** | Bundled CPU small model if packaged; otherwise FTS5 Porter + BM25 | Localhost Ollama (`nomic-embed-text`) | FTS5 Porter + BM25 with `semanticAvailable: false`. |
 
-**Rules:**
-- Every embedder sets an explicit `model` string (e.g. `apple:nl-en-v1`, `ollama:nomic-embed-text`). Vectors from different models or dimensions are never compared (`WHERE model = ? AND dim = ?`). Switching embedders retains or replaces vectors cleanly by `(memory_id, model)` without touching `vault.nkv`.
-- **No network egress:** On-device embedders never call external networks; Ollama remains strictly loopback-bound per ADR 0049.
+**Strict coverage rule (Invariant #6):** During lazy/background vector backfill, if any live non-paperwork entry lacks a vector in `vectors` for the active `(model, dim)` (`vector_coverage !== 'complete'`), retrieval **must NOT** report `{ mode: 'semantic', semanticAvailable: true }`. It returns FTS5 keyword results (`mode: 'keyword', semanticAvailable: false, reason: 'semantic index building (X/Y ready)'`) until 100% of live non-paperwork candidates are embedded (or exposes an explicit partial status when requested, never masquerading as full semantic search).
 
-### 2.6 Hybrid Query Scoring & Lock-Safe Incremental Refresh
+### 2.6 Query Sanitization, Staleness Tracking & Concurrency-Safe Backfill
 
-- **Query path:**
-  1. Filter candidate `memory_id`s inside `index.nkx` by `scope IN (...)` (`allowedScopes` capability grant enforced before scoring, matching `vault.ts` never-leak-existence semantics), `type`, and `skipProjectPaperwork`.
-  2. Run `memories_fts` BM25 query (Porter-stemmed) and vector cosine scan over candidate rows in `vectors` (note: for 500–10,000 memories, scanning normalized `Float32Array` blobs in memory takes single-digit milliseconds, avoiding extra native sqlite-vec extension build risk across Mac/iOS).
-  3. Combine normalized FTS5 BM25 + cosine similarity with existing ADR 0090 / ADR 0084 rules (`confirmed` boost, `isOldAgentNote` 30-day demotion, relevance floor) and fetch authoritative decrypted `MemoryEntry` rows from `vault.nkv` by ID.
-- **Staleness detection & lock hygiene:**
-  - On open/search, verify `nkx_meta.vault_id`, `indexed_chain_head`, and `indexed_sync_generation` against `vault.nkv`.
-  - **Fast path (match):** Zero re-indexing, zero re-embedding; search runs immediately.
-  - **Incremental path (append/supersede/forget):** Compute missing/changed `memory_id`s (live entries absent from `indexed_docs`, or `indexed_docs` rows whose `memory_id` is now superseded/forgotten in `vault.nkv`) and apply delta updates.
-  - **Full rebuild path (`sync_generation` changed unexpectedly, `.bak` restored, AEAD decrypt failed, or `nkx_version` mismatch):** Discard `index.nkx`, rebuild FTS5 synchronously in milliseconds, and lazily/incrementally backfill vectors **outside** the `vault.nkv` advisory lock (`packages/core/src/lock.ts`) so slow embedding never triggers `FileLockTimeoutError` for concurrent writers (resolving the contention documented in `KNOWN-LIMITS.md`).
+#### Query Sanitization (FTS5 Injection Prevention)
+User and agent search queries MUST NEVER be interpolated or bound directly as raw FTS5 `MATCH ?` syntax (`-`, `:`, `*`, `NEAR`, `AND`/`OR`/`NOT`, unbalanced quotes cause `SQLITE_ERROR` or operator injection). Before querying `memories_fts`:
+1. Tokenize the query using the safe alphanumeric/Unicode word rule (paralleling `searchTerms` in `packages/core/src/search-rules.ts`, keeping non-stopword tokens).
+2. Quote each token as a literal FTS5 string (`'"' + token.replace(/"/g, '""') + '"'`) and join with `OR` (so BM25 ranks multi-term coverage naturally without failing on punctuation or FTS5 operators). Empty token sets short-circuit to `[]`.
 
-### 2.7 Strict Hygiene: `forget`, `lock`, `wipe`, and Deletion
+#### Accurate Staleness Detection: `(vault_nonce, mutation_counter)` (Fixes KS-2)
+Relying on `chain_head` + `sync_generation` misses mutations that do **not** advance `chain_head` or `sync_generation`: `forget()`, `deleteProject()`, `compactProjectHistory()`, `blankRevisions()`, `markReplaced()`, `clearReplaced()`, `undoAnswer()`, `undoTidy()`, `project_states`, `entity_links`, temporal column updates, `.bak` rollbacks, `importVaultFile`, `installBlob` sync pulls, and crashes between saves.
 
-- **`forget(id)`:** Immediately upon tombstoning a memory in `vault.nkv`, the same lifecycle flow (or before returning to caller) must:
-  1. `DELETE FROM memories_fts WHERE memory_id = ?`
-  2. `DELETE FROM vectors WHERE memory_id = ?`
-  3. `DELETE FROM indexed_docs WHERE memory_id = ?`
-  4. Run `PRAGMA incremental_vacuum` (or full `VACUUM` when free pages exceed threshold, with `PRAGMA secure_delete = ON` active) and re-encrypt `index.nkx` with a fresh random nonce so zero traces of forgotten tokens or embeddings remain in `index.nkx`.
-  - If `index.nkx` is absent or temporarily unreadable during `forget()`, mark a stale sentinel / delete `index.nkx` outright so a subsequent open never serves a forgotten entry from an unpurged sidecar.
-- **`lock` (`northkeep lock` / `/api/lock`):** Zero `search_key` via `memzero`, clear in-memory LRU/vector buffers, close the decrypted handle. Provide an optional strict setting (`wipe_index_on_lock`) to unlink `index.nkx` on lock for high-sensitivity devices; default keeps `index.nkx` encrypted on disk so unlock stays fast.
-- **`wipe` / vault deletion / key rotation:** Deleting or wiping a vault securely unlinks `index.nkx` and any `index.nkx.tmp-*`. Rotating the vault passphrase/device secret changes `master_key`, which changes `search_key`; an unreadable `index.nkx` is automatically deleted and rebuilt cleanly under the new `search_key`.
+Therefore:
+1. Schema `0.6` adds `vault_meta.mutation_counter` (decimal integer string initialized to `'0'`), incremented inside **every** `Vault` write transaction and bumped on every `Vault.save()`.
+2. `nkx_meta` records both `indexed_vault_nonce` (the 24-byte header nonce from `vault.nkv` read when the indexed snapshot was opened/saved) AND `indexed_mutation_counter`.
+3. On open/search, `Vault` compares live `(diskNonce, mutation_counter)` against `(indexed_vault_nonce, indexed_mutation_counter)`:
+   - **Exact match:** `index.nkx` is current; search runs immediately.
+   - **Mismatch:** Reconcile against live `memories` rows (`id`, `entry_hash`, `content_hash`, `superseded_at`, `forgotten_at`): insert new live docs, update changed metadata/paperwork flags, and purge any forgotten/superseded docs using the KS-1 FTS5 purge sequence before sealing.
+
+#### Lock-Serialized Backfill Protocol (Fixes KS-2 Race)
+Background/lazy embedding runs **outside** `vault.nkv.lock` (so slow embedding never triggers `FileLockTimeoutError` on vault writers), using a snapshot-verify-commit protocol under `index.nkx.lock`:
+1. Acquire `vault.nkv.lock` briefly (milliseconds), read `(snapNonce, snapMutationCounter)` and live candidate texts needing vectors, and release `vault.nkv.lock`.
+2. Compute embedding vectors in memory outside any lock. Check `lockEpoch` (abort immediately if vault locked/closed).
+3. Acquire `index.nkx.lock`. Read `vault.nkv`'s current header `diskNonce` (and if changed, abort and discard this batch — **never** rename `index.nkx.tmp` over a newer vault state where `forget()` may have run!). If `diskNonce` still equals `snapNonce`, re-verify `indexed_vault_nonce` / current `index.nkx` state, write new vectors, update `nkx_meta`, and atomically rename `index.nkx.tmp` -> `index.nkx`. Release `index.nkx.lock`.
+
+### 2.7 Strict Hygiene: `forget`, `deleteProject`, `blankRevisions`, `lock`, `wipe` (Fixes KS-1)
+
+Empirically on `better-sqlite3`, `DELETE FROM memories_fts WHERE ...` followed by `PRAGMA secure_delete = ON` and `VACUUM` leaves forgotten plaintext tokens inside `memories_fts_data` segment shadow-table blobs until FTS5 merges/rebuilds its segments, and `PRAGMA incremental_vacuum` is a no-op unless `auto_vacuum = INCREMENTAL` was set before creating tables.
+
+Therefore, **every** erasure path affecting `index.nkx` (`forget()`, `deleteProject()`, `compactProjectHistory()` / `blankRevisions()`, or reconciliation removing a forgotten/deleted entry) MUST execute in order:
+1. `PRAGMA secure_delete = ON`
+2. `DELETE FROM memories_fts WHERE memory_id = ?`
+3. `DELETE FROM vectors WHERE memory_id = ?`
+4. `DELETE FROM indexed_docs WHERE memory_id = ?`
+5. **`INSERT INTO memories_fts(memories_fts) VALUES('optimize')`** (or `'rebuild'` for multi-row batch purges like `deleteProject` / `compactProjectHistory`) so FTS5 merges away deleted segment tombstones inside `memories_fts_data` **before** vacuuming.
+6. **`VACUUM`** (always full `VACUUM`, never `incremental_vacuum`) so SQLite rewrites every page cleanly with `secure_delete = ON`.
+7. Encrypt with a fresh random 24-byte nonce and atomically replace `index.nkx` (no `.bak` retained).
+8. **Fail-safe on unavailable/corrupt sidecar:** If `index.nkx` fails AEAD auth or cannot be opened during `forget()` / `deleteProject()`, **unlink `index.nkx` immediately** so an unpurged sidecar can never survive erasure.
+9. **Mandatory leak gate test:** Implementation tests MUST serialize the decrypted SQLite image (`db.serialize()`) and read raw `index.nkx` ciphertext bytes after `forget()` and assert the forgotten memory's unique token string is **completely absent** from `db.serialize()` bytes (and from `index.nkx`).
 
 ---
 
 ## 3. Pillar 2: Schema `0.6` Additive Extensions
 
-### 3.1 Versioning & Migration (`0.5 -> 0.6`)
+### 3.1 Versioning, Migration & Mobile Compatibility (`0.5 -> 0.6`, Fixes KS-5)
 
 Following `SPEC/memory-schema.md` ("Minor versions only add optional fields") and `CLAUDE.md`:
 
 - `SCHEMA_VERSION` advances from `'0.5'` to `'0.6'` in `packages/core/src/types.ts`.
-- `migrate()` in `packages/core/src/vault.ts` adds a sequential `if (version === '0.5')` step. Older builds refuse `'0.6'` vaults via `VaultSchemaError` rather than silently dropping new fields.
-- Mobile coordination: mirror the ADR 0092 sequencing rule (`makeSchemaSteps` / release coordination) so phone builds understand `0.6` before Mac builds migrate vaults to `0.6`.
-- **Hash chain unchanged:** `computeEntryHash` (`SPEC/memory-schema.md` v0.2) remains frozen. None of the Schema `0.6` additions alter the hash input of existing or new `memories` rows, so existing provenance chains remain 100% valid with zero rehashing.
+- `migrate()` (`packages/core/src/vault.ts`) adds a sequential `if (version === '0.5')` step:
+  1. `ALTER TABLE memories ADD COLUMN due_at TEXT`
+  2. `ALTER TABLE memories ADD COLUMN expires_at TEXT`
+  3. `ALTER TABLE memories ADD COLUMN review_after TEXT`
+  4. Partial temporal index `idx_memories_temporal`
+  5. `CREATE TABLE IF NOT EXISTS project_states ... WITHOUT ROWID`
+  6. `CREATE TABLE IF NOT EXISTS entity_links ...` + indexes
+  7. Seed `vault_meta.mutation_counter = '0'` if absent; set `schema_version = '0.6'`.
+- **Mobile `makeSchemaSteps === false` rule (Fixes KS-5):** In `vault.ts`, `migrate()` currently only short-circuits at `version === '0.4'` when `this.platform.makeSchemaSteps === false`. Without guarding `version === '0.5'`, a phone build with `makeSchemaSteps === false` opening a `0.5` vault would throw `VaultSchemaError`! Two coordinated protections apply:
+  1. If mobile ships with `makeSchemaSteps === false` during transition, `migrate()` MUST also short-circuit at `version === '0.5'` (saving only if migrated from `< 0.5`), AND core exposes `hasSchema06Support()` (`sqlite_master` check for `project_states`/`entity_links` + `PRAGMA table_info(memories)` check for `due_at`), paralleling `hasQuestions()` (`vault.ts:979`), so read paths degrade cleanly on `0.5` vaults and write paths to `0.6` features refuse loudly ("Update or open on Mac first").
+  2. Once the mobile release is updated alongside Mac (like ADR 0092's release sequence), mobile reads/writes `0.6` vaults natively and pre-`0.6` builds refuse `0.6` vaults with `VaultSchemaError`.
+- **Hash chain unchanged:** `computeEntryHash` (`SPEC/memory-schema.md` v0.2) remains frozen. None of the Schema `0.6` additions alter entry hashes.
 
 ### 3.2 Explicit Project Lifecycle Status (`project_states`)
 
-Today `packages/core/src/project-board.ts` derives completion via `isProjectDone(view.status)` matching `/^(?:done|complete|completed)(?:$|[.:!])/i` on the first non-empty line of `Current Status`, while `waiting`, `paused`, and `archived` have no machine-readable state at all.
-
-Schema `0.6` adds a dedicated `project_states` table in `vault.nkv`:
+Schema `0.6` adds:
 
 ```sql
 CREATE TABLE IF NOT EXISTS project_states (
@@ -150,15 +178,12 @@ CREATE TABLE IF NOT EXISTS project_states (
 ) WITHOUT ROWID;
 ```
 
-- **Why a table outside `memories`:** Project lifecycle transitions (`active` -> `paused` -> `active` -> `done` -> `archived`) are mutable user state (like `scopes.shared` and `questions`), not immutable prose revisions. Keeping status in `project_states` avoids appending noisy dummy memories or forcing 16 KiB project-doc rewrites just to pause or archive a project, and costs one SQLite page when empty.
-- **Backward-compatible fallback:** When `project_states` has no row for a `project:<slug>` scope:
-  - If `isProjectDone(view.status)` is true, treat effective status as `'done'`.
-  - Otherwise treat effective status as `'active'`.
-- **Board & MCP integration:** `project_board` reports explicit `status` (excluding `done` and `archived` from `stale`, and surfacing `waiting`/`paused` cleanly). Over MCP, AI apps may propose transitions, or transition only under explicit policy/user approval (never silently archiving or marking `done` on read).
+- **Backward-compatible fallback:** When `project_states` has no row for `project:<slug>`, `project-board.ts` falls back to `isProjectDone(view.status) ? 'done' : 'active'`.
+- **`deleteProject()` cleanup (Fixes KS-5):** `Vault.deleteProject()` (`packages/core/src/vault.ts:2313-2330`) MUST also `DELETE FROM project_states WHERE scope = ?` inside its transaction (and bump `mutation_counter`).
 
 ### 3.3 Structured Temporal Fields (`due_at`, `expires_at`, `review_after`)
 
-Schema `0.6` adds three nullable ISO 8601 UTC `TEXT` columns to `memories`:
+Nullable ISO 8601 UTC `TEXT` columns on `memories`:
 
 ```sql
 ALTER TABLE memories ADD COLUMN due_at TEXT;
@@ -170,17 +195,10 @@ CREATE INDEX IF NOT EXISTS idx_memories_temporal
     AND (due_at IS NOT NULL OR expires_at IS NOT NULL OR review_after IS NOT NULL);
 ```
 
-- **Semantics:**
-  - `due_at`: hard deadline or filing/payment/action due timestamp (e.g., tax filing, permit renewal).
-  - `expires_at`: validity expiration timestamp (e.g., driver's license, insurance policy, passport, contract term).
-  - `review_after`: soft reminder timestamp to revisit a fact or decision.
-- **Mutable bookkeeping:** Like `superseded_at` and `forgotten_at`, temporal fields are excluded from `computeEntryHash` so setting or clearing a reminder date on an existing memory does not break the hash chain.
-- **Forget hygiene:** `forget()` must clear `due_at = NULL, expires_at = NULL, review_after = NULL` alongside `content = ''` and `metadata = NULL` so no temporal hint survives erasure.
-- **Format validation:** Core validates strict ISO 8601 UTC (`YYYY-MM-DDTHH:mm:ss(.sss)?Z`) or normalized `YYYY-MM-DD` converted to UTC midnight on write.
+- Excluded from `computeEntryHash` (mutable temporal bookkeeping, like `superseded_at` and `forgotten_at`).
+- **Erasure hygiene (Fixes KS-5):** Both `forget()` and `blankRevisions()` (`packages/core/src/vault.ts:2423-2430`) MUST set `due_at = NULL, expires_at = NULL, review_after = NULL` on tombstoned/blanked rows.
 
 ### 3.4 Lightweight Typed Entity Links (`entity_links`)
-
-To enable deterministic 1-hop relationship traversal (e.g., `"Which insurer covers 42 Ocean Ave?"` or `"Who are my partners in Acme LLC?"`) without LLM graph hallucination:
 
 ```sql
 CREATE TABLE IF NOT EXISTS entity_links (
@@ -200,111 +218,100 @@ CREATE INDEX IF NOT EXISTS idx_entity_links_scope_obj  ON entity_links(scope, ob
 CREATE INDEX IF NOT EXISTS idx_entity_links_memory     ON entity_links(memory_id);
 ```
 
-- **Provenance & Scope Isolation:** Every link is anchored to a backing `memory_id` in the same `scope`. Capability grants (`allowedScopes`) filter `entity_links` strictly by `scope IN (...)` — a 1-hop expansion from a `personal` memory can never traverse into a `client:*` or ungranted scope.
-- **Controlled Predicate Vocabulary:** Restricted to the 6 core predicates (`owns`, `manages`, `partner_in`, `vendor_for`, `insured_by`, `about`) to prevent unbounded ontology sprawl while covering ownership, management, partnerships, vendors, insurance, and topic attribution.
-- **1-Hop Graph Expansion:** During `retrieve` / `retrieveSemantic`, when top hits match a subject or object (or backing `memory_id`) within `allowedScopes`, NorthKeep performs a bounded 1-hop lookup in `entity_links` (same `allowedScopes`, live non-superseded/non-forgotten `memory_id`s) and includes linked facts with deterministic provenance (`via entity_link: <subject> <predicate> <object>`).
-- **Forget hygiene:** Inside `forget()`, `DELETE FROM entity_links WHERE memory_id = ?` executes in the same SQLite transaction as the `memories` tombstone update, guaranteeing zero residual entity names or edges outlive a forgotten memory.
+- **Scope invariant (`entity_links.scope === memories.scope`):** Enforced on insert and on every supersession/rescope. 1-hop graph expansion filters strictly by `scope IN (allowedScopes)` and joins `memories` with `forgotten_at IS NULL AND superseded_at IS NULL`.
+- **Erasure hygiene (Fixes KS-5):** Both `forget()` and `blankRevisions()` MUST execute `DELETE FROM entity_links WHERE memory_id = ?` in the same transaction.
 
-### 3.5 Text-Canonical JSON Export (`VaultExport` v0.6)
+### 3.5 `editMemory`, `replaceMemory`, and `rescope` Propagation (Wound Fix)
 
-Invariant #4 requires complete, human-readable JSON export (`packages/core/src/vault.ts` `export()` and `SPEC/memory-schema.md`):
+Because `supersedeEntry()` (`packages/core/src/vault.ts:3110-3185`) creates a new `MemoryEntry` (`next.id`) and marks `old` superseded (`superseded_at`, `superseded_by = next.id`):
 
-- `northkeep_export.schema_version`: `"0.6"`
-- `memories[].validity`: adds optional `due_at`, `expires_at`, `review_after` (`string | null`, defaulting to `null` on pre-0.6 exports).
-- Top-level `project_states`: array of `{ scope, status, updated_at, updated_by }`, sorted by `scope`. Omitted or `[]` on pre-0.6 exports.
-- Top-level `entity_links`: array of `{ id, memory_id, subject, predicate, object, scope, confidence, created_at }`, sorted by `created_at, id`. Omitted or `[]` on pre-0.6 exports.
-- **Round-trip completeness:** Importing a `0.6` export reconstructs `memories` (including temporal fields), `shared_scopes`, `questions`, `tidy`, `project_states`, and `entity_links`, then regenerates `index.nkx` locally from scratch. `index.nkx` is never exported.
+- **`editMemory` / `replaceMemory` (same scope):**
+  - Temporal fields (`due_at`, `expires_at`, `review_after`): carry over from `old` to `next` unless explicitly overridden or cleared by the caller, and clear them (`NULL`) on the superseded `old` row so `idx_memories_temporal` never surfaces stale superseded reminders.
+  - `entity_links`: inside the `supersedeEntry` transaction, re-point live links (`UPDATE entity_links SET memory_id = ? WHERE memory_id = ?`, `next.id`, `old.id`) so 1-hop links stay attached to the current revision when text is refined (or removed if the edit explicitly supplies replacement links).
+- **`rescope(id, newScope)`:**
+  - Enforces `allowedScopes` for both `old.scope` and `newScope`.
+  - Moves temporal fields from `old` to `next` (clearing `old`'s temporal columns).
+  - Updates `entity_links` for that `memory_id` in the same transaction (`UPDATE entity_links SET memory_id = ?, scope = ? WHERE memory_id = ?`, `next.id`, `newScope`, `old.id`) so `entity_links.scope === memories.scope` always holds and links never remain behind in `old.scope` as a cross-scope leak. (If `old` was a project working memory or `newScope` forbids links, delete instead.)
+
+### 3.6 Text-Canonical JSON Export (`VaultExport` v0.6) & `SPEC/memory-schema.md` / Sync Diff (Wound Fix)
+
+- **`SPEC/memory-schema.md` v0.6 updates:**
+  - `northkeep_export.schema_version`: `"0.6"`.
+  - `memories[].validity`: adds optional `due_at`, `expires_at`, `review_after` (`string | null`; pre-0.6 exports omit or treat as `null`). Documented as mutable bookkeeping excluded from the v0.2 hash rule.
+  - Top-level `project_states`: `{ scope, status, updated_at, updated_by }[]` (omitted or `[]` before `0.6`).
+  - Top-level `entity_links`: `{ id, memory_id, subject, predicate, object, scope, confidence, created_at }[]` (omitted or `[]` before `0.6`).
+  - `vault_meta.mutation_counter` documented as local monotonic counter (not required in export; rebuilt/seeded on import).
+  - Changelog entry added for `0.6` summarizing additive columns, `project_states`, `entity_links`, and unchanged hash rule.
+- **Sync Drop Report (`packages/sync/src/client.ts`):** Update `computeDropReport(local, pulled)` (`client.ts:581-602`) to diff `project_states` (status changes/removals), `entity_links` present only locally, and temporal fields (`due_at`, `expires_at`, `review_after`) that a pull would overwrite or drop, so manual/auto sync guardrails (ADR 0063 D6) never lose `0.6` state silently.
 
 ---
 
 ## 4. Pillar 3: Active Second-Brain Capture & Gardener Loops
 
-### 4.1 Capture: iOS `inbox` Scope & Local Document/PDF Drop
+### 4.1 Capture: `inbox` Scope, iOS Native Extraction & Desktop Extraction
 
-#### A. Dedicated `inbox` Scope
-- Introduces a well-known private-by-default scope `inbox` (`scopes` row absent / `shared = 0` per ADR 0038).
-- Capture into `inbox` is **append-only staging**: items land as `working` or `episodic` memories with provenance `source` (`ios:voice-memo`, `ios:action-button`, `ios:share-sheet`, `desktop:file-drop`, `cli:capture`) and optional `review_after` set to encourage triage.
-- `inbox` is **never auto-shared** to Cloud Connect even if "share projects by default" (ADR 0086) is enabled (since `inbox` is not a `project:<slug>` scope).
+#### A. Dedicated `inbox` Scope & Fail-Closed Guardrails (Wound Fix)
+- `inbox` is a private-by-default staging scope (`working`/`episodic` captures).
+- **Structurally unsharable:** `Vault.setScopeShared('inbox', true)` MUST throw / refuse outright (fail closed — `inbox` can never be pushed to Cloud Connect; Jay must explicitly file/rescope an item into a Shared scope after review).
+- **MCP capability default:** `inbox` is excluded from default/auto-generated `NORTHKEEP_SCOPES` grants unless the user explicitly adds `inbox` to a connection's allowlist, preventing untrusted raw captures from automatically entering external AI contexts.
+- Captures carry `source` (`ios:voice-memo`, `ios:action-button`, `ios:share-sheet`, `desktop:file-drop`, `cli:capture`) and `metadata.unreviewed = true` until Jay files or confirms them.
 
 #### B. iOS Voice Memo / Action Button / Share Sheet
-- **Voice Memo & Action Button (`apps/mobile`):** Records audio locally and transcribes **strictly on-device** using iOS on-device speech recognition (`SFSpeechRecognizer` with `requiresOnDeviceRecognition = true`, or an on-device Whisper/Apple speech pipeline).
-  - **Fail closed (Invariant #1 & #6):** Never fall back silently to server-backed dictation/transcription. If on-device speech recognition is unavailable on the device/locale, surface a clear error and retain the audio only locally if the user chooses, without transmitting audio over the network.
-  - Raw audio files are temporary capture buffers and deleted immediately after the user confirms or saves the transcribed `inbox` entry (or discarded on cancel).
-- **iOS Share Sheet:** Accepts plain text, URLs, or supported files (`.txt`, `.md`, `.csv`, `.json`, `.log`, `.pdf`) via an iOS Share Extension writing into the app group's protected container; ingested into `inbox` only when the vault is unlocked (or queued encrypted under a capture staging key/Apple Data Protection until next unlock, never in plaintext in shared defaults).
+- **Voice Memo & Action Button (`apps/mobile`):** Records locally and transcribes **strictly on-device** (`SFSpeechRecognizer` with `requiresOnDeviceRecognition = true`, or local speech pipeline). Fails closed with a clear message if on-device recognition is unavailable — never sends raw audio to cloud transcription. Temporary audio files are deleted immediately after save or cancel.
+- **iOS Share Sheet:** Accepts plain text, URLs, or supported files into an app-group staging queue (protected by iOS Data Protection, never plaintext UserDefaults), ingested into `inbox` on next vault unlock.
 
-#### C. Local Document & PDF Drop (`packages/extract`)
-- Desktop and mobile file drops route through `extractText(bytes, filename)` in `packages/extract/src/index.ts`:
-  - Supports UTF-8 text (`.txt`, `.md`, `.csv`, `.json`, `.log`) and `.pdf` via bundled serverless `unpdf` (`MAX_OUTPUT_CHARS = 200_000`), making **zero network requests and zero disk scratch writes**.
-  - `.docx` remains unsupported today (`UnsupportedFileTypeError`), surfaced plainly to the user.
-- Extracted content is stored locally in `inbox` (or a user-selected target scope) as untrusted input: sanitized on display (`tameOneLine` / fence-marker stripping where rendered in summaries) and never sent to any cloud model provider unless the user explicitly sends it through an active redaction tier (Invariant #1a).
+#### C. Local Document & PDF Drop (`@northkeep/extract` on Desktop, Native `PdfText` on Mobile — Fixes KS-3)
+`packages/extract/src/index.ts` imports `node:path` and `unpdf` (`pdf.js`), which **fatally crashed Hermes on iOS in build 13** (`apps/mobile/src/lib/attach-file.ts:10-15`). Therefore extraction is strictly split by platform:
+- **Desktop / CLI (Node):** Uses `@northkeep/extract` (`extractText(bytes, filename)` — UTF-8 `.txt`, `.md`, `.csv`, `.json`, `.log` and `.pdf` via `unpdf`, capped at `MAX_OUTPUT_CHARS = 200_000`, zero network, zero disk scratch). `.docx` throws `UnsupportedFileTypeError`.
+- **iOS (`apps/mobile`):** Uses the existing native `PdfText` Expo module (`apps/mobile/modules/pdf-text/ios/PdfTextModule.swift` — Apple `PDFKit` text layer + `Vision` `VNRecognizeTextRequest` OCR capped at 30 pages, coded rejections like `ERR_PDF_PROTECTED`) and `expo-file-system` `File#bytes()` + `TextDecoder('utf-8')`. Any capture/inbox flow on mobile MUST retain and wire `PdfText` directly and never import `@northkeep/extract`.
 
-### 4.2 Gardener Loop & `brain_brief`
+### 4.2 Gardener Loop, `brain_brief`, and MCP Return-Masking (Fixes KS-4)
 
-The Gardener is a bounded synthesis and hygiene pass (scheduled locally on Mac while unlocked, or invoked on demand via CLI `northkeep brief` / `northkeep gardener`, Desktop UI, or read-only MCP tool `brain_brief`).
+#### Gardener Checks & Prompt-Injection Hardening
+Scheduled locally while unlocked on Mac, or run on demand (`northkeep brief` / `northkeep gardener` / MCP `brain_brief`):
+1. **Expiring & due items:** Queries `memories.due_at`, `memories.expires_at`, `memories.review_after` (overdue + lookahead, default 14 days) alongside `project-board.ts` `dated` items.
+2. **Stale & state-mismatched projects:** Flags `project_states.status = 'active'` exceeding `stale_days` (default 14) or whose `Current Status` prose says done/paused/waiting.
+3. **Abandoned `open_sessions` (>48h):** Reads `openSessions` (`packages/mcp-server/src/open-sessions.ts`) with `now - Date.parse(last_read_at) > 48h` and no subsequent write. Proposes closure/summary — never auto-writes project docs (preserving ADR 0052 Claim 2).
+4. **Inbox & contradictions:** Summarizes unfiled `inbox` count/previews and unresolved `questions` (ADR 0092) / pending Cloud Connect approvals (ADR 0095).
+5. **Single-line sanitization & untrusted-data framing:** Every text snippet entering `brain_brief` or an optional local-model Gardener prompt MUST pass `tameBoardText` (`tameOneLine` + `BOARD_FENCE_MARKERS` stripping from `packages/core/src/project-board.ts`) and carry an explicit untrusted-data boundary notice (mirroring ADR 0054 D3 & ADR 0072 D4). No private scopes are ever sent to cloud providers.
 
-#### Checks Performed (Read-Only Analysis)
-1. **Stale & state-mismatched projects:**
-   - Finds projects with `project_states.status = 'active'` whose `Log` / `updated_at` exceeds `stale_days` (default 14, reusing `project-board.ts` logic).
-   - Flags projects whose `Current Status` prose indicates done/paused/waiting (e.g. `isProjectDone(view.status)` or `"paused"` / `"on hold"` / `"waiting on"`) while `project_states.status` is still `'active'`.
-2. **Abandoned `open_sessions` (>48 hours):**
-   - Queries `openSessions` (`packages/mcp-server/src/open-sessions.ts`, derived from `~/.northkeep/mcp-calls.log` + `RecordedWriter` provenance).
-   - Filters sessions where `now - Date.parse(last_read_at) > 48 * 3600 * 1000` (48 hours) and no write followed.
-   - Surfaces them for closure or a brief wrap-up note — **never auto-writing into a project document** (preserving ADR 0052 Claim 2: reads do not plant writes).
-3. **Expiring dates, deadlines, & review triggers:**
-   - Deterministic SQL query on `memories.due_at`, `memories.expires_at`, and `memories.review_after` within a configurable lookahead window (default 14 days, plus any overdue items), joined with `project-board.ts`'s `dated` rows for backward compatibility.
-4. **Unresolved contradictions & pending inbox items:**
-   - Counts waiting `questions` (ADR 0092 / ADR 0094), pending Cloud Connect approvals (ADR 0095), and unfiled memories in `inbox`.
-   - Optionally (when an on-device local model is available via Ollama or Apple Intelligence), suggests candidate categorizations for `inbox` items or summarizes >48h open session context — **never sending private scopes to cloud providers** (Invariant #1a).
+#### MCP Return-Masking Updates (`packages/mcp-server/src/return-mask.ts` — Fixes KS-4)
+`packages/mcp-server/src/server.ts:592-596` masks tool replies using `maskReturnParts` / `maskReturnPayload` (`packages/mcp-server/src/return-mask.ts:144,160`) and `maskProjectFields` (`packages/mcp-server/src/project-mask.ts:18`) — `maskProjectPayload` does not exist.
 
-#### `brain_brief` Output Contract
-- **Bounded & injection-hardened:** Every rendered line passes `tameBoardText` (`tameOneLine` + `BOARD_FENCE_MARKERS` removal from `project-board.ts`) and strict row/character caps (mirroring ADR 0054's 131,072-byte ceiling).
-- **MCP capability & redaction compliance:** When exposed via MCP `brain_brief`, filters strictly by `allowedScopes` (omitting `inbox` and any project/scope outside the caller's grant), applies Tier-1 `maskProjectPayload` / egress masking after truncation, and records a content-free audit row in `mcp-calls.log`.
-- **Sections:**
-  1. `expiring_and_due` (overdue + next 14 days from `due_at` / `expires_at` / `review_after` / dated actions)
-  2. `projects_needing_attention` (stale active projects + status/prose mismatches)
-  3. `abandoned_sessions` (`open_sessions` > 48h old)
-  4. `inbox_pending` (count + safe one-line previews of unfiled `inbox` items)
-  5. `contradictions_and_reviews` (unresolved `questions` / waiting approvals)
+Returning `entity_links`, temporal fields, or `brain_brief` over MCP would leak unredacted PII unless `return-mask.ts` is updated explicitly:
+1. **`isUserText('memory', key)` (`return-mask.ts:96-100`) & `maskMemoryTier1` (`return-mask.ts:133-142`):** Extend memory user-text keys from `content | source` to also include `entity_links` user-text fields: `'subject'` and `'object'` (keeping `'predicate'` unmasked since it is a fixed 6-word enum, and keeping `'scope'` in `HANDLE_KEYS`).
+2. **`DATE_KEYS` (`return-mask.ts:42-45`):** Add `'due_at'`, `'expires_at'`, and `'review_after'` so Tier 3 collapses them to `YYYY` alongside `'created_at'` and `'forgotten_at'`.
+3. **`brain_brief` masking:** `brain_brief` passes through `maskReturnParts` with `kind: 'project'` (or a dedicated `'brief'` kind whose identifier set matches `PROJECT_IDENTIFIER_KEYS` + `'due_at'`, `'expires_at'`, `'review_after'`, `'status'`, `'predicate'`, `'scope'`), so every memory preview, project status line, dated line, `inbox` preview, and entity `subject`/`object` is masked at Tiers 1, 2, and 3, and `due_at`/`expires_at`/`review_after` collapse to the year at Tier 3.
 
-#### Human Approval Boundary (Who Decides)
-- The Gardener **never** silently archives projects, retires contradictory facts, moves `inbox` items into Shared scopes, or overwrites project prose.
-- Every proposed state change (`project_states` transition, `inbox` filing/re-scoping, memory consolidation/retire, or >48h session wrap) is presented as an explicit proposal in the Desktop/Mobile UI, CLI prompt, or existing chat-answer (`memory_resolve` / `memory_tidy_apply`) flow requiring Jay's confirmation.
+#### Human Approval Boundary
+The Gardener is strictly read-and-propose for state changes: transitioning `project_states`, filing/rescoping `inbox` items, retiring contradictory memories, or wrapping >48h open sessions all require Jay's explicit confirmation via UI, CLI, or existing chat-answer (`memory_resolve` / `memory_tidy_apply`) gates.
 
 ---
 
-## 5. Security, Invariants, and Review Gate Analysis
+## 5. Security, Invariants, and Adversarial Review Log
 
-Per `CLAUDE.md` **Review gate**, ADR 0102 triggers an adversarial review before implementation merges because it touches:
-- **Crypto & key handling** (Invariant #3): derives `search_key` from `master_key` and encrypts/decrypts `index.nkx`.
-- **Untrusted input on review surfaces**: iOS Share Sheet, dropped PDFs (`packages/extract`), and `inbox` previews inside `brain_brief`.
-- **Who decides**: Gardener proposals and `project_states` transitions.
+### Round 1 Adversarial Review (2026-12-01 — NOT CLEARED -> Resolved in this revision)
 
-| Invariant / Rule | How ADR 0102 Complies | Residual Limits (to add to `KNOWN-LIMITS.md` on build) |
+| ID | Finding | Resolution in Revision |
 |---|---|---|
-| **#1 Default private / no plaintext egress** | `index.nkx` never synced/exported; `inbox` private by default; iOS transcription strictly on-device; `packages/extract` has zero network; Gardener runs locally without cloud calls. | If Jay explicitly files an `inbox` item into a Shared scope, it pushes to Cloud Connect on next sync. |
-| **#2 Ciphertext-only servers** | Neither sync-server nor Cloud Connect ever receives `index.nkx` or `search_key`. | `project_states` and `entity_links` inside `vault.nkv` sync encrypted like all other vault tables; Cloud Connect does not index `entity_links` unless explicitly added in a later connector ADR. |
-| **#3 Libsodium only** | `CryptoProvider.generichashSecure` + `aeadEncrypt`/`aeadDecrypt` (XChaCha20-Poly1305-IETF). Zero hand-rolled crypto. | On an unlocked machine, `search_key` and decrypted `index.nkx` pages live in process RAM (same accepted limit as `vault.nkv` in `SPEC/security-model.md`). |
-| **#4 Portable text-canonical JSON** | `VaultExport` v0.6 includes `due_at`/`expires_at`/`review_after`, `project_states`, and `entity_links`. `index.nkx` is excluded and rebuildable. | Pre-0.6 builds refuse 0.6 vaults (`VaultSchemaError`); mobile build order must match ADR 0092. |
-| **#5 No telemetry** | Zero telemetry or analytics from capture, Gardener, or search metrics. | — |
-| **#6 Degrade privacy/capability loudly** | Missing on-device embedder falls back to FTS5 BM25 with `semanticAvailable: false`; missing on-device speech recognition fails capture rather than using cloud speech. | Apple `NLEmbedding` / CoreML quality vs `nomic-embed-text` differs; `LlamaRnModel` remains stubbed on iOS (`packages/platform-mobile/src/local-model/llama-rn.ts`). |
-| **#7 Network dependencies** | No new network dependencies required. | Bundling a CoreML/ONNX model asset (if not using OS-resident `NLEmbedding`) must be packaged offline at build time, never downloaded silently at runtime. |
+| **KS-1** | FTS5 `DELETE` + `VACUUM` leaves forgotten plaintext inside `memories_fts_data` blobs; `incremental_vacuum` is a no-op without `auto_vacuum = INCREMENTAL`. | Mandated `INSERT INTO memories_fts(memories_fts) VALUES('optimize')` (or `'rebuild'`) **before** full `VACUUM` with `PRAGMA secure_delete = ON`, plus byte-level leak test over `db.serialize()` and `index.nkx` (§2.7). |
+| **KS-2** | `chain_head` + `sync_generation` miss `forget()`, `deleteProject()`, `compactProjectHistory()`, `blankRevisions()`, `markReplaced()`, `clearReplaced()`, `undoAnswer()`, `undoTidy()`, `0.6` table edits, `.bak` rollbacks, and sync pulls; lockless backfill races with `forget()`. | Added `(vault_nonce, mutation_counter)` staleness check bumped on every write/save, plus `index.nkx.lock` snapshot-verify-commit protocol aborting backfill if `vault_nonce` changes (§2.6). |
+| **KS-3** | `@northkeep/extract` (`node:path` + `unpdf`) fatally crashes Hermes on iOS (build 13). | Split extraction: desktop uses `@northkeep/extract`; iOS retains and wires native `PdfText` (`PdfTextModule.swift` PDFKit + Vision OCR) (§4.1.C). |
+| **KS-4** | Cited nonexistent `maskProjectPayload`; `return-mask.ts` only masks `content`/`source` and omits `entity_links` (`subject`/`object`) and `due_at`/`expires_at`/`review_after` in `DATE_KEYS`. | Fixed symbols (`maskReturnParts`, `maskReturnPayload`, `maskProjectFields`) and specified exact `return-mask.ts` updates (`isUserText`, `maskMemoryTier1`, `DATE_KEYS`, and `brain_brief` masking) (§4.2). |
+| **KS-5** | `migrate()` only guards `0.4` under `makeSchemaSteps === false` (would brick `0.5` mobile vaults); `deleteProject()` leaked `project_states`; `blankRevisions()` leaked `entity_links` and temporal columns. | Specified `0.5` mobile guard + `hasSchema06Support()` column/table guards, `deleteProject()` `project_states` delete, and `blankRevisions()` cleanup of `entity_links` + temporal nulls (§3.1–3.4). |
+| **Wounds** | `generichashSecure` vs `deriveNotesKey`; `VaultStorage.unlink` & mobile `vaultSidecarPaths` / `UiSession.lock`; `editMemory`/`rescope` propagation; `computeDropReport` & `SPEC/memory-schema.md` `0.6` diff; Invariant #6 partial backfill; Mac `NaturalLanguage` bridge gap; FTS5 query quoting; `sql.js` no-FTS5 test; `inbox` unsharable + prompt injection. | Resolved all 5 wound groups in §§2.2–2.6, §§3.5–3.6, and §§4.1–4.2. |
+
+### Residual Limits (to document in `KNOWN-LIMITS.md` when implemented)
+- macOS Desktop/CLI has no Swift/`NaturalLanguage` bridge yet; out-of-the-box semantic search on Mac awaits a signed helper or bundled local embedding runtime (until then, FTS5 BM25 is the baseline with `semanticAvailable: false` unless Ollama runs).
+- iOS `NLEmbedding` and on-device `SFSpeechRecognizer` vary by OS language/locale support and remain device-unverified until tested on physical iPhone hardware.
+- `vault.nkv.bak` (and mobile `.auto-pull.bak` / `.pre-import.bak`) retention rules in `SPEC/security-model.md` still apply to the vault itself; `index.nkx` keeps no `.bak`.
 
 ---
 
-## 6. Adversarial Review Checklist & Acceptance Plan
+## 6. Acceptance Test Plan (Pre-Merge Gates)
 
-Before implementation is merged (in separate milestone PRs):
-
-1. **Crypto & Hygiene Audit (code-verified):**
-   - Verify `search_key` uses `generichashSecure` with `"NKX1_SEARCH_KEY"` and is scrubbed via `memzero` on `close()`, lock, and every failure path.
-   - Verify `forget(id)` purges `memories_fts`, `vectors`, `indexed_docs`, and `entity_links` (plus clears `due_at`/`expires_at`/`review_after`), runs `secure_delete = ON` + vacuum, and leaves no `.bak` of `index.nkx`.
-   - Verify `index.nkx` tampering, wrong `vault_id`, or passphrase rotation never bricks `Vault.open()` — `index.nkx` is discarded and rebuilt cleanly.
-2. **Sync & Lock Contention Audit:**
-   - Verify `@northkeep/sync` ignores `index.nkx` completely and `vault.nkv` size stays well under 4 MB.
-   - Verify background embedding updates to `index.nkx` never hold `vault.nkv.lock`.
-3. **Capability Grant & Injection Audit:**
-   - Verify `entity_links` 1-hop expansion and `brain_brief` strictly enforce `allowedScopes` (no cross-scope existence oracle).
-   - Verify hostile PDF/Share-Sheet strings pass `tameBoardText` and fence stripping before reaching any MCP brief or review screen.
-4. **Device & Throwaway Vault Acceptance:**
-   - Run full Vitest suite (`packages/redact/test/leak.test.ts`, `pnpm test`, `e2e`) on throwaway temp vaults.
-   - Verify zero-Ollama semantic search on real Mac hardware and real iPhone hardware (on-device transcription + `NLEmbedding`/CoreML) before removing device-unverified caveats.
+1. **FTS5 Forget Leak Test (KS-1):** Remember a unique sentinel string, index `index.nkx`, run `forget()`, run `optimize` + `VACUUM` + re-encrypt, then assert the sentinel string is absent from `db.serialize()` bytes and raw `index.nkx` bytes.
+2. **Staleness & Race Test (KS-2):** Verify `forget()`, `deleteProject()`, `compactProjectHistory()`, `undoTidy()`, `.bak` restore, and `project_states` edits bump `mutation_counter` / `vault_nonce` and invalidate `index.nkx`; simulate concurrent `forget()` during embedding backfill and verify the stale backfill aborts without resurrecting the forgotten entry.
+3. **MCP Masking & Scope Isolation (KS-4, KS-5):** Test `maskReturnParts` at Tiers 1, 2, and 3 on `memory_retrieve` with `entity_links`, `due_at`/`expires_at`/`review_after`, and `brain_brief`; verify `subject`/`object` are masked, temporal keys collapse to `YYYY` at Tier 3, `entity_links.scope === memories.scope`, and `inbox` refuses `setScopeShared('inbox', true)`.
+4. **Schema `0.5 -> 0.6` & Mobile Guard (KS-5):** Test sequential migration `0.1 -> ... -> 0.6`, `makeSchemaSteps === false` opening `0.5` and `0.6` vaults cleanly, `deleteProject()`, `blankRevisions()`, `rescope()`, and `computeDropReport()`.
+5. **Standard Repo Gates:** `pnpm exec vitest run packages/redact/test/leak.test.ts`, `pnpm test`, `pnpm exec vitest run --config e2e/vitest.config.ts`, and `node scripts/check-drift.mjs .`.

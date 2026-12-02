@@ -1,32 +1,30 @@
 # ADR 0102: Encrypted local search sidecar, Schema 0.6 lifecycle fields, and capture/gardener loops
 
-Status: Proposed (2026-12-01) — awaiting adversarial review and Jay's acceptance
+Status: Proposed (2026-12-01) — awaiting adversarial review and Jay's acceptance · Review: Round 1 NOT CLEARED, revised for re-review
 
 ## Context
-Keeping embeddings out of `vault.nkv` (ADR 0067) protects the 4 MB sync limit, but every cold start re-embeds memories over Ollama (~20 s), and users without Ollama only get exact word matching. Project completion still relies on reading `"Done"` from line 1 of `Current Status`, due dates sit inside prose, relationships across entities cannot be traversed reliably, and iOS voice/file captures lack an inbox and cleanup brief.
+ADR 0067 kept embeddings out of `vault.nkv` to protect the 4 MB sync limit, leaving cold starts slow (~20 s on Ollama) and non-Ollama users on exact word matching. Project status still parses `"Done"` from prose, due dates lack fields, entity links are untyped, and iPhone captures lack an inbox and brief.
 
 ## Decision
-- D1: Keep an encrypted, local-only search file (`index.nkx`) beside `vault.nkv`. It is never synced, shared, or exported, keeps no `.bak` copy, and rebuilds from `vault.nkv`. It uses libsodium XChaCha20-Poly1305 with a `crypto_generichash` key derived from the master key (`NKX1_SEARCH_KEY`).
-- D2: `index.nkx` stores an FTS5 stemming index and on-device embeddings using Apple built-in frameworks on Mac and iPhone out of the box (Ollama optional). Without an embedder, search falls back loudly to FTS5 ranking. Staleness tracks chain head and sync generation; indexing runs outside the vault lock.
-- D3: `forget` immediately purges `index.nkx` rows (`secure_delete` + vacuum) and deletes linked edges and dates in `vault.nkv`. Locking zeroes the key; wiping or key rotation deletes `index.nkx`.
-- D4: Schema `0.6` adds backward-compatible extensions while keeping the hash rule and JSON export (`SPEC/memory-schema.md`) intact:
-  - Explicit project status (`active`, `waiting`, `paused`, `done`, `archived`), falling back to the `"Done"` line rule when unset.
-  - Structured `due_at`, `expires_at`, and `review_after` dates on memories.
-  - Typed entity links (`owns`, `manages`, `partner_in`, `vendor_for`, `insured_by`, `about`) for 1-hop lookups inside allowed scopes.
-- D5: iPhone Voice Memos, Action Button, and Share Sheet transcribe strictly on-device into a private `inbox` scope; local text and PDF drops extract in memory without network calls.
-- D6: A scheduled or on-demand Gardener pass builds a bounded `brain_brief` flagging stale or mismatched projects, open sessions idle over 48 hours, approaching dates, unfiled `inbox` items, and contradictions. It never archives projects or retires memories without Jay's approval.
+- D1: Store a local-only search file (`index.nkx`) beside `vault.nkv`—never synced, shared, or exported, with no `.bak`. Encrypt it with libsodium XChaCha20-Poly1305 using `NKX1_SEARCH_KEY` (`crypto_generichash` from the master key). Delete sidecars on wipe.
+- D2: Index FTS5 (sanitized quoted queries) plus on-device vectors (iOS Apple `NaturalLanguage`/CoreML; Mac uses FTS5 until a native/bundled embedder ships, Ollama optional). Never claim semantic mode while backfill is incomplete. Track `(vault_nonce, mutation_counter)` bumped on every save, and serialize `index.nkx` under `index.nkx.lock`, aborting backfill if `vault.nkv` changed.
+- D3: `forget`, `deleteProject`, and `blankRevisions` purge `index.nkx` via FTS5 `optimize` before `VACUUM` (with `secure_delete = ON`), clear `project_states`/`entity_links`/dates, and require a byte-level leak test. Locking zeroes keys in session memory and stops backfill.
+- D4: Schema `0.6` adds `project_states` (`active`, `waiting`, `paused`, `done`, `archived`), memory `due_at`/`expires_at`/`review_after`, `entity_links` (same-scope invariant), `editMemory`/`rescope` propagation, mobile `0.5` schema guards, `computeDropReport` diffs, and text-canonical JSON export (`SPEC/memory-schema.md`). MCP `return-mask` masks `subject`/`object`, collapses new dates at Tier 3, and masks `brain_brief`.
+- D5: iPhone Voice Memos, Action Button, and Share Sheet transcribe strictly on-device into a private, unsharable `inbox` scope. PDF drops use `@northkeep/extract` on Mac and native `PdfText` on iPhone.
+- D6: Gardener builds a sanitized, bounded `brain_brief` (due dates, stale projects, >48 h sessions, `inbox`, contradictions) and waits for Jay's yes before changing state.
 
 ## Consequences
-- Easier: fast semantic search with zero Ollama setup, reliable deadlines, and one morning brief.
-- Harder: Schema `0.6` refuses older apps until updated; `index.nkx` adds key-handling surface requiring adversarial review.
+- Easier: fast local search, structured deadlines, safe iPhone capture, one brief.
+- Harder: Schema `0.6` requires updated apps; Mac zero-Ollama vectors need a native/bundled bridge; crypto and masking changes require adversarial clearance.
 
 ## Rejected
-- Putting FTS or vectors back inside `vault.nkv`: breaks the 4 MB sync limit.
-- Cloud transcription for voice memos or unredacted cloud indexing: violates Invariant 1.
-- Auto-archiving stale projects without asking: risks silent data loss.
+- Vectors inside `vault.nkv` (breaks 4 MB sync cap), `unpdf` on iOS (crashes Hermes), cloud transcription, or auto-archiving without approval.
 
 ## What leaves the machine
-Nothing new. `index.nkx`, `inbox` captures, on-device transcription, file extraction, and `brain_brief` stay on the device. Existing sync and Cloud Connect rules (`SPEC/security-model.md`) are unchanged unless Jay files an item into a Shared scope.
+Nothing new. `index.nkx`, `inbox`, on-device speech, PDF extraction, and `brain_brief` stay local unless Jay files an item into a Shared scope (`SPEC/security-model.md`).
+
+## Review
+Round 1 (2026-12-01) found 5 kill shots and wounds: FTS5 segment retention (`optimize` before `VACUUM` + leak test), incomplete staleness/backfill race (`vault_nonce` + `mutation_counter` + `index.nkx.lock`), mobile `unpdf` crash (`PdfText`), MCP `return-mask` gaps, and `0.5` mobile guard/`deleteProject`/`blankRevisions` leaks. All fixed here and in the design log.
 
 ## Links
 Design: docs/design/adr-0102-local-search-and-lifecycle.md · Extends: ADRs 0054, 0067, 0092, 0093 · Related: `SPEC/memory-schema.md`, `SPEC/security-model.md`
