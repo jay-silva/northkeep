@@ -55,6 +55,43 @@ export function nodeVaultStorage(): VaultStorage {
         fs.closeSync(dirFd);
       }
     },
+
+    writeAtomicNoBak(filePath: string, bytes: Uint8Array): void {
+      const target = resolveLink(filePath);
+      const tmpPath = `${target}.tmp-${process.pid}`;
+      const dir = path.dirname(target);
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const fd = fs.openSync(tmpPath, 'w', 0o600);
+      try {
+        fs.writeSync(fd, bytes);
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(tmpPath, target);
+      const dirFd = fs.openSync(dir, 'r');
+      try {
+        fs.fsyncSync(dirFd);
+      } finally {
+        fs.closeSync(dirFd);
+      }
+    },
+
+    unlink(filePath: string): void {
+      const target = resolveLink(filePath);
+      fs.rmSync(target, { force: true });
+      const dir = path.dirname(target);
+      const base = path.basename(target);
+      try {
+        for (const entry of fs.readdirSync(dir)) {
+          if (entry === `${base}.tmp` || entry.startsWith(`${base}.tmp-`)) {
+            fs.rmSync(path.join(dir, entry), { force: true });
+          }
+        }
+      } catch {
+        // Directory may not exist yet; nothing left to clean.
+      }
+    },
   };
 }
 

@@ -222,6 +222,51 @@ export interface FileLockOptions {
   takeOverLiveOwner?: boolean;
 }
 
+function lockToken(): string {
+  return `${process.pid} ${new Date().toISOString()} ${Math.random().toString(36).slice(2)} ${bootId() || '-'}\n`;
+}
+
+function tryAcquireLockOnce(
+  lockPath: string,
+  token: string,
+  deadline: number,
+  staleMs: number,
+  takeOverLiveOwner: boolean,
+): boolean {
+  if (createComplete(lockPath, token)) return true;
+  let seen: Buffer | null = null;
+  try {
+    seen = fs.readFileSync(lockPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT' && !pathTaken(lockPath)) return false;
+  }
+  const state = seen === null ? 'unknown' : ownerState(seen.toString('utf8'));
+  let dead = state === 'dead';
+  if (!dead && (state === 'unknown' || takeOverLiveOwner)) {
+    try {
+      dead = Date.now() - fs.lstatSync(lockPath).mtimeMs > staleMs;
+    } catch {
+      if (!pathTaken(lockPath)) return false;
+    }
+  }
+  if (dead && seen !== null) {
+    removeDeadLock(lockPath, seen, token);
+    if (!pathTaken(lockPath)) return false;
+  }
+  if (Date.now() > deadline) throw new FileLockTimeoutError(lockPath, describeHolder(seen));
+  return false;
+}
+
+function releaseLock(lockPath: string, token: string): void {
+  try {
+    if (fs.readFileSync(lockPath, 'utf8') === token) {
+      fs.rmSync(lockPath, { force: true });
+    }
+  } catch {
+    // already gone — nothing to release
+  }
+}
+
 export async function withFileLock<T>(
   targetPath: string,
   fn: () => Promise<T> | T,
@@ -230,46 +275,36 @@ export async function withFileLock<T>(
   const lockPath = `${targetPath}.lock`;
   const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
   const staleMs = options.staleMs ?? STALE_MS;
-  const token = `${process.pid} ${new Date().toISOString()} ${Math.random().toString(36).slice(2)} ${bootId() || '-'}\n`;
+  const token = lockToken();
   const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    if (createComplete(lockPath, token)) break;
-    let seen: Buffer | null = null;
-    try {
-      seen = fs.readFileSync(lockPath);
-    } catch (err) {
-      // Released between the create and the read: retry at once. Anything else
-      // (a lock we may not read, a directory, a dangling link) must still reach the deadline below.
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT' && !pathTaken(lockPath)) continue;
-    }
-    const state = seen === null ? 'unknown' : ownerState(seen.toString('utf8'));
-    let dead = state === 'dead';
-    if (!dead && (state === 'unknown' || options.takeOverLiveOwner === true)) {
-      try {
-        // lstat: a link to nothing still has an age, and must not loop here.
-        dead = Date.now() - fs.lstatSync(lockPath).mtimeMs > staleMs;
-      } catch {
-        if (!pathTaken(lockPath)) continue;
-      }
-    }
-    if (dead && seen !== null) {
-      removeDeadLock(lockPath, seen, token);
-      if (!pathTaken(lockPath)) continue;
-    }
-    if (Date.now() > deadline) throw new FileLockTimeoutError(lockPath, describeHolder(seen));
+  while (!tryAcquireLockOnce(lockPath, token, deadline, staleMs, options.takeOverLiveOwner === true)) {
     await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
   }
   try {
     return await fn();
   } finally {
-    // Only remove the lock if it is still OURS: if it was taken from us (an
-    // older build, or a hand-deleted lock), deleting would evict the new owner.
-    try {
-      if (fs.readFileSync(lockPath, 'utf8') === token) {
-        fs.rmSync(lockPath, { force: true });
-      }
-    } catch {
-      // already gone — nothing to release
-    }
+    releaseLock(lockPath, token);
+  }
+}
+
+const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
+
+export function withFileLockSync<T>(
+  targetPath: string,
+  fn: () => T,
+  options: FileLockOptions = {},
+): T {
+  const lockPath = `${targetPath}.lock`;
+  const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
+  const staleMs = options.staleMs ?? STALE_MS;
+  const token = lockToken();
+  const deadline = Date.now() + timeoutMs;
+  while (!tryAcquireLockOnce(lockPath, token, deadline, staleMs, options.takeOverLiveOwner === true)) {
+    Atomics.wait(SLEEP_BUF, 0, 0, RETRY_MS);
+  }
+  try {
+    return fn();
+  } finally {
+    releaseLock(lockPath, token);
   }
 }

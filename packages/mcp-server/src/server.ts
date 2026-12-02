@@ -72,6 +72,10 @@ import {
   checkSave,
   isProjectPaperwork,
   wrapNorthKeepData,
+  buildGardenerReport,
+  formatGardenerBriefLines,
+  sanitizeNorthKeepData,
+  type ProjectLifecycleStatus,
   CORRECT_MAX,
   SAID_MAX,
   TIDY_COMBINE_MAX,
@@ -143,6 +147,25 @@ export function grantedScopes(): string[] | undefined {
   if (raw === undefined) return undefined; // unset ⇒ full owner access
   const scopes = raw.split(',').map((s) => s.trim()).filter((s) => s.length > 0);
   return scopes; // present ⇒ exactly these (empty array ⇒ deny-all)
+}
+
+/**
+ * ADR 0102 Wound 2: `inbox` holds unreviewed captures and stays excluded from
+ * default MCP reads even when NORTHKEEP_SCOPES is unset, unless explicitly
+ * listed in NORTHKEEP_SCOPES or enabled with NORTHKEEP_ALLOW_INBOX=1.
+ */
+export function inboxAllowed(granted: string[] | undefined): boolean {
+  return process.env.NORTHKEEP_ALLOW_INBOX === '1' || (granted !== undefined && granted.includes('inbox'));
+}
+
+function effectiveReadScopes(vault: Vault, granted: string[] | undefined): string[] | undefined {
+  if (inboxAllowed(granted)) return granted;
+  if (granted !== undefined) return granted.filter((s) => s !== 'inbox');
+  const nonInbox = new Set<string>();
+  for (const entry of vault.list()) {
+    if (entry.scope !== 'inbox') nonInbox.add(entry.scope);
+  }
+  return Array.from(nonInbox);
 }
 
 /** The valid return tier for this call; an invalid value is refused in run() (ADR 0060 D4). */
@@ -306,6 +329,9 @@ function publicEntry(entry: MemoryEntry) {
     source: entry.source,
     confidence: entry.confidence,
     created_at: entry.created_at,
+    ...(entry.due_at ? { due_at: entry.due_at } : {}),
+    ...(entry.expires_at ? { expires_at: entry.expires_at } : {}),
+    ...(entry.review_after ? { review_after: entry.review_after } : {}),
   };
 }
 
@@ -332,10 +358,12 @@ async function preEmbedForRetrieve(
   preEmbedInFlight = (async () => {
     let contents: string[];
     try {
-      contents = await withVault(vaultPath, (vault) =>
-        vault.list({ type: filter.type, scope: filter.scope, allowedScopes: grantedScopes() })
+      contents = await withVault(vaultPath, (vault) => {
+        const allowed = effectiveReadScopes(vault, grantedScopes());
+        return vault.list({ type: filter.type, scope: filter.scope, allowedScopes: allowed })
           .filter((entry) => entry.superseded_at === null && !isProjectPaperwork(entry))
-          .map((entry) => entry.content));
+          .map((entry) => entry.content);
+      });
     } catch { return; }
     for (const text of contents) {
       try { await searchEmbedder.embed(text); } catch { return; }
@@ -1053,16 +1081,37 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
           pre: () => preEmbedForRetrieve(vaultPath, { type: type as MemoryType | undefined, scope }),
         },
         async (vault, granted) => {
-          const r = await vault.retrieveSemantic(query, searchEmbedder, {
-            type: type as MemoryType,
-            scope,
-            limit,
-            allowedScopes: granted,
-            skipProjectPaperwork: true,
-          });
+          const readScopes = effectiveReadScopes(vault, granted);
+          const blockedInbox = scope === 'inbox' && !inboxAllowed(granted);
+          const r = blockedInbox
+            ? { results: [], mode: 'keyword' as const, semanticAvailable: false, reason: 'inbox excluded by default' }
+            : await vault.retrieveSemantic(query, searchEmbedder, {
+              type: type as MemoryType,
+              scope,
+              limit,
+              allowedScopes: readScopes,
+              skipProjectPaperwork: true,
+            });
           const results = r.results;
           // ADR 0092 section 1: beside the note, no memory line may carry its opening words.
-          const entries = results.map((s) => ({ ...publicEntry(s.entry), content: stripNoteMarker(s.entry.content), relevance: Number(s.score.toFixed(3)) }));
+          const entries = results.map((s) => {
+            const links = vault.listEntityLinks({ memory_id: s.entry.id, allowedScopes: readScopes });
+            return {
+              ...publicEntry(s.entry),
+              content: stripNoteMarker(s.entry.content),
+              relevance: Number(s.score.toFixed(3)),
+              ...(links.length > 0
+                ? {
+                    entity_links: links.map((l) => ({
+                      subject: l.subject,
+                      predicate: l.predicate,
+                      object: l.object,
+                      scope: l.scope,
+                    })),
+                  }
+                : {}),
+            };
+          });
           const northkeepNoteText = results.length >= 2
             ? northkeepNote(noteCode(randomBytesForNote), vault.answeredAmong(results.map((s) => s.entry)))
             : undefined;
@@ -1408,11 +1457,15 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
     },
     async ({ type, scope, limit, id }) =>
       run(ctx, 'memory_list', { type, scope, limit, id }, vaultPath, { kind: 'read', mask: 'memory' }, (vault, granted) => {
+        const readScopes = effectiveReadScopes(vault, granted);
+        const blockedInbox = scope === 'inbox' && !inboxAllowed(granted);
         // ADR 0076 D5: exact id over the granted live rows; no prefix match.
-        const rows = vault
-          .list({ type: type as MemoryType, scope, allowedScopes: granted })
-          .filter((e) => !isLivingPageDoc(e) && (id === undefined || e.id === id))
-          .slice(-(limit ?? 50));
+        const rows = blockedInbox
+          ? []
+          : vault
+            .list({ type: type as MemoryType, scope, allowedScopes: readScopes })
+            .filter((e) => !isLivingPageDoc(e) && (id === undefined || e.id === id))
+            .slice(-(limit ?? 50));
         const entries = rows.map(publicEntry);
         return {
           payload: { memories: entries },
@@ -1555,8 +1608,11 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
     async ({ stale_days }) => {
       const staleDays = stale_days ?? BOARD_DEFAULT_STALE_DAYS;
       return run(ctx, 'project_board', { stale_days: staleDays }, vaultPath, { kind: 'read', mask: 'project' }, (vault, granted) => {
+        const stateMap = new Map<string, ProjectLifecycleStatus>(
+          vault.listProjectStates(granted).map((r) => [r.scope, r.status]),
+        );
         const result = collectBoard(vault, {
-          granted, now: new Date(), staleDays, currentSessionId: ctx.session_id, readLog: readCallLogStrict,
+          granted, now: new Date(), staleDays, currentSessionId: ctx.session_id, readLog: readCallLogStrict, projectStates: stateMap,
         });
         return {
           payload: result.board,
@@ -2116,7 +2172,32 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
         kind: 'read',
         mask: 'project',
       }, (vault, granted) => {
-        let brief = vault.buildBrainBriefData({ allowedScopes: granted });
+        const readScopes = effectiveReadScopes(vault, granted);
+        const allowInbox = inboxAllowed(granted);
+        let brief = vault.buildBrainBriefData({ allowedScopes: readScopes });
+        let collectedOpen: Array<{ project: string; scope: string; session_id: string; host: string; opened_at: string; last_read_at: string }> = [];
+        try {
+          const logRows = readCallLogStrict();
+          const now = new Date();
+          for (const summary of listProjectViews(vault, readScopes)) {
+            for (const s of openSessions(logRows, summary.scope, ctx.session_id, now)) {
+              collectedOpen.push({ ...s, project: summary.project, scope: summary.scope });
+            }
+          }
+        } catch {
+          collectedOpen = [];
+        }
+        const gardener = buildGardenerReport(vault, {
+          allowedScopes: readScopes,
+          includeInbox: allowInbox,
+          includeInboxPreviews: allowInbox,
+          openSessions: collectedOpen,
+        });
+        const gardenerLines = formatGardenerBriefLines(gardener).map((line) => sanitizeNorthKeepData(line));
+        const endIdx = brief.lastIndexOf('</northkeep-data>');
+        if (endIdx >= 0 && gardenerLines.length > 0) {
+          brief = `${brief.slice(0, endIdx)}\n## Gardener\n${gardenerLines.join('\n')}\n</northkeep-data>`;
+        }
         if (tier >= 2) {
           brief = brief.replace(
             /^- (me|(?:person|org|property|topic):[a-z0-9-]{1,40}) /gm,
@@ -2124,9 +2205,9 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
           );
         }
         return {
-          payload: { brief },
+          payload: { brief, gardener },
           result_count: 1,
-          disclosed_scopes: granted,
+          disclosed_scopes: readScopes,
           finish: (payload) => {
             if (tier >= 2) commitHandles(staged);
             return payload;

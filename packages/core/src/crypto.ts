@@ -173,6 +173,7 @@ export function decrypt(
 }
 
 const NOTES_KEY_LABEL = Buffer.from('nk-notes-key-v1', 'utf8');
+export const SEARCH_KEY_LABEL = Buffer.from('NKX1_SEARCH_KEY', 'utf8');
 
 /**
  * The notes-file key (ADR 0072 D1): keyed BLAKE2b of a fixed label under the
@@ -182,6 +183,23 @@ const NOTES_KEY_LABEL = Buffer.from('nk-notes-key-v1', 'utf8');
 export function deriveNotesKey(masterKey: Buffer, provider: CryptoProvider = getPlatform().crypto): Buffer {
   if (masterKey.length !== KEY_BYTES) throw new Error('A notes key needs a 32-byte master key.');
   return provider.generichash(NOTES_KEY_LABEL, masterKey);
+}
+
+/**
+ * The local search sidecar key (ADR 0102): domain-separated keyed BLAKE2b-256
+ * of "NKX1_SEARCH_KEY" under the master key. The caller wipes it with memzero.
+ */
+export function deriveSearchKey(masterKey: Buffer, provider: CryptoProvider = getPlatform().crypto): Buffer {
+  if (masterKey.length !== KEY_BYTES) throw new Error('A search key needs a 32-byte master key.');
+  return provider.generichash(SEARCH_KEY_LABEL, masterKey);
+}
+
+/**
+ * Guarded-memory variant of deriveSearchKey for long-lived unlocked sessions.
+ */
+export function deriveSearchKeySecure(masterKey: Buffer, provider: CryptoProvider = getPlatform().crypto): Buffer {
+  if (masterKey.length !== KEY_BYTES) throw new Error('A search key needs a 32-byte master key.');
+  return provider.generichashSecure(SEARCH_KEY_LABEL, masterKey);
 }
 
 /** BLAKE2b-256 hex digest — the hash-chain primitive. */

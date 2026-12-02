@@ -463,10 +463,10 @@ describe('schema 0.5', () => {
     const phone = { ...getPlatform(), makeSchemaSteps: false };
     Vault.create({ path: file, passphrase: 'synthetic passphrase', deviceSecret: secret, kdf: KDF_INTERACTIVE, platform: phone }).close();
     const mac = Vault.open({ path: file, passphrase: 'synthetic passphrase', deviceSecret: secret });
-    expect([mac.export().northkeep_export.schema_version, mac.hasQuestions(), mac.export().questions]).toEqual(['0.5', true, []]);
+    expect([mac.export().northkeep_export.schema_version, mac.hasQuestions(), mac.export().questions]).toEqual(['0.6', true, []]);
     mac.close();
     const again = Vault.open({ path: file, passphrase: 'synthetic passphrase', deviceSecret: secret, platform: phone });
-    expect([again.export().northkeep_export.schema_version, again.hasQuestions()]).toEqual(['0.5', true]);
+    expect([again.export().northkeep_export.schema_version, again.hasQuestions()]).toEqual(['0.6', true]);
     again.close();
   });
 });

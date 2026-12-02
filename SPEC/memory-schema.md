@@ -228,7 +228,25 @@ that device's local day). `tidy_changes` and `tidy_day` (ADR 0093) are also
 `vault_meta` values: optional, bounded JSON, no schema change. A phone build opens 0.4 and 0.5 but never makes
 the 0.4 to 0.5 step itself. A 0.4-only build cannot open a 0.5 vault.
 
+A 0.6 vault (ADR 0102) adds nullable temporal bookkeeping columns (`due_at`,
+`expires_at`, `review_after`) on `memories` (mutable columns excluded from the
+v0.2 hash rule), the `project_states` table (`status` in `active`, `waiting`,
+`paused`, `done`, `archived`), the `entity_links` table (typed 1-hop links with
+`entity_links.scope = memories.scope`), `vault_meta.mutation_counter` (monotonic
+local counter rebuilt/seeded on import), and optional `project_states` /
+`entity_links` / `validity.{due_at, expires_at, review_after}` fields in exports.
+`index.nkx` is strictly local derived search cache (`NKX1`) and is never synced
+or exported.
+
 **Changelog**
+- **0.6** (2026-12-02): added `memories.{due_at, expires_at, review_after}`
+  with partial index `idx_memories_temporal`, `project_states`, `entity_links`,
+  and `vault_meta.mutation_counter` (ADR 0102), plus matching optional export
+  keys (`project_states`, `entity_links`, `validity` temporal fields). Additive;
+  the v0.2 hash rule is unchanged and `forgotten_at`/blanked rows clear temporal
+  columns and delete associated `entity_links`. A pre-0.6 mobile build with
+  `makeSchemaSteps === false` leaves 0.4/0.5 vaults untouched and skips 0.6 writes
+  when `hasSchema06Support()` is false.
 - **0.5** (2026-11-27): added the `questions` table (ADR 0092): kind
   (`pair`, `confirm`), the two memory ids, the reported answer and words,
   the app's name, the state (`waiting`, `applied`, `both`, `declined`,

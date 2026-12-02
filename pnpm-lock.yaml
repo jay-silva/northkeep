@@ -254,6 +254,9 @@ importers:
       '@northkeep/core':
         specifier: workspace:*
         version: link:../core
+      '@northkeep/extract':
+        specifier: workspace:*
+        version: link:../extract
       '@northkeep/importers':
         specifier: workspace:*
         version: link:../importers

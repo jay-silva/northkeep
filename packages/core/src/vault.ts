@@ -20,6 +20,7 @@ import {
   blake2bHex,
   decrypt,
   deriveMasterKey,
+  deriveSearchKey,
   encryptWithNonce,
   kdfParamsInBounds,
   memzero,
@@ -69,19 +70,26 @@ import { projectStatusTooLongMessage, sharedEntryTooLargeMessage } from './agent
 import { assertNotNewProjectWorkingMemory } from './project-working-memory.js';
 import { importPlanProblem, projectInUseMessage, type ImportFilePlan } from './project-import.js';
 import type { SqliteDb } from './sqlite-driver.js';
-import { QUESTIONS_DDL, SCHEMA_DDL } from './schema.js';
+import { MEMORIES_06_ALTERS, QUESTIONS_DDL, SCHEMA_06_DDL, SCHEMA_DDL } from './schema.js';
 import {
+  ENTITY_LINK_PREDICATES,
   GENESIS_HASH,
   MEMORY_TYPES,
+  PROJECT_LIFECYCLE_STATUSES,
   SCHEMA_VERSION,
   VaultSyncGenerationError,
   isMemoryType,
   scopeAllowed,
+  type AddEntityLinkInput,
   type Embedder,
+  type EntityLink,
+  type EntityLinkPredicate,
   type ExportedMemory,
   type ListFilter,
   type MemoryEntry,
   type MemoryType,
+  type ProjectLifecycleStatus,
+  type ProjectStateRecord,
   type QuestionApplied,
   type QuestionRecord,
   type RememberInput,
@@ -176,6 +184,16 @@ import {
   type UpdateLivingPageInput,
 } from './living-pages.js';
 import { listProjectViews } from './project-handoff.js';
+import {
+  backfillSearchIndexVectors,
+  docsFromEntries,
+  purgeSearchIndexMemoryIdsSync,
+  querySearchIndex,
+  searchIndexPathForVault,
+  syncSearchIndex,
+  type BackfillVectorsResult,
+  type SearchSidecarStatus,
+} from './search-index.js';
 
 /**
  * Vault file format (.nkv) — see SPEC/security-model.md and ADR 0001:
@@ -222,6 +240,9 @@ interface EntryRow {
   superseded_at: string | null;
   superseded_by: string | null;
   forgotten_at: string | null;
+  due_at?: string | null;
+  expires_at?: string | null;
+  review_after?: string | null;
   prev_hash: string;
   entry_hash: string;
   metadata: string | null;
@@ -419,6 +440,8 @@ export class Vault {
   /** ADR 0097 D3: the nonce of the file this handle opened or last wrote; null when it expects no file yet. */
   private fileNonce: Buffer | null;
   private autoCompaction: AutoCompaction | null = null;
+  private hasSchema06Cache: boolean | null = null;
+  private inSidecarBatchPurge = false;
   /** ADR 0067 D1: vectors live in RAM for this handle only, never in the image. */
   private readonly vectors = new Map<string, Float32Array>();
 
@@ -462,13 +485,18 @@ export class Vault {
       db.exec(SCHEMA_DDL);
       // A phone that makes no schema step creates the vault an older Mac can still open.
       const holds = platform.makeSchemaSteps === false;
-      if (!holds) db.exec(QUESTIONS_DDL);
+      if (!holds) {
+        db.exec(QUESTIONS_DDL);
+        for (const stmt of MEMORIES_06_ALTERS) db.exec(stmt);
+        db.exec(SCHEMA_06_DDL);
+      }
       const setMeta = db.prepare('INSERT INTO vault_meta (key, value) VALUES (?, ?)');
       setMeta.run('schema_version', holds ? '0.4' : SCHEMA_VERSION);
       setMeta.run('vault_id', uuidv4(platform.crypto));
       setMeta.run('chain_head', GENESIS_HASH);
       setMeta.run('created_at', new Date().toISOString());
       setMeta.run('sync_generation', '0');
+      if (!holds) setMeta.run('mutation_counter', '0');
       const vault = new Vault(options.path, db, key, salt, kdf, platform, null);
       vault.save();
       return vault;
@@ -640,6 +668,27 @@ export class Vault {
       this.setMeta('schema_version', '0.5');
       version = '0.5';
     }
+    if (version === '0.5') {
+      // ADR 0102 KS-5: mobile builds with makeSchemaSteps === false keep 0.5 intact until Mac migrates.
+      if (this.platform.makeSchemaSteps === false) {
+        if (from !== '0.5') this.save();
+        return;
+      }
+      const existingCols = new Set(
+        (this.db.prepare('PRAGMA table_info(memories)').all() as Array<{ name: string }>).map((c) => c.name),
+      );
+      if (!existingCols.has('due_at')) this.db.exec(MEMORIES_06_ALTERS[0]!);
+      if (!existingCols.has('expires_at')) this.db.exec(MEMORIES_06_ALTERS[1]!);
+      if (!existingCols.has('review_after')) this.db.exec(MEMORIES_06_ALTERS[2]!);
+      this.db.exec(MEMORIES_06_ALTERS[3]!);
+      this.db.exec(SCHEMA_06_DDL);
+      if (this.getMetaOptional('mutation_counter') === undefined) {
+        this.setMeta('mutation_counter', '0');
+      }
+      this.setMeta('schema_version', '0.6');
+      this.hasSchema06Cache = null;
+      version = '0.6';
+    }
     if (version !== SCHEMA_VERSION) {
       throw new VaultSchemaError(
         `Vault schema ${version} is newer than this build understands (${SCHEMA_VERSION}). Update NorthKeep.`,
@@ -682,6 +731,7 @@ export class Vault {
     // Invariant (ADR 0067 D3): core never saves inside a transaction. VACUUM
     // would throw there on the phone, whose driver cannot report the state.
     if (this.db.inTransaction === true) throw new Error('Vault.save() was called inside a transaction.');
+    this.bumpMutationCounter();
     this.compactImage();
     const image = this.platform.sqlite.serialize(this.db);
     const header = Buffer.alloc(HEADER_LENGTH);
@@ -754,6 +804,13 @@ export class Vault {
     if (confidence < 0 || confidence > 1) {
       throw new Error('Confidence must be between 0.0 and 1.0.');
     }
+    const has06 = this.hasSchema06Support();
+    const dueAt = normalizeOptionalIso(input.dueAt, 'dueAt');
+    const expiresAt = normalizeOptionalIso(input.expiresAt, 'expiresAt');
+    const reviewAfter = normalizeOptionalIso(input.reviewAfter, 'reviewAfter');
+    if (!has06 && (dueAt !== null || expiresAt !== null || reviewAfter !== null)) {
+      throw new Error(SCHEMA_06_UPGRADE_REQUIRED);
+    }
     const now = new Date().toISOString();
     const entry: MemoryEntry = {
       id: uuidv4(this.platform.crypto),
@@ -768,6 +825,9 @@ export class Vault {
       superseded_at: null,
       superseded_by: null,
       forgotten_at: null,
+      ...(dueAt !== null ? { due_at: dueAt } : {}),
+      ...(expiresAt !== null ? { expires_at: expiresAt } : {}),
+      ...(reviewAfter !== null ? { review_after: reviewAfter } : {}),
       prev_hash: this.getMeta('chain_head'),
       entry_hash: '',
       // Hash the storage form: a JSON round-trip applies toJSON semantics
@@ -779,17 +839,9 @@ export class Vault {
     };
     entry.entry_hash = computeEntryHash(entry, this.platform.crypto);
 
-    this.db
-      .prepare(
-        `INSERT INTO memories
-         (id, type, content, scope, source, source_model, confidence, created_at,
-          valid_from, superseded_at, superseded_by, forgotten_at, prev_hash, entry_hash, metadata)
-         VALUES (@id, @type, @content, @scope, @source, @source_model, @confidence,
-                 @created_at, @valid_from, @superseded_at, @superseded_by, @forgotten_at,
-                 @prev_hash, @entry_hash, @metadata)`,
-      )
-      .run({ ...entry, metadata: entry.metadata === null ? null : JSON.stringify(entry.metadata) });
+    this.prepareEntryInsert().run(this.entryParams(entry));
     this.setMeta('chain_head', entry.entry_hash);
+    this.bumpMutationCounter();
     return entry;
   }
 
@@ -835,11 +887,19 @@ export class Vault {
     const forgottenPage = extractLivingPageMeta(entryRow);
     let auto: AutoCompaction | null = null;
     this.autoCompaction = null;
+    const has06 = this.hasSchema06Support();
     this.db.transaction(() => {
       const lineage = isLivingPageDoc(entryRow) ? null : this.collectForgetLineage(row.id);
-      this.db
-        .prepare("UPDATE memories SET content = '', metadata = NULL, forgotten_at = ? WHERE id = ?")
-        .run(forgottenAt, row.id);
+      if (has06) {
+        this.db
+          .prepare("UPDATE memories SET content = '', metadata = NULL, forgotten_at = ?, due_at = NULL, expires_at = NULL, review_after = NULL WHERE id = ?")
+          .run(forgottenAt, row.id);
+        this.db.prepare('DELETE FROM entity_links WHERE memory_id = ?').run(row.id);
+      } else {
+        this.db
+          .prepare("UPDATE memories SET content = '', metadata = NULL, forgotten_at = ? WHERE id = ?")
+          .run(forgottenAt, row.id);
+      }
       if (serverId !== null) {
         const ids = this.forgottenConnectorIds().filter((id) => id !== serverId);
         ids.push(serverId);
@@ -851,8 +911,12 @@ export class Vault {
       if (lineage !== null && lineage.size > 0) {
         auto = this.scrubLivingPagesForForgotten(lineage, forgottenAt);
       }
+      this.bumpMutationCounter();
     })();
     this.finishAutoCompaction(auto);
+    if (!this.inSidecarBatchPurge) {
+      this.purgeSidecarSync([row.id], false);
+    }
     return { ...entryRow, content: '', metadata: null, forgotten_at: forgottenAt };
   }
 
@@ -893,13 +957,27 @@ export class Vault {
    */
   editMemory(
     idOrPrefix: string,
-    patch: { content?: string; scope?: string; type?: MemoryType },
+    patch: {
+      content?: string;
+      scope?: string;
+      type?: MemoryType;
+      dueAt?: string | null;
+      expiresAt?: string | null;
+      reviewAfter?: string | null;
+    },
     options: WriteActorOptions & WriterStamp,
     allowedScopes?: string[],
   ): MemoryEntry {
     this.assertOpen();
     const actor = writeActor(options);
-    const changes: { content?: string; scope?: string; type?: MemoryType } = {};
+    const changes: {
+      content?: string;
+      scope?: string;
+      type?: MemoryType;
+      due_at?: string | null;
+      expires_at?: string | null;
+      review_after?: string | null;
+    } = {};
     if (patch.content !== undefined) {
       if (patch.content.trim().length === 0) throw new Error('Memory content must not be empty.');
       changes.content = patch.content;
@@ -921,14 +999,27 @@ export class Vault {
       }
       changes.type = patch.type;
     }
-    if (changes.content === undefined && changes.scope === undefined && changes.type === undefined) {
-      throw new Error('Provide at least one of content, scope, or type to edit.');
+    if (patch.dueAt !== undefined) changes.due_at = patch.dueAt;
+    if (patch.expiresAt !== undefined) changes.expires_at = patch.expiresAt;
+    if (patch.reviewAfter !== undefined) changes.review_after = patch.reviewAfter;
+    if (
+      changes.content === undefined &&
+      changes.scope === undefined &&
+      changes.type === undefined &&
+      changes.due_at === undefined &&
+      changes.expires_at === undefined &&
+      changes.review_after === undefined
+    ) {
+      throw new Error('Provide at least one of content, scope, type, or temporal fields to edit.');
     }
     const old = this.resolveEditable(idOrPrefix, allowedScopes);
     const wouldChange =
       (changes.content !== undefined && changes.content !== old.content) ||
       (changes.scope !== undefined && changes.scope !== old.scope) ||
-      (changes.type !== undefined && changes.type !== old.type);
+      (changes.type !== undefined && changes.type !== old.type) ||
+      (changes.due_at !== undefined && changes.due_at !== (old.due_at ?? null)) ||
+      (changes.expires_at !== undefined && changes.expires_at !== (old.expires_at ?? null)) ||
+      (changes.review_after !== undefined && changes.review_after !== (old.review_after ?? null));
     if (!wouldChange) return old; // nothing actually differs
     const after = { type: changes.type ?? old.type, scope: changes.scope ?? old.scope, content: changes.content ?? old.content };
     if (isLiveLivingPageDoc(old) || isLivingPageDoc({ ...after, metadata: old.metadata })) {
@@ -2920,16 +3011,29 @@ export class Vault {
     try { scope = projectScope(project); } catch { throw new ProjectHandoffError('invalid_request', 'Project slug is invalid.'); }
     if (allowedScopes !== undefined && !allowedScopes.includes(scope)) throw new ProjectHandoffError('scope_denied', 'Project scope is outside this connection grant.');
     let count = 0;
-    this.db.transaction(() => {
-      const entries = this.list({ scope, includeSuperseded: true, allowedScopes });
-      // Archives or overflow left after the document was forgotten still block import, so they must be deletable.
-      if (!entries.some((e) => !e.forgotten_at)) throw new ProjectHandoffError('not_found', 'Project was not found.');
-      for (const entry of entries) {
-        if (entry.forgotten_at) continue;
-        this.forget(entry.id, { actor: 'owner' }, allowedScopes);
-        count += 1;
-      }
-    })();
+    const forgottenIds: string[] = [];
+    this.inSidecarBatchPurge = true;
+    try {
+      this.db.transaction(() => {
+        const entries = this.list({ scope, includeSuperseded: true, allowedScopes });
+        // Archives or overflow left after the document was forgotten still block import, so they must be deletable.
+        if (!entries.some((e) => !e.forgotten_at)) throw new ProjectHandoffError('not_found', 'Project was not found.');
+        for (const entry of entries) {
+          if (entry.forgotten_at) continue;
+          this.forget(entry.id, { actor: 'owner' }, allowedScopes);
+          forgottenIds.push(entry.id);
+          count += 1;
+        }
+        if (this.hasSchema06Support()) {
+          this.db.prepare('DELETE FROM project_states WHERE scope = ?').run(scope);
+          this.db.prepare('DELETE FROM entity_links WHERE scope = ?').run(scope);
+        }
+        this.bumpMutationCounter();
+      })();
+    } finally {
+      this.inSidecarBatchPurge = false;
+    }
+    this.purgeSidecarSync(forgottenIds, true);
     return count;
   }
 
@@ -2991,6 +3095,7 @@ export class Vault {
     this.db.exec('VACUUM');
     const chain = this.verifyChain();
     if (!chain.ok) throw new Error(`Compaction was abandoned unsaved because the vault chain no longer verifies: ${chain.error}`);
+    this.purgeSidecarSync(doomed, true);
     return result;
   }
 
@@ -3025,12 +3130,21 @@ export class Vault {
    * transaction.
    */
   private blankRevisions(ids: string[], forgottenAt: string): void {
+    if (ids.length === 0) return;
+    const has06 = this.hasSchema06Support();
     const read = this.db.prepare('SELECT metadata FROM memories WHERE id = ?');
-    const blank = this.db.prepare("UPDATE memories SET content = '', metadata = ?, forgotten_at = ? WHERE id = ?");
+    const blank = this.db.prepare(
+      has06
+        ? "UPDATE memories SET content = '', metadata = ?, forgotten_at = ?, due_at = NULL, expires_at = NULL, review_after = NULL WHERE id = ?"
+        : "UPDATE memories SET content = '', metadata = ?, forgotten_at = ? WHERE id = ?",
+    );
+    const delLinks = has06 ? this.db.prepare('DELETE FROM entity_links WHERE memory_id = ?') : null;
     for (const id of ids) {
       const row = read.get(id) as { metadata: string | null } | undefined;
       blank.run(keptProvenanceMetadata(row?.metadata ?? null), forgottenAt, id);
+      delLinks?.run(id);
     }
+    this.bumpMutationCounter();
   }
 
   /**
@@ -3468,6 +3582,16 @@ export class Vault {
   }
 
   private prepareEntryInsert() {
+    if (this.hasSchema06Support()) {
+      return this.db.prepare(
+        `INSERT INTO memories
+         (id, type, content, scope, source, source_model, confidence, created_at,
+          valid_from, superseded_at, superseded_by, forgotten_at, due_at, expires_at, review_after, prev_hash, entry_hash, metadata)
+         VALUES (@id, @type, @content, @scope, @source, @source_model, @confidence,
+                 @created_at, @valid_from, @superseded_at, @superseded_by, @forgotten_at,
+                 @due_at, @expires_at, @review_after, @prev_hash, @entry_hash, @metadata)`,
+      );
+    }
     return this.db.prepare(
       `INSERT INTO memories
        (id, type, content, scope, source, source_model, confidence, created_at,
@@ -3479,7 +3603,13 @@ export class Vault {
   }
 
   private entryParams(entry: MemoryEntry): Record<string, unknown> {
-    return { ...entry, metadata: entry.metadata === null ? null : JSON.stringify(entry.metadata) };
+    return {
+      ...entry,
+      due_at: entry.due_at ?? null,
+      expires_at: entry.expires_at ?? null,
+      review_after: entry.review_after ?? null,
+      metadata: entry.metadata === null ? null : JSON.stringify(entry.metadata),
+    };
   }
 
   private restoredMetadata(original: Record<string, unknown> | null, recovery: Omit<RestoreMetadata, 'original_metadata'>): Record<string, unknown> {
@@ -3713,15 +3843,19 @@ export class Vault {
    */
   private supersedeEntry(
     old: MemoryEntry,
-    patch: { content?: string; scope?: string; type?: MemoryType },
+    patch: { content?: string; scope?: string; type?: MemoryType; due_at?: string | null; expires_at?: string | null; review_after?: string | null },
     actor: WriteActor = 'owner',
     addMetadata: Record<string, unknown> | null = null,
     stamp: WriterStamp = {},
     dropMetadata: readonly string[] = [],
   ): MemoryEntry {
+    const has06 = this.hasSchema06Support();
     const now = new Date().toISOString();
     // ADR 0085 D1: the row an AI app writes names that app, not the first writer.
     const stamped = actor === 'agent' && stamp.source !== undefined && stamp.source.trim() !== '';
+    const dueAt = patch.due_at !== undefined ? patch.due_at : (old.due_at ?? null);
+    const expiresAt = patch.expires_at !== undefined ? patch.expires_at : (old.expires_at ?? null);
+    const reviewAfter = patch.review_after !== undefined ? patch.review_after : (old.review_after ?? null);
     const next: MemoryEntry = {
       id: uuidv4(this.platform.crypto),
       type: patch.type ?? old.type,
@@ -3735,6 +3869,9 @@ export class Vault {
       superseded_at: null,
       superseded_by: null,
       forgotten_at: null,
+      ...(dueAt !== null ? { due_at: dueAt } : {}),
+      ...(expiresAt !== null ? { expires_at: expiresAt } : {}),
+      ...(reviewAfter !== null ? { review_after: reviewAfter } : {}),
       prev_hash: this.getMeta('chain_head'),
       entry_hash: '',
       metadata:
@@ -3762,24 +3899,25 @@ export class Vault {
     this.autoCompaction = null;
     let auto: AutoCompaction | null = null;
 
-    const insert = this.db.prepare(
-      `INSERT INTO memories
-         (id, type, content, scope, source, source_model, confidence, created_at,
-          valid_from, superseded_at, superseded_by, forgotten_at, prev_hash, entry_hash, metadata)
-         VALUES (@id, @type, @content, @scope, @source, @source_model, @confidence,
-                 @created_at, @valid_from, @superseded_at, @superseded_by, @forgotten_at,
-                 @prev_hash, @entry_hash, @metadata)`,
-    );
+    const insert = this.prepareEntryInsert();
     const markSuperseded = this.db.prepare(
-      'UPDATE memories SET superseded_at = ?, superseded_by = ? WHERE id = ?',
+      has06
+        ? 'UPDATE memories SET superseded_at = ?, superseded_by = ?, due_at = NULL, expires_at = NULL, review_after = NULL WHERE id = ?'
+        : 'UPDATE memories SET superseded_at = ?, superseded_by = ? WHERE id = ?',
     );
     this.db.transaction(() => {
-      insert.run({
-        ...next,
-        metadata: next.metadata === null ? null : JSON.stringify(next.metadata),
-      });
+      insert.run(this.entryParams(next));
       this.setMeta('chain_head', next.entry_hash);
       markSuperseded.run(now, next.id, old.id);
+      if (has06) {
+        if (isProjectPaperwork(old) || isLivingPageDoc(old)) {
+          this.db.prepare('DELETE FROM entity_links WHERE memory_id = ?').run(old.id);
+        } else {
+          this.db
+            .prepare('UPDATE entity_links SET memory_id = ?, scope = ? WHERE memory_id = ?')
+            .run(next.id, next.scope, old.id);
+        }
+      }
       // The superseded row keeps the old scope and type, so a project document
       // edited or moved away still leaves a revision behind in its project scope.
       if (old.type === 'working') {
@@ -3787,6 +3925,7 @@ export class Vault {
         if (pageMeta) auto = this.autoCompactLivingPage(old.scope, pageMeta.key, now);
         else auto = this.autoCompactScope(old.scope);
       }
+      this.bumpMutationCounter();
     })();
     this.finishAutoCompaction(auto);
     return next;
@@ -3977,6 +4116,231 @@ export class Vault {
     return scored.slice(0, limit);
   }
 
+  private purgeSidecarSync(memoryIds: readonly string[], batch: boolean): void {
+    if (memoryIds.length === 0) return;
+    const indexPath = searchIndexPathForVault(this.path);
+    if (!this.platform.storage.exists(indexPath)) return;
+    const searchKey = deriveSearchKey(this.key, this.platform.crypto);
+    try {
+      purgeSearchIndexMemoryIdsSync({
+        vaultPath: this.path,
+        vaultId: this.getVaultId(),
+        searchKey,
+        memoryIds,
+        diskNonceHex: this.getDiskNonceHex(),
+        mutationCounter: this.getMutationCounter(),
+        batch,
+        platform: this.platform,
+      });
+    } finally {
+      memzero(searchKey, this.platform.crypto);
+    }
+  }
+
+  /**
+   * Ensures `index.nkx` exists beside `vault.nkv` and is reconciled against the
+   * current `(diskNonceHex, mutation_counter)` snapshot (ADR 0102).
+   */
+  async syncSearchIndex(options: { model?: string } = {}): Promise<{ indexPath: string; status: SearchSidecarStatus }> {
+    this.assertOpen();
+    const docs = docsFromEntries(this.list({ includeSuperseded: false }), this.platform.crypto);
+    const searchKey = deriveSearchKey(this.key, this.platform.crypto);
+    try {
+      return await syncSearchIndex({
+        vaultPath: this.path,
+        vaultId: this.getVaultId(),
+        searchKey,
+        diskNonceHex: this.getDiskNonceHex(),
+        mutationCounter: this.getMutationCounter(),
+        schemaVersion: this.getMeta('schema_version'),
+        docs,
+        preferredModel: options.model,
+        platform: this.platform,
+      });
+    } finally {
+      memzero(searchKey, this.platform.crypto);
+    }
+  }
+
+  /**
+   * Reconciles and queries `index.nkx` (FTS5 Porter + BM25, plus persisted vectors
+   * when `embedder` is provided). Enforces Invariant #6 strictly: partial or missing
+   * vector coverage never claims `{ mode: 'semantic', semanticAvailable: true }`.
+   */
+  async searchWithSidecar(
+    query: string,
+    options: RetrieveOptions & { embedder?: Embedder } = {},
+  ): Promise<SemanticRetrieval & { sidecarStatus?: SearchSidecarStatus }> {
+    this.assertOpen();
+    const limit = options.limit ?? 8;
+    const keywordFallback = this.retrieve(query, options);
+    const candidates = this.searchCandidates(options);
+    const docs = docsFromEntries(this.list({ includeSuperseded: false }), this.platform.crypto);
+    const searchKey = deriveSearchKey(this.key, this.platform.crypto);
+
+    try {
+      const queried = await querySearchIndex({
+        vaultPath: this.path,
+        vaultId: this.getVaultId(),
+        searchKey,
+        diskNonceHex: this.getDiskNonceHex(),
+        mutationCounter: this.getMutationCounter(),
+        schemaVersion: this.getMeta('schema_version'),
+        docs,
+        query,
+        limit: Math.max(limit * 4, 32),
+        model: options.embedder?.model,
+        platform: this.platform,
+      });
+
+      const candidateMap = new Map(candidates.map((e) => [e.id, e]));
+      const now = Date.now();
+      const queryTerms = searchTerms(query);
+      const docTerms = candidates.map((entry) => searchTerms(entry.content));
+      const weights = wordWeights(queryTerms, docTerms);
+      const ftsScoreById = new Map<string, number>();
+
+      if (queried.status.ftsAvailable) {
+        const filteredFts = queried.ftsMatches.filter((m) => candidateMap.has(m.memoryId));
+        filteredFts.forEach((m, idx) => {
+          // SQLite bm25() is negative (more negative = stronger rank). Combine inverse
+          // rank position + positive magnitude so Porter-stemmed hits score reliably > 0.
+          const rankScore = 0.65 / (1 + idx * 0.25) + Math.min(0.35, Math.abs(m.bm25) * 0.05);
+          ftsScoreById.set(m.memoryId, rankScore);
+        });
+      }
+
+      const ftsOrKeywordResults = (() => {
+        if (!queried.status.ftsAvailable) return keywordFallback;
+        const entryTermsById = new Map<string, Set<string>>();
+        for (let i = 0; i < candidates.length; i += 1) {
+          entryTermsById.set(candidates[i]!.id, docTerms[i]!);
+        }
+        const scored: ScoredEntry[] = [];
+        for (const entry of candidates) {
+          const fts = ftsScoreById.get(entry.id) ?? 0;
+          const kw = queryTerms.size > 0 ? keywordMatch(weights, entry, entryTermsById.get(entry.id)!) : 0;
+          const match = Math.max(fts, kw);
+          if (match === 0) continue;
+          scored.push({ entry, score: match * bonusFactor(entry, now) });
+        }
+        scored.sort((a, b) => compareSearchResults(a, b, now));
+        return scored.slice(0, limit);
+      })();
+
+      if (!options.embedder) {
+        return {
+          results: ftsOrKeywordResults,
+          mode: 'keyword',
+          semanticAvailable: false,
+          reason: queried.status.ftsAvailable ? 'fts5 keyword search (no embedder)' : 'keyword fallback (FTS5 unavailable)',
+          sidecarStatus: queried.status,
+        };
+      }
+
+      if (queryTerms.size === 0 && ftsScoreById.size === 0) {
+        return {
+          results: [],
+          mode: 'keyword',
+          semanticAvailable: false,
+          reason: 'empty query',
+          sidecarStatus: queried.status,
+        };
+      }
+
+      if (queried.status.totalCandidates > 0 && queried.status.vectorCoverage !== 'complete') {
+        return {
+          results: ftsOrKeywordResults,
+          mode: 'keyword',
+          semanticAvailable: false,
+          reason: `semantic index building (${queried.status.embeddedCount}/${queried.status.totalCandidates} ready)`,
+          sidecarStatus: queried.status,
+        };
+      }
+
+      let queryVec: Float32Array;
+      try {
+        const raw = await options.embedder.embed(query);
+        if (!Array.isArray(raw) || raw.length === 0) {
+          return {
+            results: ftsOrKeywordResults,
+            mode: 'keyword',
+            semanticAvailable: false,
+            reason: 'embedder returned an empty vector',
+            sidecarStatus: queried.status,
+          };
+        }
+        queryVec = Float32Array.from(raw);
+      } catch (err) {
+        return {
+          results: ftsOrKeywordResults,
+          mode: 'keyword',
+          semanticAvailable: false,
+          reason: `embedder unavailable: ${errText(err)}`,
+          sidecarStatus: queried.status,
+        };
+      }
+
+      const scored: ScoredEntry[] = [];
+      for (const entry of candidates) {
+        const fts = ftsScoreById.get(entry.id) ?? 0;
+        const kw = queryTerms.size > 0 ? keywordMatch(weights, entry, searchTerms(entry.content)) : 0;
+        const baseMatch = Math.max(fts, kw);
+        const vecEntry = queried.vectors.get(entry.id);
+        const sem = vecEntry ? Math.max(0, cosineSimilarity(queryVec, vecEntry.vec)) : 0;
+        if (baseMatch === 0 && sem < SEMANTIC_FLOOR) continue;
+        scored.push({ entry, score: (SEMANTIC_WEIGHT * sem + baseMatch) * bonusFactor(entry, now) });
+      }
+      scored.sort((a, b) => compareSearchResults(a, b, now));
+      return {
+        results: scored.slice(0, limit),
+        mode: 'semantic',
+        semanticAvailable: true,
+        sidecarStatus: queried.status,
+      };
+    } finally {
+      memzero(searchKey, this.platform.crypto);
+    }
+  }
+
+  /**
+   * Computes missing vector embeddings outside `vault.nkv.lock` and commits via
+   * snapshot-verify-commit under `index.nkx.lock` (ADR 0102 §2.6, Fixes KS-2).
+   */
+  async backfillSearchIndex(
+    embedder: Embedder,
+    options: { checkAbort?: () => boolean } = {},
+  ): Promise<BackfillVectorsResult> {
+    this.assertOpen();
+    const diskNonce = this.getDiskNonceHex();
+    if (!diskNonce) {
+      throw new Error('Cannot backfill search index for an unsaved vault.');
+    }
+    const docs = docsFromEntries(this.list({ includeSuperseded: false }), this.platform.crypto);
+    const candidates = docs
+      .filter((d) => !d.isPaperwork)
+      .map((d) => ({ id: d.id, content: d.content, contentHash: d.contentHash }));
+    const searchKey = deriveSearchKey(this.key, this.platform.crypto);
+    try {
+      return await backfillSearchIndexVectors({
+        vaultPath: this.path,
+        vaultId: this.getVaultId(),
+        searchKey,
+        model: embedder.model,
+        embed: (text) => embedder.embed(text),
+        snapshotNonceHex: diskNonce,
+        snapshotMutationCounter: this.getMutationCounter(),
+        schemaVersion: this.getMeta('schema_version'),
+        docs,
+        candidates,
+        checkAbort: options.checkAbort,
+        platform: this.platform,
+      });
+    } finally {
+      memzero(searchKey, this.platform.crypto);
+    }
+  }
+
   /**
    * Drops every cached embedding (the entire disposable cache), including a
    * legacy pre-ADR 0067 table. Safe at any time: the next retrieveSemantic()
@@ -4076,6 +4440,9 @@ export class Vault {
     this.assertOpen();
     const s = scope.trim();
     if (s.length === 0) throw new Error('Scope must not be empty.');
+    if (shared && s === 'inbox') {
+      throw new Error('The inbox scope is private staging and cannot be shared.');
+    }
     if (shared) {
       // N6 choke point: only stamp shared_at on a private→shared transition
       // (no row or shared=0). An already-shared row keeps its timestamp unless
@@ -4099,6 +4466,303 @@ export class Vault {
     } else {
       this.db.prepare('DELETE FROM scopes WHERE scope = ?').run(s);
     }
+    this.bumpMutationCounter();
+  }
+
+  /** True when the open vault DB has all Schema 0.6 tables and temporal columns (KS-5). */
+  hasSchema06Support(): boolean {
+    this.assertOpen();
+    if (this.hasSchema06Cache !== null) return this.hasSchema06Cache;
+    const tables = (
+      this.db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('project_states', 'entity_links')")
+        .all() as Array<{ name: string }>
+    ).map((r) => r.name);
+    const cols = (this.db.prepare('PRAGMA table_info(memories)').all() as Array<{ name: string }>).map((c) => c.name);
+    const ok =
+      tables.includes('project_states') &&
+      tables.includes('entity_links') &&
+      cols.includes('due_at') &&
+      cols.includes('expires_at') &&
+      cols.includes('review_after');
+    this.hasSchema06Cache = ok;
+    return ok;
+  }
+
+  /** Monotonic mutation counter sealed in vault_meta for index.nkx staleness checks (ADR 0102 KS-2). */
+  getMutationCounter(): number {
+    this.assertOpen();
+    const raw = this.getMetaOptional('mutation_counter');
+    if (raw === undefined) return 0;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
+  }
+
+  private bumpMutationCounter(): number {
+    if (!this.hasSchema06Support() && this.getMetaOptional('mutation_counter') === undefined) return 0;
+    const next = this.getMutationCounter() + 1;
+    this.setMeta('mutation_counter', String(next));
+    return next;
+  }
+
+  /** Hex of the 24-byte header nonce observed on disk for this handle (null if unsaved). */
+  getDiskNonceHex(): string | null {
+    this.assertOpen();
+    return this.fileNonce ? this.fileNonce.toString('hex') : null;
+  }
+
+  setProjectState(
+    project: string,
+    status: ProjectLifecycleStatus,
+    updatedBy = 'owner',
+    allowedScopes?: string[],
+  ): ProjectStateRecord {
+    this.assertOpen();
+    if (!this.hasSchema06Support()) throw new Error(SCHEMA_06_UPGRADE_REQUIRED);
+    let scope: string;
+    try {
+      scope = projectScope(project);
+    } catch {
+      throw new ProjectHandoffError('invalid_request', 'Project slug is invalid.');
+    }
+    if (allowedScopes !== undefined && !allowedScopes.includes(scope)) {
+      throw new ProjectHandoffError('scope_denied', 'Project scope is outside this connection grant.');
+    }
+    if (!(PROJECT_LIFECYCLE_STATUSES as readonly string[]).includes(status)) {
+      throw new ProjectHandoffError(
+        'invalid_request',
+        `Invalid project state "${status}". Use one of: ${PROJECT_LIFECYCLE_STATUSES.join(', ')}.`,
+      );
+    }
+    const updatedAt = new Date().toISOString();
+    const by = updatedBy.trim() || 'owner';
+    this.db
+      .prepare(
+        `INSERT INTO project_states (scope, status, updated_at, updated_by)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(scope) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+      )
+      .run(scope, status, updatedAt, by);
+    this.bumpMutationCounter();
+    return { scope, status, updated_at: updatedAt, updated_by: by };
+  }
+
+  getProjectState(projectOrScope: string, allowedScopes?: string[]): ProjectStateRecord | null {
+    this.assertOpen();
+    if (!this.hasSchema06Support()) return null;
+    const trimmed = projectOrScope.trim();
+    const scope = trimmed.startsWith('project:') ? trimmed : projectScope(trimmed);
+    if (allowedScopes !== undefined && !allowedScopes.includes(scope)) return null;
+    const row = this.db
+      .prepare('SELECT scope, status, updated_at, updated_by FROM project_states WHERE scope = ?')
+      .get(scope) as ProjectStateRecord | undefined;
+    return row ?? null;
+  }
+
+  listProjectStates(allowedScopes?: string[]): ProjectStateRecord[] {
+    this.assertOpen();
+    if (!this.hasSchema06Support()) return [];
+    const rows = this.db
+      .prepare('SELECT scope, status, updated_at, updated_by FROM project_states ORDER BY scope ASC')
+      .all() as ProjectStateRecord[];
+    return allowedScopes === undefined ? rows : rows.filter((r) => allowedScopes.includes(r.scope));
+  }
+
+  addEntityLink(input: AddEntityLinkInput): EntityLink {
+    this.assertOpen();
+    if (!this.hasSchema06Support()) throw new Error(SCHEMA_06_UPGRADE_REQUIRED);
+    if (!(ENTITY_LINK_PREDICATES as readonly string[]).includes(input.predicate)) {
+      throw new Error(`Invalid predicate "${input.predicate}". Must be one of: ${ENTITY_LINK_PREDICATES.join(', ')}.`);
+    }
+    const subject = input.subject.trim();
+    const object = input.object.trim();
+    if (subject.length === 0 || object.length === 0) {
+      throw new Error('Entity link subject and object must not be empty.');
+    }
+    const confidence = input.confidence ?? 1.0;
+    if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
+      throw new Error('Entity link confidence must be between 0.0 and 1.0.');
+    }
+    const mem = this.getEntry(input.memory_id);
+    if (!mem || !scopeAllowed(mem.scope, input.allowedScopes) || mem.forgotten_at !== null || mem.superseded_at !== null) {
+      throw new Error('Cannot attach entity link to a missing, forgotten, or superseded memory.');
+    }
+    if (isProjectPaperwork(mem) || isLivingPageDoc(mem)) {
+      throw new Error('Entity links must attach to Layer-1 memories, not project documents or Living Pages.');
+    }
+    const link: EntityLink = {
+      id: uuidv4(this.platform.crypto),
+      memory_id: mem.id,
+      subject,
+      predicate: input.predicate,
+      object,
+      scope: mem.scope,
+      confidence,
+      created_at: new Date().toISOString(),
+    };
+    this.db
+      .prepare(
+        `INSERT INTO entity_links (id, memory_id, subject, predicate, object, scope, confidence, created_at)
+         VALUES (@id, @memory_id, @subject, @predicate, @object, @scope, @confidence, @created_at)`,
+      )
+      .run({ ...link });
+    this.bumpMutationCounter();
+    return link;
+  }
+
+  listEntityLinks(options: {
+    scope?: string;
+    memory_id?: string;
+    subject?: string;
+    object?: string;
+    predicate?: EntityLinkPredicate;
+    allowedScopes?: string[];
+  } = {}): EntityLink[] {
+    this.assertOpen();
+    if (!this.hasSchema06Support()) return [];
+    const clauses = ['m.forgotten_at IS NULL', 'm.superseded_at IS NULL', 'l.scope = m.scope'];
+    const params: unknown[] = [];
+    if (options.allowedScopes !== undefined) {
+      if (options.allowedScopes.length === 0) return [];
+      clauses.push(`l.scope IN (${options.allowedScopes.map(() => '?').join(', ')})`);
+      params.push(...options.allowedScopes);
+    }
+    if (options.scope !== undefined) {
+      clauses.push('l.scope = ?');
+      params.push(options.scope.trim());
+    }
+    if (options.memory_id !== undefined) {
+      clauses.push('l.memory_id = ?');
+      params.push(options.memory_id.trim());
+    }
+    if (options.subject !== undefined) {
+      clauses.push('LOWER(l.subject) = LOWER(?)');
+      params.push(options.subject.trim());
+    }
+    if (options.object !== undefined) {
+      clauses.push('LOWER(l.object) = LOWER(?)');
+      params.push(options.object.trim());
+    }
+    if (options.predicate !== undefined) {
+      clauses.push('l.predicate = ?');
+      params.push(options.predicate);
+    }
+    return this.db
+      .prepare(
+        `SELECT l.id, l.memory_id, l.subject, l.predicate, l.object, l.scope, l.confidence, l.created_at
+         FROM entity_links l
+         JOIN memories m ON m.id = l.memory_id
+         WHERE ${clauses.join(' AND ')}
+         ORDER BY l.created_at ASC, l.id ASC`,
+      )
+      .all(...params) as EntityLink[];
+  }
+
+  removeEntityLink(id: string, allowedScopes?: string[]): boolean {
+    this.assertOpen();
+    if (!this.hasSchema06Support()) return false;
+    const row = this.db.prepare('SELECT id, scope FROM entity_links WHERE id = ?').get(id) as
+      | { id: string; scope: string }
+      | undefined;
+    if (!row) return false;
+    if (allowedScopes !== undefined && !allowedScopes.includes(row.scope)) return false;
+    const res = this.db.prepare('DELETE FROM entity_links WHERE id = ?').run(id);
+    if (res.changes > 0) this.bumpMutationCounter();
+    return res.changes > 0;
+  }
+
+  expandEntityLinks(
+    entity: string,
+    options: { scope?: string; allowedScopes?: string[]; limit?: number } = {},
+  ): Array<{ link: EntityLink; memory: MemoryEntry }> {
+    this.assertOpen();
+    if (!this.hasSchema06Support()) return [];
+    const target = entity.trim().toLowerCase();
+    if (target.length === 0) return [];
+    const limit = Math.max(1, Math.min(200, options.limit ?? 50));
+    const clauses = [
+      'm.forgotten_at IS NULL',
+      'm.superseded_at IS NULL',
+      'l.scope = m.scope',
+      '(LOWER(l.subject) = ? OR LOWER(l.object) = ?)',
+    ];
+    const params: unknown[] = [target, target];
+    if (options.scope !== undefined) {
+      clauses.push('l.scope = ?');
+      params.push(options.scope.trim());
+    }
+    if (options.allowedScopes !== undefined) {
+      if (options.allowedScopes.length === 0) return [];
+      clauses.push(`l.scope IN (${options.allowedScopes.map(() => '?').join(', ')})`);
+      params.push(...options.allowedScopes);
+    }
+    params.push(limit);
+    const rows = this.db
+      .prepare(
+        `SELECT l.id AS link_id, l.memory_id AS link_memory_id, l.subject AS link_subject,
+                l.predicate AS link_predicate, l.object AS link_object, l.scope AS link_scope,
+                l.confidence AS link_confidence, l.created_at AS link_created_at,
+                m.*
+         FROM entity_links l
+         JOIN memories m ON m.id = l.memory_id
+         WHERE ${clauses.join(' AND ')}
+         ORDER BY l.confidence DESC, l.created_at DESC
+         LIMIT ?`,
+      )
+      .all(...params) as Array<EntryRow & {
+        link_id: string;
+        link_memory_id: string;
+        link_subject: string;
+        link_predicate: EntityLinkPredicate;
+        link_object: string;
+        link_scope: string;
+        link_confidence: number;
+        link_created_at: string;
+      }>;
+    return rows.map((r) => ({
+      link: {
+        id: r.link_id,
+        memory_id: r.link_memory_id,
+        subject: r.link_subject,
+        predicate: r.link_predicate,
+        object: r.link_object,
+        scope: r.link_scope,
+        confidence: r.link_confidence,
+        created_at: r.link_created_at,
+      },
+      memory: rowToEntry(r),
+    }));
+  }
+
+  listTemporalDue(options: { scope?: string; allowedScopes?: string[]; before?: string } = {}): MemoryEntry[] {
+    this.assertOpen();
+    if (!this.hasSchema06Support()) return [];
+    const clauses = [
+      'forgotten_at IS NULL',
+      'superseded_at IS NULL',
+      '(due_at IS NOT NULL OR expires_at IS NOT NULL OR review_after IS NOT NULL)',
+    ];
+    const params: unknown[] = [];
+    if (options.scope !== undefined) {
+      clauses.push('scope = ?');
+      params.push(options.scope.trim());
+    }
+    if (options.allowedScopes !== undefined) {
+      if (options.allowedScopes.length === 0) return [];
+      clauses.push(`scope IN (${options.allowedScopes.map(() => '?').join(', ')})`);
+      params.push(...options.allowedScopes);
+    }
+    const rows = this.db
+      .prepare(`SELECT * FROM memories WHERE ${clauses.join(' AND ')} ORDER BY COALESCE(due_at, expires_at, review_after) ASC`)
+      .all(...params) as EntryRow[];
+    const entries = rows.map(rowToEntry);
+    if (options.before === undefined) return entries;
+    const cutoff = Date.parse(options.before);
+    if (!Number.isFinite(cutoff)) return entries;
+    return entries.filter((e) => {
+      const dates = [e.due_at, e.expires_at, e.review_after].filter((d): d is string => typeof d === 'string');
+      return dates.some((d) => Date.parse(d) <= cutoff);
+    });
   }
 
   /** Bind local review state to the vault, even if another file replaces its path. */
@@ -4212,9 +4876,14 @@ export class Vault {
         superseded_at: entry.superseded_at,
         superseded_by: entry.superseded_by,
         forgotten_at: entry.forgotten_at,
+        ...(entry.due_at !== undefined ? { due_at: entry.due_at } : {}),
+        ...(entry.expires_at !== undefined ? { expires_at: entry.expires_at } : {}),
+        ...(entry.review_after !== undefined ? { review_after: entry.review_after } : {}),
       },
       metadata: entry.metadata,
     }));
+    const projectStates = this.listProjectStates();
+    const entityLinks = this.listEntityLinks();
     return {
       northkeep_export: {
         schema_version: this.getMeta('schema_version'),
@@ -4231,6 +4900,8 @@ export class Vault {
       ...(this.hasQuestions() ? { questions: this.questionRecords() } : {}),
       // ADR 0093: what cleanups in chat changed, oldest first.
       ...(this.getMetaOptional(TIDY_CHANGES_KEY) === undefined ? {} : { tidy: this.tidyChanges().reverse() }),
+      ...(projectStates.length > 0 ? { project_states: projectStates } : {}),
+      ...(entityLinks.length > 0 ? { entity_links: entityLinks } : {}),
     };
   }
 
@@ -4400,11 +5071,37 @@ function checkCorrect(answer: AnswerChoice, correct: unknown): string | null {
   return text;
 }
 
+const SCHEMA_06_UPGRADE_REQUIRED = 'This vault uses schema < 0.6. Open and migrate it on NorthKeep desktop before using Schema 0.6 features.';
+
+function normalizeOptionalIso(value: string | null | undefined, label: string): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  if (!Number.isFinite(Date.parse(trimmed))) {
+    throw new Error(`Invalid ISO timestamp for ${label}: "${value}".`);
+  }
+  return trimmed;
+}
+
 function rowToEntry(row: EntryRow): MemoryEntry {
   return {
-    ...row,
+    id: row.id,
     type: row.type as MemoryEntry['type'],
+    content: row.content,
+    scope: row.scope,
+    source: row.source,
+    source_model: row.source_model,
+    confidence: row.confidence,
+    created_at: row.created_at,
+    valid_from: row.valid_from,
+    superseded_at: row.superseded_at,
+    superseded_by: row.superseded_by,
     forgotten_at: row.forgotten_at ?? null,
+    ...(row.due_at !== undefined && row.due_at !== null ? { due_at: row.due_at } : {}),
+    ...(row.expires_at !== undefined && row.expires_at !== null ? { expires_at: row.expires_at } : {}),
+    ...(row.review_after !== undefined && row.review_after !== null ? { review_after: row.review_after } : {}),
+    prev_hash: row.prev_hash,
+    entry_hash: row.entry_hash,
     metadata: row.metadata === null ? null : (JSON.parse(row.metadata) as Record<string, unknown>),
   };
 }

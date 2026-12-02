@@ -536,11 +536,24 @@ export interface PullDropReport {
   projects: string[];
   /** Shared here and not there, or the reverse. Information only, never part of the drop set. */
   scope_marks: Array<{ scope: string; shared_here: boolean; shared_there: boolean }>;
+  /** ADR 0102 (0.6): project lifecycle states present/changed locally relative to pulled copy. */
+  project_states?: Array<{ scope: string; local_status: string; pulled_status: string | null }>;
+  /** ADR 0102 (0.6): local entity links absent from the pulled vault. */
+  entity_links?: Array<{ scope: string; subject: string; predicate: string; object: string }>;
+  /** ADR 0102 (0.6): live entries whose local temporal fields would be dropped or overwritten. */
+  temporal_changes?: Array<{ id: string; scope: string }>;
 }
 
 /** True when the pull would remove or undo something this device has. */
 export function pullWouldDrop(report: PullDropReport): boolean {
-  return report.only_here.length > 0 || report.restored_deletes.length > 0 || report.projects.length > 0;
+  return (
+    report.only_here.length > 0 ||
+    report.restored_deletes.length > 0 ||
+    report.projects.length > 0 ||
+    (report.project_states?.length ?? 0) > 0 ||
+    (report.entity_links?.length ?? 0) > 0 ||
+    (report.temporal_changes?.length ?? 0) > 0
+  );
 }
 
 /**
@@ -580,17 +593,30 @@ function firstLine(text: string): string {
  */
 export function computeDropReport(local: Vault, pulled: Vault): PullDropReport {
   const everywhere = new Set(pulled.list({ includeForgotten: true, includeSuperseded: true }).map((e) => e.id));
-  const liveThere = new Set(pulled.list().map((e) => e.id));
+  const pulledLive = new Map(pulled.list().map((e) => [e.id, e]));
   const report: PullDropReport = { only_here: [], restored_deletes: [], projects: [], scope_marks: [] };
   const projects = new Set<string>();
+  const temporalChanges: Array<{ id: string; scope: string }> = [];
   for (const e of local.list()) {
-    if (everywhere.has(e.id)) continue;
-    report.only_here.push({ scope: e.scope, first_line: firstLine(e.content) });
-    const project = parseProjectSlug(e.scope);
-    if (project !== null && e.type === 'working') projects.add(project);
+    if (!everywhere.has(e.id)) {
+      report.only_here.push({ scope: e.scope, first_line: firstLine(e.content) });
+      const project = parseProjectSlug(e.scope);
+      if (project !== null && e.type === 'working') projects.add(project);
+      continue;
+    }
+    const there = pulledLive.get(e.id);
+    if (
+      there &&
+      ((e.due_at ?? null) !== (there.due_at ?? null) ||
+        (e.expires_at ?? null) !== (there.expires_at ?? null) ||
+        (e.review_after ?? null) !== (there.review_after ?? null)) &&
+      (e.due_at != null || e.expires_at != null || e.review_after != null)
+    ) {
+      temporalChanges.push({ id: e.id, scope: e.scope });
+    }
   }
   for (const e of local.list({ includeForgotten: true })) {
-    if (e.forgotten_at !== null && liveThere.has(e.id)) report.restored_deletes.push({ scope: e.scope });
+    if (e.forgotten_at !== null && pulledLive.has(e.id)) report.restored_deletes.push({ scope: e.scope });
   }
   report.projects = [...projects].sort();
   const here = new Set(local.sharedScopes());
@@ -598,6 +624,22 @@ export function computeDropReport(local: Vault, pulled: Vault): PullDropReport {
   for (const scope of [...new Set([...here, ...there])].sort()) {
     if (here.has(scope) !== there.has(scope)) report.scope_marks.push({ scope, shared_here: here.has(scope), shared_there: there.has(scope) });
   }
+  const pulledStates = new Map(pulled.listProjectStates().map((s) => [s.scope, s.status]));
+  const stateDiffs: NonNullable<PullDropReport['project_states']> = [];
+  for (const s of local.listProjectStates()) {
+    const thereStatus = pulledStates.get(s.scope) ?? null;
+    if (thereStatus !== s.status) {
+      stateDiffs.push({ scope: s.scope, local_status: s.status, pulled_status: thereStatus });
+    }
+  }
+  if (stateDiffs.length > 0) report.project_states = stateDiffs;
+  const pulledLinkIds = new Set(pulled.listEntityLinks().map((l) => l.id));
+  const missingLinks = local
+    .listEntityLinks()
+    .filter((l) => !pulledLinkIds.has(l.id))
+    .map((l) => ({ scope: l.scope, subject: l.subject, predicate: l.predicate, object: l.object }));
+  if (missingLinks.length > 0) report.entity_links = missingLinks;
+  if (temporalChanges.length > 0) report.temporal_changes = temporalChanges;
   return report;
 }
 

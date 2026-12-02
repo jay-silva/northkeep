@@ -26,6 +26,9 @@ export interface MemoryEntry {
   superseded_at: string | null;
   superseded_by: string | null;
   forgotten_at: string | null;
+  due_at?: string | null;
+  expires_at?: string | null;
+  review_after?: string | null;
   prev_hash: string;
   entry_hash: string;
   metadata: Record<string, unknown> | null;
@@ -38,6 +41,9 @@ export interface RememberInput {
   source?: string;
   sourceModel?: string | null;
   confidence?: number;
+  dueAt?: string | null;
+  expiresAt?: string | null;
+  reviewAfter?: string | null;
   metadata?: Record<string, unknown> | null;
 }
 
@@ -117,8 +123,53 @@ export interface ExportedMemory {
     superseded_at: string | null;
     superseded_by: string | null;
     forgotten_at: string | null;
+    due_at?: string | null;
+    expires_at?: string | null;
+    review_after?: string | null;
   };
   metadata: Record<string, unknown> | null;
+}
+
+/** ADR 0102: Explicit project lifecycle status (schema 0.6). */
+export const PROJECT_LIFECYCLE_STATUSES = ['active', 'waiting', 'paused', 'done', 'archived'] as const;
+export type ProjectLifecycleStatus = (typeof PROJECT_LIFECYCLE_STATUSES)[number];
+
+export interface ProjectStateRecord {
+  scope: string;
+  status: ProjectLifecycleStatus;
+  updated_at: string;
+  updated_by: string;
+}
+
+/** ADR 0102: Typed 1-hop entity relationship predicates (schema 0.6). */
+export const ENTITY_LINK_PREDICATES = [
+  'owns',
+  'manages',
+  'partner_in',
+  'vendor_for',
+  'insured_by',
+  'about',
+] as const;
+export type EntityLinkPredicate = (typeof ENTITY_LINK_PREDICATES)[number];
+
+export interface EntityLink {
+  id: string;
+  memory_id: string;
+  subject: string;
+  predicate: EntityLinkPredicate;
+  object: string;
+  scope: string;
+  confidence: number;
+  created_at: string;
+}
+
+export interface AddEntityLinkInput {
+  memory_id: string;
+  subject: string;
+  predicate: EntityLinkPredicate;
+  object: string;
+  confidence?: number;
+  allowedScopes?: string[];
 }
 
 /** A scope the user marked Shared (ADR 0038). Absent scope = private. */
@@ -154,6 +205,10 @@ export interface VaultExport {
   questions?: QuestionRecord[];
   /** ADR 0093: what cleanups in chat changed, oldest first, with no memory text. Missing before it; read as none. */
   tidy?: TidyChange[];
+  /** ADR 0102 (0.6): explicit project lifecycle states. Missing before 0.6; read as none. */
+  project_states?: ProjectStateRecord[];
+  /** ADR 0102 (0.6): typed 1-hop entity relationships. Missing before 0.6; read as none. */
+  entity_links?: EntityLink[];
 }
 
 /** ADR 0092 section 8: one answer an app reported, or (ADR 0094) one fact to confirm. */
@@ -198,7 +253,7 @@ export interface QuestionApplied {
   marked: string[];
 }
 
-export const SCHEMA_VERSION = '0.5';
+export const SCHEMA_VERSION = '0.6';
 export const GENESIS_HASH = '0'.repeat(64);
 
 /** Thrown when vault_meta.sync_generation is present but not a non-negative integer. */

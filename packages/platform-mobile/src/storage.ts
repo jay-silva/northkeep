@@ -93,5 +93,25 @@ export function mobileVaultStorage(): VaultStorage {
       }
       step('tmp.moveSync(target)', () => tmp.moveSync(target));
     },
+
+    writeAtomicNoBak(path: string, bytes: Uint8Array): void {
+      const plain = new Uint8Array(bytes);
+      const target = new File(path);
+      const tmp = new File(`${path}.tmp`);
+      const dir = new Directory(parentDirectoryUri(path));
+      if (!dir.exists) dir.create({ intermediates: true });
+      if (tmp.exists) tmp.delete();
+      tmp.create();
+      tmp.write(plain);
+      if (target.exists) target.delete();
+      tmp.moveSync(target);
+    },
+
+    unlink(path: string): void {
+      for (const candidate of [path, `${path}.tmp`]) {
+        const f = new File(candidate);
+        if (f.exists) f.delete();
+      }
+    },
   };
 }

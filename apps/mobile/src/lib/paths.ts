@@ -79,7 +79,16 @@ export function vaultSidecarPaths(vaultFileUri: string): string[] {
     `${vaultFileUri}.conflict.bak`,
     `${vaultFileUri}.pre-import.bak`,
   ];
-  return bases.flatMap((b) => [b, `${b}.bak`]);
+  const cut = vaultFileUri.lastIndexOf('/');
+  const dir = cut >= 0 ? vaultFileUri.slice(0, cut + 1) : '';
+  const name = cut >= 0 ? vaultFileUri.slice(cut + 1) : vaultFileUri;
+  const searchSidecar =
+    name === VAULT_FILENAME
+      ? `${dir}index.nkx`
+      : name.endsWith('.nkv')
+        ? `${dir}${name.slice(0, -4)}.index.nkx`
+        : `${vaultFileUri}.index.nkx`;
+  return [...bases.flatMap((b) => [b, `${b}.bak`]), searchSidecar, `${searchSidecar}.tmp`];
 }
 
 /** Scratch path used by the pull flow for verify-before-replace. */

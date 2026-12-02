@@ -62,6 +62,8 @@ export interface BuildBoardInput {
   summaries: ProjectSummary[];
   /** Keyed by slug. A non-conflicted summary with no view here is unreadable. */
   views: ReadonlyMap<string, BoardView>;
+  /** ADR 0102 (schema 0.6): explicit project_states keyed by project slug or project:<slug> scope. */
+  projectStates?: ReadonlyMap<string, 'active' | 'waiting' | 'paused' | 'done' | 'archived'>;
   now: Date;
   staleDays: number;
   /** Per project slug, or the reason the call log could not be read. */
@@ -236,7 +238,9 @@ export function buildBoard(input: BuildBoardInput): ProjectBoard {
     healthy.push(summary.project);
     if (summary.draft) drafts.push({ project: summary.project, updated_at: summary.updated_at });
     dated.push(...datedItems(summary.project, view, now));
-    if (isProjectDone(view.status)) continue;
+    const explicitState = input.projectStates?.get(`project:${summary.project}`) ?? input.projectStates?.get(summary.project);
+    const closedByState = explicitState !== undefined ? (explicitState === 'done' || explicitState === 'archived' || explicitState === 'paused') : isProjectDone(view.status);
+    if (closedByState) continue;
     const logDate = summary.imported ? newestLogDate(view.log, input.now) : null;
     const lastActivity = logDate ?? summary.updated_at;
     const ms = logDate !== null ? Date.parse(`${logDate}T00:00:00.000Z`) : Date.parse(summary.updated_at);

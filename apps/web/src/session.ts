@@ -3,6 +3,7 @@ import {
   Vault,
   deriveMasterKey,
   deriveNotesKey,
+  deriveSearchKeySecure,
   loadDeviceSecret,
   withFileLock,
 } from '@northkeep/core';
@@ -24,6 +25,8 @@ export class UiSession {
    * ambient (Keychain/env) re-caching so "Lock" isn't a no-op when a key
    * source is present in the environment. */
   private explicitlyLocked = false;
+  /** Monotonic counter bumped on every lock() so in-flight background search backfills abort before writing. */
+  private lockEpoch = 0;
   readonly vaultPath: string;
   /**
    * The automatic sync engine for this vault (ADR 0044). Owned by the session
@@ -152,7 +155,19 @@ export class UiSession {
     return deriveNotesKey(this.heldKey!);
   }
 
+  /** Monotonic lock epoch (ADR 0102): increments on every lock() so in-flight backfills abort cleanly. */
+  getLockEpoch(): number {
+    return this.lockEpoch;
+  }
+
+  /** Guarded search-sidecar key (ADR 0102): caller wipes with memzero when finished. */
+  searchKey(): Buffer {
+    if (!this.isUnlocked()) throw new LockedError();
+    return deriveSearchKeySecure(this.heldKey!);
+  }
+
   lock(): void {
+    this.lockEpoch += 1;
     if (this.heldKey !== null) {
       this.heldKey.fill(0);
       this.heldKey = null;

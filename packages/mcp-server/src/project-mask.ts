@@ -15,6 +15,8 @@ export const PROJECT_IDENTIFIER_KEYS: ReadonlySet<string> = new Set([
   'date', 'last_activity', 'activity_source', 'reason', 'generated_at',
   // Living Page identifiers & timestamps (ADR 0101); title, summary_line, content, sections stay maskable.
   'key', 'kind', 'dirty_since', 'user_edited_at', 'last_compiled_at', 'compiler', 'cited_ids',
+  // ADR 0102 Schema 0.6 lifecycle enum + gardener counts (never add 'status' — prose status stays maskable).
+  'project_state', 'predicate',
 ]);
 
 export function maskProjectFields(value: unknown, tier: 0 | 1, key?: string): unknown {

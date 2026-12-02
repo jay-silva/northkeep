@@ -13,6 +13,7 @@ import {
   type BoardSessionInput,
   type BoardView,
   type ProjectBoard,
+  type ProjectLifecycleStatus,
   type ProjectVaultReader,
 } from '@northkeep/core';
 import type { CallLogEntry } from './log.js';
@@ -29,6 +30,8 @@ export interface BoardRunOptions {
   currentSessionId: string;
   /** Strict: returns [] only when the log does not exist, throws when it cannot be read. */
   readLog: () => CallLogEntry[];
+  /** ADR 0102 (schema 0.6): optional explicit lifecycle states keyed by scope/slug. */
+  projectStates?: ReadonlyMap<string, ProjectLifecycleStatus>;
 }
 
 export interface BoardRunResult {
@@ -70,7 +73,7 @@ export function collectBoard(reader: ProjectVaultReader, options: BoardRunOption
     }
   }
 
-  const board = buildBoard({ summaries, views, now: options.now, staleDays: options.staleDays, openSessions: sessions });
+  const board = buildBoard({ summaries, views, projectStates: options.projectStates, now: options.now, staleDays: options.staleDays, openSessions: sessions });
   const named = new Set<string>();
   for (const section of [board.stale, board.dated, board.drafts, board.needs_repair]) {
     for (const row of section.rows) named.add(row.project);

@@ -1481,6 +1481,11 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   - `page_update` is refused while `NORTHKEEP_REDACT_TIER` 1, 2, or 3 is active; under Tier 2/3, page keys are replaced by session-only opaque handles (`page_h_*`).
   - Living Pages synthesize Layer-1 text; prompt injections stored inside untrusted Layer-1 memories can appear inside `<northkeep-data>` blocks unless the consuming client treats them strictly as data.
 
+- **Local Search Sidecar (`index.nkx`), Schema 0.6 Lifecycle, & Capture/Gardener (ADR 0102):**
+  - macOS Desktop/CLI has no Swift `NaturalLanguage` bridge yet; out-of-the-box semantic search on Mac awaits a signed helper or bundled local embedding runtime (until then, FTS5 Porter + BM25 is the baseline with `semanticAvailable: false` unless Ollama runs).
+  - iOS `NLEmbedding` and on-device `SFSpeechRecognizer` vary by OS language/locale support and remain device-unverified until tested on physical iPhone hardware.
+  - `vault.nkv.bak` (and mobile `.auto-pull.bak` / `.pre-import.bak`) retention rules in `SPEC/security-model.md` still apply to the vault itself; `index.nkx` keeps no `.bak` copy.
+
 ## Permanent (will not be "fixed"; see SPEC/security-model.md)
 
 - Content-level redaction cannot make free text semantically anonymous

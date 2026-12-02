@@ -75,3 +75,45 @@ CREATE TABLE IF NOT EXISTS questions (
   decided_at     TEXT
 ) WITHOUT ROWID;
 `;
+
+/**
+ * ADR 0102 (schema 0.6): additive nullable temporal bookkeeping columns on `memories`.
+ * Applied sequentially via ALTER TABLE on 0.5 -> 0.6 migration and on fresh DBs.
+ */
+export const MEMORIES_06_ALTERS: readonly string[] = [
+  'ALTER TABLE memories ADD COLUMN due_at TEXT',
+  'ALTER TABLE memories ADD COLUMN expires_at TEXT',
+  'ALTER TABLE memories ADD COLUMN review_after TEXT',
+  `CREATE INDEX IF NOT EXISTS idx_memories_temporal
+    ON memories(due_at, expires_at, review_after)
+    WHERE forgotten_at IS NULL AND superseded_at IS NULL
+      AND (due_at IS NOT NULL OR expires_at IS NOT NULL OR review_after IS NOT NULL)`,
+];
+
+/**
+ * ADR 0102 (schema 0.6): explicit project lifecycle states and typed 1-hop entity links.
+ */
+export const SCHEMA_06_DDL = `
+CREATE TABLE IF NOT EXISTS project_states (
+  scope      TEXT PRIMARY KEY,
+  status     TEXT NOT NULL CHECK (status IN ('active', 'waiting', 'paused', 'done', 'archived')),
+  updated_at TEXT NOT NULL,
+  updated_by TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS entity_links (
+  id         TEXT PRIMARY KEY,
+  memory_id  TEXT NOT NULL REFERENCES memories(id),
+  subject    TEXT NOT NULL,
+  predicate  TEXT NOT NULL CHECK (predicate IN (
+               'owns', 'manages', 'partner_in', 'vendor_for', 'insured_by', 'about'
+             )),
+  object     TEXT NOT NULL,
+  scope      TEXT NOT NULL,
+  confidence REAL NOT NULL DEFAULT 1.0 CHECK (confidence >= 0.0 AND confidence <= 1.0),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_entity_links_scope_subj ON entity_links(scope, subject);
+CREATE INDEX IF NOT EXISTS idx_entity_links_scope_obj  ON entity_links(scope, object);
+CREATE INDEX IF NOT EXISTS idx_entity_links_memory     ON entity_links(memory_id);
+`;
