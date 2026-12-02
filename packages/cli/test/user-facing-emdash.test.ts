@@ -21,12 +21,13 @@ export const EM_DASH_FORMS = /\u2014|\\u2014|\\u\{0*2014\}|&mdash;|&#0*8212;|&#x
 /** Source roots whose strings reach users. apps/connector-server belongs to another unit and is not scanned yet. */
 const TS_ROOTS = [
   'packages/cli/src',
-  'packages/converse/src',
   'packages/core/src',
+  'packages/domain/src',
   'packages/extract/src',
   'packages/importers/src',
   'packages/librarian/src',
   'packages/mcp-server/src',
+  'packages/models/src',
   'packages/platform-mobile/src',
   'packages/platform-node/src',
   'packages/redact/src',

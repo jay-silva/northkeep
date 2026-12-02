@@ -7,6 +7,7 @@ import { VaultSessionProvider, useVaultSession } from '../src/lib/vault-session'
 import { WarningBanner, colors } from '../src/ui';
 import { BottomNav } from '../src/BottomNav';
 import { REVIEW_TITLE } from '../src/lib/review-view';
+import { wipeConverseSecrets } from '../src/lib/secure-store';
 
 function LockOnBackground({ children }: { children: React.ReactNode }) {
   const session = useVaultSession();
@@ -67,6 +68,7 @@ export default function RootLayout() {
   useEffect(() => {
     let active = true;
     void initMobilePlatform().then((error) => {
+      void wipeConverseSecrets().catch(() => {});
       if (active) setInit({ ready: true, error });
     });
     return () => {
@@ -124,14 +126,6 @@ export default function RootLayout() {
               {/* ADR 0095: what needs a yes. The screen draws its own "Review" heading. */}
               <Stack.Screen name="review" options={{ title: REVIEW_TITLE, headerBackVisible: false }} />
               <Stack.Screen name="settings" options={{ title: 'Settings', headerBackVisible: false }} />
-              {/* Legacy chat, pushed from Settings now that it has no tab, so it keeps the back arrow. */}
-              <Stack.Screen name="converse" options={{ title: 'Converse' }} />
-              {/* Pushed detail screens from Converse (keep the back arrow). */}
-              <Stack.Screen name="providers" options={{ title: 'Providers' }} />
-              {/* Add/edit provider form, split off the Providers list (Wave 3);
-                  its title switches between Add and Edit in-screen. */}
-              <Stack.Screen name="provider-form" options={{ title: 'Add a provider' }} />
-              <Stack.Screen name="converse-audit" options={{ title: 'What left this device' }} />
               <Stack.Screen name="model-eval" options={{ title: 'On-device model eval' }} />
               {/* Phase B Cloud Connect (Wave 3): a hub that routes to focused
                   sub-screens. Pushed from Settings; the journal guide deep-links

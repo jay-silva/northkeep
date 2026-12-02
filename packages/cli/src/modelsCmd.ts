@@ -11,7 +11,7 @@ import {
   detectHardware,
   recommendLocalModel,
   setDefaultEndpoint,
-} from '@northkeep/converse';
+} from '@northkeep/models';
 import { createOllamaClient, ollamaState, type PullProgress } from '@northkeep/librarian';
 
 /**
@@ -165,7 +165,7 @@ export async function modelsAdd(): Promise<void> {
         console.log(c.muted('  Set as default.'));
       }
     }
-    console.log(`\nTry it:  ${c.bold('northkeep chat')}`);
+    console.log('\nReady for cloud memory review. Use northkeep ui -> Review, or northkeep review.');
   } finally {
     io.close();
   }
@@ -251,5 +251,5 @@ export async function modelsInstall(tag: string | undefined): Promise<void> {
   });
   console.log(`${c.green('✓')} Installed and connected ${c.bold(endpoint.label)} ${c.dim(`(${endpoint.id})`)}.`);
   console.log(c.muted('  Runs entirely on ' + yourDevicePhrase(process.platform) + '; nothing leaves your machine.'));
-  console.log(`\nTry it:  ${c.bold('northkeep chat')}`);
+  console.log('\nReady for local memory review and search. Use northkeep ui, or northkeep review.');
 }

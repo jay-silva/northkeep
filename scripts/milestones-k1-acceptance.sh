@@ -23,7 +23,7 @@ setup)
 3) app report rental
    nk projects milestones rental ;;
 4) app refusals rental ;;
-5) app converse rental ;;
+5) app working-guard rental ;;
 6) echo yes | nk projects pass rental M1 2>&1 | tail -1
    NORTHKEEP_ASSUME_YES=1 nk projects pass rental M1 --yes < /dev/null 2>&1 | tail -1
    nk projects milestones rental | head -2 ;;

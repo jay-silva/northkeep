@@ -45,19 +45,16 @@ import { autoPushAfterWrite, trackSaves } from './autoPush.js';
 import { createOllamaEmbedder } from '@northkeep/librarian';
 import {
   addEndpoint,
-  BRAVE_KEY_ID,
   classifyEndpoint,
   createOpenAICompatibleProvider,
-  getBraveKey,
+  getDefaultEndpoint,
   listEndpoints,
   removeEndpoint,
   setDefaultEndpoint,
-  setEndpointKey,
-  getDefaultEndpoint,
-} from '@northkeep/converse';
+} from '@northkeep/models';
+import { cleanupConverse } from './cleanupConverse.js';
 import { getPassphrase, promptLine } from './prompt.js';
 import { PASTE_PROMPT, prepareImport, writeApproved, type ImportCmdOptions } from './importCmd.js';
-import { runConverse, type ConverseCmdOptions } from './converseCmd.js';
 import { modelsAdd, modelsInstall, modelsList } from './modelsCmd.js';
 import {
   syncBilling,
@@ -97,9 +94,6 @@ import {
   type ExportCmdOptions,
   type MirrorDeps,
 } from './projectsCmd.js';
-import { routingClear, routingList, routingSet } from './routingCmd.js';
-import { mcpAdd, mcpAddRemote, mcpConnect, mcpList, mcpRemove, mcpSafeRead, mcpTools } from './mcpCmd.js';
-import { toolsBudget, toolsDisable, toolsEnable, toolsGrants, toolsList, toolsRevoke } from './toolsCmd.js';
 import { collectScopes, connectCmd, connectStatusCmd, disconnectCmd } from './connectCmd.js';
 import {
   contractInstallCmd,
@@ -657,8 +651,8 @@ program
 const providers = program
   .command('providers')
   .description(process.platform === 'darwin'
-    ? 'Manage model endpoints for "northkeep converse" (base URL + model + optional Keychain key)'
-    : 'Manage model endpoints for "northkeep converse" (base URL + model)');
+    ? 'Manage model endpoints for memory review (base URL + model + optional Keychain key)'
+    : 'Manage model endpoints for memory review (base URL + model)');
 
 providers
   .command('list', { isDefault: true })
@@ -737,7 +731,7 @@ providers
 
 providers
   .command('default')
-  .description('Set the default endpoint for "northkeep converse"')
+  .description('Set the default endpoint for memory review')
   .argument('<id>', 'endpoint id')
   .action((id: string) => {
     setDefaultEndpoint(id);
@@ -745,209 +739,21 @@ providers
   });
 
 program
-  .command('converse')
-  .alias('chat')
-  .description('Converse with a model through NorthKeep: memory injected, Tier 1 identifiers masked, every turn audited')
-  .option('--endpoint <id>', 'endpoint id (default: the configured default)')
-  .option('--tier <n>', 'redaction tier: 0 (private endpoints only) | 1 | 2 | 3', '1')
-  .option('--scope <scope>', 'scope for memories distilled from this conversation', 'personal')
-  .option('--auto', 'let the concierge route each message by task (M7b)')
-  .option('--tools', 'enable agent tools for this conversation (registry-enabled tools only; every call asks first)')
-  .action(async (options: ConverseCmdOptions) => {
-    await runConverse(options, withVault);
-  });
-
-const mcpGroup = program
-  .command('mcp')
-  .description('MCP servers your chat can use as tools (M11): you configure them, never the model');
-
-mcpGroup
-  .command('list', { isDefault: true })
-  .description('Show configured MCP servers')
+  .command('cleanup-converse')
+  .description('Remove retired Converse tokens and config files while keeping configured model endpoints')
   .action(() => {
-    mcpList();
-  });
-
-mcpGroup
-  .command('add')
-  .description('Add an MCP server (approvals bind to its launch configuration)')
-  .argument('<id>', 'short id, lowercase letters/digits/hyphens; becomes the tool namespace')
-  .requiredOption('--command <path>', 'absolute path to the executable (PATH is never consulted)')
-  .option('--arg <value...>', 'argument to pass (repeatable)')
-  .option('--cwd <path>', 'working directory')
-  .option('--env <NAME=VALUE...>', 'environment variable for the server (repeatable)')
-  .option('--safe-read <tools>', 'comma-separated tools that only READ (may be remembered with "always")')
-  .action((id: string, options: { command?: string; arg?: string[]; cwd?: string; env?: string[]; safeRead?: string }) => {
-    mcpAdd(id, options, fail);
-  });
-
-mcpGroup
-  .command('add-remote')
-  .description('Add a remote MCP server over HTTPS (stores the address only; it is not contacted)')
-  .argument('<id>', 'short id, lowercase letters/digits/hyphens; becomes the tool namespace')
-  .requiredOption('--url <url>', 'the https endpoint, e.g. https://provider.example.com/mcp/v1')
-  .option('--client-id <id>', 'OAuth client id you created with the provider')
-  .option('--safe-read <tools>', 'comma-separated tools that only READ (may be remembered with "always")')
-  .action((id: string, options: { url?: string; clientId?: string; safeRead?: string }) => {
-    mcpAddRemote(id, options, fail);
-  });
-
-mcpGroup
-  .command('connect')
-  .description('Sign in to a remote MCP server (requires your passphrase, then opens a browser)')
-  .argument('<id>', 'server id')
-  .option('--client-secret <secret>', 'OAuth client secret, if your provider issued one')
-  .option('--scope <scope>', 'OAuth scopes to request')
-  .action(async (id: string, options: { clientSecret?: string; scope?: string }) => {
-    await mcpConnect(
-      id,
-      options,
-      {
-        getPassphrase,
-        promptLine,
-        // Proof the caller holds the vault passphrase. Verified against the
-        // real header + device secret, so it cannot be satisfied by anything
-        // an automated caller can reach on its own.
-        verifyPassphrase: async (passphrase) => {
-          try {
-            const vaultPath = vaultPathOpt();
-            const header = Vault.readHeader(vaultPath);
-            const key = deriveMasterKey(passphrase, loadDeviceSecret(), header.salt, header.kdf);
-            try {
-              // Under the file lock, for the same reason `unlock` above takes
-              // it: opening can trigger a schema migration, which WRITES, and
-              // the GUI may be running against the same vault.
-              await withFileLock(vaultPath, () => {
-                Vault.openWithKey(vaultPath, Buffer.from(key)).close();
-              });
-              return true;
-            } finally {
-              memzero(key);
-            }
-          } catch {
-            return false;
-          }
-        },
-      },
-      fail,
+    const res = cleanupConverse();
+    console.log(
+      `✓ Legacy Converse cleanup complete: removed ${res.removedFiles.length} config file(s), ` +
+        `${res.braveKeyDeleted ? 'checked brave-search key, ' : 'skipped Keychain, '}` +
+        `removed ${res.oauthItemsDeleted.length} remote OAuth Keychain item(s).`,
     );
-  });
-
-mcpGroup
-  .command('remove')
-  .description('Remove an MCP server so its tools are no longer offered')
-  .argument('<id>', 'server id')
-  .action((id: string) => {
-    mcpRemove(id, fail);
-  });
-
-mcpGroup
-  .command('safe-read')
-  .description('Declare which of a server\'s tools only read (everything else asks every time)')
-  .argument('<id>', 'server id')
-  .argument('<tools>', 'comma-separated tool names, or "" to clear')
-  .action((id: string, tools: string) => {
-    mcpSafeRead(id, tools, fail);
-  });
-
-mcpGroup
-  .command('tools')
-  .description('Connect and show exactly what a server advertises, and whether it changed')
-  .argument('<id>', 'server id')
-  .option('--accept', 'accept the current definitions as the approved ones')
-  .action(async (id: string, options: { accept?: boolean }) => {
-    await mcpTools(id, options.accept === true, fail);
-  });
-
-const toolsGroup = program
-  .command('tools')
-  .description('Agent tools for "northkeep converse --tools": everything ships disabled; you enable per tool');
-
-toolsGroup
-  .command('list', { isDefault: true })
-  .description('Show known tools and whether each is enabled')
-  .action(() => {
-    toolsList();
-  });
-
-toolsGroup
-  .command('enable')
-  .description('Enable a tool (it still asks for approval on every call)')
-  .argument('<name>', 'tool name, e.g. web_fetch')
-  .action((name: string) => {
-    toolsEnable(name, fail);
-  });
-
-toolsGroup
-  .command('disable')
-  .description('Disable a tool')
-  .argument('<name>', 'tool name')
-  .action((name: string) => {
-    toolsDisable(name, fail);
-  });
-
-toolsGroup
-  .command('grants')
-  .description('List remembered per-site approvals (created only at a live approval prompt)')
-  .action(() => {
-    toolsGrants();
-  });
-
-toolsGroup
-  .command('revoke')
-  .description('Revoke a remembered approval so that site asks again')
-  .argument('[tool]', 'tool name, e.g. web_fetch')
-  .argument('[host]', 'exact host the grant was made for, e.g. example.com')
-  .option('--all', 'revoke every remembered approval')
-  .action((tool: string | undefined, host: string | undefined, options: { all?: boolean }) => {
-    toolsRevoke(tool, host, options.all === true, fail);
-  });
-
-toolsGroup
-  .command('budget')
-  .description('Show or set per-tool spend caps (daily and per-conversation) for costed tools like web_search')
-  .argument('[tool]', 'tool name, e.g. web_search')
-  .option('--daily <n>', 'max calls per UTC day')
-  .option('--per-conversation <n>', 'max calls per conversation')
-  .action((tool: string | undefined, options: { daily?: string; perConversation?: string }) => {
-    toolsBudget(tool, options.daily, options.perConversation, fail);
-  });
-
-toolsGroup
-  .command('brave-key')
-  .description('Store the Brave Search subscription token for web_search (interactive paste, a file, or stdin; never a shell argument)')
-  .option('--file <path>', 'read the key from a file (bulletproof: no shell or paste-escape mangling)')
-  .action(async (options: { file?: string }) => {
-    let key: string;
-    if (options.file !== undefined) {
-      // The bulletproof path: the shell never touches the key bytes.
-      try {
-        key = fs.readFileSync(options.file, 'utf8');
-      } catch {
-        fail(`Could not read key file: ${options.file}`);
-      }
-    } else if (process.stdin.isTTY) {
-      // Interactive paste — the key goes straight into this program, never a
-      // shell command line (so no $ / backtick / ! expansion, no history).
-      key = await promptLine('Paste your Brave Search key, then press Enter: ');
-    } else {
-      key = await readStdin(); // piped (scripting)
+    console.log('  Model endpoints in providers.json and model API keys were preserved.');
+    if (res.remoteServerIds.length > 0) {
+      console.log(
+        `  Reminder: revoke standing OAuth grants directly at your remote provider(s) (${res.remoteServerIds.join(', ')}).`,
+      );
     }
-    // Terminals with bracketed paste wrap input in ESC[200~ … ESC[201~; strip
-    // those, and any stray control chars, before storing so a paste artifact
-    // can't corrupt the token the way a shell would.
-    // eslint-disable-next-line no-control-regex
-    key = key.replace(/\x1b\[20[01]~/g, '').replace(/[\x00-\x1f\x7f]/g, '').trim();
-    if (!key) {
-      fail('No key provided. Paste it interactively, or: northkeep tools brave-key --file /path/to/keyfile');
-    }
-    // A valid Brave token has no spaces; catch a shell-mangled or partial paste
-    // loudly instead of storing a broken key that fails opaquely later.
-    if (/\s/.test(key)) {
-      fail('That key contains a space, so it looks mangled or partial. Re-copy it and use --file if a paste keeps breaking.');
-    }
-    setEndpointKey(BRAVE_KEY_ID, key);
-    console.log(`✓ Brave Search key stored (${key.length} chars) in your Keychain. Enable search: northkeep tools enable web_search`);
   });
 
 const models = program
@@ -976,35 +782,6 @@ models
   .argument('[tag]', 'Ollama model tag, e.g. llama3.2:3b (omit to use the recommended one)')
   .action(async (tag: string | undefined) => {
     await modelsInstall(tag);
-  });
-
-const routing = program
-  .command('routing')
-  .description('The concierge rule book: which endpoint answers which kind of task (Auto mode)');
-
-routing
-  .command('list', { isDefault: true })
-  .description('Show the routing rules')
-  .action(() => {
-    routingList();
-  });
-
-routing
-  .command('set')
-  .description('Route a task kind to an endpoint (code, reasoning, creative, long-context, quick, general, or * for everything)')
-  .argument('<task>', 'task kind')
-  .argument('<endpoint>', 'endpoint id or label')
-  .option('--model <model>', 'use a specific model on that endpoint')
-  .action((task: string, endpoint: string, options: { model?: string }) => {
-    routingSet(task, endpoint, options, fail);
-  });
-
-routing
-  .command('clear')
-  .description('Remove a rule (or all rules when no task is given)')
-  .argument('[task]', 'task kind to clear')
-  .action((task: string | undefined) => {
-    routingClear(task, fail);
   });
 
 const sync = program

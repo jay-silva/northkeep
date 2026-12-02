@@ -6,7 +6,7 @@ import { northkeepHome } from '@northkeep/core';
  * Sync config sidecar (`~/.northkeep/sync.json`). Holds only WHERE the vault
  * syncs and the last version this machine saw — never a secret (the token is
  * re-derived from `device.secret` on demand, ADR 0009). Mirrors the 0700-dir /
- * 0600-file posture of `@northkeep/converse`'s settings store.
+ * 0600-file posture of `@northkeep/models`'s settings store.
  */
 
 export interface SyncConfig {

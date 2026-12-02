@@ -87,9 +87,6 @@ importers:
       '@noble/hashes':
         specifier: ^2.2.0
         version: 2.2.0
-      '@northkeep/converse':
-        specifier: workspace:*
-        version: link:../../packages/converse
       '@northkeep/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -224,9 +221,6 @@ importers:
 
   apps/web:
     dependencies:
-      '@northkeep/converse':
-        specifier: workspace:*
-        version: link:../../packages/converse
       '@northkeep/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -242,6 +236,9 @@ importers:
       '@northkeep/mcp-server':
         specifier: workspace:*
         version: link:../../packages/mcp-server
+      '@northkeep/models':
+        specifier: workspace:*
+        version: link:../../packages/models
       '@northkeep/platform-node':
         specifier: workspace:*
         version: link:../../packages/platform-node
@@ -254,9 +251,6 @@ importers:
 
   packages/cli:
     dependencies:
-      '@northkeep/converse':
-        specifier: workspace:*
-        version: link:../converse
       '@northkeep/core':
         specifier: workspace:*
         version: link:../core
@@ -269,6 +263,9 @@ importers:
       '@northkeep/mcp-server':
         specifier: workspace:*
         version: link:../mcp-server
+      '@northkeep/models':
+        specifier: workspace:*
+        version: link:../models
       '@northkeep/platform-node':
         specifier: workspace:*
         version: link:../platform-node
@@ -284,30 +281,6 @@ importers:
       commander:
         specifier: ^14.0.0
         version: 14.0.3
-
-  packages/converse:
-    dependencies:
-      '@anthropic-ai/sdk':
-        specifier: ^0.110.0
-        version: 0.110.0(zod@3.25.76)
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.0
-        version: 1.32.0(zod@4.4.3)
-      '@northkeep/core':
-        specifier: workspace:*
-        version: link:../core
-      '@northkeep/importers':
-        specifier: workspace:*
-        version: link:../importers
-      '@northkeep/librarian':
-        specifier: workspace:*
-        version: link:../librarian
-      '@northkeep/mcp-server':
-        specifier: workspace:*
-        version: link:../mcp-server
-      '@northkeep/redact':
-        specifier: workspace:*
-        version: link:../redact
 
   packages/core:
     dependencies:
@@ -4671,13 +4644,6 @@ snapshots:
   '@ai-sdk/provider@3.0.14':
     dependencies:
       json-schema: 0.4.0
-
-  '@anthropic-ai/sdk@0.110.0(zod@3.25.76)':
-    dependencies:
-      json-schema-to-ts: 3.1.1
-      standardwebhooks: 1.0.0
-    optionalDependencies:
-      zod: 3.25.76
 
   '@anthropic-ai/sdk@0.110.0(zod@4.4.3)':
     dependencies:

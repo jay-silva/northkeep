@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import readline from 'node:readline/promises';
 import { Vault, memzero } from '@northkeep/core';
-import { classifyEndpoint, getDefaultEndpoint, listEndpoints } from '@northkeep/converse';
+import { classifyEndpoint, getDefaultEndpoint, listEndpoints } from '@northkeep/models';
 import { createOllamaClient } from '@northkeep/librarian';
 import { claudeCodeStatus, claudeDesktopStatus, resolveMasterKey } from '@northkeep/mcp-server';
 import { loadSyncConfig } from '@northkeep/sync';
@@ -104,16 +104,16 @@ function renderHome(s: HomeStatus): string {
   lines.push(c.muted('  Commands'));
   const cmd = (name: string, desc: string): string =>
     `    ${c.bold(name.padEnd(18))}${c.muted(desc)}`;
-  lines.push(cmd('converse', 'talk to a model with memory and concierge routing'));
-  lines.push(cmd('models', 'add / install / list AI models'));
+  lines.push(cmd('projects', 'check your project board and active work'));
+  lines.push(cmd('models', 'add / install / list AI models for review'));
   lines.push(cmd('remember', 'save a memory'));
   lines.push(cmd('list', 'browse your memory'));
-  lines.push(cmd('connect', 'put your memory into Claude apps'));
+  lines.push(cmd('connect', 'put your memory into Claude, Codex, and Cursor'));
   lines.push(cmd('ui', 'open the app in your browser'));
   lines.push(cmd('sync', 'sync your vault across machines'));
   lines.push('');
   lines.push(
-    c.muted('  Type a command, press ') + c.bold('Enter') + c.muted(' to chat, or "quit" to exit.'),
+    c.muted('  Type a command, "help" to refresh, or "quit" to exit.'),
   );
   lines.push('');
   return lines.join('\n');
@@ -147,15 +147,11 @@ export async function runLauncher(vaultPath: string): Promise<void> {
     rl.close();
 
     if (line === 'quit' || line === 'exit' || line === 'q' || line === ':q') break;
-    if (line === 'help' || line === '?') {
+    if (line === '' || line === 'help' || line === '?') {
       process.stdout.write(renderHome(await gatherStatus(vaultPath)) + '\n');
       continue;
     }
-    // Enter alone → converse; anything else → run it as a subcommand.
-    // Enter alone → converse; anything else → run it as a subcommand. Quote-aware
-    // so a command can carry a multi-word argument (e.g. remember "buy milk");
-    // a bare split on whitespace tore those into separate argv entries.
-    const args = line.length === 0 ? ['converse'] : tokenizeCommand(line);
+    const args = tokenizeCommand(line);
     await runSubcommand(scriptPath, vaultPath, args);
   }
   process.stdout.write(c.muted('Bye.\n'));

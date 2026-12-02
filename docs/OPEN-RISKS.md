@@ -21,7 +21,7 @@ Open questions where a record contradicts itself, contradicts the code, or still
 - ADR 0059: D2 names the AWS exact-length exception.
 - ADR 0061: no decisions listed as pending.
 - ADR 0018: notes that its ADR 0019 citation landed as 0024.
-- ADR 0011: names `packages/converse/src/catalog.ts`.
+- ADR 0011: catalog moved to `packages/models/src/catalog.ts` (concierge routing retired under ADR 0104).
 - ADR 0017: says later ADRs added outbound hosts.
 
 When an item is resolved, delete or close it here in the same pull request.

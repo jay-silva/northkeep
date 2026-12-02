@@ -18,9 +18,8 @@ import {
  * user chooses. The writers live in @northkeep/mcp-server; this is just the
  * CLI skin.
  *
- * Mode-2 honesty (ADR Decision 4): Connect hands that app your OWNED, portable
- * memory under the scope you pick — it does NOT redact what you type into that
- * app. For a redaction firewall over your chat, use `northkeep converse`.
+ * Connect hands that app your OWNED, portable memory under the scope you pick.
+ * It does NOT redact what you type into that app.
  */
 
 const TARGET_LABEL: Record<ConnectTarget, string> = {
@@ -95,8 +94,7 @@ export function connectCmd(
   console.log(connectRestartHint(target));
   console.log('');
   console.log('Note: Connect gives that app your portable memory under the scope above. It does');
-  console.log('NOT redact what you type into that app. The app still sends your chat to its');
-  console.log('provider. For a redaction firewall over your chat, use "northkeep converse".');
+  console.log('NOT redact what you type into that app. The app still sends your chat to its provider.');
 }
 
 export function disconnectCmd(target: ConnectTarget, fail: (m: string) => never): void {

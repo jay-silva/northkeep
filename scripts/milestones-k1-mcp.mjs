@@ -8,7 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
 const THROWAWAY = '/tmp/nk-k1-acceptance/home';
-const ACTIONS = ['create', 'report', 'refusals', 'converse'];
+const ACTIONS = ['create', 'report', 'refusals', 'working-guard'];
 const [action, slug] = process.argv.slice(2);
 if (!ACTIONS.includes(action) || !slug) throw new Error(`Use: ${ACTIONS.join(' | ')} <slug>`);
 const home = process.env.NORTHKEEP_HOME ?? '';
@@ -30,11 +30,11 @@ const header = Vault.readHeader(vaultPath);
 const key = deriveMasterKey(passphrase, secret, header.salt, header.kdf);
 secret.fill(0);
 
-if (action === 'converse') {
-  // The same vault call a converse turn uses to save what it learned.
+if (action === 'working-guard') {
+  // Verify direct vault.remember cannot write a working row into a project scope.
   const vault = Vault.openWithKey(vaultPath, key);
   try {
-    vault.remember({ content: '## Current Status\n\nInvented by a chat turn.', type: 'working', scope: `project:${slug}`, source: 'converse' });
+    vault.remember({ content: '## Current Status\n\nDirect working write.', type: 'working', scope: `project:${slug}`, source: 'cli' });
     console.log('SAVED (this should have been refused)');
   } catch (err) {
     console.log(`refused: ${err.message}`);
