@@ -7,16 +7,22 @@ import {
   buildGardenerReport,
   deriveVaultSyncKey,
   formatGardenerBriefLines,
+  isLivingPageDoc,
   isMemoryType,
+  isProjectPaperwork,
   isProjectScope,
+  LivingPageError,
   loadDeviceSecret,
   memzero,
   MEMORY_TYPES,
+  parseLivingPageKey,
   type LivingPageKind,
   type LivingPageSectionUpdate,
+  type LivingPageView,
   type MemoryEntry,
   type MemoryType,
 } from '@northkeep/core';
+import { createOllamaClient, EXTRACT_MODEL, ollamaState } from '@northkeep/librarian';
 import {
   approveBrainMemberClient,
   createSharedBrainClient,
@@ -125,6 +131,84 @@ function parseOptionalIsoDate(raw: unknown, field: string): string | null | unde
   return new Date(parsed).toISOString();
 }
 
+interface CompileTargetSnapshot {
+  key: string;
+  scope: string;
+  title: string;
+  entityKind: string | null;
+  expectedRevision: string | null;
+  userEditedAt: string | null;
+  existingContent: string | null;
+  memories: Array<{ id: string; type: string; content: string; created_at: string; confirmed: boolean }>;
+}
+
+const COMPILE_CITE_RE = /\[m:([A-Za-z0-9_-]{2,80})\]/g;
+
+function filterCitedLines(raw: unknown, validIds: ReadonlySet<string>): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const kept = raw
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter((line) => {
+      if (!line.trim()) return false;
+      COMPILE_CITE_RE.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = COMPILE_CITE_RE.exec(line)) !== null) {
+        if (validIds.has(m[1]!.toLowerCase())) return true;
+      }
+      return false;
+    });
+  return kept.length > 0 ? kept.join('\n') : undefined;
+}
+
+function buildWebCompilePrompt(target: CompileTargetSnapshot): string {
+  const memoryLines = target.memories.map(
+    (m) => `[m:${m.id}] (${m.type}${m.confirmed ? ', user-confirmed' : ''}, ${m.created_at.slice(0, 10)}): ${m.content}`,
+  );
+  const existingNote = target.existingContent
+    ? `\nExisting Living Page markdown:\n${target.existingContent}\n`
+    : '';
+  const authorityNote = target.userEditedAt
+    ? '\nIMPORTANT: The owner has edited this page. Only populate "recent_updates" and preserve existing Summary, Key Facts, and Disputed sections unless adding new updates.\n'
+    : '';
+  return [
+    `Compile a structured Living Page for "${target.key}" (collection "${target.scope}") from the verified Layer-1 memories below.`,
+    'Rules:',
+    '1. Every non-empty line in summary, key_facts, disputed, and recent_updates MUST include valid [m:<id>] citations from the memory list. If no verified [m:<id>] facts apply to a section, leave that section as "" (never write "None" or uncited notes).',
+    '2. Never drop user-confirmed facts when compiling. Never invent facts not present in the memories.',
+    '3. Keep summary under 1000 chars.',
+    '4. Respond with JSON only: {"title":"...","entity_kind":null,"summary":"...","key_facts":"...","disputed":"...","recent_updates":"..."}.',
+    `5. Only cite memories actually about "${target.key}"; omit unrelated memories from the scope even if no facts remain.`,
+    authorityNote,
+    existingNote,
+    'Layer-1 memories:',
+    ...memoryLines,
+  ].join('\n');
+}
+
+function parseCompiledSections(
+  raw: string,
+  userEdited: boolean,
+  validIds: ReadonlySet<string>,
+): { title?: string; entityKind?: string | null; sections: LivingPageSectionUpdate } {
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  const summary = filterCitedLines(parsed.summary, validIds);
+  const keyFacts = filterCitedLines(parsed.key_facts, validIds);
+  const disputed = filterCitedLines(parsed.disputed, validIds);
+  const recentUpdates = filterCitedLines(parsed.recent_updates, validIds);
+  const sections: LivingPageSectionUpdate = userEdited
+    ? { ...(recentUpdates !== undefined ? { recentUpdates } : {}) }
+    : {
+        ...(summary !== undefined ? { summary } : {}),
+        ...(keyFacts !== undefined ? { keyFacts } : {}),
+        ...(disputed !== undefined ? { disputed } : {}),
+        ...(recentUpdates !== undefined ? { recentUpdates } : {}),
+      };
+  const title = typeof parsed.title === 'string' && parsed.title.trim().length > 0 ? parsed.title.trim() : undefined;
+  const entityKind = parsed.entity_kind === null || typeof parsed.entity_kind === 'string' ? parsed.entity_kind : undefined;
+  return { ...(title ? { title } : {}), ...(entityKind !== undefined ? { entityKind } : {}), sections };
+}
+
 export async function handleSecondBrainApi(
   session: UiSession,
   method: string,
@@ -133,6 +217,12 @@ export async function handleSecondBrainApi(
   body: Buffer,
 ): Promise<SecondBrainApiResponse | null> {
   // --- Living Pages (ADR 0101) ---
+
+  if (method === 'GET' && route === '/api/pages/compiler-status') {
+    const state = await ollamaState().catch(() => 'not-installed' as const);
+    const available = state === 'ready' ? await createOllamaClient().available().catch(() => false) : false;
+    return ok({ available, state, model: EXTRACT_MODEL });
+  }
 
   if (method === 'GET' && route === '/api/pages') {
     const kindRaw = query.get('kind')?.trim();
@@ -149,14 +239,35 @@ export async function handleSecondBrainApi(
   }
 
   if (method === 'GET' && route === '/api/pages/get') {
-    const key = query.get('key')?.trim() ?? '';
+    const key = query.get('key')?.trim().toLowerCase() ?? '';
     if (!key) return bad(400, 'key query parameter is required.');
     const scope = query.get('scope')?.trim() || undefined;
     const history = parseBoolParam(query.get('history'));
     return ok(
-      await session.withVault((vault) =>
-        vault.getLivingPage({ key, scope }, { history }),
-      ),
+      await session.withVault((vault) => {
+        const view = vault.getLivingPage({ key, scope }, { history });
+        const byId = new Map(
+          vault.list({ includeSuperseded: true, includeForgotten: true }).map((e) => [e.id, e]),
+        );
+        const cited_memories: Record<
+          string,
+          { id: string; content: string; type: string; scope: string; created_at: string; forgotten: boolean }
+        > = {};
+        for (const id of view.cited_ids) {
+          const entry = byId.get(id);
+          if (entry) {
+            cited_memories[id] = {
+              id: entry.id,
+              content: entry.content,
+              type: entry.type,
+              scope: entry.scope,
+              created_at: entry.created_at,
+              forgotten: entry.forgotten_at !== null,
+            };
+          }
+        }
+        return { ...view, cited_memories };
+      }),
     );
   }
 
@@ -170,7 +281,7 @@ export async function handleSecondBrainApi(
       content?: string;
       expected_revision?: string | null;
     }>(body);
-    const key = typeof req.key === 'string' ? req.key.trim() : '';
+    const key = typeof req.key === 'string' ? req.key.trim().toLowerCase() : '';
     const title = typeof req.title === 'string' ? req.title.trim() : '';
     if (!key) return bad(400, 'key is required.');
     if (!title) return bad(400, 'title is required.');
@@ -194,6 +305,182 @@ export async function handleSecondBrainApi(
         return view;
       }),
     );
+  }
+
+  if (method === 'POST' && route === '/api/pages/compile') {
+    const req = parseJsonBody<{
+      key?: string;
+      scope?: string;
+      all?: boolean;
+      model?: string;
+    }>(body);
+    const keyArg = typeof req.key === 'string' && req.key.trim() ? req.key.trim().toLowerCase() : undefined;
+    const scopeFilter = typeof req.scope === 'string' && req.scope.trim() ? req.scope.trim() : undefined;
+    if (scopeFilter !== undefined && isProjectScope(scopeFilter)) {
+      return bad(400, 'Living Pages belong to collection scopes (e.g. personal, work), not project scopes.');
+    }
+    const parsedKey = keyArg ? parseLivingPageKey(keyArg) : null;
+    if (keyArg && !parsedKey) {
+      return bad(400, `Invalid Living Page key "${keyArg}". Use me, topic:<slug>, person:<slug>, org:<slug>, or property:<slug>.`);
+    }
+
+    const targets = await session.withVault((vault): CompileTargetSnapshot[] => {
+      const collectMemories = (scope: string) =>
+        vault
+          .list({ scope })
+          .filter((e: MemoryEntry) => !isProjectPaperwork(e) && !isLivingPageDoc(e))
+          .map((e: MemoryEntry) => {
+            const conf = (e.metadata?.confirmed as { by?: unknown } | undefined)?.by === 'user';
+            return { id: e.id, type: e.type, content: e.content, created_at: e.created_at, confirmed: conf };
+          });
+
+      if (!parsedKey) {
+        const dirtyList = vault.listLivingPages({
+          ...(scopeFilter ? { scope: scopeFilter } : {}),
+          staleOnly: true,
+          limit: 200,
+        });
+        if (dirtyList.pages.length > 0) {
+          return dirtyList.pages.map((p) => {
+            const view = vault.getLivingPage({ key: p.key, scope: p.scope });
+            return {
+              key: view.key,
+              scope: view.scope,
+              title: view.title,
+              entityKind: view.entity_kind,
+              expectedRevision: view.revision,
+              userEditedAt: view.user_edited_at,
+              existingContent: view.content,
+              memories: collectMemories(view.scope),
+            };
+          });
+        }
+        const existingTotal = vault.listLivingPages({ limit: 1 }).pages.length;
+        if (existingTotal === 0) {
+          const defaultScope = scopeFilter ?? 'personal';
+          const mems = collectMemories(defaultScope);
+          if (mems.length > 0) {
+            return [{
+              key: 'me',
+              scope: defaultScope,
+              title: 'Me',
+              entityKind: null,
+              expectedRevision: null,
+              userEditedAt: null,
+              existingContent: null,
+              memories: mems,
+            }];
+          }
+        }
+        return [];
+      }
+
+      try {
+        const view = vault.getLivingPage({ key: parsedKey.key, ...(scopeFilter ? { scope: scopeFilter } : {}) });
+        return [{
+          key: view.key,
+          scope: view.scope,
+          title: view.title,
+          entityKind: view.entity_kind,
+          expectedRevision: view.revision,
+          userEditedAt: view.user_edited_at,
+          existingContent: view.content,
+          memories: collectMemories(view.scope),
+        }];
+      } catch (err) {
+        if (!(err instanceof LivingPageError) || err.code !== 'not_found') throw err;
+        const targetScope = scopeFilter ?? 'personal';
+        return [{
+          key: parsedKey.key,
+          scope: targetScope,
+          title: parsedKey.kind === 'me' ? 'Me' : parsedKey.slug.replace(/-/g, ' '),
+          entityKind: null,
+          expectedRevision: null,
+          userEditedAt: null,
+          existingContent: null,
+          memories: collectMemories(targetScope),
+        }];
+      }
+    });
+
+    if (targets.length === 0) {
+      return ok({ ok: true, compiled: [], skipped: [], message: 'All Living Pages are already up to date.' });
+    }
+
+    const modelName = typeof req.model === 'string' && req.model.trim() ? req.model.trim() : EXTRACT_MODEL;
+    const ollama = createOllamaClient();
+    const available = await ollama.available();
+    if (!available) {
+      return {
+        status: 503,
+        body: {
+          error:
+            'Ollama is not running locally (or the extraction model is not pulled). Start Ollama to compile pages locally, or ask Claude / Cursor to create Living Pages with page_update.',
+          code: 'ollama_unavailable',
+        },
+      };
+    }
+
+    const compiledOutputs: Array<{
+      target: CompileTargetSnapshot;
+      title: string;
+      entityKind: string | null;
+      sections: LivingPageSectionUpdate;
+    }> = [];
+    const skipped: Array<{ key: string; scope: string; reason: string }> = [];
+
+    for (const target of targets) {
+      if (target.memories.length === 0) {
+        skipped.push({
+          key: target.key,
+          scope: target.scope,
+          reason: `No memories in "${target.scope}" yet. Promote items from Inbox or add memories first.`,
+        });
+        continue;
+      }
+      const raw = await ollama.generateJson(buildWebCompilePrompt(target), { model: modelName });
+      const validIds = new Set(target.memories.map((m) => m.id.toLowerCase()));
+      const parsed = parseCompiledSections(raw, target.userEditedAt !== null, validIds);
+      if (Object.keys(parsed.sections).length === 0) {
+        skipped.push({
+          key: target.key,
+          scope: target.scope,
+          reason: `No cited facts found in "${target.scope}" for ${target.key}.`,
+        });
+        continue;
+      }
+      compiledOutputs.push({
+        target,
+        title: parsed.title ?? target.title,
+        entityKind: parsed.entityKind !== undefined ? parsed.entityKind : target.entityKind,
+        sections: parsed.sections,
+      });
+    }
+
+    const updated: LivingPageView[] =
+      compiledOutputs.length === 0
+        ? []
+        : await session.withVault((vault) => {
+            const views: LivingPageView[] = [];
+            for (const item of compiledOutputs) {
+              const view = vault.updateLivingPage({
+                key: item.target.key,
+                scope: item.target.scope,
+                title: item.title,
+                entityKind: item.entityKind,
+                sections: item.sections,
+                expectedRevision: item.target.expectedRevision,
+                actor: 'agent',
+                source: 'web:compile',
+                compiler: `ollama:${modelName}`,
+              });
+              views.push(view);
+            }
+            if (views.length > 0) vault.save();
+            return views;
+          });
+
+    return ok({ ok: true, compiled: updated, skipped });
   }
 
   if (method === 'GET' && route === '/api/brief') {

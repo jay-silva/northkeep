@@ -101,7 +101,7 @@ describe('second-brain web API & Meridian UI', () => {
       '/api/pages/update',
       new URLSearchParams(),
       Buffer.from(JSON.stringify({
-        key: 'me',
+        key: 'Me',
         scope: 'personal',
         title: 'Core Identity',
         content: `## Summary\n- TypeScript strict mode preference [m:${memId}]\n`,
@@ -109,6 +109,7 @@ describe('second-brain web API & Meridian UI', () => {
       })),
     );
     expect(created.status).toBe(200);
+    expect((created.body as { key: string }).key).toBe('me');
     const rev1 = (created.body as { revision: string }).revision;
 
     const list = await handleApi(session, 'GET', '/api/pages', new URLSearchParams(), Buffer.alloc(0));
@@ -117,7 +118,41 @@ describe('second-brain web API & Meridian UI', () => {
 
     const getRes = await handleApi(session, 'GET', '/api/pages/get', new URLSearchParams('key=me&scope=personal&history=1'), Buffer.alloc(0));
     expect(getRes.status).toBe(200);
-    expect((getRes.body as { cited_ids: string[] }).cited_ids).toContain(memId);
+    const getBody = getRes.body as {
+      cited_ids: string[];
+      cited_memories: Record<string, { content: string; forgotten: boolean }>;
+    };
+    expect(getBody.cited_ids).toContain(memId);
+    expect(getBody.cited_memories[memId]?.content).toContain('Prefer TypeScript strict mode across services.');
+    expect(getBody.cited_memories[memId]?.forgotten).toBe(false);
+
+    const prevOllama = process.env.NORTHKEEP_OLLAMA_URL;
+    process.env.NORTHKEEP_OLLAMA_URL = 'http://127.0.0.1:9';
+    try {
+      const statusRes = await handleApi(
+        session,
+        'GET',
+        '/api/pages/compiler-status',
+        new URLSearchParams(),
+        Buffer.alloc(0),
+      );
+      expect(statusRes.status).toBe(200);
+      expect((statusRes.body as { available: boolean; model: string }).available).toBe(false);
+      expect(typeof (statusRes.body as { model: string }).model).toBe('string');
+
+      const compRes = await handleApi(
+        session,
+        'POST',
+        '/api/pages/compile',
+        new URLSearchParams(),
+        Buffer.from(JSON.stringify({ key: 'me', scope: 'personal' })),
+      );
+      expect(compRes.status).toBe(503);
+      expect((compRes.body as { code: string }).code).toBe('ollama_unavailable');
+    } finally {
+      if (prevOllama === undefined) delete process.env.NORTHKEEP_OLLAMA_URL;
+      else process.env.NORTHKEEP_OLLAMA_URL = prevOllama;
+    }
 
     const briefRes = await handleApi(session, 'GET', '/api/brief', new URLSearchParams(), Buffer.alloc(0));
     expect(briefRes.status).toBe(200);
@@ -175,6 +210,13 @@ describe('second-brain web API & Meridian UI', () => {
     expect(indexHtml).toContain('id="view-pages"');
     expect(indexHtml).toContain('id="captureBtn"');
     expect(indexHtml).toContain('id="pageSaveBtn"');
+    expect(indexHtml).toContain('id="pageReaderPanel"');
+    expect(indexHtml).toContain('id="pagesCompileBtn"');
+    expect(indexHtml).toContain('id="pageKindSelect"');
+    expect(indexHtml).toContain('id="pageMemoryPicker"');
+    expect(indexHtml).toContain('id="pageEmptyPane"');
+    expect(indexHtml).toContain('id="pageLocalModelNote"');
+    expect(indexHtml).toContain('id="pageOpenModelsBtn"');
     expect(indexHtml).toContain('id="v2MigrateBtn"');
     expect(indexHtml).toContain('id="brainsList"');
   });

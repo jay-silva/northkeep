@@ -946,6 +946,32 @@
   .setup-opt strong { display:block; }
   .setup-opt p { margin:4px 0 10px; font-size:13px; }
   @media (max-width:430px) { .setup-dialog { padding:20px 18px; } }
+  /* Living Pages workspace */
+  .pages-split { display:grid; grid-template-columns:minmax(250px, 320px) minmax(0, 1fr); gap:16px; align-items:start; margin-bottom:16px; }
+  @media (max-width:780px) { .pages-split { grid-template-columns:1fr; } }
+  .page-item { display:block; width:100%; text-align:left; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--ink); margin-bottom:8px; cursor:pointer; }
+  .page-item:hover { border-color:color-mix(in srgb, var(--accent) 55%, var(--line)); }
+  .page-item.on { border-color:var(--accent); box-shadow:inset 3px 0 0 var(--accent); background:color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+  .page-item .p-title { display:block; font-weight:600; font-size:14px; }
+  .page-item .p-meta { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
+  .page-item .p-snippet { display:block; font-size:12px; color:var(--muted); margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .page-explainer-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:14px 0; }
+  @media (max-width:680px) { .page-explainer-steps { grid-template-columns:1fr; } }
+  .page-explainer-steps div { background:var(--chip); border-radius:10px; padding:10px 12px; font-size:13px; }
+  .page-explainer-steps strong { display:block; margin-bottom:4px; }
+  .page-reader-body { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+  .page-reader-body h4 { margin:14px 0 6px; font:600 12px/1.3 var(--sans); text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  .page-reader-body h4:first-child { margin-top:0; }
+  .page-reader-body p, .page-reader-body li { font-size:14px; line-height:1.55; margin:4px 0; }
+  .page-reader-body ul { margin:4px 0 8px; padding-left:20px; }
+  .cite-chip { display:inline-block; margin:0 2px; padding:1px 6px; border-radius:999px; border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background:color-mix(in srgb, var(--accent) 14%, var(--panel)); color:var(--accent); font:600 11px/1.4 var(--mono); cursor:pointer; vertical-align:baseline; }
+  .cite-sources { margin-top:16px; padding-top:12px; border-top:1px solid var(--line); }
+  .cite-source { padding:8px 10px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; font-size:13px; background:var(--panel); }
+  .cite-source.highlight { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+  .cite-source .c-num { font:600 12px/1 var(--mono); color:var(--accent); margin-right:6px; }
+  .mem-pick-box { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+  .mem-pick-list { max-height:200px; overflow:auto; margin-top:8px; display:grid; gap:6px; }
+  .mem-pick-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; font-size:12px; }
 </style>
 </head>
 <body>
@@ -1049,15 +1075,108 @@
   </section>
   <section id="view-pages" hidden>
     <div class="page-head">
-      <div><h2>Pages</h2><p class="muted">Living Wiki Pages, Quick Inbox Capture, and Gardener Brief.</p></div>
+      <div><h2>Pages</h2><p class="muted">Wiki-style summary pages built from your Memories, with source receipts on every fact.</p></div>
       <div class="row">
-        <button class="btn" id="pagesRefreshBtn" type="button">Refresh</button>
+        <button class="btn" id="pagesCompileBtn" type="button">Compile offline (local model)</button>
         <button class="btn" id="pageNewBtn" type="button">New page</button>
+        <button class="btn" id="pagesRefreshBtn" type="button">Refresh</button>
+      </div>
+    </div>
+    <p class="muted" id="pagesCompileStatus" role="status" aria-live="polite" style="margin:0 0 12px;font-size:13px"></p>
+    <div class="pages-split">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
+          <h3 style="margin:0">Living Pages</h3>
+          <select id="pagesKindFilter">
+            <option value="">All kinds</option>
+            <option value="me">Me (about you)</option>
+            <option value="topic">Topic</option>
+            <option value="person">Person</option>
+            <option value="org">Organization</option>
+            <option value="property">Place / Property</option>
+          </select>
+        </div>
+        <div id="pagesList"></div>
+      </div>
+      <div>
+        <div class="card" id="pageEmptyPane">
+          <h3 style="margin:0 0 6px">What are Living Pages?</h3>
+          <p class="muted" style="margin:0;font-size:14px">Think of Memories as scattered index cards, and Living Pages as clean summary pages compiled from them so you (and your connected AI apps) can see the big picture fast.</p>
+          <div class="page-explainer-steps">
+            <div><strong>1. Auto-compiled</strong>Generated locally with Ollama or by Claude / Cursor via <code>page_update</code>.</div>
+            <div><strong>2. Receipt-backed</strong>Every bullet cites real source memories, never made-up facts.</div>
+            <div><strong>3. Self-cleaning</strong>Forget a memory later and every page citing it scrubs that line out.</div>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button class="btn primary" id="pageCopyPromptBtn" type="button">Copy prompt for Claude / Cursor</button>
+            <button class="btn" id="pageEmptyNewBtn" type="button">Create manually</button>
+            <button class="btn" id="pageBuildMeBtn" type="button">Build Me page offline (local model)</button>
+          </div>
+          <p class="muted" id="pageLocalModelNote" hidden style="margin:12px 0 0;font-size:13px">
+            <span id="pageLocalModelText"></span>
+            <button class="btn" id="pageOpenModelsBtn" type="button" style="padding:3px 9px;font-size:12px;margin-left:4px">Settings -&gt; Models</button>
+          </p>
+        </div>
+        <div class="card" id="pageReaderPanel" hidden>
+          <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+            <div>
+              <h3 id="pageReaderTitle" style="margin:0 0 4px">Page</h3>
+              <p id="pageReaderMeta" class="muted" style="margin:0;font-size:12px"></p>
+            </div>
+            <div class="row" style="gap:8px">
+              <button class="btn" id="pageReaderRefreshBtn" type="button">Refresh offline (local model)</button>
+              <button class="btn primary" id="pageReaderEditBtn" type="button">Edit</button>
+            </div>
+          </div>
+          <div id="pageReaderBody" class="page-reader-body"></div>
+          <div class="cite-sources">
+            <h4 style="margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">Sources cited on this page</h4>
+            <div id="pageCitationsList"></div>
+          </div>
+        </div>
+        <div class="card" id="pageEditorPanel" hidden>
+          <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
+            <h3 style="margin:0">Page Editor</h3>
+            <button class="btn" id="pageCancelEditBtn" type="button">Cancel</button>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <select id="pageKindSelect" title="Page category">
+              <option value="me">Me (about you)</option>
+              <option value="topic">Topic</option>
+              <option value="person">Person</option>
+              <option value="org">Organization</option>
+              <option value="property">Place / Property</option>
+            </select>
+            <div id="pageSlugWrap" hidden style="flex:1;min-width:140px">
+              <input id="pageSlugInput" type="text" placeholder="Name (e.g. Espresso)" style="width:100%">
+            </div>
+            <select id="pageScope" title="Collection scope" style="width:150px">
+              <option value="personal">personal</option>
+              <option value="work">work</option>
+            </select>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <input id="pageKey" type="text" placeholder="Key (e.g. me or topic:espresso)" style="flex:1;min-width:160px;font-family:var(--mono);font-size:12px">
+            <input id="pageTitle" type="text" placeholder="Display title (e.g. About Me)" style="flex:2;min-width:180px">
+          </div>
+          <textarea id="pageContent" rows="8" placeholder="## Summary&#10;- Pick memories below to insert cited facts automatically&#10;" style="width:100%;font-family:var(--mono);font-size:12px"></textarea>
+          <div class="mem-pick-box" id="pageMemoryPicker">
+            <div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong style="font-size:13px">Cite a memory (clicks insert the [m:id] receipt for you)</strong>
+              <input id="pageMemFilter" type="text" placeholder="Filter memories…" style="width:190px;font-size:12px">
+            </div>
+            <div class="mem-pick-list" id="pageMemPickList"></div>
+          </div>
+          <div class="row" style="justify-content:space-between;align-items:center;margin-top:10px">
+            <span class="muted" id="pageEditorStatus" role="status" aria-live="polite" style="font-size:13px"></span>
+            <button class="btn primary" id="pageSaveBtn" type="button">Save page</button>
+          </div>
+        </div>
       </div>
     </div>
     <div class="card" style="margin-bottom:16px">
       <h3>Quick Capture &rarr; Inbox</h3>
-      <p class="muted" style="margin:0 0 10px;font-size:13px">Capture a raw note into <code>inbox</code> so Agents and the Gardener can triage it later.</p>
+      <p class="muted" style="margin:0 0 10px;font-size:13px">Jot a quick note into <code>inbox</code>, then Promote it into Personal or Work when you want AI apps or Living Pages to use it.</p>
       <div class="row" style="gap:8px;flex-wrap:wrap">
         <input id="captureContent" type="text" placeholder="Capture a quick note, task, or idea…" style="flex:1;min-width:220px">
         <select id="captureType">
@@ -1071,39 +1190,10 @@
       </div>
       <p class="muted" id="captureStatus" role="status" aria-live="polite" style="margin:8px 0 0;font-size:13px"></p>
     </div>
-    <div class="card" style="margin-bottom:16px">
+    <div class="card">
       <h3>Gardener Brief &amp; Inbox Triage</h3>
       <div id="gardenerLines" class="muted" style="font-size:13px;white-space:pre-line">Loading…</div>
       <div id="gardenerInboxList" style="margin-top:10px"></div>
-    </div>
-    <div class="row" style="align-items:flex-start;gap:16px;flex-wrap:wrap">
-      <div class="card" style="flex:1;min-width:260px">
-        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
-          <h3 style="margin:0">Living Pages</h3>
-          <select id="pagesKindFilter">
-            <option value="">All kinds</option>
-            <option value="me">me</option>
-            <option value="person">person</option>
-            <option value="org">org</option>
-            <option value="property">property</option>
-            <option value="topic">topic</option>
-          </select>
-        </div>
-        <div id="pagesList"></div>
-      </div>
-      <div class="card" id="pageEditorPanel" style="flex:2;min-width:300px">
-        <h3 style="margin:0 0 8px">Page Editor</h3>
-        <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
-          <input id="pageKey" type="text" placeholder="Key (e.g. me or topic:rust)" style="flex:1;min-width:160px">
-          <input id="pageScope" type="text" placeholder="Scope (default: personal)" value="personal" style="width:140px">
-          <input id="pageTitle" type="text" placeholder="Page title" style="flex:1;min-width:160px">
-        </div>
-        <textarea id="pageContent" rows="10" placeholder="## Summary&#10;- Fact [m:<memory-id>]&#10;" style="width:100%;font-family:var(--mono);font-size:12px"></textarea>
-        <div class="row" style="justify-content:space-between;align-items:center;margin-top:8px">
-          <span class="muted" id="pageEditorStatus" role="status" aria-live="polite" style="font-size:13px"></span>
-          <button class="btn primary" id="pageSaveBtn" type="button">Save page</button>
-        </div>
-      </div>
     </div>
   </section>
   <section id="view-curation" hidden>
@@ -7016,13 +7106,291 @@
 
   // --- Second Brain: Living Pages, Quick Capture, Gardener, Delta Sync v2, Shared Brains ---
   let currentEditingPageRevision = null;
+  let currentLoadedPage = null;
+  let pickerMemoriesCache = [];
 
   function clearChildren(el) {
     while (el.firstChild) el.removeChild(el.firstChild);
   }
 
+  function showPagesPane(mode) {
+    $('pageEmptyPane').hidden = mode !== 'empty';
+    $('pageReaderPanel').hidden = mode !== 'reader';
+    $('pageEditorPanel').hidden = mode !== 'editor';
+  }
+
+  function slugifyPagePart(raw) {
+    return String(raw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+  }
+
+  function syncBuilderKey() {
+    const kind = $('pageKindSelect').value;
+    const isMe = kind === 'me';
+    $('pageSlugWrap').hidden = isMe;
+    if (isMe) {
+      $('pageKey').value = 'me';
+      if (!$('pageTitle').value.trim()) $('pageTitle').value = 'Me';
+    } else {
+      const slug = slugifyPagePart($('pageSlugInput').value);
+      $('pageKey').value = slug ? kind + ':' + slug : '';
+      if ($('pageSlugInput').value.trim() && (!$('pageTitle').value.trim() || $('pageTitle').value === 'Me')) {
+        $('pageTitle').value = $('pageSlugInput').value.trim();
+      }
+    }
+  }
+
+  async function loadPageScopeOptions() {
+    const sel = $('pageScope');
+    const prev = sel.value || 'personal';
+    try {
+      const s = await api('/api/scopes');
+      const scopes = (Array.isArray(s.scopes) ? s.scopes : ['personal', 'work']).filter(
+        (sc) => !sc.startsWith('project:') && sc !== 'inbox',
+      );
+      if (!scopes.includes('personal')) scopes.unshift('personal');
+      if (!scopes.includes('work')) scopes.push('work');
+      clearChildren(sel);
+      for (const sc of scopes) {
+        const opt = document.createElement('option');
+        opt.value = sc;
+        opt.textContent = sc;
+        sel.appendChild(opt);
+      }
+      sel.value = scopes.includes(prev) ? prev : 'personal';
+    } catch { /* keep defaults */ }
+  }
+
+  async function loadPickerMemories() {
+    const listEl = $('pageMemPickList');
+    const scope = $('pageScope').value || 'personal';
+    clearChildren(listEl);
+    try {
+      const res = await api('/api/memories?scope=' + encodeURIComponent(scope) + '&exclude_projects=1');
+      pickerMemoriesCache = Array.isArray(res.memories) ? res.memories : [];
+      renderPickerMemories();
+    } catch {
+      const note = document.createElement('p');
+      note.className = 'muted';
+      note.style.fontSize = '12px';
+      note.textContent = 'Unlock the vault to cite memories from ' + scope + '.';
+      listEl.appendChild(note);
+    }
+  }
+
+  function renderPickerMemories() {
+    const listEl = $('pageMemPickList');
+    clearChildren(listEl);
+    const filter = ($('pageMemFilter').value || '').trim().toLowerCase();
+    const matches = pickerMemoriesCache.filter((m) =>
+      !filter || String(m.content || '').toLowerCase().includes(filter),
+    );
+    if (matches.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'muted';
+      empty.style.fontSize = '12px';
+      empty.textContent = pickerMemoriesCache.length === 0
+        ? 'No memories in this collection yet. Promote from Inbox below first.'
+        : 'No matching memories.';
+      listEl.appendChild(empty);
+      return;
+    }
+    for (const m of matches.slice(0, 30)) {
+      const row = document.createElement('div');
+      row.className = 'mem-pick-row';
+      const txt = document.createElement('span');
+      txt.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+      txt.textContent = m.content;
+      txt.title = m.content;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn';
+      btn.textContent = 'Cite';
+      btn.addEventListener('click', () => {
+        const clean = String(m.content || '').replace(/\s+/g, ' ').trim();
+        const bullet = '- ' + clean + ' [m:' + m.id + ']';
+        const area = $('pageContent');
+        const cur = area.value;
+        area.value = cur.trim() ? cur.replace(/\s*$/, '\n') + bullet + '\n' : '## Summary\n' + bullet + '\n';
+        $('pageEditorStatus').textContent = 'Added citation receipt.';
+      });
+      row.appendChild(txt);
+      row.appendChild(btn);
+      listEl.appendChild(row);
+    }
+  }
+
+  function renderInlineCitedText(container, text, citeIndexMap, onJumpCite) {
+    const re = /\[m:([A-Za-z0-9_-]{2,80})\]/g;
+    let lastIdx = 0;
+    let match;
+    while ((match = re.exec(text)) !== null) {
+      if (match.index > lastIdx) {
+        container.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+      }
+      const id = match[1];
+      const num = citeIndexMap.get(id);
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'cite-chip';
+      chip.textContent = '[' + String(num || '?') + ']';
+      chip.title = 'Jump to source #' + String(num || '?');
+      chip.addEventListener('click', () => onJumpCite(id));
+      container.appendChild(chip);
+      lastIdx = re.lastIndex;
+    }
+    if (lastIdx < text.length) {
+      container.appendChild(document.createTextNode(text.slice(lastIdx)));
+    }
+  }
+
+  function renderReaderView(view) {
+    currentLoadedPage = view;
+    $('pageReaderTitle').textContent = view.title || view.key;
+    const statusLabel = view.dirty ? 'Needs refresh' : view.user_edited_at ? 'Edited by you' : 'Up to date';
+    $('pageReaderMeta').textContent = view.key + ' | collection: ' + view.scope + ' | ' + statusLabel +
+      (view.updated_at ? ' | updated ' + String(view.updated_at).slice(0, 10) : '');
+
+    const citeIndexMap = new Map();
+    const citedIds = Array.isArray(view.cited_ids) ? view.cited_ids : [];
+    citedIds.forEach((id, idx) => citeIndexMap.set(id, idx + 1));
+
+    const citeRowById = new Map();
+    const jumpToCite = (id) => {
+      const target = citeRowById.get(id);
+      if (!target) return;
+      for (const el of citeRowById.values()) el.classList.remove('highlight');
+      target.classList.add('highlight');
+      target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+
+    const bodyEl = $('pageReaderBody');
+    clearChildren(bodyEl);
+    const lines = String(view.content || '').split('\n');
+    let currentUl = null;
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) { currentUl = null; continue; }
+      if (line.startsWith('## ')) {
+        currentUl = null;
+        const h = document.createElement('h4');
+        h.textContent = line.slice(3).trim();
+        bodyEl.appendChild(h);
+        continue;
+      }
+      if (line.startsWith('# ')) {
+        currentUl = null;
+        const h = document.createElement('h4');
+        h.textContent = line.slice(2).trim();
+        bodyEl.appendChild(h);
+        continue;
+      }
+      if (line.startsWith('- ') || line.startsWith('* ')) {
+        if (!currentUl) {
+          currentUl = document.createElement('ul');
+          bodyEl.appendChild(currentUl);
+        }
+        const li = document.createElement('li');
+        renderInlineCitedText(li, line.slice(2).trim(), citeIndexMap, jumpToCite);
+        currentUl.appendChild(li);
+        continue;
+      }
+      currentUl = null;
+      const p = document.createElement('p');
+      renderInlineCitedText(p, line, citeIndexMap, jumpToCite);
+      bodyEl.appendChild(p);
+    }
+
+    const citesEl = $('pageCitationsList');
+    clearChildren(citesEl);
+    const citedMap = view.cited_memories && typeof view.cited_memories === 'object' ? view.cited_memories : {};
+    if (citedIds.length === 0) {
+      const none = document.createElement('p');
+      none.className = 'muted';
+      none.style.fontSize = '13px';
+      none.textContent = 'No source memories cited on this page yet.';
+      citesEl.appendChild(none);
+    } else {
+      citedIds.forEach((id, idx) => {
+        const mem = citedMap[id];
+        const row = document.createElement('div');
+        row.className = 'cite-source';
+        const num = document.createElement('span');
+        num.className = 'c-num';
+        num.textContent = '[' + String(idx + 1) + ']';
+        const txt = document.createElement('span');
+        txt.textContent = mem
+          ? (mem.forgotten ? '(Memory forgotten)' : mem.content + ' (' + mem.type + ', ' + String(mem.created_at || '').slice(0, 10) + ')')
+          : 'Memory ' + id;
+        row.appendChild(num);
+        row.appendChild(txt);
+        citeRowById.set(id, row);
+        citesEl.appendChild(row);
+      });
+    }
+    showPagesPane('reader');
+  }
+
+  function populateEditorFromView(view) {
+    const key = view ? String(view.key || '') : '';
+    const colon = key.indexOf(':');
+    if (!view || key === 'me') {
+      $('pageKindSelect').value = 'me';
+      $('pageSlugInput').value = '';
+      $('pageSlugWrap').hidden = true;
+      $('pageKey').value = view ? key : 'me';
+      $('pageTitle').value = view ? (view.title || 'Me') : 'Me';
+    } else if (colon > 0) {
+      $('pageKindSelect').value = key.slice(0, colon);
+      $('pageSlugInput').value = key.slice(colon + 1);
+      $('pageSlugWrap').hidden = false;
+      $('pageKey').value = key;
+      $('pageTitle').value = view.title || '';
+    }
+    $('pageScope').value = view ? (view.scope || 'personal') : 'personal';
+    $('pageContent').value = view ? (view.content || '') : '## Summary\n';
+    currentEditingPageRevision = view ? (view.revision || null) : null;
+    $('pageEditorStatus').textContent = view
+      ? 'Editing revision ' + String(view.revision || '').slice(0, 8)
+      : 'Creating new Living Page.';
+    showPagesPane('editor');
+    loadPickerMemories().catch(() => {});
+  }
+
+  async function loadPagesCompilerStatus() {
+    try {
+      const st = await api('/api/pages/compiler-status');
+      const avail = Boolean(st && st.available);
+      $('pagesCompileBtn').hidden = !avail;
+      $('pageBuildMeBtn').hidden = !avail;
+      $('pageReaderRefreshBtn').hidden = !avail;
+      $('pageCopyPromptBtn').className = 'btn primary';
+      $('pageLocalModelNote').hidden = avail;
+      if (!avail) {
+        const msg = st && st.state === 'no-models'
+          ? 'Ollama is installed, but no local model is pulled yet. Pull a local model in'
+          : st && st.state === 'ready'
+            ? 'Ollama is running without ' + (st.model || 'the local model') + '. Pull it in'
+            : 'No local model running. Use Claude / Cursor above, create pages manually, or set up offline compiling in';
+        $('pageLocalModelText').textContent = msg;
+      }
+      const emptyEl = $('pagesList').querySelector('p[data-empty-pages="1"]');
+      if (emptyEl) {
+        emptyEl.textContent = avail
+          ? 'No Living Pages yet. Copy the prompt on the right for Claude / Cursor, create manually, or compile offline.'
+          : 'No Living Pages yet. Copy the prompt on the right for Claude / Cursor, or click Create manually.';
+      }
+    } catch {
+      /* leave default buttons intact */
+    }
+  }
+
   async function loadPagesView() {
-    await Promise.allSettled([loadGardener(), loadLivingPages()]);
+    await Promise.allSettled([loadGardener(), loadLivingPages(), loadPageScopeOptions(), loadPagesCompilerStatus()]);
   }
 
   async function loadGardener() {
@@ -7083,18 +7451,35 @@
       if (pages.length === 0) {
         const empty = document.createElement('p');
         empty.className = 'muted';
+        empty.setAttribute('data-empty-pages', '1');
         empty.style.fontSize = '13px';
-        empty.textContent = 'No Living Pages yet. Use New page or compile via CLI.';
+        empty.textContent = $('pagesCompileBtn').hidden
+          ? 'No Living Pages yet. Copy the prompt on the right for Claude / Cursor, or click Create manually.'
+          : 'No Living Pages yet. Copy the prompt on the right for Claude / Cursor, create manually, or compile offline.';
         listEl.appendChild(empty);
+        if (!currentLoadedPage && $('pageEditorPanel').hidden) showPagesPane('empty');
         return;
       }
       for (const p of pages) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'btn';
-        btn.style.cssText = 'display:block;width:100%;text-align:left;margin-bottom:6px';
-        const tag = p.dirty ? ' [dirty]' : p.needs_rebuild ? ' [needs rebuild]' : '';
-        btn.textContent = p.title + ' (' + p.key + ' · ' + p.scope + ')' + tag;
+        const isCurrent = currentLoadedPage && currentLoadedPage.key === p.key && currentLoadedPage.scope === p.scope;
+        btn.className = isCurrent ? 'page-item on' : 'page-item';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'p-title';
+        titleEl.textContent = p.title;
+        const metaEl = document.createElement('span');
+        metaEl.className = 'p-meta';
+        const tag = p.dirty ? ' | needs refresh' : p.user_edited_at ? ' | edited by you' : '';
+        metaEl.textContent = p.key + ' (' + p.scope + ')' + tag;
+        btn.appendChild(titleEl);
+        btn.appendChild(metaEl);
+        if (p.summary_line) {
+          const snipEl = document.createElement('span');
+          snipEl.className = 'p-snippet';
+          snipEl.textContent = p.summary_line;
+          btn.appendChild(snipEl);
+        }
         btn.addEventListener('click', () => openLivingPage(p.key, p.scope));
         listEl.appendChild(btn);
       }
@@ -7107,34 +7492,89 @@
   }
 
   async function openLivingPage(key, scope) {
-    $('pageEditorStatus').textContent = 'Loading…';
+    $('pagesCompileStatus').textContent = 'Loading ' + key + '…';
     try {
       const view = await api('/api/pages/get?key=' + encodeURIComponent(key) + '&scope=' + encodeURIComponent(scope || 'personal'));
-      $('pageKey').value = view.key || '';
-      $('pageScope').value = view.scope || 'personal';
-      $('pageTitle').value = view.title || '';
-      $('pageContent').value = view.content || '';
-      currentEditingPageRevision = view.revision || null;
-      $('pageEditorStatus').textContent = 'Loaded revision ' + String(view.revision || '').slice(0, 8);
+      $('pagesCompileStatus').textContent = '';
+      renderReaderView(view);
+      await loadLivingPages();
     } catch (e) {
-      $('pageEditorStatus').textContent = e.message;
+      $('pagesCompileStatus').textContent = e.message;
     }
   }
 
+  async function compileLivingPages(opts) {
+    const statusEl = $('pagesCompileStatus');
+    $('pagesCompileBtn').disabled = true;
+    $('pageBuildMeBtn').disabled = true;
+    statusEl.textContent = 'Compiling Living Pages locally with Ollama…';
+    try {
+      const res = await api('/api/pages/compile', { method: 'POST', json: opts || { all: true } });
+      const compiled = Array.isArray(res.compiled) ? res.compiled : [];
+      const skipped = Array.isArray(res.skipped) ? res.skipped : [];
+      if (compiled.length > 0) {
+        statusEl.textContent = 'Compiled ' + compiled.length + ' page(s).';
+        renderReaderView(compiled[0]);
+      } else if (skipped.length > 0) {
+        statusEl.textContent = skipped[0].reason || 'Skipped empty compile.';
+      } else {
+        statusEl.textContent = res.message || 'All Living Pages are already up to date.';
+      }
+      await loadLivingPages();
+    } catch (e) {
+      statusEl.textContent = e.message;
+    } finally {
+      $('pagesCompileBtn').disabled = false;
+      $('pageBuildMeBtn').disabled = false;
+    }
+  }
+
+  $('pageKindSelect').addEventListener('change', syncBuilderKey);
+  $('pageSlugInput').addEventListener('input', syncBuilderKey);
+  $('pageScope').addEventListener('change', () => { loadPickerMemories().catch(() => {}); });
+  $('pageMemFilter').addEventListener('input', renderPickerMemories);
+
   $('pageNewBtn').addEventListener('click', () => {
-    $('pageKey').value = '';
-    $('pageScope').value = 'personal';
-    $('pageTitle').value = '';
-    $('pageContent').value = '## Summary\n';
-    currentEditingPageRevision = null;
-    $('pageEditorStatus').textContent = 'Editing new page.';
+    currentLoadedPage = null;
+    populateEditorFromView(null);
+  });
+  $('pageEmptyNewBtn').addEventListener('click', () => {
+    currentLoadedPage = null;
+    populateEditorFromView(null);
+  });
+  $('pageReaderEditBtn').addEventListener('click', () => {
+    if (currentLoadedPage) populateEditorFromView(currentLoadedPage);
+  });
+  $('pageCancelEditBtn').addEventListener('click', () => {
+    if (currentLoadedPage) showPagesPane('reader');
+    else showPagesPane('empty');
   });
 
   $('pagesRefreshBtn').addEventListener('click', () => loadPagesView());
+  $('pagesCompileBtn').addEventListener('click', () => compileLivingPages({ all: true }));
+  $('pageBuildMeBtn').addEventListener('click', () => compileLivingPages({ key: 'me', scope: 'personal' }));
+  $('pageReaderRefreshBtn').addEventListener('click', () => {
+    if (currentLoadedPage) compileLivingPages({ key: currentLoadedPage.key, scope: currentLoadedPage.scope });
+  });
+  $('pageCopyPromptBtn').addEventListener('click', async () => {
+    const promptText = 'Read my NorthKeep memories (with memory_list / memory_retrieve) and build my Living Pages (starting with "me" and main topics) using page_update with valid [m:<id>] citations.';
+    try {
+      await navigator.clipboard.writeText(promptText);
+      $('pagesCompileStatus').textContent = 'Copied AI prompt to clipboard. Paste it into Claude or Cursor, then click Refresh.';
+    } catch {
+      $('pagesCompileStatus').textContent = promptText;
+    }
+  });
+  $('pageOpenModelsBtn').addEventListener('click', () => {
+    const settingsBtn = document.querySelector('#mainNav button[data-view="settings"]');
+    if (settingsBtn) settingsBtn.click();
+    const modelsBtn = document.querySelector('#settingsNav button[data-sub="models"]');
+    if (modelsBtn) modelsBtn.click();
+  });
   $('pagesKindFilter').addEventListener('change', () => loadLivingPages());
 
   $('pageSaveBtn').addEventListener('click', async () => {
-    const key = $('pageKey').value.trim();
+    const key = $('pageKey').value.trim().toLowerCase();
     const scope = $('pageScope').value.trim() || 'personal';
     const title = $('pageTitle').value.trim();
     const content = $('pageContent').value;
@@ -7146,7 +7586,7 @@
       });
       currentEditingPageRevision = saved.revision || null;
       $('pageEditorStatus').textContent = 'Saved revision ' + String(saved.revision || '').slice(0, 8);
-      await loadLivingPages();
+      await openLivingPage(saved.key, saved.scope);
     } catch (e) {
       $('pageEditorStatus').textContent = e.message;
     }
