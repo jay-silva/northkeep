@@ -1,6 +1,6 @@
 # ADR 0104: Remove legacy Converse, keep model settings and cloud memory review
 
-Status: Accepted 2026-12-01 (Jay: "ADRs approved") · Review: 2026-12-01 initial NOT CLEARED (fixed); recheck CLEARED WITH WOUNDS (wounds folded)
+Status: Implemented 2026-12-02 (Jay: "ADRs approved") · Review: 2026-12-01 initial NOT CLEARED (fixed); recheck CLEARED WITH WOUNDS (wounds folded)
 
 ## Context
 ADR 0066 hid Converse from the README and Mac sidebar while keeping its code. The chat package, web routes, CLI commands, iPhone chat screens, and Converse sections of `KNOWN-LIMITS.md` are still built and maintained. Meanwhile, Mac cloud memory review and Settings → Models still import provider settings, catalog metadata, hardware recommendations, and the review adapter from `@northkeep/converse`.
