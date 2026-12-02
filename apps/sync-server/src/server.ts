@@ -167,6 +167,7 @@ export function createSyncServer(storage: Storage, billing: BillingDeps | null =
     const request: SyncRequest = {
       method,
       path: url.pathname,
+      query: url.search,
       token,
       baseVersion: baseVersion === null || Number.isNaN(baseVersion) ? null : baseVersion,
       body: method === 'PUT' || method === 'POST' ? body : null,

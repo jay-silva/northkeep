@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Storage } from './storage.js';
 import { DEFAULT_CAP_BYTES, maxParts, PART_BYTES, SINGLE_REQUEST_MAX, UPLOAD_ID_PATTERN } from './parts.js';
+import { handleV2Route } from './v2-handler.js';
 
 /**
  * The sync server's request logic (ADR 0009), framework-agnostic and
@@ -21,8 +22,10 @@ const NKV_HEADER_LENGTH = 52;
 
 export interface SyncRequest {
   method: string;
-  /** Pathname only, e.g. '/api/status' or '/api/blob'. */
+  /** Pathname (and optional query string, or separate `query`). */
   path: string;
+  /** Optional raw query string (`?a=1`). */
+  query?: string;
   /** Bearer token from Authorization, or null. */
   token: string | null;
   /** X-Base-Version on PUT. */
@@ -97,7 +100,21 @@ export async function handleSync(
   // serve (that was a rate-limit-bypass amplifier — adversarial review H1).
   const capBytes = options.capBytes ?? DEFAULT_CAP_BYTES;
   const partLimit = maxParts(capBytes);
-  const route = routeOf(req.method, req.path, partLimit);
+  const qIdx = req.path.indexOf('?');
+  const pathname = qIdx >= 0 ? req.path.slice(0, qIdx) : req.path;
+  const searchParams = new URLSearchParams(req.query ?? (qIdx >= 0 ? req.path.slice(qIdx + 1) : ''));
+
+  if (pathname.startsWith('/api/v2/')) {
+    if (!req.token || req.token.length < 16) {
+      return json(401, { error: 'Missing or malformed bearer token.' });
+    }
+    const tokenHash = createHash('sha256').update(req.token, 'utf8').digest('hex');
+    const v2Res = await handleV2Route(req, pathname, searchParams, tokenHash, storage, options);
+    if (v2Res !== null) return v2Res;
+    return json(404, { error: 'Not found.' });
+  }
+
+  const route = routeOf(req.method, pathname, partLimit);
   if (!route) return json(404, { error: 'Not found.' });
 
   if (!req.token || req.token.length < 16) {
@@ -123,6 +140,14 @@ export async function handleSync(
     } else if (options.allowedTokenHashes) {
       return json(403, { error: 'This sync server is private.' });
     }
+  }
+
+  // ADR 0103 §8.2: once upgraded to v2, all 7 v1 routes fail with 426 Upgrade Required.
+  if (await storage.isMigratedToV2(tokenHash)) {
+    return json(426, {
+      error: 'This account upgraded to encrypted delta sync. Update NorthKeep on this device to continue syncing.',
+      upgrade_required: true,
+    });
   }
 
   if (route.kind === 'status') {

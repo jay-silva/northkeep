@@ -238,7 +238,20 @@ local counter rebuilt/seeded on import), and optional `project_states` /
 `index.nkx` is strictly local derived search cache (`NKX1`) and is never synced
 or exported.
 
+A 1.0 vault (ADR 0103) upgrades `verifyChain()` from a single linear sequence
+to an acyclic causal hash DAG (`prev_hash` and `entry_hash` remain immutable at
+creation, every `prev_hash` points to `GENESIS_HASH` or an existing `entry_hash`
+with zero cycles, and `chain_heads` records DAG tips). It adds
+`scopes.unshared_at` (soft unshare tombstone), `oplog_pending`, `oplog_applied`,
+`oplog_heads`, `sync_lww_registers`, `scope_keys`, and `brain_identities`.
+
 **Changelog**
+- **1.0** (2026-12-02): major schema bump for acyclic causal hash DAG
+  verification (`verifyChain()`, `validateRestoredSet()`, `chain_heads` export
+  key), `scopes.unshared_at` unshare tombstone, and Schema 1.0 op-log / LWW /
+  Shared Brain tables (`oplog_pending`, `oplog_applied`, `oplog_heads`,
+  `sync_lww_registers`, `scope_keys`, `brain_identities`) (ADR 0103). Pre-1.0
+  linear chains remain valid single-branch causal DAGs.
 - **0.6** (2026-12-02): added `memories.{due_at, expires_at, review_after}`
   with partial index `idx_memories_temporal`, `project_states`, `entity_links`,
   and `vault_meta.mutation_counter` (ADR 0102), plus matching optional export

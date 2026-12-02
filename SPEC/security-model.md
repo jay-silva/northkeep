@@ -199,3 +199,21 @@ the memory is deleted after the user approves it and a device tells the
 connector; one that never reached the vault is deleted without asking. A waiting
 cleanup's record stays when a device forgets a memory it names. Deletion cannot
 recall copies an AI app already retrieved while the scope was shared.
+
+## Local Search Sidecar (`index.nkx`) (ADR 0102)
+
+`index.nkx` is a local XChaCha20-Poly1305 encrypted SQLite sidecar stored beside
+`vault.nkv` using a domain-separated `search_key` (`BLAKE2b("nk-search-index-v1", master_key)`).
+Unlike `vault.nkv`, `index.nkx` is never synced and leaves no `.bak` file on disk
+(all writes use `writeAtomicNoBak`). `vault.lock()` deletes the unlock session key,
+`Vault.forget()` / `deleteProject()` purge indexed tokens/vectors synchronously, and
+the `inbox` scope is excluded from `memory_retrieve` / MCP responses by default
+(`vault.nkv` remains the single source of truth; corrupt or missing sidecars rebuild cleanly).
+
+## Encrypted Op-Log Sync (`v2`) & Shared Brains (ADR 0103)
+
+- **Scope-isolated per-op encryption:** Every `v2` op envelope binds `{ v, envelope_kind, target_id, scope_id, epoch, op_id, device_id, device_seq, hlc, prev_op_hash }` in AEAD AAD under XChaCha20-Poly1305. Tampering or cross-target replay fails authentication.
+- **Shared Brain root of trust & forward key separation:** Collaborators pin `owner_signing_pk` via out-of-band SAS verification at X25519/Ed25519 pairing. `brain_control` roster and epoch transitions require valid `owner_signing_sig` and causal `prev_control_hash` linkage. Revocation generates a fresh random `scope_key[epoch + 1]`, wraps it only for remaining active members, and leaves prior decrypted history un-recallable (standard cryptographic revocation semantics).
+- **Zero personal vault bleed:** Shared Brain snapshots serialize only `brain_snapshot_v1` rows for the brain's bound local scope, never personal scopes or `vault_meta`.
+- **Server metadata:** Like v1 sync and Connector, the sync server never holds decryption keys, but observes opaque 64-hex `target_id` / `scope_id`, `epoch`, sequence numbers, op sizes, member `token_hash` values, and owner billing association.
+

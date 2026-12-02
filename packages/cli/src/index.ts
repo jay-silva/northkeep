@@ -115,6 +115,15 @@ import { projectsMilestonesCmd, projectsPassCmd } from './milestonesCmd.js';
 import { pagesCompileCmd, pagesListCmd } from './pagesCmd.js';
 import { captureCmd } from './captureCmd.js';
 import { gardenerCmd } from './gardenerCmd.js';
+import {
+  brainApproveCmd,
+  brainCreateCmd,
+  brainInviteCmd,
+  brainJoinCmd,
+  brainListCmd,
+  brainRevokeCmd,
+  brainSyncCmd,
+} from './brainCmd.js';
 
 // Register the Node platform adapters (crypto/sqlite/storage) exactly once,
 // before any vault or crypto operation runs (ADR 0018 platform seam).
@@ -408,7 +417,8 @@ program
   .option('--limit <n>', 'max results', (v) => parseInt(v, 10), 8)
   .action(async (queryStr: string, options: { type?: string; scope?: string; limit: number }) => {
     await withVault(async (vault) => {
-      const r = await vault.retrieveSemantic(queryStr, createOllamaEmbedder(), {
+      const r = await vault.searchWithSidecar(queryStr, {
+        embedder: createOllamaEmbedder(),
         type: options.type as MemoryType | undefined,
         scope: options.scope,
         limit: options.limit,
@@ -1077,6 +1087,69 @@ program
   .option('--json', 'print the raw result as JSON')
   .action(async (options: { days?: string; staleDays?: string; inbox?: boolean; json?: boolean }) => {
     await gardenerCmd(options, withVault, fail);
+  });
+
+const brain = program
+  .command('brain')
+  .description('Manage E2E encrypted Shared Brains across collaborators (ADR 0103)');
+
+brain
+  .command('create <local-scope>')
+  .description('Create an owner-managed E2E encrypted Shared Brain bound to a local scope')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (localScope: string, options: { json?: boolean }) => {
+    await brainCreateCmd(localScope, options, withVault, fail);
+  });
+
+brain
+  .command('list')
+  .description('List configured Shared Brains in this vault')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (options: { json?: boolean }) => {
+    await brainListCmd(options, withVault);
+  });
+
+brain
+  .command('invite <brain-id>')
+  .description('Start a SAS pairing invite for a Shared Brain collaborator')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (brainId: string, options: { json?: boolean }) => {
+    await brainInviteCmd(brainId, options, withVault, fail);
+  });
+
+brain
+  .command('approve <brain-id> <pairing-id>')
+  .description('Verify SAS and add a responding collaborator to a Shared Brain')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (brainId: string, pairingId: string, options: { json?: boolean }) => {
+    await brainApproveCmd(brainId, pairingId, options, withVault, fail);
+  });
+
+brain
+  .command('join <brain-id> <pairing-id> <local-scope>')
+  .description('Respond to a pairing invite or complete joining an approved Shared Brain')
+  .option('--owner-pk <pk>', 'pinned base64 owner Ed25519 public key')
+  .option('--scope-id <id>', 'Shared Brain scope_id if distinct from brain_id')
+  .option('--complete', 'complete join after the owner approves and wraps epoch key')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (brainId: string, pairingId: string, localScope: string, options: { ownerPk?: string; scopeId?: string; complete?: boolean; json?: boolean }) => {
+    await brainJoinCmd(brainId, pairingId, localScope, options, withVault, fail);
+  });
+
+brain
+  .command('revoke <brain-id> <member-id>')
+  .description('Revoke a Shared Brain collaborator and rotate to a fresh epoch key')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (brainId: string, memberId: string, options: { json?: boolean }) => {
+    await brainRevokeCmd(brainId, memberId, options, withVault, fail);
+  });
+
+brain
+  .command('sync <brain-id>')
+  .description('Pull owner-signed control updates and bidirectional ops for a Shared Brain')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (brainId: string, options: { json?: boolean }) => {
+    await brainSyncCmd(brainId, options, withVault, fail);
   });
 
 const share = program

@@ -88,6 +88,36 @@ export function nodeCryptoProvider(): CryptoProvider {
     secureZero(target) {
       sodium.sodium_memzero(buf(target));
     },
+
+    x25519Keypair() {
+      const publicKey = Buffer.alloc(sodium.crypto_box_PUBLICKEYBYTES);
+      const secretKey = sodium.sodium_malloc(sodium.crypto_box_SECRETKEYBYTES);
+      sodium.crypto_box_keypair(publicKey, secretKey);
+      return { publicKey, secretKey };
+    },
+
+    x25519Scalarmult(secretKey, publicKey) {
+      const shared = sodium.sodium_malloc(sodium.crypto_scalarmult_BYTES);
+      sodium.crypto_scalarmult(shared, buf(secretKey), buf(publicKey));
+      return shared;
+    },
+
+    ed25519Keypair() {
+      const publicKey = Buffer.alloc(sodium.crypto_sign_PUBLICKEYBYTES);
+      const secretKey = sodium.sodium_malloc(sodium.crypto_sign_SECRETKEYBYTES);
+      sodium.crypto_sign_keypair(publicKey, secretKey);
+      return { publicKey, secretKey };
+    },
+
+    ed25519Sign(message, secretKey) {
+      const sig = Buffer.alloc(sodium.crypto_sign_BYTES);
+      sodium.crypto_sign_detached(sig, buf(message), buf(secretKey));
+      return sig;
+    },
+
+    ed25519Verify(signature, message, publicKey) {
+      return sodium.crypto_sign_verify_detached(buf(signature), buf(message), buf(publicKey));
+    },
   };
 }
 

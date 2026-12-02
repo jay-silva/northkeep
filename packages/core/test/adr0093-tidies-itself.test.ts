@@ -312,7 +312,7 @@ describe('check, storage, export', () => {
     vault.close();
     vault = Vault.open({ path: path.join(dir, 'vault.nkv'), passphrase: 'synthetic passphrase', deviceSecret: secret });
     const out = vault.export();
-    expect([out.northkeep_export.schema_version, out.tidy?.map((c) => c.id), out.memories.length]).toEqual(['0.6', [changeOf(r)], 2]);
+    expect([out.northkeep_export.schema_version, out.tidy?.map((c) => c.id), out.memories.length]).toEqual(['1.0', [changeOf(r)], 2]);
     undo(changeOf(r));
     expect(live()).toEqual(['One pier', 'Two piers here']);
   });

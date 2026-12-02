@@ -179,3 +179,4 @@ export {
 } from './living-pages.js';
 export * from './search-index.js';
 export * from './gardener.js';
+export * from './oplog-crypto.js';

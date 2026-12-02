@@ -529,7 +529,7 @@ describe('schema migration', () => {
 
     const reopened = openVault(); // migration runs inside open
     const exported = reopened.export();
-    expect(exported.northkeep_export.schema_version).toBe('0.6');
+    expect(exported.northkeep_export.schema_version).toBe('1.0');
     expect(reopened.verifyChain().ok).toBe(true);
     expect(reopened.list()[0]!.forgotten_at).toBeNull();
     // ADR 0038 review item 1: migration must never invent a share.
@@ -548,7 +548,7 @@ describe('schema migration', () => {
     vault.close();
 
     const reopened = openVault();
-    expect(reopened.export().northkeep_export.schema_version).toBe('0.6');
+    expect(reopened.export().northkeep_export.schema_version).toBe('1.0');
     // 0.2 → 0.3 must not touch entries or the chain (unlike 0.1 → 0.2).
     expect(reopened.export().northkeep_export.chain_head).toBe(headBefore);
     expect(reopened.verifyChain().ok).toBe(true);
@@ -563,7 +563,7 @@ describe('export', () => {
     const vault = createVault();
     vault.remember({ content: 'exported fact', type: 'identity', metadata: { origin: 'test' } });
     const doc = vault.export();
-    expect(doc.northkeep_export.schema_version).toBe('0.6');
+    expect(doc.northkeep_export.schema_version).toBe('1.0');
     expect(doc.northkeep_export.vault_id).toMatch(/^[0-9a-f-]{36}$/);
     expect(doc.northkeep_export.chain_head).toMatch(/^[0-9a-f]{64}$/);
     expect(doc.memories).toHaveLength(1);
@@ -599,13 +599,17 @@ describe('scope sharing (ADR 0038)', () => {
     reopened.close();
   });
 
-  it('unshare deletes the row, leaving the table indistinguishable from never-shared', () => {
+  it('unshare records an unshared_at tombstone with shared = 0 and hides it from sharedScopes', () => {
     const vault = createVault();
     vault.setScopeShared('work', true);
     vault.setScopeShared('work', false);
     expect(vault.sharedScopes()).toEqual([]);
     const db = (vault as unknown as { db: import('better-sqlite3').Database }).db;
-    expect(db.prepare('SELECT COUNT(*) AS n FROM scopes').get()).toEqual({ n: 0 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM scopes WHERE shared = 1').get()).toEqual({ n: 0 });
+    expect(db.prepare('SELECT shared, unshared_at FROM scopes WHERE scope = ?').get('work')).toEqual({
+      shared: 0,
+      unshared_at: expect.stringMatching(/^\d{4}-/),
+    });
     vault.close();
   });
 
@@ -691,7 +695,7 @@ describe('sync_generation (ADR 0038 addendum, schema 0.4)', () => {
     vault.close();
 
     const reopened = openVault();
-    expect(reopened.export().northkeep_export.schema_version).toBe('0.6');
+    expect(reopened.export().northkeep_export.schema_version).toBe('1.0');
     expect(reopened.getSyncGeneration()).toBe(0);
     expect(reopened.list().map((e) => e.content)).toEqual(['kept']);
     reopened.close();

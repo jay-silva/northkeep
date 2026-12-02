@@ -87,10 +87,11 @@ function buildCompilePrompt(target: CompileSnapshotTarget): string {
   return [
     `Compile a structured Living Page for "${target.key}" (collection "${target.scope}") from the verified Layer-1 memories below.`,
     'Rules:',
-    '1. Every non-empty line in Summary, Key Facts, Disputed / Unresolved, and Recent Updates MUST include valid [m:<id>] citations from the memory list.',
+    '1. Every non-empty line in Summary, Key Facts, Disputed / Unresolved, and Recent Updates MUST include valid [m:<id>] citations from the memory list. If no verified [m:<id>] facts apply to a section, leave that section as "" (never write "None" or uncited notes).',
     '2. Never drop user-confirmed facts when compiling. Never invent facts not present in the memories.',
     '3. Keep Summary under 1000 chars.',
     '4. Respond with JSON only: {"title":"...","entity_kind":null,"summary":"...","key_facts":"...","disputed":"...","recent_updates":"..."}.',
+    `5. Only cite memories actually about "${target.key}"; omit unrelated memories from the scope even if no facts remain.`,
     authorityNote,
     existingNote,
     'Layer-1 memories:',
@@ -107,16 +108,42 @@ interface CompiledJson {
   recent_updates?: unknown;
 }
 
-function parseCompiledSections(raw: string, userEdited: boolean): { title?: string; entityKind?: string | null; sections: LivingPageSectionUpdate } {
+const CITE_RE = /\[m:([0-9a-f-]{36})\]/gi;
+
+function filterCitedLines(raw: unknown, validIds: ReadonlySet<string>): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const kept = raw
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter((line) => {
+      if (!line.trim()) return false;
+      CITE_RE.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = CITE_RE.exec(line)) !== null) {
+        if (validIds.has(m[1]!.toLowerCase())) return true;
+      }
+      return false;
+    });
+  return kept.length > 0 ? kept.join('\n') : undefined;
+}
+
+function parseCompiledSections(
+  raw: string,
+  userEdited: boolean,
+  validIds: ReadonlySet<string>,
+): { title?: string; entityKind?: string | null; sections: LivingPageSectionUpdate } {
   const parsed = JSON.parse(raw) as CompiledJson;
-  const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim().length > 0 ? v.trim() : undefined);
+  const summary = filterCitedLines(parsed.summary, validIds);
+  const keyFacts = filterCitedLines(parsed.key_facts, validIds);
+  const disputed = filterCitedLines(parsed.disputed, validIds);
+  const recentUpdates = filterCitedLines(parsed.recent_updates, validIds);
   const sections: LivingPageSectionUpdate = userEdited
-    ? { ...(str(parsed.recent_updates) !== undefined ? { recentUpdates: str(parsed.recent_updates)! } : {}) }
+    ? { ...(recentUpdates !== undefined ? { recentUpdates } : {}) }
     : {
-        ...(str(parsed.summary) !== undefined ? { summary: str(parsed.summary)! } : {}),
-        ...(str(parsed.key_facts) !== undefined ? { keyFacts: str(parsed.key_facts)! } : {}),
-        ...(str(parsed.disputed) !== undefined ? { disputed: str(parsed.disputed)! } : {}),
-        ...(str(parsed.recent_updates) !== undefined ? { recentUpdates: str(parsed.recent_updates)! } : {}),
+        ...(summary !== undefined ? { summary } : {}),
+        ...(keyFacts !== undefined ? { keyFacts } : {}),
+        ...(disputed !== undefined ? { disputed } : {}),
+        ...(recentUpdates !== undefined ? { recentUpdates } : {}),
       };
   const title = typeof parsed.title === 'string' && parsed.title.trim().length > 0 ? parsed.title.trim() : undefined;
   const entityKind = parsed.entity_kind === null || typeof parsed.entity_kind === 'string' ? parsed.entity_kind : undefined;
@@ -239,6 +266,7 @@ export async function pagesCompileCmd(
     entityKind: string | null;
     sections: LivingPageSectionUpdate;
   }> = [];
+  const skipped: Array<{ key: string; scope: string; revision: string | null; reason: string }> = [];
 
   for (const target of targets) {
     if (target.memories.length === 0 && target.existingContent === null) {
@@ -247,7 +275,20 @@ export async function pagesCompileCmd(
     const raw = await ollama.generateJson(buildCompilePrompt(target), {
       ...(options.model ? { model: options.model } : {}),
     });
-    const parsed = parseCompiledSections(raw, target.userEditedAt !== null);
+    const validIds = new Set(target.memories.map((m) => m.id.toLowerCase()));
+    const parsed = parseCompiledSections(raw, target.userEditedAt !== null, validIds);
+    if (Object.keys(parsed.sections).length === 0) {
+      if (target.existingContent !== null) {
+        skipped.push({
+          key: target.key,
+          scope: target.scope,
+          revision: target.expectedRevision,
+          reason: `No remaining live memories cited for ${target.key}; leaving scrubbed placeholder in place (delete with "northkeep forget ${target.expectedRevision ?? target.key}" if no longer needed).`,
+        });
+        continue;
+      }
+      fail(`No cited sections produced for "${target.key}".`);
+    }
     compiledOutputs.push({
       target,
       title: parsed.title ?? target.title,
@@ -257,7 +298,7 @@ export async function pagesCompileCmd(
   }
 
   // Step 3: Commit under lock with optimistic CAS (`expectedRevision`).
-  const results: LivingPageView[] = await withVault((vault) => {
+  const results: LivingPageView[] = compiledOutputs.length === 0 ? [] : await withVault((vault) => {
     const updated: LivingPageView[] = [];
     for (const item of compiledOutputs) {
       const view = vault.updateLivingPage({
@@ -278,10 +319,13 @@ export async function pagesCompileCmd(
   });
 
   if (options.json) {
-    console.log(JSON.stringify({ compiled: results }, null, 2));
+    console.log(JSON.stringify({ compiled: results, skipped }, null, 2));
     return;
   }
   for (const v of results) {
     console.log(`✓ Compiled ${v.key} [${v.scope}] (revision ${v.revision})`);
+  }
+  for (const s of skipped) {
+    console.log(s.reason);
   }
 }

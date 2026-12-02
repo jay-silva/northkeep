@@ -70,7 +70,8 @@ import { projectStatusTooLongMessage, sharedEntryTooLargeMessage } from './agent
 import { assertNotNewProjectWorkingMemory } from './project-working-memory.js';
 import { importPlanProblem, projectInUseMessage, type ImportFilePlan } from './project-import.js';
 import type { SqliteDb } from './sqlite-driver.js';
-import { MEMORIES_06_ALTERS, QUESTIONS_DDL, SCHEMA_06_DDL, SCHEMA_DDL } from './schema.js';
+import { MEMORIES_06_ALTERS, QUESTIONS_DDL, SCHEMA_06_DDL, SCHEMA_10_DDL, SCHEMA_DDL, SCOPES_10_ALTERS } from './schema.js';
+import { OPLOG_RESERVED_SCOPE_PREFIX, compareHlc, parseHlc } from './oplog-crypto.js';
 import {
   ENTITY_LINK_PREDICATES,
   GENESIS_HASH,
@@ -81,19 +82,24 @@ import {
   isMemoryType,
   scopeAllowed,
   type AddEntityLinkInput,
+  type BrainIdentityRecord,
   type Embedder,
   type EntityLink,
   type EntityLinkPredicate,
   type ExportedMemory,
   type ListFilter,
+  type LwwRegisterRecord,
   type MemoryEntry,
   type MemoryType,
+  type OplogEnvelope,
+  type OplogOpPayload,
   type ProjectLifecycleStatus,
   type ProjectStateRecord,
   type QuestionApplied,
   type QuestionRecord,
   type RememberInput,
   type RetrieveOptions,
+  type ScopeKeyRecord,
   type ScoredEntry,
   type SemanticRetrieval,
   type VaultExport,
@@ -441,6 +447,7 @@ export class Vault {
   private fileNonce: Buffer | null;
   private autoCompaction: AutoCompaction | null = null;
   private hasSchema06Cache: boolean | null = null;
+  private hasSchema10Cache: boolean | null = null;
   private inSidecarBatchPurge = false;
   /** ADR 0067 D1: vectors live in RAM for this handle only, never in the image. */
   private readonly vectors = new Map<string, Float32Array>();
@@ -489,6 +496,8 @@ export class Vault {
         db.exec(QUESTIONS_DDL);
         for (const stmt of MEMORIES_06_ALTERS) db.exec(stmt);
         db.exec(SCHEMA_06_DDL);
+        for (const stmt of SCOPES_10_ALTERS) db.exec(stmt);
+        db.exec(SCHEMA_10_DDL);
       }
       const setMeta = db.prepare('INSERT INTO vault_meta (key, value) VALUES (?, ?)');
       setMeta.run('schema_version', holds ? '0.4' : SCHEMA_VERSION);
@@ -606,6 +615,41 @@ export class Vault {
   }
 
   /**
+   * Opens a Vault from an already-decrypted SQLite snapshot image (ADR 0103 v2 rebase/inspect).
+   * Copies `masterKey` (caller retains ownership of their buffer).
+   */
+  static openFromSnapshotImage(
+    vaultPath: string,
+    image: Buffer,
+    masterKey: Buffer,
+    header: { salt: Buffer; kdf: KdfParams; fileNonce?: Buffer | null },
+    platform: Platform = getPlatform(),
+  ): Vault {
+    const keyCopy = Buffer.from(masterKey);
+    let db: SqliteDb | null = null;
+    try {
+      db = platform.sqlite.openFromImage(image);
+      db.pragma('foreign_keys = ON');
+      db.pragma('secure_delete = ON');
+      const vault = new Vault(
+        vaultPath,
+        db,
+        keyCopy,
+        Buffer.from(header.salt),
+        header.kdf,
+        platform,
+        header.fileNonce ?? null,
+      );
+      vault.migrate();
+      return vault;
+    } catch (err) {
+      db?.close();
+      memzero(keyCopy, platform.crypto);
+      throw err;
+    }
+  }
+
+  /**
    * In-place schema upgrades for vaults created by older releases. Steps apply
    * SEQUENTIALLY — a 0.1 vault walks 0.1 → 0.2 → 0.3 → 0.4 in one open — and each
    * step stamps its version before the single save() at the end, so a
@@ -688,6 +732,20 @@ export class Vault {
       this.setMeta('schema_version', '0.6');
       this.hasSchema06Cache = null;
       version = '0.6';
+    }
+    if (version === '0.6') {
+      if (this.platform.makeSchemaSteps === false) {
+        if (from !== '0.6') this.save();
+        return;
+      }
+      const scopeCols = new Set(
+        (this.db.prepare('PRAGMA table_info(scopes)').all() as Array<{ name: string }>).map((c) => c.name),
+      );
+      if (!scopeCols.has('unshared_at')) this.db.exec(SCOPES_10_ALTERS[0]!);
+      this.db.exec(SCHEMA_10_DDL);
+      this.setMeta('schema_version', '1.0');
+      this.hasSchema10Cache = null;
+      version = '1.0';
     }
     if (version !== SCHEMA_VERSION) {
       throw new VaultSchemaError(
@@ -790,8 +848,10 @@ export class Vault {
 
   remember(input: RememberInput): MemoryEntry {
     this.assertOpen();
+    const targetScope = input.scope?.trim() || 'personal';
+    this.assertNotReservedScope(targetScope);
     // Projects are created only by the project writes, which check the document (ADR 0065).
-    assertNotNewProjectWorkingMemory(null, { type: input.type, scope: input.scope?.trim() || 'personal' });
+    assertNotNewProjectWorkingMemory(null, { type: input.type, scope: targetScope });
     if (!input.content || input.content.trim().length === 0) {
       throw new Error('Memory content must not be empty.');
     }
@@ -828,7 +888,7 @@ export class Vault {
       ...(dueAt !== null ? { due_at: dueAt } : {}),
       ...(expiresAt !== null ? { expires_at: expiresAt } : {}),
       ...(reviewAfter !== null ? { review_after: reviewAfter } : {}),
-      prev_hash: this.getMeta('chain_head'),
+      prev_hash: this.creationPrevHashForScope(input.scope?.trim() || 'personal'),
       entry_hash: '',
       // Hash the storage form: a JSON round-trip applies toJSON semantics
       // (Dates etc.) now, so the hash matches what a reopen will read back.
@@ -934,6 +994,7 @@ export class Vault {
     this.assertOpen();
     const scope = newScope.trim();
     if (scope.length === 0) throw new Error('New scope must not be empty.');
+    this.assertNotReservedScope(scope);
     // Capability: a scoped connection cannot move a memory into a scope outside
     // its grant (that would carry it past the allowlist). resolveEditable
     // enforces the read side — it can only touch entries it can see.
@@ -943,6 +1004,9 @@ export class Vault {
     const old = this.resolveEditable(idOrPrefix, allowedScopes);
     if (isLiveLivingPageDoc(old)) throw new Error(LIVING_PAGE_REPLACE_MESSAGE);
     if (old.scope === scope) return old; // already there — nothing to do
+    if (this.isSharedBrainScope(old.scope) || this.isSharedBrainScope(scope)) {
+      throw new Error('Cannot rescope directly across personal and Shared Brain boundaries; copy explicitly instead.');
+    }
     assertNotNewProjectWorkingMemory(old, { type: old.type, scope });
     return this.supersedeEntry(old, { scope });
   }
@@ -985,6 +1049,7 @@ export class Vault {
     if (patch.scope !== undefined) {
       const s = patch.scope.trim();
       if (s.length === 0) throw new Error('Scope must not be empty.');
+      this.assertNotReservedScope(s);
       // Same capability guard as rescope: can't move into an ungranted scope.
       if (allowedScopes !== undefined && !allowedScopes.includes(s)) {
         throw new Error(`Scope "${s}" is outside this connection's grant.`);
@@ -3360,7 +3425,7 @@ export class Vault {
       superseded_at: null,
       superseded_by: null,
       forgotten_at: null,
-      prev_hash: this.getMeta('chain_head'),
+      prev_hash: this.creationPrevHashForScope(request.sources[0]!.scope),
       entry_hash: '',
       metadata: {
         [CONSOLIDATION_METADATA_KEY]: {
@@ -3798,11 +3863,33 @@ export class Vault {
         throw new Error('Persisted restored entry metadata is invalid.');
       }
     }
-    const predecessor = this.db.prepare(
-      'SELECT entry_hash FROM memories WHERE rowid < (SELECT rowid FROM memories WHERE id = ?) ORDER BY rowid DESC LIMIT 1',
-    ).get(first.restored_ids[0]) as { entry_hash: string } | undefined;
-    if (entries[0]!.prev_hash !== (predecessor?.entry_hash ?? GENESIS_HASH)) {
-      throw new Error('Persisted restore first insertion link is invalid.');
+    if (entries[0]!.prev_hash !== GENESIS_HASH) {
+      const parent = this.db
+        .prepare('SELECT id FROM memories WHERE entry_hash = ?')
+        .get(entries[0]!.prev_hash) as { id: string } | undefined;
+      if (!parent || byId.has(parent.id)) {
+        throw new Error('Persisted restore first insertion link is invalid.');
+      }
+      // Verify no cycle back into the restored set.
+      const visited = new Set<string>(first.restored_ids);
+      let cursorHash: string | null = entries[0]!.prev_hash;
+      while (cursorHash && cursorHash !== GENESIS_HASH) {
+        const ancestor = this.db
+          .prepare('SELECT id, prev_hash FROM memories WHERE entry_hash = ?')
+          .get(cursorHash) as { id: string; prev_hash: string } | undefined;
+        if (!ancestor || visited.has(ancestor.id)) {
+          throw new Error('Persisted restore first insertion link is invalid.');
+        }
+        visited.add(ancestor.id);
+        cursorHash = ancestor.prev_hash;
+      }
+    } else if (!this.hasSchema10Support()) {
+      const predecessor = this.db.prepare(
+        'SELECT entry_hash FROM memories WHERE rowid < (SELECT rowid FROM memories WHERE id = ?) ORDER BY rowid DESC LIMIT 1',
+      ).get(first.restored_ids[0]) as { entry_hash: string } | undefined;
+      if (predecessor) {
+        throw new Error('Persisted restore first insertion link is invalid.');
+      }
     }
   }
 
@@ -3872,7 +3959,7 @@ export class Vault {
       ...(dueAt !== null ? { due_at: dueAt } : {}),
       ...(expiresAt !== null ? { expires_at: expiresAt } : {}),
       ...(reviewAfter !== null ? { review_after: reviewAfter } : {}),
-      prev_hash: this.getMeta('chain_head'),
+      prev_hash: this.creationPrevHashForScope(patch.scope ?? old.scope),
       entry_hash: '',
       metadata:
         old.metadata == null
@@ -4440,9 +4527,14 @@ export class Vault {
     this.assertOpen();
     const s = scope.trim();
     if (s.length === 0) throw new Error('Scope must not be empty.');
+    this.assertNotReservedScope(s);
     if (shared && s === 'inbox') {
       throw new Error('The inbox scope is private staging and cannot be shared.');
     }
+    if (shared && this.isSharedBrainScope(s)) {
+      throw new Error('Shared Brain scopes cannot be shared with Cloud Connect (ADR 0103).');
+    }
+    const has10 = this.hasSchema10Support();
     if (shared) {
       // N6 choke point: only stamp shared_at on a private→shared transition
       // (no row or shared=0). An already-shared row keeps its timestamp unless
@@ -4457,16 +4549,72 @@ export class Vault {
           : alreadyShared
             ? existing.shared_at
             : new Date().toISOString();
+      if (has10) {
+        this.db
+          .prepare(
+            'INSERT INTO scopes (scope, shared, shared_at, unshared_at) VALUES (?, 1, ?, NULL) ' +
+              'ON CONFLICT(scope) DO UPDATE SET shared = 1, shared_at = excluded.shared_at, unshared_at = NULL',
+          )
+          .run(s, stamp);
+      } else {
+        this.db
+          .prepare(
+            'INSERT INTO scopes (scope, shared, shared_at) VALUES (?, 1, ?) ' +
+              'ON CONFLICT(scope) DO UPDATE SET shared = 1, shared_at = excluded.shared_at',
+          )
+          .run(s, stamp);
+      }
+    } else if (has10) {
+      const nowIso = new Date().toISOString();
       this.db
         .prepare(
-          'INSERT INTO scopes (scope, shared, shared_at) VALUES (?, 1, ?) ' +
-            'ON CONFLICT(scope) DO UPDATE SET shared = 1, shared_at = excluded.shared_at',
+          'INSERT INTO scopes (scope, shared, shared_at, unshared_at) VALUES (?, 0, NULL, ?) ' +
+            'ON CONFLICT(scope) DO UPDATE SET shared = 0, shared_at = NULL, unshared_at = excluded.unshared_at',
         )
-        .run(s, stamp);
+        .run(s, nowIso);
     } else {
       this.db.prepare('DELETE FROM scopes WHERE scope = ?').run(s);
     }
     this.bumpMutationCounter();
+  }
+
+  private assertNotReservedScope(scope: string): void {
+    if (scope.startsWith(OPLOG_RESERVED_SCOPE_PREFIX)) {
+      throw new Error(`Scope "${scope}" uses reserved internal prefix "${OPLOG_RESERVED_SCOPE_PREFIX}".`);
+    }
+  }
+
+  isSharedBrainScope(scope: string): boolean {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return false;
+    const hit = this.db
+      .prepare('SELECT 1 AS ok FROM brain_identities WHERE local_scope_name = ? LIMIT 1')
+      .get(scope.trim());
+    return hit !== undefined && hit !== null;
+  }
+
+  /** True when the open vault DB has all Schema 1.0 op-log & shared-brain tables (ADR 0103). */
+  hasSchema10Support(): boolean {
+    this.assertOpen();
+    if (this.hasSchema10Cache !== null) return this.hasSchema10Cache;
+    const tables = (
+      this.db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('oplog_pending', 'oplog_applied', 'oplog_heads', 'sync_lww_registers', 'scope_keys', 'brain_identities')",
+        )
+        .all() as Array<{ name: string }>
+    ).map((r) => r.name);
+    const cols = (this.db.prepare('PRAGMA table_info(scopes)').all() as Array<{ name: string }>).map((c) => c.name);
+    const ok =
+      cols.includes('unshared_at') &&
+      tables.includes('oplog_pending') &&
+      tables.includes('oplog_applied') &&
+      tables.includes('oplog_heads') &&
+      tables.includes('sync_lww_registers') &&
+      tables.includes('scope_keys') &&
+      tables.includes('brain_identities');
+    this.hasSchema10Cache = ok;
+    return ok;
   }
 
   /** True when the open vault DB has all Schema 0.6 tables and temporal columns (KS-5). */
@@ -4765,10 +4913,47 @@ export class Vault {
     });
   }
 
+  /**
+   * Shared Brains keep an isolated hash chain rooted at GENESIS_HASH so no
+   * private personal `entry_hash` ever leaks into a Shared Brain collaborator's DAG.
+   */
+  private creationPrevHashForScope(scope: string): string {
+    if (this.hasSchema10Support() && this.getBrainByLocalScope(scope) !== null) {
+      const tip = this.db
+        .prepare('SELECT entry_hash FROM memories WHERE scope = ? ORDER BY rowid DESC LIMIT 1')
+        .get(scope) as { entry_hash: string } | undefined;
+      return tip ? tip.entry_hash : GENESIS_HASH;
+    }
+    return this.getMeta('chain_head');
+  }
+
   /** Bind local review state to the vault, even if another file replaces its path. */
   getVaultId(): string {
     this.assertOpen();
     return this.getMeta('vault_id');
+  }
+
+  /** Vault file path on disk (or `:memory:` label in tests). */
+  getPath(): string {
+    return this.path;
+  }
+
+  /** Read an op-log or Shared Brain cursor/meta value (`oplog_*` / `brain_*`). */
+  getSyncMeta(key: string): string | undefined {
+    this.assertOpen();
+    if (!key.startsWith('oplog_') && !key.startsWith('brain_')) {
+      throw new Error(`Invalid sync meta key "${key}".`);
+    }
+    return this.getMetaOptional(key);
+  }
+
+  /** Persist an op-log or Shared Brain cursor/meta value (`oplog_*` / `brain_*`). */
+  setSyncMeta(key: string, value: string): void {
+    this.assertOpen();
+    if (!key.startsWith('oplog_') && !key.startsWith('brain_')) {
+      throw new Error(`Invalid sync meta key "${key}".`);
+    }
+    this.setMeta(key, value);
   }
 
   /**
@@ -4818,23 +5003,786 @@ export class Vault {
     this.setMeta('sidecar_fold_done', '1');
   }
 
-  /** Replays the hash chain over all entries in insertion order. */
+  // --- Schema 1.0 Op-Log Sync, LWW Registers & Shared Brains (ADR 0103) ---
+
+  listOplogPending(targetId?: string): Array<{
+    local_seq: number;
+    target_id: string;
+    op_id: string;
+    scope_id: string;
+    epoch: number;
+    envelope: OplogEnvelope;
+    created_at: string;
+  }> {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return [];
+    const sql =
+      targetId === undefined
+        ? 'SELECT * FROM oplog_pending ORDER BY local_seq ASC'
+        : 'SELECT * FROM oplog_pending WHERE target_id = ? ORDER BY local_seq ASC';
+    const rows = (targetId === undefined ? this.db.prepare(sql).all() : this.db.prepare(sql).all(targetId)) as Array<{
+      local_seq: number;
+      target_id: string;
+      op_id: string;
+      scope_id: string;
+      epoch: number;
+      envelope_json: string;
+      created_at: string;
+    }>;
+    return rows.map((r) => ({
+      local_seq: r.local_seq,
+      target_id: r.target_id,
+      op_id: r.op_id,
+      scope_id: r.scope_id,
+      epoch: r.epoch,
+      envelope: JSON.parse(r.envelope_json) as OplogEnvelope,
+      created_at: r.created_at,
+    }));
+  }
+
+  enqueueOplogPending(envelope: OplogEnvelope): void {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) throw new Error('Schema 1.0 required for op-log sync.');
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO oplog_pending (target_id, op_id, scope_id, epoch, envelope_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        envelope.target_id,
+        envelope.op_id,
+        envelope.scope_id,
+        envelope.epoch,
+        JSON.stringify(envelope),
+        new Date().toISOString(),
+      );
+    this.bumpMutationCounter();
+  }
+
+  replaceOplogPendingEnvelope(envelope: OplogEnvelope): void {
+    this.enqueueOplogPending(envelope);
+  }
+
+  clearOplogPending(opIds: readonly string[]): number {
+    this.assertOpen();
+    if (!this.hasSchema10Support() || opIds.length === 0) return 0;
+    let cleared = 0;
+    const del = this.db.prepare('DELETE FROM oplog_pending WHERE op_id = ?');
+    this.db.transaction(() => {
+      for (const id of opIds) {
+        cleared += del.run(id).changes;
+      }
+      if (cleared > 0) this.bumpMutationCounter();
+    })();
+    return cleared;
+  }
+
+  isOplogApplied(targetId: string, opId: string): boolean {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return false;
+    const row = this.db
+      .prepare('SELECT 1 AS ok FROM oplog_applied WHERE target_id = ? AND op_id = ?')
+      .get(targetId, opId);
+    return row !== undefined && row !== null;
+  }
+
+  recordOplogApplied(meta: {
+    target_id: string;
+    op_id: string;
+    device_id: string;
+    device_seq: number;
+    hlc: string;
+    op_hash: string;
+  }): void {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return;
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO oplog_applied (target_id, op_id, device_id, device_seq, hlc, op_hash)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(meta.target_id, meta.op_id, meta.device_id, meta.device_seq, meta.hlc, meta.op_hash);
+  }
+
+  getOplogHead(targetId: string, scopeId: string, deviceId: string): { last_seq: number; last_op_hash: string } | null {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return null;
+    const row = this.db
+      .prepare('SELECT last_seq, last_op_hash FROM oplog_heads WHERE target_id = ? AND scope_id = ? AND device_id = ?')
+      .get(targetId, scopeId, deviceId) as { last_seq: number; last_op_hash: string } | undefined;
+    return row ?? null;
+  }
+
+  setOplogHead(targetId: string, scopeId: string, deviceId: string, lastSeq: number, lastOpHash: string): void {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return;
+    this.db
+      .prepare(
+        `INSERT INTO oplog_heads (target_id, scope_id, device_id, last_seq, last_op_hash)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(target_id, scope_id, device_id)
+         DO UPDATE SET last_seq = excluded.last_seq, last_op_hash = excluded.last_op_hash`,
+      )
+      .run(targetId, scopeId, deviceId, lastSeq, lastOpHash);
+  }
+
+  listOplogHeads(targetId?: string): Array<{
+    target_id: string;
+    scope_id: string;
+    device_id: string;
+    last_seq: number;
+    last_op_hash: string;
+  }> {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return [];
+    const sql =
+      targetId === undefined
+        ? 'SELECT target_id, scope_id, device_id, last_seq, last_op_hash FROM oplog_heads ORDER BY target_id ASC, scope_id ASC, device_id ASC'
+        : 'SELECT target_id, scope_id, device_id, last_seq, last_op_hash FROM oplog_heads WHERE target_id = ? ORDER BY scope_id ASC, device_id ASC';
+    return (targetId === undefined ? this.db.prepare(sql).all() : this.db.prepare(sql).all(targetId)) as Array<{
+      target_id: string;
+      scope_id: string;
+      device_id: string;
+      last_seq: number;
+      last_op_hash: string;
+    }>;
+  }
+
+  /** Header salt + KDF parameters (no key material) for snapshot staging. */
+  getHeaderParams(): { salt: Buffer; kdf: KdfParams; fileNonce: Buffer | null } {
+    this.assertOpen();
+    return {
+      salt: Buffer.from(this.salt),
+      kdf: { ...this.kdf },
+      fileNonce: this.fileNonce ? Buffer.from(this.fileNonce) : null,
+    };
+  }
+
+  /** Exports a compacted, serialized SQLite image for v2 encrypted snapshots (ADR 0103). */
+  exportSnapshotImage(): Buffer {
+    this.assertOpen();
+    if (this.db.inTransaction !== true) this.db.exec('VACUUM');
+    return Buffer.from(this.platform.sqlite.serialize(this.db));
+  }
+
+  /**
+   * Exports strictly the Shared Brain scope's rows (`brainId`, `localScopeName`) —
+   * structurally never serializing personal scopes or personal vault_meta into a Shared Brain snapshot.
+   */
+  exportBrainScopeSnapshot(
+    brainId: string,
+    localScopeName: string,
+  ): {
+    memories: Array<Record<string, unknown>>;
+    questions: Array<Record<string, unknown>>;
+    lwwRegisters: LwwRegisterRecord[];
+    heads: Array<{ target_id: string; scope_id: string; device_id: string; last_seq: number; last_op_hash: string }>;
+  } {
+    this.assertOpen();
+    const memories = this.db
+      .prepare('SELECT * FROM memories WHERE scope = ? ORDER BY rowid ASC')
+      .all(localScopeName) as Array<Record<string, unknown>>;
+    const memIds = new Set(memories.map((m) => String(m.id)));
+    const questions = this.db
+      .prepare('SELECT * FROM questions WHERE scope = ?')
+      .all(localScopeName) as Array<Record<string, unknown>>;
+    const qIds = new Set(questions.map((q) => String(q.id)));
+    const allLww = this.listLwwRegisters();
+    const lwwRegisters = allLww.filter((r) => {
+      if (r.entity_kind === 'question_state') return qIds.has(r.entity_key);
+      if (r.entity_kind === 'project_head') {
+        return localScopeName === `project:${r.entity_key}`;
+      }
+      if (r.entity_kind === 'memory_confirm' || r.entity_kind === 'memory_archive' || r.entity_kind === 'memory_forget' || r.entity_kind === 'memory_supersede_winner') {
+        return memIds.has(r.entity_key);
+      }
+      return false;
+    });
+    const heads = this.listOplogHeads(brainId);
+    return { memories, questions, lwwRegisters, heads };
+  }
+
+  /**
+   * Replaces ONLY the given Shared Brain local scope from a decrypted `brain_snapshot_v1`
+   * without touching any personal scopes, vault_meta, or unrelated brains.
+   */
+  applyBrainScopeSnapshot(params: {
+    brainId: string;
+    localScopeName: string;
+    memories: Array<Record<string, unknown>>;
+    questions?: Array<Record<string, unknown>>;
+    lwwRegisters: LwwRegisterRecord[];
+    heads: Array<{ target_id: string; scope_id: string; device_id: string; last_seq: number; last_op_hash: string }>;
+  }): void {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) throw new Error('Schema 1.0 required for Shared Brains.');
+    const tx = this.db.transaction(() => {
+      this.db.prepare('DELETE FROM questions WHERE scope = ?').run(params.localScopeName);
+      this.db.prepare('UPDATE memories SET superseded_by = NULL WHERE scope = ?').run(params.localScopeName);
+      this.db.prepare('DELETE FROM memories WHERE scope = ?').run(params.localScopeName);
+      this.db.prepare('DELETE FROM oplog_heads WHERE target_id = ?').run(params.brainId);
+
+      const ins = this.db.prepare(
+        `INSERT INTO memories (
+           id, type, content, scope, source, source_model, confidence, created_at,
+           valid_from, superseded_at, superseded_by, forgotten_at, prev_hash, entry_hash,
+           metadata, due_at, expires_at, review_after
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const m of params.memories) {
+        ins.run(
+          m.id,
+          m.type,
+          m.content,
+          typeof m.scope === 'string' && m.scope ? m.scope : params.localScopeName,
+          m.source,
+          m.source_model ?? null,
+          m.confidence ?? 1.0,
+          m.created_at,
+          m.valid_from ?? null,
+          m.superseded_at ?? null,
+          m.forgotten_at ?? null,
+          m.prev_hash,
+          m.entry_hash,
+          m.metadata ?? null,
+          m.due_at ?? null,
+          m.expires_at ?? null,
+          m.review_after ?? null,
+        );
+      }
+      const updSup = this.db.prepare('UPDATE memories SET superseded_by = ? WHERE id = ?');
+      for (const m of params.memories) {
+        if (typeof m.superseded_by === 'string' && m.superseded_by) {
+          updSup.run(m.superseded_by, m.id);
+        }
+      }
+      if (params.questions) {
+        const insQ = this.db.prepare(
+          `INSERT INTO questions (
+             id, kind, pair_key, scope, first_id, second_id, state, reason, answer, pick,
+             said, correct, correct_id, app, origin, cloud_id, unmapped_pulls, winner_writer,
+             answered_at, applied, applied_at, decided_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        for (const q of params.questions) {
+          insQ.run(
+            q.id,
+            q.kind,
+            q.pair_key ?? null,
+            params.localScopeName,
+            q.first_id,
+            q.second_id ?? null,
+            q.state,
+            q.reason ?? null,
+            q.answer ?? null,
+            q.pick ?? null,
+            q.said ?? '',
+            q.correct ?? null,
+            q.correct_id ?? null,
+            q.app ?? 'sync',
+            q.origin ?? 'device',
+            q.cloud_id ?? null,
+            q.unmapped_pulls ?? 0,
+            q.winner_writer ?? null,
+            q.answered_at ?? new Date().toISOString(),
+            q.applied ?? null,
+            q.applied_at ?? null,
+            q.decided_at ?? null,
+          );
+        }
+      }
+      for (const lww of params.lwwRegisters) {
+        this.setLwwRegister(lww);
+      }
+      for (const h of params.heads) {
+        if (h.target_id === params.brainId) {
+          this.setOplogHead(h.target_id, h.scope_id, h.device_id, h.last_seq, h.last_op_hash);
+        }
+      }
+      this.bumpMutationCounter();
+    });
+    tx();
+  }
+
+  getLwwRegister(entityKind: string, entityKey: string): LwwRegisterRecord | null {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return null;
+    const row = this.db
+      .prepare('SELECT * FROM sync_lww_registers WHERE entity_kind = ? AND entity_key = ?')
+      .get(entityKind, entityKey) as LwwRegisterRecord | undefined;
+    return row ?? null;
+  }
+
+  setLwwRegister(record: LwwRegisterRecord): void {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return;
+    this.db
+      .prepare(
+        `INSERT INTO sync_lww_registers
+           (entity_kind, entity_key, hlc_wall_ms, hlc_logical, hlc_device_id, hlc_op_id, value_state)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(entity_kind, entity_key) DO UPDATE SET
+           hlc_wall_ms = excluded.hlc_wall_ms,
+           hlc_logical = excluded.hlc_logical,
+           hlc_device_id = excluded.hlc_device_id,
+           hlc_op_id = excluded.hlc_op_id,
+           value_state = excluded.value_state`,
+      )
+      .run(
+        record.entity_kind,
+        record.entity_key,
+        record.hlc_wall_ms,
+        record.hlc_logical,
+        record.hlc_device_id,
+        record.hlc_op_id,
+        record.value_state,
+      );
+  }
+
+  listLwwRegisters(): LwwRegisterRecord[] {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return [];
+    return this.db
+      .prepare('SELECT * FROM sync_lww_registers ORDER BY entity_kind ASC, entity_key ASC')
+      .all() as LwwRegisterRecord[];
+  }
+
+  upsertScopeKey(rec: ScopeKeyRecord): void {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) throw new Error('Schema 1.0 required for scope_keys.');
+    this.db
+      .prepare(
+        `INSERT INTO scope_keys (brain_id, scope_id, local_scope_name, epoch, scope_key_b64, active, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(scope_id, epoch) DO UPDATE SET
+           scope_key_b64 = excluded.scope_key_b64,
+           active = excluded.active,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        rec.brain_id,
+        rec.scope_id,
+        rec.local_scope_name,
+        rec.epoch,
+        rec.scope_key_b64,
+        rec.active ? 1 : 0,
+        rec.updated_at,
+      );
+    this.bumpMutationCounter();
+  }
+
+  getScopeKey(scopeId: string, epoch?: number): ScopeKeyRecord | null {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return null;
+    const row =
+      epoch !== undefined
+        ? (this.db
+            .prepare('SELECT * FROM scope_keys WHERE scope_id = ? AND epoch = ?')
+            .get(scopeId, epoch) as (Omit<ScopeKeyRecord, 'active'> & { active: number }) | undefined)
+        : (this.db
+            .prepare('SELECT * FROM scope_keys WHERE scope_id = ? AND active = 1 ORDER BY epoch DESC LIMIT 1')
+            .get(scopeId) as (Omit<ScopeKeyRecord, 'active'> & { active: number }) | undefined);
+    if (!row) return null;
+    return { ...row, active: row.active === 1 };
+  }
+
+  listScopeKeys(): ScopeKeyRecord[] {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return [];
+    const rows = this.db
+      .prepare('SELECT * FROM scope_keys ORDER BY local_scope_name ASC, epoch ASC')
+      .all() as Array<Omit<ScopeKeyRecord, 'active'> & { active: number }>;
+    return rows.map((r) => ({ ...r, active: r.active === 1 }));
+  }
+
+  upsertBrainIdentity(rec: BrainIdentityRecord): void {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) throw new Error('Schema 1.0 required for brain_identities.');
+    this.db
+      .prepare(
+        `INSERT INTO brain_identities (
+           brain_id, scope_id, local_scope_name, role, member_id,
+           owner_signing_pk, owner_signing_sk_b64, member_signing_pk, member_signing_sk_b64,
+           member_kx_pk, member_kx_sk_b64, brain_device_id, brain_token, current_epoch, revoked, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(brain_id) DO UPDATE SET
+           current_epoch = excluded.current_epoch,
+           revoked = excluded.revoked,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        rec.brain_id,
+        rec.scope_id,
+        rec.local_scope_name,
+        rec.role,
+        rec.member_id,
+        rec.owner_signing_pk,
+        rec.owner_signing_sk_b64,
+        rec.member_signing_pk,
+        rec.member_signing_sk_b64,
+        rec.member_kx_pk,
+        rec.member_kx_sk_b64,
+        rec.brain_device_id,
+        rec.brain_token,
+        rec.current_epoch,
+        rec.revoked ? 1 : 0,
+        rec.created_at,
+        rec.updated_at,
+      );
+    this.bumpMutationCounter();
+  }
+
+  private mapBrainIdentityRow(row: Omit<BrainIdentityRecord, 'revoked'> & { revoked: number }): BrainIdentityRecord {
+    return { ...row, revoked: row.revoked === 1 };
+  }
+
+  getBrainIdentity(brainId: string): BrainIdentityRecord | null {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return null;
+    const row = this.db.prepare('SELECT * FROM brain_identities WHERE brain_id = ?').get(brainId) as
+      | (Omit<BrainIdentityRecord, 'revoked'> & { revoked: number })
+      | undefined;
+    return row ? this.mapBrainIdentityRow(row) : null;
+  }
+
+  getBrainByLocalScope(localScopeName: string): BrainIdentityRecord | null {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return null;
+    const row = this.db.prepare('SELECT * FROM brain_identities WHERE local_scope_name = ?').get(localScopeName) as
+      | (Omit<BrainIdentityRecord, 'revoked'> & { revoked: number })
+      | undefined;
+    return row ? this.mapBrainIdentityRow(row) : null;
+  }
+
+  listBrainIdentities(): BrainIdentityRecord[] {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) return [];
+    const rows = this.db.prepare('SELECT * FROM brain_identities ORDER BY created_at ASC').all() as Array<
+      Omit<BrainIdentityRecord, 'revoked'> & { revoked: number }
+    >;
+    return rows.map((r) => this.mapBrainIdentityRow(r));
+  }
+
+  /**
+   * Deterministic op-log fold (ADR 0103 §6.2): applies one verified remote op
+   * inside a single SQLite transaction, preserving creation-immutable hashes
+   * and enforcing absorbing forget tombstones + non-destructive conflicts.
+   */
+  applyRemoteOp(
+    opPayload: OplogOpPayload,
+    meta: { targetId: string; opId: string; scopeId: string; deviceId: string; deviceSeq: number; hlc: string; opHash: string },
+  ): { applied: boolean; parentForgottenConflict?: boolean; pairConflictId?: string; projectConflict?: string } {
+    this.assertOpen();
+    if (!this.hasSchema10Support()) throw new Error('Schema 1.0 required for applyRemoteOp.');
+    if (this.isOplogApplied(meta.targetId, meta.opId)) {
+      return { applied: false };
+    }
+
+    const ts = parseHlc(meta.hlc);
+    const incomingTuple = { wall_ms: ts.wall_ms, logical: ts.logical, device_id: meta.deviceId, op_id: meta.opId };
+    let parentForgottenConflict = false;
+    let pairConflictId: string | undefined;
+    let projectConflict: string | undefined;
+
+    this.db.transaction(() => {
+      const { kind, scope, data } = opPayload;
+      if (kind === 'remember') {
+        const entry = data.entry as MemoryEntry;
+        const existing = this.getEntry(entry.id);
+        const forgottenReg = this.getLwwRegister('memory_forget', entry.id);
+        if (!existing && !forgottenReg) {
+          this.prepareEntryInsert().run(this.entryParams(entry));
+          const tips = this.getChainHeads();
+          if (tips.includes(entry.entry_hash)) {
+            this.setMeta('chain_head', entry.entry_hash);
+          }
+        }
+      } else if (kind === 'forget') {
+        const memoryId = String(data.id ?? '');
+        const forgottenAt = String(data.forgotten_at ?? new Date(ts.wall_ms).toISOString());
+        const existing = this.getEntry(memoryId);
+        if (existing) {
+          this.db
+            .prepare(
+              "UPDATE memories SET content = '', metadata = NULL, forgotten_at = ?, due_at = NULL, expires_at = NULL, review_after = NULL WHERE id = ?",
+            )
+            .run(forgottenAt, memoryId);
+          this.db.prepare('DELETE FROM entity_links WHERE memory_id = ?').run(memoryId);
+          if (existing.superseded_by) {
+            const child = this.getEntry(existing.superseded_by);
+            if (child && child.forgotten_at === null) {
+              parentForgottenConflict = true;
+              this.setLwwRegister({
+                entity_kind: 'review_required',
+                entity_key: child.id,
+                hlc_wall_ms: incomingTuple.wall_ms,
+                hlc_logical: incomingTuple.logical,
+                hlc_device_id: incomingTuple.device_id,
+                hlc_op_id: incomingTuple.op_id,
+                value_state: 'parent_forgotten',
+              });
+            }
+          }
+        }
+        this.setLwwRegister({
+          entity_kind: 'memory_forget',
+          entity_key: memoryId,
+          hlc_wall_ms: incomingTuple.wall_ms,
+          hlc_logical: incomingTuple.logical,
+          hlc_device_id: incomingTuple.device_id,
+          hlc_op_id: incomingTuple.op_id,
+          value_state: forgottenAt,
+        });
+      } else if (kind === 'supersede') {
+        const oldId = String(data.old_id ?? '');
+        const nextEntry = data.entry as MemoryEntry;
+        const supersededAt = String(data.superseded_at ?? nextEntry.created_at);
+        if (!this.getEntry(nextEntry.id)) {
+          this.prepareEntryInsert().run(this.entryParams(nextEntry));
+          const tips = this.getChainHeads();
+          if (tips.includes(nextEntry.entry_hash)) {
+            this.setMeta('chain_head', nextEntry.entry_hash);
+          }
+        }
+        const oldRow = this.getEntry(oldId);
+        const forgottenReg = this.getLwwRegister('memory_forget', oldId);
+        if (oldRow?.forgotten_at !== null && oldRow !== undefined || forgottenReg !== null) {
+          parentForgottenConflict = true;
+          this.setLwwRegister({
+            entity_kind: 'review_required',
+            entity_key: nextEntry.id,
+            hlc_wall_ms: incomingTuple.wall_ms,
+            hlc_logical: incomingTuple.logical,
+            hlc_device_id: incomingTuple.device_id,
+            hlc_op_id: incomingTuple.op_id,
+            value_state: 'parent_forgotten',
+          });
+        } else if (oldRow) {
+          const prevWinner = this.getLwwRegister('memory_supersede_winner', oldId);
+          if (!oldRow.superseded_by) {
+            this.db
+              .prepare('UPDATE memories SET superseded_at = ?, superseded_by = ?, due_at = NULL, expires_at = NULL, review_after = NULL WHERE id = ?')
+              .run(supersededAt, nextEntry.id, oldId);
+            this.setLwwRegister({
+              entity_kind: 'memory_supersede_winner',
+              entity_key: oldId,
+              hlc_wall_ms: incomingTuple.wall_ms,
+              hlc_logical: incomingTuple.logical,
+              hlc_device_id: incomingTuple.device_id,
+              hlc_op_id: incomingTuple.op_id,
+              value_state: nextEntry.id,
+            });
+          } else if (oldRow.superseded_by !== nextEntry.id) {
+            const existingWinner = oldRow.superseded_by;
+            const wins =
+              !prevWinner ||
+              compareHlc(incomingTuple, {
+                wall_ms: prevWinner.hlc_wall_ms,
+                logical: prevWinner.hlc_logical,
+                device_id: prevWinner.hlc_device_id,
+                op_id: prevWinner.hlc_op_id,
+              }) > 0;
+            if (wins) {
+              this.db
+                .prepare('UPDATE memories SET superseded_at = ?, superseded_by = ? WHERE id = ?')
+                .run(supersededAt, nextEntry.id, oldId);
+              this.setLwwRegister({
+                entity_kind: 'memory_supersede_winner',
+                entity_key: oldId,
+                hlc_wall_ms: incomingTuple.wall_ms,
+                hlc_logical: incomingTuple.logical,
+                hlc_device_id: incomingTuple.device_id,
+                hlc_op_id: incomingTuple.op_id,
+                value_state: nextEntry.id,
+              });
+            }
+            // Keep both E1 and E2 live; emit pair conflict record.
+            pairConflictId = existingWinner;
+            if (this.hasQuestions()) {
+              const qid = uuidv4(this.platform.crypto);
+              const existingEntry = this.getEntry(existingWinner);
+              const pk = pairKey(scope, existingEntry?.content ?? existingWinner, nextEntry.content, this.platform.crypto);
+              const already = this.db.prepare('SELECT id FROM questions WHERE pair_key = ?').get(pk);
+              if (!already) {
+                this.db
+                  .prepare(
+                    `INSERT INTO questions (id, kind, pair_key, scope, first_id, second_id, state, reason, said, app, origin, answered_at)
+                     VALUES (?, 'pair', ?, ?, ?, ?, 'waiting', 'Concurrent offline edit', ?, 'sync-v2', 'device', ?)`,
+                  )
+                  .run(qid, pk, scope, existingWinner, nextEntry.id, nextEntry.content.slice(0, SAID_MAX), supersededAt);
+              }
+            }
+          }
+        }
+      } else if (kind === 'page_edit') {
+        const project = String(data.project ?? parseProjectSlug(scope) ?? '');
+        const nextEntry = data.entry as MemoryEntry;
+        const baseRevision = (data.base_revision as string | null | undefined) ?? null;
+        if (!this.getEntry(nextEntry.id)) {
+          this.prepareEntryInsert().run(this.entryParams(nextEntry));
+          const tips = this.getChainHeads();
+          if (tips.includes(nextEntry.entry_hash)) {
+            this.setMeta('chain_head', nextEntry.entry_hash);
+          }
+        }
+        const currentHeads = this.db
+          .prepare("SELECT id, created_at FROM memories WHERE scope = ? AND type = 'working' AND forgotten_at IS NULL AND superseded_at IS NULL AND id != ?")
+          .all(scope, nextEntry.id) as Array<{ id: string; created_at: string }>;
+        if (currentHeads.length > 0) {
+          const curHead = currentHeads[0]!;
+          if (baseRevision === curHead.id) {
+            this.db
+              .prepare('UPDATE memories SET superseded_at = ?, superseded_by = ? WHERE id = ?')
+              .run(nextEntry.created_at, nextEntry.id, curHead.id);
+          } else {
+            // Concurrent divergence: keep deterministic winner by HLC, preserve both revisions, record conflict.
+            const prevReg = this.getLwwRegister('project_head', project);
+            const wins =
+              !prevReg ||
+              compareHlc(incomingTuple, {
+                wall_ms: prevReg.hlc_wall_ms,
+                logical: prevReg.hlc_logical,
+                device_id: prevReg.hlc_device_id,
+                op_id: prevReg.hlc_op_id,
+              }) > 0;
+            if (wins) {
+              this.db
+                .prepare('UPDATE memories SET superseded_at = ?, superseded_by = ? WHERE id = ?')
+                .run(nextEntry.created_at, nextEntry.id, curHead.id);
+              this.setLwwRegister({
+                entity_kind: 'project_head',
+                entity_key: project,
+                hlc_wall_ms: incomingTuple.wall_ms,
+                hlc_logical: incomingTuple.logical,
+                hlc_device_id: incomingTuple.device_id,
+                hlc_op_id: incomingTuple.op_id,
+                value_state: nextEntry.id,
+              });
+            }
+            projectConflict = project;
+            this.setMeta(`project_conflict:${project}`, JSON.stringify({ head_a: curHead.id, head_b: nextEntry.id, detected_at: new Date().toISOString() }));
+          }
+        } else {
+          this.setLwwRegister({
+            entity_kind: 'project_head',
+            entity_key: project,
+            hlc_wall_ms: incomingTuple.wall_ms,
+            hlc_logical: incomingTuple.logical,
+            hlc_device_id: incomingTuple.device_id,
+            hlc_op_id: incomingTuple.op_id,
+            value_state: nextEntry.id,
+          });
+        }
+      } else if (kind === 'scope_mark') {
+        const targetScope = String(data.scope ?? '');
+        const sharedVal = data.shared === true;
+        const reg = this.getLwwRegister('scope_share', targetScope);
+        const cmp = reg
+          ? compareHlc(incomingTuple, {
+              wall_ms: reg.hlc_wall_ms,
+              logical: reg.hlc_logical,
+              device_id: reg.hlc_device_id,
+              op_id: reg.hlc_op_id,
+            })
+          : 1;
+        const sameWallLogical =
+          reg !== null &&
+          incomingTuple.wall_ms === reg.hlc_wall_ms &&
+          incomingTuple.logical === reg.hlc_logical;
+        // Fail closed: if concurrent equal (wall_ms, logical) disagrees on shared state, or remote explicitly wins with higher HLC, converge deterministically.
+        if (sameWallLogical && reg && reg.value_state !== (sharedVal ? '1' : '0')) {
+          this.setScopeShared(targetScope, false);
+          const win = cmp > 0 ? incomingTuple : {
+            wall_ms: reg.hlc_wall_ms,
+            logical: reg.hlc_logical,
+            device_id: reg.hlc_device_id,
+            op_id: reg.hlc_op_id,
+          };
+          this.setLwwRegister({
+            entity_kind: 'scope_share',
+            entity_key: targetScope,
+            hlc_wall_ms: win.wall_ms,
+            hlc_logical: win.logical,
+            hlc_device_id: win.device_id,
+            hlc_op_id: win.op_id,
+            value_state: '0',
+          });
+        } else if (cmp > 0) {
+          this.setScopeShared(targetScope, sharedVal, sharedVal ? String(data.shared_at ?? new Date(ts.wall_ms).toISOString()) : undefined);
+          this.setLwwRegister({
+            entity_kind: 'scope_share',
+            entity_key: targetScope,
+            hlc_wall_ms: incomingTuple.wall_ms,
+            hlc_logical: incomingTuple.logical,
+            hlc_device_id: incomingTuple.device_id,
+            hlc_op_id: incomingTuple.op_id,
+            value_state: sharedVal ? '1' : '0',
+          });
+        }
+      } else if (kind === 'meta_sync') {
+        if (data.scope_key) {
+          this.upsertScopeKey(data.scope_key as ScopeKeyRecord);
+        }
+        if (data.brain_identity) {
+          this.upsertBrainIdentity(data.brain_identity as BrainIdentityRecord);
+        }
+      }
+
+      this.recordOplogApplied({
+        target_id: meta.targetId,
+        op_id: meta.opId,
+        device_id: meta.deviceId,
+        device_seq: meta.deviceSeq,
+        hlc: meta.hlc,
+        op_hash: meta.opHash,
+      });
+      this.setOplogHead(meta.targetId, meta.scopeId, meta.deviceId, meta.deviceSeq, meta.opHash);
+      this.bumpMutationCounter();
+    })();
+
+    return { applied: true, parentForgottenConflict, pairConflictId, projectConflict };
+  }
+
+  /** Returns the current DAG tip hashes (out-degree 0, or `[GENESIS_HASH]` on empty vault). */
+  getChainHeads(): string[] {
+    this.assertOpen();
+    const rows = this.db
+      .prepare('SELECT prev_hash, entry_hash FROM memories ORDER BY rowid ASC')
+      .all() as Array<{ prev_hash: string; entry_hash: string }>;
+    if (rows.length === 0) return [GENESIS_HASH];
+    const parents = new Set<string>();
+    for (const r of rows) {
+      if (r.prev_hash !== GENESIS_HASH) parents.add(r.prev_hash);
+    }
+    const heads = new Set<string>();
+    for (const r of rows) {
+      if (!parents.has(r.entry_hash)) heads.add(r.entry_hash);
+    }
+    if (heads.size === 0) return [rows[rows.length - 1]!.entry_hash];
+    return [...heads].sort();
+  }
+
+  /**
+   * Replays the hash chain / acyclic causal DAG over all entries (ADR 0103 Schema 1.0).
+   */
   verifyChain(): { ok: boolean; error?: string } {
     this.assertOpen();
     const rows = this.db
       .prepare('SELECT * FROM memories ORDER BY rowid ASC')
       .all() as EntryRow[];
-    let prev = GENESIS_HASH;
-    for (const row of rows) {
-      const entry = rowToEntry(row);
-      if (entry.prev_hash !== prev) {
-        return { ok: false, error: `Entry ${entry.id} breaks the chain: prev_hash mismatch.` };
+    const metaHead = this.getMeta('chain_head');
+    if (rows.length === 0) {
+      return metaHead === GENESIS_HASH
+        ? { ok: true }
+        : { ok: false, error: 'Chain head does not match empty vault.' };
+    }
+
+    const entries = rows.map(rowToEntry);
+    const byHash = new Map<string, MemoryEntry>();
+    for (const entry of entries) {
+      if (byHash.has(entry.entry_hash)) {
+        return { ok: false, error: `Entry ${entry.id} duplicates entry_hash ${entry.entry_hash}.` };
       }
-      // Forgotten entries keep their original hashes for linkage, but their
-      // content is blanked so the content check no longer applies. What they may
-      // still carry is checked structurally instead: nothing, or the lone writer
-      // block compaction keeps (ADR 0051 addendum). The block's own fields cannot
-      // be re-hashed once the content is gone; this catches shape, not a swap.
       if (entry.forgotten_at === null) {
         const expected = computeEntryHash(entry, this.platform.crypto);
         if (entry.entry_hash !== expected) {
@@ -4843,10 +5791,41 @@ export class Vault {
       } else if (entry.metadata !== null && !isProvenanceOnlyMetadata(entry.metadata)) {
         return { ok: false, error: `Forgotten entry ${entry.id} carries metadata beyond its writer block.` };
       }
-      prev = entry.entry_hash;
+      byHash.set(entry.entry_hash, entry);
     }
-    const head = this.getMeta('chain_head');
-    if (head !== prev) {
+
+    const referencedParents = new Set<string>();
+    for (const entry of entries) {
+      if (entry.prev_hash !== GENESIS_HASH) {
+        if (!byHash.has(entry.prev_hash)) {
+          return { ok: false, error: `Entry ${entry.id} breaks the chain: prev_hash mismatch.` };
+        }
+        referencedParents.add(entry.prev_hash);
+      }
+    }
+
+    // Cycle check across ancestor links.
+    const state = new Map<string, 1 | 2>();
+    for (const entry of entries) {
+      if (state.get(entry.entry_hash) === 2) continue;
+      const pathNodes: string[] = [];
+      let cur: string | null = entry.entry_hash;
+      while (cur && cur !== GENESIS_HASH) {
+        const st = state.get(cur);
+        if (st === 1) {
+          return { ok: false, error: 'Memory hash DAG contains a cycle.' };
+        }
+        if (st === 2) break;
+        state.set(cur, 1);
+        pathNodes.push(cur);
+        const node = byHash.get(cur);
+        cur = node ? node.prev_hash : null;
+      }
+      for (const h of pathNodes) state.set(h, 2);
+    }
+
+    const tips = entries.filter((e) => !referencedParents.has(e.entry_hash)).map((e) => e.entry_hash);
+    if (tips.length === 0 || !tips.includes(metaHead)) {
       return { ok: false, error: 'Chain head does not match the last entry.' };
     }
     return { ok: true };
@@ -4884,12 +5863,14 @@ export class Vault {
     }));
     const projectStates = this.listProjectStates();
     const entityLinks = this.listEntityLinks();
+    const chainHeads = this.getChainHeads();
     return {
       northkeep_export: {
         schema_version: this.getMeta('schema_version'),
         vault_id: this.getMeta('vault_id'),
         exported_at: new Date().toISOString(),
         chain_head: this.getMeta('chain_head'),
+        ...(this.hasSchema10Support() ? { chain_heads: chainHeads } : {}),
         sync_generation: this.getSyncGeneration(),
       },
       memories,

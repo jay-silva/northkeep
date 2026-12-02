@@ -1,6 +1,6 @@
 # ADR 0103: Encrypted operation-log sync and shared brains
 
-Status: Accepted 2026-12-01 (Jay: "ADRs approved") · Review: Round 1 & recheck NOT CLEARED (fixed); final recheck CLEARED
+Status: Implemented 2026-12-02 · Review: Round 1 & recheck NOT CLEARED (fixed); final recheck CLEARED
 
 ## Context
 Vault sync uploads the whole `.nkv` file per change (ADR 0009, ADR 0078). That wastes bandwidth toward 32 MB, blocks clean Mac/iPhone offline merging (ADR 0044), and cannot share one scope with a collaborator (Jay and Ryan) without sharing the full vault key.

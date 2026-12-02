@@ -17,6 +17,12 @@ declare module 'sodium-native' {
     readonly crypto_pwhash_ALG_ARGON2ID13: number;
     readonly crypto_aead_xchacha20poly1305_ietf_NPUBBYTES: number;
     readonly crypto_aead_xchacha20poly1305_ietf_ABYTES: number;
+    readonly crypto_box_PUBLICKEYBYTES: number;
+    readonly crypto_box_SECRETKEYBYTES: number;
+    readonly crypto_scalarmult_BYTES: number;
+    readonly crypto_sign_PUBLICKEYBYTES: number;
+    readonly crypto_sign_SECRETKEYBYTES: number;
+    readonly crypto_sign_BYTES: number;
 
     // randomness & memory
     randombytes_buf(buf: Buffer): void;
@@ -53,6 +59,13 @@ declare module 'sodium-native' {
       publicNonce: Buffer,
       key: Buffer,
     ): number;
+
+    // X25519 & Ed25519 (ADR 0103 Shared Brains)
+    crypto_box_keypair(pk: Buffer, sk: Buffer): void;
+    crypto_scalarmult(q: Buffer, n: Buffer, p: Buffer): void;
+    crypto_sign_keypair(pk: Buffer, sk: Buffer): void;
+    crypto_sign_detached(sig: Buffer, m: Buffer, sk: Buffer): void;
+    crypto_sign_verify_detached(sig: Buffer, m: Buffer, pk: Buffer): boolean;
   };
   export = sodium;
 }
