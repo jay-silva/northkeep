@@ -28,6 +28,7 @@
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { tidyRecordRows } from './tidy.js';
 import { findTombstoneConflicts, shouldKeepTombstone, TombstoneConflictError } from './tombstones.js';
+import type { LivingPageMeta } from './generated/living-page-doc.js';
 
 /** An authorization-code record, bound to an account once the pairing code is accepted. */
 export interface StoredOAuthCode {
@@ -98,6 +99,8 @@ export interface SharedEntry {
   archive?: boolean;
   /** ADR 0092: decrypted view only. An app reported the user said this is right. */
   chat?: { app: string; at: string };
+  /** ADR 0101: decrypted view only. Living Page metadata from inside ciphertext. */
+  page?: LivingPageMeta;
 }
 
 /**
@@ -369,6 +372,15 @@ export interface ConnectorStorage {
     scope: string,
     write: { expectedSeq: number | null; rows: ConnectorRowInsert[]; replacedId: string | null },
   ): Promise<number | null>;
+  /** ADR 0101 W-4: per-page opaque CAS counter, decoupled from scope_seq. */
+  readDocSeq(accountHash: string, scope: string, docTag: string): Promise<number>;
+  /** ADR 0101 W-4: atomic CAS over (accountHash, scope, docTag) only; decoupled from scope_seq. */
+  writeConnectorPageRows(
+    accountHash: string,
+    scope: string,
+    docTag: string,
+    write: { expectedSeq: number | null; rows: ConnectorRowInsert[]; replacedId: string | null },
+  ): Promise<number | null>;
   /**
    * ADR 0063: delete exactly these rows, and only while they are still
    * pending, moving each touched scope's counter. Returns how many went.
@@ -486,6 +498,7 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
   private answers = new Map<string, Map<string, SharedAnswer>>();
   /** `${accountHash}\0${scope}` -> write counter (ADR 0063). NUL never reaches storage, so the key is unambiguous. */
   private scopeSeq = new Map<string, number>();
+  private docSeq = new Map<string, number>();
   /** accountHash -> the vault order last accepted (ADR 0063 D5). */
   private vaultOrder = new Map<string, { server: string | null; version: number | null }>();
   private audit: ConnectorAuditEntry[] = [];
@@ -500,6 +513,24 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
     const next = (this.scopeSeq.get(key) ?? 0) + 1;
     this.scopeSeq.set(key, next);
     return next;
+  }
+
+  private docSeqKey(accountHash: string, scope: string, docTag: string): string {
+    return `${accountHash}\u0000${scope}\u0000${docTag}`;
+  }
+
+  private bumpDocSeq(accountHash: string, scope: string, docTag: string): number {
+    const key = this.docSeqKey(accountHash, scope, docTag);
+    const next = (this.docSeq.get(key) ?? 0) + 1;
+    this.docSeq.set(key, next);
+    return next;
+  }
+
+  private bumpScopeDocSeqs(accountHash: string, scope: string): void {
+    const prefix = `${accountHash}\u0000${scope}\u0000`;
+    for (const [k, seq] of [...this.docSeq.entries()]) {
+      if (k.startsWith(prefix)) this.docSeq.set(k, seq + 1);
+    }
   }
 
   /** The Neon guard statement, synchronously: record the claim if it is not older, else refuse. */
@@ -683,7 +714,10 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
       this.entries.set(accountHash, byId);
     }
     const seqByScope = new Map<string, number>();
-    for (const s of new Set(scopes)) seqByScope.set(s, this.bumpSeq(accountHash, s));
+    for (const s of new Set(scopes)) {
+      seqByScope.set(s, this.bumpSeq(accountHash, s));
+      this.bumpScopeDocSeqs(accountHash, s);
+    }
     // Upsert everything provided, tracking which ids should survive per scope.
     const keepByScope = new Map<string, Set<string>>();
     for (const s of scopes) keepByScope.set(s, new Set());
@@ -729,6 +763,7 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
     // Moves an existing counter only: a lapsed account's unshare of an unknown
     // name must not create rows (the ADR 0061 caps).
     if (this.scopeSeq.has(this.seqKey(accountHash, scope))) this.bumpSeq(accountHash, scope);
+    this.bumpScopeDocSeqs(accountHash, scope);
     const list = this.tombstones.get(accountHash) ?? [];
     const now = new Date().toISOString();
     const existing = list.find((t) => t.scope === scope);
@@ -801,6 +836,47 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
     return this.scopeSeq.get(key)!;
   }
 
+  async readDocSeq(accountHash: string, scope: string, docTag: string): Promise<number> {
+    const key = this.docSeqKey(accountHash, scope, docTag);
+    if (!this.docSeq.has(key)) this.docSeq.set(key, 0);
+    return this.docSeq.get(key)!;
+  }
+
+  async writeConnectorPageRows(
+    accountHash: string,
+    scope: string,
+    docTag: string,
+    write: { expectedSeq: number | null; rows: ConnectorRowInsert[]; replacedId: string | null },
+  ): Promise<number | null> {
+    const key = this.docSeqKey(accountHash, scope, docTag);
+    if (write.expectedSeq !== null && (this.docSeq.get(key) ?? null) !== write.expectedSeq) return null;
+    const seq = this.bumpDocSeq(accountHash, scope, docTag);
+    let byId = this.entries.get(accountHash);
+    if (!byId) {
+      byId = new Map();
+      this.entries.set(accountHash, byId);
+    }
+    const now = new Date().toISOString();
+    for (const r of write.rows) {
+      byId.set(r.entryId, {
+        entryId: r.entryId,
+        scope,
+        type: '',
+        content: r.content,
+        entryHash: '',
+        origin: 'connector',
+        pending: true,
+        ...(r.baseRevision === null ? {} : { baseRevision: r.baseRevision }),
+        writeSeq: seq,
+        createdAt: now,
+      });
+    }
+    if (write.replacedId !== null && write.rows.length > 0 && byId.get(write.replacedId)?.pending === true) {
+      byId.delete(write.replacedId);
+    }
+    return seq;
+  }
+
   async writeConnectorRows(
     accountHash: string,
     scope: string,
@@ -844,7 +920,10 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
       const e = byId.get(id);
       return e?.pending === true ? [e] : [];
     });
-    for (const scope of new Set(doomed.map((e) => e.scope))) this.bumpSeq(accountHash, scope);
+    for (const scope of new Set(doomed.map((e) => e.scope))) {
+      this.bumpSeq(accountHash, scope);
+      this.bumpScopeDocSeqs(accountHash, scope);
+    }
     for (const e of doomed) byId.delete(e.entryId);
     return doomed.length;
   }
@@ -886,6 +965,7 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
     const row = byId?.get(serverId);
     if (!byId || !row) return;
     const writeSeq = this.bumpSeq(accountHash, row.scope);
+    this.bumpScopeDocSeqs(accountHash, row.scope);
     byId.delete(serverId);
     // Collision-safe: overwrite any row already under the local id (the dedupe path).
     byId.set(localEntryId, { ...row, entryId: localEntryId, pending: false, writeSeq });
@@ -894,7 +974,10 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
   async applyForget(accountHash: string, entryId: string): Promise<void> {
     this.pendingForgets.get(accountHash)?.delete(entryId);
     const row = this.entries.get(accountHash)?.get(entryId);
-    if (row) this.bumpSeq(accountHash, row.scope);
+    if (row) {
+      this.bumpSeq(accountHash, row.scope);
+      this.bumpScopeDocSeqs(accountHash, row.scope);
+    }
     this.entries.get(accountHash)?.delete(entryId);
   }
 
@@ -1056,6 +1139,7 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
       pendingReplaces: [...this.pendingReplaces.entries()].map(([a, m]) => [a, [...m.values()]]),
       answers: [...this.answers.entries()].map(([a, m]) => [a, [...m.values()]]),
       scopeSeq: [...this.scopeSeq.entries()],
+      docSeq: [...this.docSeq.entries()],
       vaultOrder: [...this.vaultOrder.entries()],
       audit: this.audit,
     });

@@ -156,6 +156,13 @@ ON scope_tombstones (account_hash, scope)`,
   seq          bigint NOT NULL DEFAULT 0,
   PRIMARY KEY (account_hash, scope)
 )`,
+  `CREATE TABLE IF NOT EXISTS doc_seq (
+  account_hash text NOT NULL,
+  scope        text NOT NULL,
+  doc_tag      text NOT NULL,
+  seq          bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (account_hash, scope, doc_tag)
+)`,
   `ALTER TABLE connector_accounts ADD COLUMN IF NOT EXISTS vault_server text`,
   `ALTER TABLE connector_accounts ADD COLUMN IF NOT EXISTS vault_version bigint`,
   // ADR 0085 D4: a cloud replace waiting for the user. Ids and scope only,
@@ -591,6 +598,14 @@ export class NeonConnectorStorage implements ConnectorStorage {
             AND vault_server IS NOT DISTINCT FROM ${srv}::text AND vault_version IS NOT DISTINCT FROM ${ver}::bigint)
         ON CONFLICT (account_hash, scope) DO UPDATE SET seq = scope_seq.seq + 1
       `);
+      statements.push(this.sql`
+        UPDATE doc_seq SET seq = seq + 1
+        WHERE account_hash = ${accountHash} AND scope = ${scope}
+          AND EXISTS (
+            SELECT 1 FROM connector_accounts
+            WHERE account_hash = ${accountHash}
+              AND vault_server IS NOT DISTINCT FROM ${srv}::text AND vault_version IS NOT DISTINCT FROM ${ver}::bigint)
+      `);
     }
     for (const e of entries) {
       statements.push(this.sql`
@@ -673,6 +688,8 @@ export class NeonConnectorStorage implements ConnectorStorage {
         DELETE FROM shared_entries WHERE account_hash = ${accountHash} AND scope = ${scope} RETURNING 1
       ), b AS (
         UPDATE scope_seq SET seq = seq + 1 WHERE account_hash = ${accountHash} AND scope = ${scope} RETURNING 1
+      ), b_doc AS (
+        UPDATE doc_seq SET seq = seq + 1 WHERE account_hash = ${accountHash} AND scope = ${scope} RETURNING 1
       ), r AS (
         DELETE FROM pending_replaces WHERE account_hash = ${accountHash} AND scope = ${scope} RETURNING 1
       ), t AS (
@@ -798,6 +815,70 @@ export class NeonConnectorStorage implements ConnectorStorage {
     return rows[0] ? Number(rows[0].seq) : null;
   }
 
+  async readDocSeq(accountHash: string, scope: string, docTag: string): Promise<number> {
+    await this.ensureSchema();
+    const rows = (await this.sql`
+      WITH ins AS (
+        INSERT INTO doc_seq (account_hash, scope, doc_tag, seq) VALUES (${accountHash}, ${scope}, ${docTag}, 0)
+        ON CONFLICT (account_hash, scope, doc_tag) DO NOTHING
+        RETURNING seq
+      )
+      SELECT seq FROM ins
+      UNION ALL
+      SELECT seq FROM doc_seq WHERE account_hash = ${accountHash} AND scope = ${scope} AND doc_tag = ${docTag}
+    `) as unknown as Array<{ seq: string | number }>;
+    if (rows[0]) return Number(rows[0].seq);
+    const again = (await this.sql`
+      SELECT seq FROM doc_seq WHERE account_hash = ${accountHash} AND scope = ${scope} AND doc_tag = ${docTag}
+    `) as unknown as Array<{ seq: string | number }>;
+    if (!again[0]) throw new Error('doc counter missing after creation');
+    return Number(again[0].seq);
+  }
+
+  async writeConnectorPageRows(
+    accountHash: string,
+    scope: string,
+    docTag: string,
+    write: { expectedSeq: number | null; rows: ConnectorRowInsert[]; replacedId: string | null },
+  ): Promise<number | null> {
+    await this.ensureSchema();
+    const ids = write.rows.map((r) => r.entryId);
+    const contents = write.rows.map((r) => r.content);
+    const bases = write.rows.map((r) => r.baseRevision);
+    const rows = (write.expectedSeq !== null
+      ? await this.sql`
+          WITH cas AS (
+            UPDATE doc_seq SET seq = seq + 1
+            WHERE account_hash = ${accountHash} AND scope = ${scope} AND doc_tag = ${docTag} AND seq = ${write.expectedSeq}::bigint
+            RETURNING seq),
+          ins AS (
+            INSERT INTO shared_entries (account_hash, entry_id, scope, type, content, entry_hash, origin, pending, base_revision, write_seq)
+            SELECT ${accountHash}, x.entry_id, ${scope}, '', x.content, '', 'connector', true, x.base, cas.seq
+            FROM cas, unnest(${ids}::text[], ${contents}::text[], ${bases}::text[]) AS x(entry_id, content, base)
+            RETURNING entry_id),
+          del AS (
+            DELETE FROM shared_entries
+            WHERE account_hash = ${accountHash} AND entry_id = ${write.replacedId}::text AND pending
+              AND EXISTS (SELECT 1 FROM ins))
+          SELECT seq FROM cas`
+      : await this.sql`
+          WITH cas AS (
+            INSERT INTO doc_seq (account_hash, scope, doc_tag, seq) VALUES (${accountHash}, ${scope}, ${docTag}, 1)
+            ON CONFLICT (account_hash, scope, doc_tag) DO UPDATE SET seq = doc_seq.seq + 1
+            RETURNING seq),
+          ins AS (
+            INSERT INTO shared_entries (account_hash, entry_id, scope, type, content, entry_hash, origin, pending, base_revision, write_seq)
+            SELECT ${accountHash}, x.entry_id, ${scope}, '', x.content, '', 'connector', true, x.base, cas.seq
+            FROM cas, unnest(${ids}::text[], ${contents}::text[], ${bases}::text[]) AS x(entry_id, content, base)
+            RETURNING entry_id),
+          del AS (
+            DELETE FROM shared_entries
+            WHERE account_hash = ${accountHash} AND entry_id = ${write.replacedId}::text AND pending
+              AND EXISTS (SELECT 1 FROM ins))
+          SELECT seq FROM cas`) as unknown as Array<{ seq: string | number }>;
+    return rows[0] ? Number(rows[0].seq) : null;
+  }
+
   async discardPending(accountHash: string, entryIds: string[]): Promise<number> {
     await this.ensureSchema();
     const ids = [...new Set(entryIds)];
@@ -810,6 +891,11 @@ export class NeonConnectorStorage implements ConnectorStorage {
         ON CONFLICT (account_hash, scope) DO UPDATE SET seq = scope_seq.seq + 1
       `,
       this.sql`
+        UPDATE doc_seq SET seq = seq + 1
+        WHERE account_hash = ${accountHash}
+          AND scope IN (SELECT DISTINCT scope FROM shared_entries WHERE account_hash = ${accountHash} AND entry_id = ANY(${ids}::text[]) AND pending)
+      `,
+      this.sql`
         WITH d AS (
           DELETE FROM shared_entries
           WHERE account_hash = ${accountHash} AND entry_id = ANY(${ids}::text[]) AND pending
@@ -817,7 +903,7 @@ export class NeonConnectorStorage implements ConnectorStorage {
         ) SELECT count(*)::int AS n FROM d
       `,
     ])) as unknown as Array<Array<{ n?: string | number }>>;
-    return Number(results[1]?.[0]?.n ?? 0);
+    return Number(results[2]?.[0]?.n ?? 0);
   }
 
   async listPendingEntries(accountHash: string): Promise<SharedEntry[]> {
@@ -862,6 +948,11 @@ export class NeonConnectorStorage implements ConnectorStorage {
         SELECT account_hash, scope, 1 FROM shared_entries
         WHERE account_hash = ${accountHash} AND entry_id = ${serverId}
         ON CONFLICT (account_hash, scope) DO UPDATE SET seq = scope_seq.seq + 1
+      `,
+      this.sql`
+        UPDATE doc_seq SET seq = seq + 1
+        WHERE account_hash = ${accountHash}
+          AND scope = (SELECT scope FROM shared_entries WHERE account_hash = ${accountHash} AND entry_id = ${serverId})
       `,
       this.sql`
         DELETE FROM shared_entries
@@ -1056,6 +1147,11 @@ export class NeonConnectorStorage implements ConnectorStorage {
         SELECT account_hash, scope, 1 FROM shared_entries
         WHERE account_hash = ${accountHash} AND entry_id = ${entryId}
         ON CONFLICT (account_hash, scope) DO UPDATE SET seq = scope_seq.seq + 1
+      `,
+      this.sql`
+        UPDATE doc_seq SET seq = seq + 1
+        WHERE account_hash = ${accountHash}
+          AND scope = (SELECT scope FROM shared_entries WHERE account_hash = ${accountHash} AND entry_id = ${entryId})
       `,
       this.sql`DELETE FROM pending_forgets WHERE account_hash = ${accountHash} AND entry_id = ${entryId}`,
       this.sql`DELETE FROM shared_entries WHERE account_hash = ${accountHash} AND entry_id = ${entryId}`,

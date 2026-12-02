@@ -30,6 +30,7 @@
  */
 
 import sodiumLib from 'libsodium-wrappers';
+import { parseLivingPageMeta, type LivingPageMeta } from './generated/living-page-doc.js';
 
 // Per-credential-class KEK domain labels. Distinct labels mean a KEK derived
 // from (say) a pairing code can never unwrap a wrap made for a token KEK.
@@ -197,6 +198,15 @@ export interface RowPlain {
   app?: string;
   /** ADR 0092: an app reported the user said this is right. Which app, and when. */
   chat?: { app: string; at: string };
+  /** ADR 0101: Living Page metadata inside ciphertext only, never a clear column. */
+  page?: LivingPageMeta;
+}
+
+/** Opaque per-page CAS tag: keyed BLAKE2b-256(dek, "page:" + pageKey), zero plaintext in storage. */
+export async function computeDocTag(dek: Uint8Array, pageKey: string): Promise<string> {
+  const s = await sodium();
+  const tag = s.crypto_generichash(32, s.from_string(`page:${pageKey}`), dek);
+  return s.to_hex(tag);
 }
 
 /** A pushed `chat` mark, or undefined for anything else. Kept short: it is a name and a date. */
@@ -213,11 +223,12 @@ export function chatMark(raw: unknown): { app: string; at: string } | undefined 
  * AAD-bound to the account (NOT the entry id — ack's id-remap stays metadata-only).
  */
 export async function encryptRow(
-  row: { accountHash: string; type: string; content: string; confirmed?: boolean; archive?: boolean; app?: string; chat?: { app: string; at: string } },
+  row: { accountHash: string; type: string; content: string; confirmed?: boolean; archive?: boolean; app?: string; chat?: { app: string; at: string }; page?: LivingPageMeta },
   dek: Uint8Array,
 ): Promise<string> {
   const s = await sodium();
   const nonce = s.randombytes_buf(s.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
+  const validPage = row.page !== undefined ? parseLivingPageMeta(row.page) : null;
   const plain: RowPlain = {
     type: row.type,
     content: row.content,
@@ -225,6 +236,7 @@ export async function encryptRow(
     ...(row.archive === true ? { archive: true as const } : {}),
     ...(row.app ? { app: row.app } : {}),
     ...(row.chat ? { chat: { app: row.chat.app, at: row.chat.at } } : {}),
+    ...(validPage ? { page: validPage } : {}),
   };
   const ct = s.crypto_aead_xchacha20poly1305_ietf_encrypt(
     s.from_string(JSON.stringify(plain)),
@@ -258,6 +270,7 @@ export async function decryptRow(stored: string, accountHash: string, dek: Uint8
       ...(parsed.archive === true ? { archive: true as const } : {}),
       ...(typeof parsed.app === 'string' && parsed.app !== '' ? { app: parsed.app } : {}),
       ...(chatMark(parsed.chat) ? { chat: chatMark(parsed.chat)! } : {}),
+      ...(parseLivingPageMeta(parsed.page) ? { page: parseLivingPageMeta(parsed.page)! } : {}),
     };
   } catch {
     throw new ConnectorCryptoError('Row envelope is not valid JSON {type, content}');

@@ -4,6 +4,7 @@
  * and the hosted connector.
  */
 import { confirmationLevel, isOldAgentNote, isProjectPaperwork, saveNormalForm } from './search-rules.js';
+import { isLivingPageDoc } from './living-page-doc.js';
 import { flatLine } from './text-safe.js';
 
 export const TIDY_CONSOLIDATION_METADATA_KEY = 'northkeep:consolidation';
@@ -167,7 +168,9 @@ export function tidyRowsProblem(
   keep: { id: string; type: string; scope: string; content: string; archive?: boolean; metadata?: Record<string, unknown> | null } | null,
 ): string | null {
   const all = keep === null ? changed : [keep, ...changed];
-  if (all.some((row) => isProjectPaperwork(row))) return 'project documents, their archives and memories already set aside are not tidied';
+  if (all.some((row) => isProjectPaperwork(row) || isLivingPageDoc(row))) {
+    return 'project documents, Living Pages, their archives and memories already set aside are not tidied';
+  }
   if (all.some((row) => row.metadata != null && Object.hasOwn(row.metadata, TIDY_CONSOLIDATION_METADATA_KEY))) {
     return 'a memory combined or restored in the Mac app is not tidied here';
   }
@@ -228,7 +231,10 @@ export interface TidyRow {
 /** Every row a cleanup may touch, in reading order. One sort; no row is compared with every other. */
 export function tidyRows(rows: readonly TidyMemoryInput[], shared: ReadonlySet<string>, now: number): TidyRow[] {
   const eligible = rows.filter(
-    (e) => !isProjectPaperwork(e) && !(e.metadata != null && Object.hasOwn(e.metadata, TIDY_CONSOLIDATION_METADATA_KEY)),
+    (e) =>
+      !isProjectPaperwork(e) &&
+      !isLivingPageDoc(e) &&
+      !(e.metadata != null && Object.hasOwn(e.metadata, TIDY_CONSOLIDATION_METADATA_KEY)),
   );
   const newest = new Map<string, TidyMemoryInput>();
   const formKey = (e: TidyMemoryInput) => `${e.scope}\n${saveNormalForm(e.content)}`;

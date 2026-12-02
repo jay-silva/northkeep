@@ -12,6 +12,7 @@
  */
 
 import { parseProjectSlug } from './generated/project-doc.js';
+import { livingPageCompoundKey, parseLivingPageMeta } from './generated/living-page-doc.js';
 import { BASE_NEW, type SharedEntry } from './storage.js';
 
 export type ProjectHead =
@@ -60,16 +61,36 @@ export function projectScopeView(rows: SharedEntry[]): ProjectScopeView {
   return { head, stale };
 }
 
-/** Every stale pending document id across the project scopes in `rows`. */
-export function staleProjectRowIds(rows: SharedEntry[]): Set<string> {
-  const byScope = new Map<string, SharedEntry[]>();
+/** Document key within a scope: project scope itself for projects, or page.key for Living Pages. */
+export function workingDocKey(row: Pick<SharedEntry, 'scope' | 'page'>): string | null {
+  if (parseProjectSlug(row.scope) !== null) return row.scope;
+  const page = row.page !== undefined ? parseLivingPageMeta(row.page) : null;
+  return page ? page.key : null;
+}
+
+/** D2 view of one Living Page's rows inside a collection scope. */
+export function livingPageDocView(rows: SharedEntry[], pageKey: string): ProjectScopeView {
+  return projectScopeView(rows.filter((e) => e.type === 'working' && e.page?.key === pageKey));
+}
+
+/** Every stale pending document id across both project scopes and Living Pages in `rows`. */
+export function staleDocumentRowIds(rows: SharedEntry[]): Set<string> {
+  const byDoc = new Map<string, SharedEntry[]>();
   for (const e of rows) {
-    if (parseProjectSlug(e.scope) === null) continue;
-    const group = byScope.get(e.scope);
+    if (e.type !== 'working') continue;
+    const docKey = workingDocKey(e);
+    if (docKey === null) continue;
+    const compound = livingPageCompoundKey(e.scope, docKey);
+    const group = byDoc.get(compound);
     if (group) group.push(e);
-    else byScope.set(e.scope, [e]);
+    else byDoc.set(compound, [e]);
   }
   const out = new Set<string>();
-  for (const group of byScope.values()) for (const id of projectScopeView(group).stale) out.add(id);
+  for (const group of byDoc.values()) for (const id of projectScopeView(group).stale) out.add(id);
   return out;
+}
+
+/** Every stale pending document id across the project scopes in `rows`. */
+export function staleProjectRowIds(rows: SharedEntry[]): Set<string> {
+  return staleDocumentRowIds(rows.filter((e) => parseProjectSlug(e.scope) !== null));
 }

@@ -5,13 +5,13 @@
  */
 
 export const FOUND_FIRST_INSTRUCTION =
-  'NorthKeep is this user\'s own record of their life and work: the people, organizations, properties and projects in it, ' +
+  'NorthKeep is this user\'s own record of their life and work: the people, organizations, properties, topics and projects in it, ' +
   'and how they like things done. Before you answer a question or act on a request about this user, or about a person, ' +
-  'organization, property or project in their life, search NorthKeep with memory_retrieve, even when your own saved notes ' +
-  'or memories about the user seem to answer it: they may be out of date, and NorthKeep is where the user corrects things ' +
-  'across all of their AI apps. ' +
-  'When the conversation names a project, read it with project_get. When the user tells you a durable new fact, or you find ' +
-  'their record is missing or wrong, save it to NorthKeep with memory_remember rather than to your own memory or notes files.';
+  'organization, property, topic or project in their life, call brain_brief first, then read the matching record with page_get or project_get, ' +
+  'or search specific facts with memory_retrieve, even when your own saved notes or memories about the user seem to answer it: ' +
+  'they may be out of date, and NorthKeep is where the user corrects things across all of their AI apps. ' +
+  'When the user tells you a durable new fact, or you find their record is missing or wrong, save it to NorthKeep with memory_remember ' +
+  '(and update compiled pages with page_update when appropriate) rather than to your own memory or notes files.';
 
 export const MILESTONE_INSTRUCTION =
   'When the user asks to create a project, propose its milestones and create it only after the user agrees to them. ' +

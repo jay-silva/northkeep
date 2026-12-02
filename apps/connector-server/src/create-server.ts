@@ -42,10 +42,11 @@ import { redirectUriMatches } from '@modelcontextprotocol/sdk/server/auth/handle
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { OAuthError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { parseProjectSlug } from './generated/project-doc.js';
+import { livingPageCompoundKey, parseLivingPageMeta, type LivingPageMeta } from './generated/living-page-doc.js';
 import { SHARED_ENTRY_CAP_BYTES, SHARED_PROJECT_ENTRY_CAP_BYTES } from './generated/agent-write-limits.js';
 import type { ConnectorStorage, SharedEntry, VaultOrderClaim } from './storage.js';
 import { InMemoryConnectorStorage, StalePushError } from './storage.js';
-import { projectScopeView } from './project-head.js';
+import { projectScopeView, workingDocKey } from './project-head.js';
 import {
   isTombstoneEnforceOn,
   parseSharedAtMap,
@@ -821,7 +822,7 @@ export function createConnectorServer(
       res.status(413).json({ error: `Too many shared memories (${body.entries.length}). The cap is ${MAX_SHARED_ENTRIES} per account.` });
       return;
     }
-    const entries: SharedEntry[] = [];
+    const entries: Array<SharedEntry & { page?: LivingPageMeta }> = [];
     let totalBytes = 0;
     const now = new Date().toISOString();
     for (const raw of body.entries) {
@@ -839,10 +840,14 @@ export function createConnectorServer(
         res.status(400).json({ error: `Entry scope "${e.scope}" is not in the pushed scopes list.` });
         return;
       }
+      const pageMeta = e.page !== undefined ? parseLivingPageMeta(e.page) : null;
+      if (e.page !== undefined && (e.type !== 'working' || parseProjectSlug(e.scope) !== null || pageMeta === null)) {
+        res.status(400).json({ error: 'Entry page metadata requires working type inside a collection scope with valid Living Page fields.' });
+        return;
+      }
       const bytes = Buffer.byteLength(e.content, 'utf8');
-      // A project scope holds the document and its Log archives (ADR 0045); an
-      // archive over 8 KiB used to refuse the whole push, silently on the desktop.
-      const perEntryCap = parseProjectSlug(e.scope) !== null ? MAX_PROJECT_DOC_BYTES : MAX_CONTENT_BYTES;
+      // Project scopes and Living Pages share the 64 KB per-entry document cap (ADR 0101 KS-1).
+      const perEntryCap = parseProjectSlug(e.scope) !== null || pageMeta !== null ? MAX_PROJECT_DOC_BYTES : MAX_CONTENT_BYTES;
       if (bytes > perEntryCap) {
         res.status(413).json({ error: PER_ENTRY_CAP_MESSAGE });
         return;
@@ -862,13 +867,10 @@ export function createConnectorServer(
         ...(e.confirmed === true ? { confirmed: true } : {}),
         ...(e.archive === true ? { archive: true } : {}),
         ...(chatMark(e.chat) ? { chat: chatMark(e.chat)! } : {}),
+        ...(pageMeta ? { page: pageMeta } : {}),
       });
     }
-    // ADR 0020: every row lands as ciphertext. Resolve the account DEK from the
-    // presented connector token (first push before any pairing CREATES the DEK
-    // via the same race-safe path as /pair/start), then encrypt each {type,
-    // content} envelope; the stored type column becomes ''. Caps above were
-    // measured on the plaintext the user actually shares.
+    // ADR 0020: every row lands as ciphertext.
     let dek: Uint8Array;
     try {
       dek = await resolveAccountDek(accountHash, connToken);
@@ -880,11 +882,11 @@ export function createConnectorServer(
       throw err;
     }
     const encrypted: SharedEntry[] = await Promise.all(
-      // The flags ride inside the ciphertext only (ADR 0084 D6), never as stored columns.
-      entries.map(async ({ confirmed, archive, chat, ...e }) => ({
+      // The flags ride inside the ciphertext only (ADR 0084 D6 / ADR 0101), never as stored columns.
+      entries.map(async ({ confirmed, archive, chat, page, ...e }) => ({
         ...e,
         type: '',
-        content: await encryptRow({ accountHash, type: e.type, content: e.content, confirmed, archive, chat }, dek),
+        content: await encryptRow({ accountHash, type: e.type, content: e.content, confirmed, archive, chat, page }, dek),
       })),
     );
     // ADR 0099 D3: before this push can clear a tombstone, so a re-share never brings an old report back.
@@ -1045,7 +1047,7 @@ export function createConnectorServer(
     // ADR 0020: decrypt each connector-born row for the desktop with the DEK
     // resolved from the presented connector token. A row that will not open is
     // a 409 — the client tells the user to re-push (vault is the source of truth).
-    const isDocument = (e: SharedEntry): boolean => e.type === 'working' && parseProjectSlug(e.scope) !== null;
+    const isDocument = (e: SharedEntry): boolean => e.type === 'working' && (parseProjectSlug(e.scope) !== null || e.page !== undefined);
     let entriesOut: Array<Record<string, unknown>>;
     try {
       let dek: Promise<Uint8Array> | null = null;
@@ -1053,10 +1055,21 @@ export function createConnectorServer(
         if (!isEncryptedRow(e.content)) return e; // only reached when allowLegacyPlaintext is on
         dek ??= resolveAccountDek(accountHash, connToken);
         const plain = await decryptRow(e.content, accountHash, await dek);
-        return { ...e, type: plain.type, content: plain.content, ...(plain.app ? { app: plain.app } : {}), ...(plain.archive === true ? { archive: true } : {}) };
+        return {
+          ...e,
+          type: plain.type,
+          content: plain.content,
+          ...(plain.app ? { app: plain.app } : {}),
+          ...(plain.archive === true ? { archive: true } : {}),
+          ...(plain.page ? { page: plain.page } : {}),
+        };
       };
       const appField = (e: SharedEntry & { app?: string }) => (e.app ? { app: e.app } : {});
       let opened = await Promise.all(deliverable.map(open));
+      // ADR 0101 §6.1: pre-v6 clients (older Macs, additive phones) must never pull Living Pages as plain memories.
+      if (version < 6) {
+        opened = opened.filter((e) => e.page === undefined);
+      }
       // ADR 0093: a device that takes no cleanups in would fold a save into the old memory a cleanup takes away, so the Mac takes it.
       if (version < 5 && opened.length > 0) {
         const scopes = new Set(opened.map((e) => e.scope));
@@ -1079,29 +1092,44 @@ export function createConnectorServer(
           .filter((e) => !isDocument(e))
           .map((e) => ({ server_id: e.entryId, scope: e.scope, type: e.type, content: e.content, ...appField(e) }));
       } else {
-        // D2 over a fresh read of the scopes that have a document to deliver,
-        // with the same visibility the MCP tools use.
+        const compoundOf = (e: SharedEntry): string | null => {
+          const dk = workingDocKey(e);
+          return dk === null ? null : livingPageCompoundKey(e.scope, dk);
+        };
+        const docCompounds = new Set(opened.filter(isDocument).map(compoundOf).filter((k): k is string => k !== null));
         const docScopes = new Set(opened.filter(isDocument).map((e) => e.scope));
-        const headByScope = new Map<string, string | null>();
+        const headByDocKey = new Map<string, string | null>();
         if (docScopes.size > 0) {
           const snapshot = (await storage.listEntries(accountHash)).filter(
             (e) => docScopes.has(e.scope) && !forgottenSet.has(e.entryId) && openable(e),
           );
           const openedSnapshot = await Promise.all(snapshot.map(open));
-          for (const scope of docScopes) {
-            const view = projectScopeView(openedSnapshot.filter((e) => e.scope === scope));
-            headByScope.set(scope, view.head.kind === 'head' ? view.head.row.entryId : null);
+          const grouped = new Map<string, SharedEntry[]>();
+          for (const row of openedSnapshot) {
+            const c = compoundOf(row);
+            if (!c || !docCompounds.has(c)) continue;
+            const list = grouped.get(c);
+            if (list) list.push(row);
+            else grouped.set(c, [row]);
+          }
+          for (const [c, group] of grouped) {
+            const view = projectScopeView(group);
+            headByDocKey.set(c, view.head.kind === 'head' ? view.head.row.entryId : null);
           }
         }
-        entriesOut = opened.map((e) => ({
-          server_id: e.entryId,
-          scope: e.scope,
-          type: e.type,
-          content: e.content,
-          ...(e.baseRevision === undefined ? {} : { base_revision: e.baseRevision }),
-          stale: isDocument(e) && headByScope.get(e.scope) !== e.entryId,
-          ...appField(e),
-        }));
+        entriesOut = opened.map((e) => {
+          const c = isDocument(e) ? compoundOf(e) : null;
+          return {
+            server_id: e.entryId,
+            scope: e.scope,
+            type: e.type,
+            content: e.content,
+            ...(e.baseRevision === undefined ? {} : { base_revision: e.baseRevision }),
+            stale: c !== null && headByDocKey.get(c) !== e.entryId,
+            ...(e.page ? { page: e.page } : {}),
+            ...appField(e),
+          };
+        });
       }
     } catch (err) {
       if (err instanceof ConnectorCryptoError) {

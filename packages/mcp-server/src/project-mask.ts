@@ -13,6 +13,8 @@ export const PROJECT_IDENTIFIER_KEYS: ReadonlySet<string> = new Set([
   'host', 'host_version', 'recorded_at', 'oldest', 'newest',
   // Board fields the board itself emits (ADR 0054 Decision 3); status and line stay maskable.
   'date', 'last_activity', 'activity_source', 'reason', 'generated_at',
+  // Living Page identifiers & timestamps (ADR 0101); title, summary_line, content, sections stay maskable.
+  'key', 'kind', 'dirty_since', 'user_edited_at', 'last_compiled_at', 'compiler', 'cited_ids',
 ]);
 
 export function maskProjectFields(value: unknown, tier: 0 | 1, key?: string): unknown {

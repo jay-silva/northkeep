@@ -1,20 +1,29 @@
 import {
   ProjectHandoffError,
+  LivingPageError,
   thisDevicePhrase,
   getProjectView,
   isConfirmed,
+  isLivingPageDoc,
   isMarkedArchive,
   isMemoryType,
+  isProjectScope,
+  livingPageCompoundKey,
+  parseLivingPageMeta,
   parseMilestones,
   parseProjectSlug,
   passedMilestones,
   projectScope,
+  SHARED_ENTRY_CAP_BYTES,
+  SHARED_LIVING_PAGE_CAP_BYTES,
   sharedEntryCapBytes,
   tameOneLine,
   CONFIRMED_METADATA_KEY,
   TidyRefusedError,
+  extractLivingPageMeta,
   type CloudAnswerIn,
   type CloudTidyIn,
+  type LivingPageMeta,
   type TidyItem,
   type MemoryEntry,
   type MemoryType,
@@ -80,6 +89,8 @@ export interface PushEntry {
   archive?: true;
   /** ADR 0092: the user's answer in a conversation marked it (level 1): the app and date only, same envelope. */
   chat?: { app: string; at: string };
+  /** ADR 0101: Living Page document metadata, traveling inside the connector's ciphertext. */
+  page?: LivingPageMeta;
 }
 
 /** ADR 0092 section 8: a pair's state for the connector's note. No words, no memory ids. */
@@ -259,7 +270,12 @@ export class ConnectorOversizeError extends Error {
   readonly entries: OversizeSharedEntry[];
   constructor(entries: OversizeSharedEntry[]) {
     const first = entries[0]!;
-    const where = parseProjectSlug(first.scope) !== null ? 'inside a project' : 'outside a project';
+    const where =
+      parseProjectSlug(first.scope) !== null
+        ? 'inside a project'
+        : first.cap === SHARED_LIVING_PAGE_CAP_BYTES && SHARED_LIVING_PAGE_CAP_BYTES > SHARED_ENTRY_CAP_BYTES
+          ? 'for a Living Page'
+          : 'outside a project';
     const day = first.created_at.slice(0, 10);
     const lead = entries.length === 1 ? 'A shared memory' : `${entries.length} shared memories are too large. The first`;
     super(
@@ -271,10 +287,13 @@ export class ConnectorOversizeError extends Error {
   }
 }
 
-export function oversizeSharedEntries(rows: Array<{ id: string; scope: string; content: string; created_at: string }>): OversizeSharedEntry[] {
+export function oversizeSharedEntries(
+  rows: Array<{ id: string; scope: string; type?: string; content: string; created_at: string; metadata?: Record<string, unknown> | null }>,
+): OversizeSharedEntry[] {
   const out: OversizeSharedEntry[] = [];
   for (const r of rows) {
-    const cap = sharedEntryCapBytes(r.scope);
+    const isLivingPage = isLivingPageDoc({ type: r.type ?? '', metadata: r.metadata ?? null });
+    const cap = sharedEntryCapBytes(r.scope, { isLivingPage });
     const bytes = Buffer.byteLength(r.content, 'utf8');
     if (bytes > cap) out.push({ id: r.id, scope: r.scope, bytes, cap, created_at: r.created_at });
   }
@@ -297,11 +316,12 @@ export async function pushSharedScopes(opts: {
   const server = normalizeServer(opts.server);
   const scopes = [...new Set(opts.scopes)];
   const entries: PushEntry[] = [];
-  const rows: Array<{ id: string; scope: string; content: string; created_at: string }> = [];
+  const rows: Array<{ id: string; scope: string; type: string; content: string; created_at: string; metadata: Record<string, unknown> | null }> = [];
   for (const scope of scopes) {
     // list() excludes forgotten + superseded by default → live entries only.
     for (const e of opts.vault.list({ scope })) {
       rows.push(e);
+      const page = extractLivingPageMeta(e);
       entries.push({
         entry_id: e.id,
         entry_hash: e.entry_hash,
@@ -311,6 +331,7 @@ export async function pushSharedScopes(opts: {
         ...(isConfirmed(e.metadata) ? { confirmed: true as const } : {}),
         ...(isMarkedArchive(e.metadata) ? { archive: true as const } : {}),
         ...((mark) => (mark === null ? {} : { chat: mark }))(chatMarkOf(e.metadata)),
+        ...(page ? { page } : {}),
       });
     }
   }
@@ -405,7 +426,7 @@ export async function getConnectorManifest(opts: {
 /** A pending row's recorded base for a connector-born project document (ADR 0063, section 2). */
 export const BASE_NEW = 'new';
 
-/** One connector-born row awaiting down-sync, as `/client/pending?v=2` delivers it. */
+/** One connector-born row awaiting down-sync, as `/client/pending?v=2`..`v=6` delivers it. */
 export interface PendingRow {
   server_id: string;
   scope: string;
@@ -415,6 +436,8 @@ export interface PendingRow {
   base_revision: string | null;
   /** True when the connector no longer serves this row as the head (D2). */
   stale: boolean;
+  /** ADR 0101: Living Page document metadata, delivered on `?v=6`. */
+  page?: LivingPageMeta;
   /** ADR 0085 D1: the writing app's own name, as it reported it, tamed again here. */
   app?: string;
 }
@@ -447,10 +470,15 @@ export interface PendingSnapshot {
  */
 export type ConflictReason = 'moved' | 'stale' | 'legacy' | 'several_heads' | 'deleted_here' | 'milestones_changed';
 
-/** A cloud project document that was not applied because it is not a fast-forward (D1). */
+/** A cloud project document or Living Page that was not applied because it is not a fast-forward (D1). */
 export interface DownSyncConflict {
   scope: string;
+  /** Project slug for projects, or Living Page key (`page_key`) for pages. */
   project: string;
+  /** `'project'` (default when omitted) or `'page'` for Living Pages (ADR 0101). */
+  kind?: 'project' | 'page';
+  /** Living Page key when `kind === 'page'`. */
+  page_key?: string;
   server_id: string;
   base_revision: string | null;
   /** The local head it was checked against; null when there is none or there are several. */
@@ -469,8 +497,10 @@ export interface PlannedAddition {
   scope: string;
   type: MemoryType;
   content: string;
-  /** `project` creates a project document from a base-`new` row. */
-  kind: 'memory' | 'project';
+  /** `project` creates a project document from a base-`new` row; `page` creates a Living Page. */
+  kind: 'memory' | 'project' | 'page';
+  /** ADR 0101: Living Page metadata when `kind === 'page'`. */
+  page?: LivingPageMeta;
   /** ADR 0085 D1: kept as `metadata.connector.app`. */
   app?: string;
 }
@@ -480,6 +510,10 @@ export interface PlannedReplacement {
   server_id: string;
   scope: string;
   project: string;
+  /** `'project'` (default when omitted) or `'page'` for Living Pages (ADR 0101). */
+  kind?: 'project' | 'page';
+  /** ADR 0101: Living Page metadata when `kind === 'page'`. */
+  page?: LivingPageMeta;
   content: string;
   local_revision: string;
 }
@@ -608,11 +642,13 @@ const APP_NAME_MAX = 80;
  * device that takes Cloud answers in; `tidies: true` for `?v=5` (ADR 0093). Side effects on the server are idempotent
  * and touch no vault.
  */
-export async function fetchPending(opts: { server: string; deviceSecret: Buffer; entitlement?: string; replaces?: boolean; answers?: boolean; tidies?: boolean }): Promise<PendingSnapshot> {
+export async function fetchPending(opts: { server: string; deviceSecret: Buffer; entitlement?: string; replaces?: boolean; answers?: boolean; tidies?: boolean; pages?: boolean }): Promise<PendingSnapshot> {
   const wantReplaces = opts.replaces !== false;
   const wantAnswers = wantReplaces && opts.answers === true;
   const wantTidies = wantAnswers && opts.tidies === true;
-  const first = await fetchPendingVersion(opts, wantTidies ? 5 : wantAnswers ? 4 : wantReplaces ? 3 : 2);
+  const wantPages = wantReplaces && opts.pages === true;
+  const version: 2 | 3 | 4 | 5 | 6 = wantPages ? 6 : wantTidies ? 5 : wantAnswers ? 4 : wantReplaces ? 3 : 2;
+  const first = await fetchPendingVersion(opts, version);
   // A connector from before v3 reads `v=3` as no version and withholds project documents; ask again as v2.
   if (wantReplaces && first.replaces === null) {
     const legacy = await fetchPendingVersion(opts, 2);
@@ -630,7 +666,7 @@ export async function fetchPending(opts: { server: string; deviceSecret: Buffer;
 
 async function fetchPendingVersion(
   opts: { server: string; deviceSecret: Buffer; entitlement?: string },
-  version: 2 | 3 | 4 | 5,
+  version: 2 | 3 | 4 | 5 | 6,
 ): Promise<{ entries: PendingRow[]; forgets: string[]; replaces: QueuedReplace[] | null; answers: CloudAnswerIn[] | null; tidies: CloudTidyIn[] | null }> {
   const server = normalizeServer(opts.server);
   const res = await fetch(`${server}/client/pending?v=${version}`, {
@@ -655,6 +691,8 @@ async function fetchPendingVersion(
     // non-project path and land inside a private project.
     const scope = asString(r.scope)?.trim() ?? '';
     if (!server_id || !content || !scope) continue;
+    const page = version >= 6 && r.page !== undefined ? parseLivingPageMeta(r.page) : null;
+    if (r.page !== undefined && version >= 6 && page === null) continue;
     // Anything but a non-empty string is a legacy row: no base is ever inferred.
     const base = asString(r.base_revision);
     const app = tameOneLine(asString(r.app) ?? '', APP_NAME_MAX);
@@ -665,6 +703,7 @@ async function fetchPendingVersion(
       content,
       base_revision: base === '' ? null : base,
       stale: r.stale === true,
+      ...(page ? { page } : {}),
       ...(app !== '' ? { app } : {}),
     });
   }
@@ -762,6 +801,16 @@ function localHead(vault: Vault, project: string): LocalHead {
   }
 }
 
+function localPageHead(vault: Vault, scope: string, pageKey: string): LocalHead {
+  try {
+    const view = vault.getLivingPage({ key: pageKey, scope });
+    return { kind: 'one', id: view.revision, content: view.content };
+  } catch (err) {
+    if (err instanceof LivingPageError && err.code === 'not_found') return { kind: 'none' };
+    return { kind: 'several' };
+  }
+}
+
 /** A held cloud document, with the pass changes the conflict dialog names. */
 function heldConflict(
   row: { scope: string; server_id: string; base_revision: string | null; content: string },
@@ -783,8 +832,32 @@ function heldConflict(
   };
 }
 
+function heldPageConflict(
+  row: { scope: string; server_id: string; base_revision: string | null; content: string; page: LivingPageMeta },
+  head: LocalHead,
+  reason: ConflictReason,
+): DownSyncConflict {
+  return {
+    scope: row.scope,
+    project: row.page.key,
+    kind: 'page',
+    page_key: row.page.key,
+    server_id: row.server_id,
+    base_revision: row.base_revision,
+    local_revision: head.kind === 'one' ? head.id : null,
+    reason,
+    content: row.content,
+    pass_changes: [],
+    shares_scope: false,
+  };
+}
+
 function hasDeletedDocument(vault: Vault, scope: string): boolean {
   return vault.list({ scope, type: 'working', includeForgotten: true, includeSuperseded: true }).some((e) => e.forgotten_at !== null);
+}
+
+function hasDeletedLivingPage(vault: Vault, scope: string, pageKey: string): boolean {
+  return vault.hasDeletedLivingPage(scope, pageKey);
 }
 
 /**
@@ -885,8 +958,75 @@ export function planDownSync(opts: { vault: Vault; pending: PendingSnapshot; add
   };
 
   const heads = new Map<string, LocalHead>();
+  const pageHeads = new Map<string, LocalHead>();
   for (const row of applicable) {
     const project = parseProjectSlug(row.scope);
+    if (row.page !== undefined) {
+      if (project !== null || row.type !== 'working') {
+        plan.skipped++;
+        continue;
+      }
+      const pageMeta = row.page;
+      const compound = livingPageCompoundKey(row.scope, pageMeta.key);
+      let head = pageHeads.get(compound);
+      if (head === undefined) {
+        head = localPageHead(vault, row.scope, pageMeta.key);
+        pageHeads.set(compound, head);
+      }
+      const legacy = row.base_revision === null;
+      const conflict = (reason: ConflictReason) => plan.conflicts.push(heldPageConflict({ ...row, page: pageMeta }, head, reason));
+      if (head.kind === 'one' && row.content === head.content) {
+        if (additiveOnly) plan.deferred++;
+        else if (!row.stale && !legacy) plan.dedupes.push({ server_id: row.server_id, local_entry_id: head.id });
+        else plan.discards.push({ server_id: row.server_id, scope: row.scope });
+        continue;
+      }
+      if (legacy) {
+        conflict('legacy');
+        continue;
+      }
+      if (row.stale) {
+        conflict('stale');
+        continue;
+      }
+      if (head.kind === 'several') {
+        conflict('several_heads');
+        continue;
+      }
+      if (head.kind === 'one' && row.base_revision === head.id) {
+        if (additiveOnly) plan.deferred++;
+        else {
+          plan.replacements.push({
+            server_id: row.server_id,
+            scope: row.scope,
+            project: pageMeta.key,
+            kind: 'page',
+            page: pageMeta,
+            content: row.content,
+            local_revision: head.id,
+          });
+        }
+        continue;
+      }
+      if (head.kind === 'none' && row.base_revision === BASE_NEW) {
+        if (hasDeletedLivingPage(vault, row.scope, pageMeta.key)) {
+          conflict('deleted_here');
+          continue;
+        }
+        plan.additions.push({
+          server_id: row.server_id,
+          scope: row.scope,
+          type: 'working',
+          content: row.content,
+          kind: 'page',
+          page: pageMeta,
+          ...(row.app ? { app: row.app } : {}),
+        });
+        continue;
+      }
+      conflict('moved');
+      continue;
+    }
     if (project === null || row.type !== 'working') {
       const dup = liveWithText(row.scope, row.content);
       const before = pulled.get(row.server_id);
@@ -1113,7 +1253,7 @@ export async function applyDownSync(opts: {
 }): Promise<DownSyncResult> {
   const clientLabel = new URL(normalizeServer(opts.server)).hostname;
   const full = opts.additiveOnly !== true;
-  const pending = await fetchPending({ ...opts, replaces: full, answers: full, tidies: full });
+  const pending = await fetchPending({ ...opts, replaces: full, answers: full, tidies: full, pages: full });
   const applied = applyPendingToVault({ vault: opts.vault, pending, clientLabel, approve: opts.approve, additiveOnly: opts.additiveOnly });
   await discardPending({ ...opts, server_ids: applied.discards });
   const hold = opts.holdReplaceAcks === true;
@@ -1263,9 +1403,29 @@ export function applyPendingToVault(opts: {
   // Creates first, so a fold scope whose create is not applied takes none of its rows and is not marked.
   const toMark = new Set(plan.to_mark);
   const createdScopes = new Set<string>();
-  const additions = [...plan.additions].sort((x, y) => Number(y.kind === 'project') - Number(x.kind === 'project'));
+  const additions = [...plan.additions].sort((x, y) => Number(y.kind !== 'memory') - Number(x.kind !== 'memory'));
   for (const a of additions) {
     const metadata = { connector: { server_id: a.server_id, ...(a.app ? { app: a.app } : {}) } };
+    if (a.kind === 'page' && a.page) {
+      try {
+        const view = opts.vault.replaceLivingPageContent({
+          key: a.page.key,
+          scope: a.scope,
+          content: a.content,
+          page: a.page,
+          expectedRevision: null,
+          source: `connector:${clientLabel}`,
+          metadata,
+        });
+        acked.push({ server_id: a.server_id, local_entry_id: view.revision });
+        added++;
+        wrote = true;
+      } catch (err) {
+        if (!(err instanceof LivingPageError)) throw err;
+        conflicts.push(heldPageConflict({ ...a, base_revision: BASE_NEW, page: a.page }, localPageHead(opts.vault, a.scope, a.page.key), 'moved'));
+      }
+      continue;
+    }
     if (a.kind === 'project') {
       const project = parseProjectSlug(a.scope)!;
       try {
@@ -1292,6 +1452,29 @@ export function applyPendingToVault(opts: {
   for (const r of plan.replacements) {
     if (!approvedRows.has(r.server_id)) {
       unapprovedReplacements.push(r);
+      continue;
+    }
+    if (r.kind === 'page' && r.page) {
+      try {
+        const view = opts.vault.replaceLivingPageContent({
+          key: r.page.key,
+          scope: r.scope,
+          content: r.content,
+          page: r.page,
+          expectedRevision: r.local_revision,
+          source: `connector:${clientLabel}`,
+          metadata: { connector: { server_id: r.server_id } },
+        });
+        acked.push({ server_id: r.server_id, local_entry_id: view.revision });
+        replaced++;
+        wrote = true;
+      } catch (err) {
+        if (!(err instanceof LivingPageError)) throw err;
+        conflicts.push({
+          ...heldPageConflict({ ...r, base_revision: r.local_revision, page: r.page }, localPageHead(opts.vault, r.scope, r.page.key), 'moved'),
+          local_revision: null,
+        });
+      }
       continue;
     }
     try {
@@ -1466,33 +1649,84 @@ export async function resolveConflict(opts: {
   deviceSecret: Buffer;
   vault: Vault;
   entitlement?: string;
-  project: string;
+  project?: string;
+  page?: string;
+  scope?: string;
+  kind?: 'project' | 'page';
   choice: ConflictChoice;
-  /** One row, when several cloud versions wait for this project. */
+  /** One row, when several cloud versions wait for this document. */
   server_id?: string;
   /** The local head the user was shown. Defaults to the current head. */
   expected_revision?: string | null;
   now?: Date;
 }): Promise<ResolveResult> {
-  const scope = projectScope(opts.project);
+  const isPage = opts.kind === 'page' || opts.page !== undefined || (opts.scope !== undefined && !isProjectScope(opts.scope));
   const clientLabel = new URL(normalizeServer(opts.server)).hostname;
-  const plan = planDownSync({ vault: opts.vault, pending: await fetchPending(opts) });
-  const waiting = plan.conflicts.filter((c) => c.scope === scope && (opts.server_id === undefined || c.server_id === opts.server_id));
-  if (waiting.length === 0) throw new Error(`No cloud version is waiting for project ${opts.project}.`);
+  const pending = await fetchPending({ ...opts, pages: isPage ? true : undefined });
+  const plan = planDownSync({ vault: opts.vault, pending });
+
+  let targetScope: string;
+  let waiting: DownSyncConflict[];
+  let pageKey = '';
+  if (isPage) {
+    pageKey = opts.page ?? opts.project ?? '';
+    if (!pageKey) throw new Error('Living Page key is required.');
+    waiting = plan.conflicts.filter(
+      (c) =>
+        c.kind === 'page' &&
+        c.page_key === pageKey &&
+        (opts.scope === undefined || c.scope === opts.scope) &&
+        (opts.server_id === undefined || c.server_id === opts.server_id),
+    );
+    if (waiting.length === 0) throw new Error(`No cloud version is waiting for Living Page ${pageKey}.`);
+    const scopes = [...new Set(waiting.map((c) => c.scope))];
+    if (scopes.length > 1) throw new Error(`Multiple scopes hold cloud versions for Living Page ${pageKey}. Pick one scope.`);
+    targetScope = scopes[0]!;
+  } else {
+    if (!opts.project) throw new Error('Project slug is required.');
+    targetScope = projectScope(opts.project);
+    waiting = plan.conflicts.filter(
+      (c) => c.kind !== 'page' && c.scope === targetScope && (opts.server_id === undefined || c.server_id === opts.server_id),
+    );
+    if (waiting.length === 0) throw new Error(`No cloud version is waiting for project ${opts.project}.`);
+  }
 
   if (opts.choice === 'take-theirs') {
+    const label = isPage ? `Living Page ${pageKey}` : `project ${opts.project}`;
     if (waiting.length > 1) {
-      throw new Error(`${waiting.length} cloud versions are waiting for project ${opts.project}. Pick one by its id.`);
+      throw new Error(`${waiting.length} cloud versions are waiting for ${label}. Pick one by its id.`);
     }
     const row = waiting[0]!;
     if (row.reason === 'several_heads') {
-      throw new Error(`Project ${opts.project} has more than one current document on this device. Fix that first, then try again.`);
+      throw new Error(
+        isPage
+          ? `Living Page ${pageKey} has more than one current document on this device. Fix that first, then try again.`
+          : `Project ${opts.project} has more than one current document on this device. Fix that first, then try again.`,
+      );
     }
-    const head = localHead(opts.vault, opts.project);
+    if (isPage) {
+      const head = localPageHead(opts.vault, targetScope, pageKey);
+      const expected = opts.expected_revision !== undefined ? opts.expected_revision : head.kind === 'one' ? head.id : null;
+      const pendingRow = pending.entries.find((e) => e.server_id === row.server_id);
+      if (!pendingRow?.page) throw new Error(`Living Page metadata is missing on pending row ${row.server_id}.`);
+      const view = opts.vault.replaceLivingPageContent({
+        key: pageKey,
+        scope: targetScope,
+        content: row.content,
+        page: pendingRow.page,
+        expectedRevision: expected,
+        source: `connector:${clientLabel}`,
+        metadata: { connector: { server_id: row.server_id } },
+      });
+      opts.vault.save();
+      await postJson(opts, '/client/ack', { acked: [{ server_id: row.server_id, local_entry_id: view.revision }], forgets: [] }, 'ack');
+      return { choice: 'take-theirs', server_ids: [row.server_id], revision: view.revision, memory_ids: [], pass_changes: [] };
+    }
+    const head = localHead(opts.vault, opts.project!);
     const expected = opts.expected_revision !== undefined ? opts.expected_revision : head.kind === 'one' ? head.id : null;
     // Take theirs is the owner's choice (ADR 0065 Decision 2); the conflict named every pass it changes.
     const view = opts.vault.replaceProjectContent({
-      project: opts.project,
+      project: opts.project!,
       expected_revision: expected,
       content: row.content,
       source: `connector:${clientLabel}`,
@@ -1501,7 +1735,7 @@ export async function resolveConflict(opts: {
     // A held create in a private scope (deleted_here, or milestones_changed per
     // ADR 0065) is the ADR 0050 fold the user just approved: the mark rides the
     // save that holds the applied create.
-    if (row.shares_scope && !opts.vault.sharedScopes().includes(scope)) opts.vault.setScopeShared(scope, true);
+    if (row.shares_scope && !opts.vault.sharedScopes().includes(targetScope)) opts.vault.setScopeShared(targetScope, true);
     opts.vault.save();
     await postJson(opts, '/client/ack', { acked: [{ server_id: row.server_id, local_entry_id: view.revision }], forgets: [] }, 'ack');
     return { choice: 'take-theirs', server_ids: [row.server_id], revision: view.revision, memory_ids: [], pass_changes: row.pass_changes };
@@ -1509,7 +1743,7 @@ export async function resolveConflict(opts: {
 
   const now = opts.now ?? new Date();
   const existing = new Map<string, string>();
-  for (const e of opts.vault.list({ scope })) {
+  for (const e of opts.vault.list({ scope: targetScope })) {
     const discarded = (e.metadata?.connector as { discarded?: unknown } | undefined)?.discarded;
     if (typeof discarded === 'string') existing.set(discarded, e.id);
   }
@@ -1521,11 +1755,11 @@ export async function resolveConflict(opts: {
       memoryIds.push(kept);
       continue;
     }
-    // Non-working on purpose: a second working entry would make the project unreadable.
+    // Non-working on purpose: a second working entry would make the document unreadable.
     const memory = opts.vault.remember({
       content: `# ${keptCloudVersionTitle(now)}\n\n${row.content}`,
       type: 'episodic',
-      scope,
+      scope: targetScope,
       source: `connector:${clientLabel}`,
       metadata: { connector: { discarded: row.server_id } },
     });

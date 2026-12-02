@@ -42,6 +42,7 @@ export const HANDLE_KEYS: ReadonlySet<string> = new Set(['scope', 'project', 'sl
 export const DATE_KEYS: ReadonlySet<string> = new Set([
   'created_at', 'updated_at', 'checked_at', 'saved_at', 'recorded_at', 'opened_at', 'last_read_at',
   'oldest', 'newest', 'date', 'last_activity', 'generated_at', 'completed_at', 'forgotten_at',
+  'dirty_since', 'user_edited_at', 'last_compiled_at',
 ]);
 
 /** A whole string that is a full date or date-time, the structural catch-all for Tier 3. */
