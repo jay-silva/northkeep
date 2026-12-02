@@ -1,6 +1,6 @@
 # ADR 0101: Living Pages: compiled person, place and topic pages with a runtime brief
 
-Status: Proposed (2026-12-01) — awaiting recheck and Jay's acceptance · Review 1: NOT CLEARED (5 kill shots, 6 wounds); fixed in rev 2
+Status: Accepted 2026-12-01 (Jay: "ADRs approved") · Review 1: NOT CLEARED (5 kill shots, 6 wounds, fixed in rev 2); recheck CLEARED
 
 ## Context
 Search alone scored 84 of 100 on our 100-question bench: split answers were missed, old notes beat newer facts, and reworded questions failed. Compiling facts into one page per person, organization, property and topic, plus giving AI apps an index of pages and confirmed `me` facts, reached 98 of 100 with zero incomplete answers and zero server-side search indexes.

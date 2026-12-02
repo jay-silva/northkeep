@@ -1,6 +1,6 @@
 # ADR 0102: Encrypted local search sidecar, Schema 0.6 lifecycle fields, and capture/gardener loops
 
-Status: Proposed (2026-12-01) — awaiting Jay's acceptance · Review: Round 1 NOT CLEARED, recheck CLEARED WITH WOUNDS (wounds resolved)
+Status: Accepted 2026-12-01 (Jay: "ADRs approved") · Review: Round 1 NOT CLEARED, recheck CLEARED WITH WOUNDS (wounds resolved)
 
 ## Context
 ADR 0067 kept embeddings out of `vault.nkv` to protect the 4 MB sync limit, leaving cold starts slow (~20 s on Ollama) and non-Ollama users on exact word matching. Project status still parses `"Done"` from prose, due dates lack fields, entity links are untyped, and iPhone captures lack an inbox and brief.
