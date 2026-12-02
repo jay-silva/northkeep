@@ -1,0 +1,21 @@
+{
+  "name": "@northkeep/models",
+  "version": "0.1.0",
+  "description": "Model providers, endpoint settings, hardware recommendations, and cloud memory review adapter",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.110.0",
+    "@northkeep/core": "workspace:*",
+    "@northkeep/librarian": "workspace:*",
+    "@northkeep/redact": "workspace:*"
+  }
+}

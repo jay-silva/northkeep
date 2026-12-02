@@ -1120,7 +1120,7 @@ export async function verifyMirror(opts: {
       const st = lstatOrNull(abs);
       if (!st) return 'missing';
       if (!st.isFile() || st.nlink > 1) return 'hand edit';
-      // NorthKeep writes 0644 and commits 100644; any other mode is someone else's change.
+      // NorthKeep writes 0600 and commits 100644; any executable bit or other git mode is someone else's change.
       if ((st.mode & 0o111) !== 0) return 'hand edit';
       const hm = headModes.get(rel);
       if (hm !== undefined && hm !== '100644') return 'hand edit';
@@ -1365,7 +1365,7 @@ export async function installSchedule(frequency: 'hourly' | 'daily', opts: Sched
   if (opts.load !== false) await launchctl(['bootout', domain, file]);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.rmSync(file, { force: true });
-  writeMirrorFile(file, Buffer.from(renderSchedulePlist(frequency, opts)));
+  writeMirrorFile(file, Buffer.from(renderSchedulePlist(frequency, opts)), 0o644);
   if (opts.load !== false && !(await launchctl(['bootstrap', domain, file]))) {
     throw new ExportRefusal('schedule_load_failed', 'launchctl could not load the export schedule');
   }

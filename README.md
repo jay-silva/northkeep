@@ -25,8 +25,9 @@ memory lives on your computer, not theirs.
 - **Memories.** Import your ChatGPT or Claude history, review what your apps
   save, and keep one memory of you across all of them.
 
-NorthKeep used to offer a third mode, Converse, its own chat. It is now
-legacy; see [Legacy: Converse](#legacy-converse).
+Legacy Converse (NorthKeep's own chat) was removed after the archival
+`v0.32-legacy-converse` release tag (ADR 0104); `northkeep redact` and Mac
+Cloud Memory Review remain.
 
 ## Local workspace
 
@@ -223,76 +224,20 @@ and doesn't pretend to.
   secret on our server, which briefly decrypts it so your AI apps can read the
   result), and you can pull it back. No telemetry, none. Crash reports would be
   opt-in and content-free.
-- Plaintext never leaves your machine except (a) to the model provider you chose,
-  after redaction has run (chat and a memory review you run on a cloud model
-  alike), (b) for a scope you explicitly share with the
-  connector, so your own AI apps can read it, or (c) the arguments of a tool
-  call you allowed, screened and masked before they are sent, and only those
-  arguments, never the vault, never the transcript. Private scopes never leave.
+- Plaintext never leaves your machine except (a) to the model provider you chose
+  for a Mac cloud memory review, after redaction has run, or (b) for a scope
+  you explicitly share with the connector, so your own AI apps can read it (or
+  a new project a connected app creates, which arrives shared). Private scopes
+  never leave.
 - What it **can't** do is written down too, plainly: `KNOWN-LIMITS.md`.
   Open questions where our own records disagree, or a claim may be wrong,
   are tracked in [`docs/OPEN-RISKS.md`](docs/OPEN-RISKS.md) until Jay decides them.
 
-## Legacy: Converse
-
-Converse is NorthKeep's own chat. It still runs from a source install
-(`northkeep converse`) and in the iPhone beta, but it is no longer presented
-as a product mode and nothing new is being added to it. The proposal and its
-reasons are in [ADR 0066](SPEC/decisions/0066-retire-converse-from-the-front-door.md).
-What it does, and what it promises, is unchanged:
-
-- **Converse**, you talk *through* NorthKeep instead (in the terminal with `northkeep converse` from a source install, or in the iPhone app, in beta), and it masks sensitive data out of your message *before* it leaves the
-  machine, then restores it locally in the reply. This is the real privacy
-  firewall, against a local model (free, and with tools off nothing leaves
-  your network) or a cloud model with your own key.
-
-### How Converse works
-
-Converse, available through `northkeep converse` in the terminal (from a
-source install; the Mac app no longer has a chat view), is a chat surface where the privacy runs itself. On every message NorthKeep
-retrieves relevant memory,
-masks identifiers (and, at Tier 2 and up, names) *before* anything leaves the machine, calls the model you picked,
-restores names in the reply locally, distills what's worth keeping into the
-vault (visibly; `:undo` removes them), and writes a content-free audit row.
-
-Getting a model connected is guided, pick a provider, paste a key (it goes
-straight to your macOS Keychain, never a file), and you're set. Cost is shown
-up front:
-
-```bash
-northkeep models add       # guided setup for Anthropic, OpenAI, Gemini, xAI, OpenRouter…
-northkeep models install   # or pull a local model your Mac can run (via Ollama)
-northkeep converse
-```
-
-Point it at **any** OpenAI-compatible endpoint, Ollama, LM Studio, vLLM,
-llama.cpp on a LAN box, a hosted API, or at Claude natively. Every endpoint
-wears an honest badge derived from where it actually is: **private** (loopback
-or your LAN, model traffic never leaves your network) or **bounded** (a cloud host, where
-Tier-1 masking always runs before a chat message or a cloud memory review is sent, each chat reply names the tier that
-ran, and the audit log records it). In chat and in a cloud memory review there is no way to send unredacted
-text to a remote endpoint, not a setting, a code path that doesn't exist; the review masks at the tier you pick on its
-consent panel. In **Auto** mode a concierge routes
-each message to a capable model you've connected, favoring the cheapest; you can pin a
-model, pin a task to a model, or force private-only.
-
-#### Tools (optional, off by default)
-
-Converse can also use tools when you turn them on: web search and web fetch,
-plus any MCP server you add, local (a program on your machine, over stdio) or
-remote (an HTTPS service you sign in to, macOS only, tokens live in your
-Keychain and never in a file). Every tool call is approved by you, per call or
-under a grant you create at a live prompt and can revoke, and the arguments
-are screened, then masked before they go to the web, a remote server, or a
-local server you have not marked trusted. Each reply lists the tool calls it
-made, and an MCP call's line shows the masked arguments it sent; a web call
-shows its exact address or search at the approval prompt, which a site you
-allowed from then on skips. A chat pinned private-only refuses remote MCP tools outright.
-`KNOWN-LIMITS.md` states precisely what these tools do and do not send.
-
 ## Layout
 
 - `SPEC/`, the open memory schema (CC-BY-4.0), security model, and ADRs
+- `packages/domain`, zero-Node shared domain rules (`@northkeep/domain`) synced
+  to the hosted services
 - `packages/core`, vault: store, schema, crypto, provenance chain
 - `packages/platform-node` / `packages/platform-mobile`, platform adapters for
   core (crypto, SQLite driver, storage) on Node and React Native
@@ -301,8 +246,9 @@ allowed from then on skips. A chat pinned private-only refuses remote MCP tools 
 - `packages/importers`, ChatGPT / Claude / paste import
 - `packages/librarian`, extraction, dedupe, and import orchestration (local
   models via Ollama)
-- `packages/converse`, legacy Converse: providers, model concierge/routing,
-  catalog, and the agent tools with their permission engine (ADR 0066)
+- `packages/models`, model providers (`@northkeep/models`), endpoint catalog,
+  hardware recommendations, and Mac cloud memory review adapter (legacy Converse
+  removed after `v0.32-legacy-converse`)
 - `packages/mcp-server`, the MCP server + one-click Connect
 - `packages/sync`, client-side-encrypted sync client
 - `packages/cli`, the `northkeep` command

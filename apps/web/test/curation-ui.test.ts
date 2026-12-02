@@ -6,12 +6,12 @@ import { describe, expect, it } from 'vitest';
 const html = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'static', 'index.html'), 'utf8');
 
 describe('memory curation UI', () => {
-  it('exposes the approved task navigation while keeping legacy chat inert', () => {
+  it('exposes the approved task navigation without legacy chat', () => {
     expect(html).toMatch(/<button data-view="memories">[\s\S]*?Memories[\s\S]*?<\/button>/);
     expect(html).toMatch(/<button data-view="curation">[\s\S]*?Review[\s\S]*?<\/button>/);
     expect(html).not.toContain('data-view="collections"');
     expect(html).not.toContain('data-view="converse"');
-    expect(html).toContain('<section id="view-converse" hidden inert aria-hidden="true">');
+    expect(html).not.toContain('id="view-converse"');
     expect(html).toMatch(/<button data-view="settings">[\s\S]*?Settings[\s\S]*?<\/button>/);
   });
 

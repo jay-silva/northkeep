@@ -1,3 +1,4 @@
+import { projectTextError as domainProjectTextProblem } from '@northkeep/domain';
 import { exactCanonicalJson } from './consolidation.js';
 import {
   PROJECT_DOC_MAX_CHARS,
@@ -177,18 +178,8 @@ export class ProjectHandoffError extends Error {
 export interface ProjectVaultReader { list(filter?:Record<string,unknown>):MemoryEntry[]; getVaultId():string; sharedScopes():string[] }
 
 function fail(message:string):never { throw new ProjectHandoffError('invalid_request',message); }
-const HEADING_LINE=/^( {0,3})#{1,6}[ \t]+\S/m;
 /** The rule a section field broke, in plain words, or null. Each refusal names the field and the rule. */
-export function projectTextProblem(value:string, field:string, allowEmpty:boolean):string|null {
-  if (typeof value !== 'string') return `${field} must be a string.`;
-  if (value.length > PROJECT_FIELD_MAX_CHARS) return `${field} is ${value.length} characters; the limit is ${PROJECT_FIELD_MAX_CHARS}.`;
-  if (/\r/.test(value)) return `${field} cannot contain a carriage return; use plain line breaks (\\n).`;
-  if (/^\n|\n$/.test(value)) return `${field} cannot start or end with a line break.`;
-  if (HEADING_LINE.test(value)) return `${field} cannot contain a Markdown heading (a line starting with # and a space); it would split the project document.`;
-  if (!allowEmpty && value.trim().length===0) return `${field} must not be empty.`;
-  if (value.length>0 && value.trim().length===0) return `${field} cannot contain only whitespace; send an empty string to clear it.`;
-  return null;
-}
+export const projectTextProblem = domainProjectTextProblem;
 /** ADR 0089: evidence is one line and only travels with milestone_passed. It gets its own Log line, so it never meets text in completed. */
 export function projectEvidenceProblem(request:{evidence?:unknown;milestone_passed?:unknown}):string|null {
   const evidence=request.evidence; if(evidence===undefined)return null;

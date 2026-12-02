@@ -20,7 +20,7 @@
     "@northkeep/librarian": "workspace:*",
     "@northkeep/mcp-server": "workspace:*",
     "@northkeep/redact": "workspace:*",
-    "@northkeep/converse": "workspace:*",
+    "@northkeep/models": "workspace:*",
     "@northkeep/sync": "workspace:*"
   }
 }

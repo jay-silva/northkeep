@@ -41,7 +41,8 @@ import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middlew
 import { redirectUriMatches } from '@modelcontextprotocol/sdk/server/auth/handlers/authorize.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { OAuthError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import { parseProjectSlug } from './project-doc.js';
+import { parseProjectSlug } from './generated/project-doc.js';
+import { SHARED_ENTRY_CAP_BYTES, SHARED_PROJECT_ENTRY_CAP_BYTES } from './generated/agent-write-limits.js';
 import type { ConnectorStorage, SharedEntry, VaultOrderClaim } from './storage.js';
 import { InMemoryConnectorStorage, StalePushError } from './storage.js';
 import { projectScopeView } from './project-head.js';
@@ -56,11 +57,11 @@ import type { CimdLookup } from './cimd.js';
 import { acceptedConnectorOrigins, originOf, resourceForOrigin, selectRequestOrigin } from './public-origin.js';
 import type { ClientSecretBinder } from './client-secrets.js';
 import { maintenanceConfigFromEnv, runMaintenance, type MaintenanceConfig } from './maintenance.js';
-import { ipRateLimitKey } from './ip-key.js';
+import { ipRateLimitKey } from './generated/ip-key.js';
 import { createMcpServer } from './mcp.js';
 import { parsePushedAnswers, type VaultAnswerState } from './answers.js';
 import { namedBy, openTidies, textsTakenAway } from './tidy.js';
-import { tameAppName } from './text-safe.js';
+import { tameAppName } from './generated/text-safe.js';
 import { sweepReports, type SweptReports } from './reports.js';
 import { CONSENT_PAGE_HEADERS, renderConsentPage } from './consent.js';
 import { createRateLimiter, rateLimitFromEnv, type RateLimiter } from './rate-limit.js';
@@ -124,9 +125,9 @@ const OAUTH_BROWSER_PREFIXES = ['/register', '/token', '/revoke'];
 
 // Per-account sharing caps (ADR 0019). Enforced on the push payload; a precise
 // per-account TOTAL across not-pushed scopes would need an extra read (noted).
-const MAX_SHARED_ENTRIES = 5000;
-const MAX_CONTENT_BYTES = 8 * 1024; // 8 KB per ordinary entry
-const MAX_PROJECT_DOC_BYTES = 64 * 1024; // 64 KB: every row in a valid project scope (ADR 0045 addendum)
+const MAX_SHARED_ENTRIES = 5000; // per-account row cap, mirrors create-server.ts push cap
+const MAX_CONTENT_BYTES = SHARED_ENTRY_CAP_BYTES; // 8 KB per ordinary entry
+const MAX_PROJECT_DOC_BYTES = SHARED_PROJECT_ENTRY_CAP_BYTES; // 64 KB: every row in a valid project scope (ADR 0045 addendum)
 const MAX_TOTAL_CONTENT_BYTES = 4 * 1024 * 1024; // ~4 MB of content per push
 const PER_ENTRY_CAP_MESSAGE =
   `A memory exceeds the per-entry content cap (${MAX_CONTENT_BYTES} bytes ordinarily, ` +

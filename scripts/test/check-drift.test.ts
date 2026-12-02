@@ -1,10 +1,12 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error plain Node script without type declarations
 import { checkLinks, checkVersions } from '../check-drift.mjs';
+// @ts-expect-error plain Node script without type declarations
+import { CONNECTOR_SHARED_FILES, SYNC_SHARED_FILES, syncSharedDomain } from '../sync-shared-domain.mjs';
 
 const script = join(__dirname, '..', 'check-drift.mjs');
 const roots: string[] = [];
@@ -19,12 +21,13 @@ function repo(files: Record<string, string>): string {
   return root;
 }
 
-function release(v: { desktop?: string; web?: string; mobile?: string; readme?: string; site?: string }) {
+function release(v: { desktop?: string; web?: string; cli?: string; mobile?: string; readme?: string; site?: string }) {
   const d = v.desktop ?? '1.2.0';
   const site = v.site ?? d;
   return {
     'apps/desktop/src-tauri/tauri.conf.json': JSON.stringify({ productName: 'NorthKeep', version: d }),
     'apps/web/src/api.ts': `const APP_VERSION = '${v.web ?? d}';\n`,
+    'packages/cli/package.json': JSON.stringify({ name: '@northkeep/cli', version: v.cli ?? d }),
     'apps/mobile/app.config.ts': `export default {\n  version: '${v.mobile ?? d}',\n  ios: { buildNumber: '9' },\n};\n`,
     'README.md': `# App\n\nThe current download is ${v.readme ?? d}.\n`,
     'site/index.html': `<a href="https://github.com/o/r/releases/download/v${site}/NorthKeep_${site}_aarch64.dmg">Get</a>`,
@@ -44,6 +47,22 @@ describe('version drift', () => {
     const { problems } = checkVersions(repo(release({ web: '1.1.0' })));
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('apps/web/src/api.ts says APP_VERSION 1.1.0');
+  });
+
+  it('flags packages/cli/package.json when it disagrees with the desktop release', () => {
+    const { problems } = checkVersions(repo(release({ cli: '0.2.0' })));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('packages/cli/package.json says version 0.2.0');
+  });
+
+  it('flags a hardcoded .version() in packages/cli/src/index.ts when it disagrees with the desktop release', () => {
+    const files = {
+      ...release({}),
+      'packages/cli/src/index.ts': "program.name('northkeep').version('0.2.0');\n",
+    };
+    const { problems } = checkVersions(repo(files));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("packages/cli/src/index.ts hardcodes .version('0.2.0')");
   });
 
   it('flags a stale README download line', () => {
@@ -142,5 +161,28 @@ describe('command line', () => {
     const good = spawnSync(process.execPath, [script, repo(release({}))], { encoding: 'utf8' });
     expect(good.status).toBe(0);
     expect(good.stdout).toContain('Drift check passed');
+  });
+
+  it('flags out-of-sync generated domain files and passes after sync --write', () => {
+    const domainFiles: Record<string, string> = {};
+    for (const file of new Set([...CONNECTOR_SHARED_FILES, ...SYNC_SHARED_FILES])) {
+      domainFiles[`packages/domain/src/${file}`] = readFileSync(join(__dirname, '..', '..', 'packages/domain/src', file), 'utf8');
+    }
+    const root = repo({ ...release({}), ...domainFiles });
+    // Before sync: missing generated files fail check-drift.
+    const missing = spawnSync(process.execPath, [script, root], { encoding: 'utf8' });
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain('Shared domain drift');
+
+    // After sync --write: check-drift passes.
+    expect(syncSharedDomain(root, { write: true }).problems).toEqual([]);
+    const synced = spawnSync(process.execPath, [script, root], { encoding: 'utf8' });
+    expect(synced.status).toBe(0);
+
+    // Tampering a generated file triggers drift failure again.
+    writeFileSync(join(root, 'apps/connector-server/src/generated/project-doc.ts'), '// tampered\n');
+    const tampered = spawnSync(process.execPath, [script, root], { encoding: 'utf8' });
+    expect(tampered.status).toBe(1);
+    expect(tampered.stderr).toContain('Out-of-sync generated file: apps/connector-server/src/generated/project-doc.ts');
   });
 });

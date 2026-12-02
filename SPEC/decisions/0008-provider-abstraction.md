@@ -1,7 +1,7 @@
 # ADR 0008 — Protocol-based, swappable model providers
 
 - **Date:** 2026-07-07
-- **Status:** Accepted (M6)
+- **Status:** Accepted (M6) · Superseded in part by ADR 0104 (provider helpers moved to `@northkeep/models`)
 - **Deciders:** Jay (explicit requirement: model- and runtime-neutral, swappable by design), Claude Code
 
 ## Context
@@ -18,7 +18,7 @@ feature flag.
 
 Nearly every runtime and hosted open-model API exposes
 `/v1/chat/completions` and `/v1/models`. So the primary provider is
-**`OpenAICompatibleProvider`** (`packages/converse/src/openai.ts`): raw
+**`OpenAICompatibleProvider`** (`packages/models/src/openai.ts`): raw
 `fetch`, no dependency, configured by **base URL + model id + optional API
 key**. That triple is the *entire* swap mechanism. Streaming via SSE
 (`stream: true`); model discovery via `GET /v1/models` with a fallback to

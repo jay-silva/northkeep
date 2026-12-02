@@ -1,11 +1,11 @@
 # ADR 0066: Retire Converse from the front door, keep its code this quarter
 
-Status: Accepted 2026-10-15 (Jay) · Review: claim review of the README and ADR, CLEARED WITH WOUNDS, wounds fixed (evidence u1-u5-claim-review.md)
+Status: Accepted 2026-10-15 (Jay) · Superseded by ADR 0104 (Converse removed) · Review: u1-u5-claim-review.md CLEARED WITH WOUNDS (fixed)
 
 ## Context
 Converse is NorthKeep's own chat: it masks a message before it leaves and restores details in the reply (ADR 0007, the agent harness in ADRs 0027 to 0037). The site marked it legacy on 2026-09-28 in site commit f486f30, with no ADR. The README still sold it as "Mode 2: the firewall", the CLI home screen lists `converse` first and starts it when you press Enter, and `northkeep connect` ends by pointing at it. Agents read the README, not the site, so they keep extending it. The site's reason is a judgment, not a usage count: NorthKeep has no telemetry.
 
-The code cannot simply go. `packages/converse/src/turn.ts` holds the order "redact, then call the provider" for every chat turn, tested in `packages/converse/test/`. `apps/web` (`src/api.ts`, `src/converse.ts`) and six files in `apps/mobile/src/lib/` import the package, and the iPhone app ships Converse screens (`apps/mobile/app/converse.tsx`, `converse-audit.tsx`).
+At the time of ADR 0066, the former Converse package held the turn loop ("redact, then call the provider") and its tests, imported by the web backend, six mobile helpers, and the retired iPhone Converse screens. ADR 0104 later removed all of that Converse code.
 
 ## Decision
 - D1: Converse stops being presented as a product mode. The README describes Connect, Projects and memory; Converse moves to a short "Legacy: Converse" section that links here. The site already says this (f486f30).

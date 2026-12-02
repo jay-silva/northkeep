@@ -7,7 +7,7 @@ import { createConnectorServer } from '../src/create-server.js';
 import { InMemoryConnectorStorage, type ConnectorStorage } from '../src/storage.js';
 import { NeonConnectorStorage } from '../src/neon-storage.js';
 import { sha256hex } from '../src/hash.js';
-import { ipRateLimitKey } from '../src/ip-key.js';
+import { ipRateLimitKey } from '../src/generated/ip-key.js';
 import {
   REDIRECT_URI,
   form,

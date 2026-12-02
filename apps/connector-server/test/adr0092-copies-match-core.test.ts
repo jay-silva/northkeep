@@ -1,8 +1,12 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import * as core from '@northkeep/core';
+// @ts-expect-error plain Node script without type declarations
+import { checkSharedDomainSync } from '../../../scripts/sync-shared-domain.mjs';
 import * as conn from '../src/answers.js';
-import { flatLine } from '../src/text-safe.js';
+import { flatLine } from '../src/generated/text-safe.js';
 import { InMemoryConnectorStorage, VAULT_ANSWERS_ID, type ConnectorStorage } from '../src/storage.js';
 import { NeonConnectorStorage } from '../src/neon-storage.js';
 import { pgliteAsNeon } from './adr0061-support.js';
@@ -36,6 +40,11 @@ const MARKED = [
 ];
 
 describe('the connector copies give the device answers', () => {
+  it('keeps every generated domain copy in sync with @northkeep/domain', () => {
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+    expect(checkSharedDomainSync(repoRoot).problems).toEqual([]);
+  });
+
   it('builds the same pair key and pick from any two texts, in either order', async () => {
     for (const a of TEXTS) {
       for (const b of TEXTS) {

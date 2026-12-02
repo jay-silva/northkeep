@@ -85,10 +85,10 @@ export function cleanStaleMirrorTemps(dir: string): string[] {
 /**
  * The mirror writer (ADR 0053 Decision 2). Unlike atomicWrite it resolves
  * nothing: a fresh random temp opened O_EXCL|O_NOFOLLOW so a planted link is
- * never written through, mode 0o644 set on the descriptor against the umask,
- * fsync, then rename. On failure it unlinks only the temp it created.
+ * never written through, mode 0o600 by default set on the descriptor against
+ * the umask, fsync, then rename. On failure it unlinks only the temp it created.
  */
-export function writeMirrorFile(target: string, bytes: Uint8Array): void {
+export function writeMirrorFile(target: string, bytes: Uint8Array, mode = 0o600): void {
   const tmp = `${target}.northkeep-tmp-${crypto.randomBytes(8).toString('hex')}`;
   let present = true;
   try {
@@ -99,11 +99,11 @@ export function writeMirrorFile(target: string, bytes: Uint8Array): void {
   }
   if (present) throw new Error('The mirror temp path already exists; NorthKeep will not write through it');
   const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW } = fs.constants;
-  const fd = fs.openSync(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644);
+  const fd = fs.openSync(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode);
   let open = true;
   let renamed = false;
   try {
-    fs.fchmodSync(fd, 0o644);
+    fs.fchmodSync(fd, mode);
     if (process.env.NORTHKEEP_EXPORT_CRASH_WRITE === '1') {
       // Acceptance hook: die with a partial temp on disk, skipping every finally.
       fs.writeSync(fd, bytes.subarray(0, Math.min(3, bytes.length)));

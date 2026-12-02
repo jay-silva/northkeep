@@ -151,38 +151,14 @@ import {
   detectHardware,
   getEndpoint,
   getEndpointKey,
-  isRoutingRule,
   KNOWN_PROVIDERS,
   listEndpoints,
-  loadMcpConfig,
-  isHttpServer,
-  hasRemoteTokens,
-  addRemoteServer,
-  endpointOrigin,
-  remoteUrlRefusal,
-  startRemoteConnect,
-  type PendingConnect,
-  getServer as getMcpServer,
-  removeServer as removeMcpServer,
-  setSafeRead,
-  setServerTrusted,
-  setToolsPin,
-  addServer,
-  allowedGuiRoots,
-  connectServer,
-  getMcpCatalogEntry,
-  isBundledVaultLaunch,
-  isUnderAllowedRoot,
-  listMcpCatalog,
-  sanitizeServerText,
-  loadRoutingPolicy,
   lookupModel,
   recommendLocalModel,
   removeEndpoint,
-  saveRoutingPolicy,
   setDefaultEndpoint,
   getDefaultEndpoint,
-} from '@northkeep/converse';
+} from '@northkeep/models';
 import { devicePhrase } from './device-phrase.js';
 import { hostStatus, localModelLabel } from './host-copy.js';
 import { LockedError, type UiSession } from './session.js';
@@ -347,14 +323,6 @@ function requireV2Report(vaultPath: string): ReviewReport {
   if (report.schema !== 'northkeep-review-report/2') throw new BadJsonError('This report is read-only. Run a fresh review.');
   return report;
 }
-
-/**
- * Sign-ins waiting for the user to confirm the destination. Keyed by server id,
- * held only in memory, and dropped the moment /proceed or /cancel runs — a
- * pending entry owns a bound loopback port, so it must never outlive the
- * question it is waiting on.
- */
-const pendingConnects = new Map<string, PendingConnect>();
 
 function evictStalePullJobs(): void {
   const now = Date.now();
@@ -856,25 +824,6 @@ async function dispatch(
     return { status: 200, body: auditAsCsv(), contentType: 'text/csv' };
   }
 
-  // Redaction is stateless and doesn't touch the vault — no unlock required.
-  if (method === 'POST' && route === '/api/redact') {
-    const { text, tier } = parseJson<{ text?: string; tier?: unknown }>(body);
-    if (typeof text !== 'string' || text.length === 0) return bad(400, 'Text required.');
-    if (text.length > 100_000) return bad(413, 'Text too large (100 KB max).');
-    // 1 when omitted; anything other than 1, 2 or 3 is refused, never read as 1.
-    const wanted = tier === undefined ? 1 : tier;
-    if (wanted !== 1 && wanted !== 2 && wanted !== 3) return bad(400, 'tier must be 1, 2 or 3.');
-    const result = await redact(text, { tier: wanted });
-    return ok(result);
-  }
-
-  if (method === 'POST' && route === '/api/restore') {
-    const { text, replacements } = parseJson<{ text?: string; replacements?: Replacement[] }>(body);
-    if (typeof text !== 'string') return bad(400, 'Text required.');
-    if (!Array.isArray(replacements)) return bad(400, 'replacements required.');
-    return ok({ restored: restore(text, replacements) });
-  }
-
   if (method === 'GET' && route === '/api/export') {
     const doc = await session.withVault((vault) => {
       const chain = vault.verifyChain();
@@ -1365,375 +1314,8 @@ async function dispatch(
     return ok(session.connectorAutoPush.status());
   }
 
-  // --- MCP servers (M11, ADR 0033). REVIEW surface, not an add surface. ---
-  //
-  // The GUI lists configured servers, sees exactly what each advertises,
-  // accepts those definitions, marks tools read-only, removes a server, and
-  // (since ADR 0034) ADDS one under two gates: a catalog add carries only a
-  // catalog id, so the command comes from our template and never from the
-  // request; a free-form path needs the vault passphrase AND must sit under an
-  // allowed root. ADR 0033 Decision 6 holds throughout: no model can reach any
-  // of this.
-
-  if (method === 'GET' && route === '/api/mcp') {
-    // Make the sanctioned directory real so it is discoverable in Finder and
-    // usable as a link target. Cheap, idempotent, and never fatal.
-    try {
-      fs.mkdirSync(path.join(os.homedir(), '.northkeep', 'mcp-servers'), { recursive: true });
-    } catch {
-      // A read-only or unusual home is not a reason to fail listing servers.
-    }
-    const servers = loadMcpConfig().servers.map((s) => ({
-      id: s.id,
-      transport: s.transport,
-      // A remote server has no command to show; showing its origin instead is
-      // the point — that origin IS its identity (ADR 0035 Decision 2), the way
-      // the command path is a local server's.
-      ...(isHttpServer(s)
-        ? { url: s.url, connected: hasRemoteTokens(s.id) }
-        : { command: s.command, args: s.args }),
-      trust: s.trust,
-      // Offer "This is my NorthKeep vault" only for the exact bundled launch
-      // with no env and no cwd (ADR 0060 Decision 4, F8).
-      vault_trust_offer: s.trust !== 'trusted' && isBundledVaultLaunch(s),
-      safe_read: s.safeRead,
-      reviewed: s.toolsPin !== undefined,
-      added_at: s.addedAt,
-    }));
-    return ok({ servers });
-  }
-
-  /*
-   * "This is my NorthKeep vault": stop masking what this server is asked to
-   * save (ADR 0060 Decision 4, Jay: one click). Only for the exact bundled
-   * launch with no env and no cwd. No passphrase: adding the vault from the
-   * catalog, one click with the same session, already yields this entry.
-   */
-  if (method === 'POST' && route === '/api/mcp/trust-vault') {
-    const { id } = parseJson<{ id?: unknown }>(body);
-    if (typeof id !== 'string') return bad(400, 'id is required.');
-    const server = getMcpServer(id);
-    if (server === undefined) return bad(404, `No such MCP server: ${id}`);
-    if (!isBundledVaultLaunch(server)) {
-      return bad(400, 'Only the NorthKeep vault server, launched exactly as NorthKeep installs it with no extra settings, can be marked as your vault.');
-    }
-    setServerTrusted(id);
-    return ok({ id, trust: 'trusted' });
-  }
-
-  // Connect and report what a server advertises RIGHT NOW, plus whether that
-  // matches what was approved. Never executes a tool: enforcePin is off so the
-  // user can SEE a changed definition, and only reading happens here.
-  if (method === 'GET' && route === '/api/mcp/catalog') {
-    return ok({ entries: listMcpCatalog() });
-  }
-
-  /**
-   * Add a server (ADR 0034). Two shapes, two very different gates.
-   *
-   * A CATALOG add carries only an id: the command comes from OUR template, so
-   * the route cannot be talked into spawning something of the caller's
-   * choosing, and no extra proof is required.
-   *
-   * A CUSTOM add names a program, so it requires the PASSPHRASE and the path
-   * must sit under an allowed root. That combination is what keeps ADR 0034's
-   * property true: an automated caller holding a session token — a leaked
-   * token, an SSRF bypass, a prompt-injected model — still cannot cause a
-   * program to be spawned.
-   */
-  if (method === 'POST' && route === '/api/mcp/add') {
-    const { id, catalogId, command, args, passphrase } = parseJson<{
-      id?: unknown;
-      catalogId?: unknown;
-      command?: unknown;
-      args?: unknown;
-      passphrase?: unknown;
-    }>(body);
-    if (typeof id !== 'string') return bad(400, 'id is required.');
-
-    if (typeof catalogId === 'string') {
-      const entry = getMcpCatalogEntry(catalogId);
-      if (entry === undefined) return bad(404, `No such catalog entry: ${catalogId}`);
-      if (!entry.available) {
-        return bad(400, entry.unavailableReason ?? 'That server is not available on ' + devicePhrase(process.platform) + '.');
-      }
-      try {
-        const server = addServer({
-          id,
-          command: entry.command!,
-          args: entry.args!,
-          safeRead: entry.safeRead,
-          trust: entry.trust,
-        });
-        return ok({ id: server.id, reviewed: false });
-      } catch (err) {
-        return bad(400, err instanceof Error ? err.message : String(err));
-      }
-    }
-
-    if (typeof command !== 'string') return bad(400, 'command or catalogId is required.');
-    if (args !== undefined && (!Array.isArray(args) || args.some((a) => typeof a !== 'string'))) {
-      return bad(400, 'args must be an array of strings.');
-    }
-    if (typeof passphrase !== 'string' || passphrase.length === 0) {
-      return bad(401, 'Adding a server by path needs your passphrase.');
-    }
-    // Verified WITHOUT touching session state: proving is not unlocking.
-    if (!(await session.verifyPassphrase(passphrase))) {
-      return bad(401, 'That passphrase is not right.');
-    }
-    // The allowlist is checked AFTER the passphrase so a wrong passphrase
-    // cannot be used to probe which paths exist on the machine.
-    if (!isUnderAllowedRoot(command, allowedGuiRoots(os.homedir()))) {
-      // Actionable, not merely correct. Most MCP servers install through npm,
-      // whose global prefix is often somewhere this list does not cover
-      // (~/.local is common when npm is configured to avoid sudo), so naming
-      // the sanctioned directory and the exact way to get there matters more
-      // than reciting the roots.
-      return bad(
-        400,
-        'From the app, a server has to live under ~/.northkeep/mcp-servers (the place for this), ' +
-          '/usr/local, /opt/homebrew, or the NorthKeep installation. If you installed it with npm, ' +
-          'link it into the first one: ln -s "$(readlink -f "$(which <the-server-command>)")" ' +
-          '~/.northkeep/mcp-servers/<name>. Or add it from a terminal, where there is no ' +
-          'restriction: northkeep mcp add',
-      );
-    }
-    try {
-      // No env from the GUI (ADR 0034 Decision 4): those values are stored in
-      // plain text, and a browser form invites putting a secret in one.
-      const server = addServer({ id, command, args: (args as string[]) ?? [] });
-      return ok({ id: server.id, reviewed: false });
-    } catch (err) {
-      return bad(400, err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  /**
-   * Add a REMOTE server (ADR 0035). No passphrase, and that is deliberate
-   * rather than an oversight: this route stores an address. It spawns nothing,
-   * contacts nothing, and lists nothing, so the property ADR 0034 protects —
-   * that a token-holding automated caller cannot cause a program to run — is
-   * not in play. The passphrase gate sits on /connect below, which is the
-   * route that first contacts the server and puts its tools in front of the
-   * model.
-   */
-  if (method === 'POST' && route === '/api/mcp/add-remote') {
-    const { id, url, clientId } = parseJson<{ id?: unknown; url?: unknown; clientId?: unknown }>(body);
-    if (typeof id !== 'string') return bad(400, 'id is required.');
-    if (typeof url !== 'string') return bad(400, 'url is required.');
-    if (clientId !== undefined && typeof clientId !== 'string') return bad(400, 'clientId must be a string.');
-    const checked = remoteUrlRefusal(url);
-    if (!checked.ok) return bad(400, checked.reason);
-    try {
-      const server = addRemoteServer({
-        id,
-        url,
-        ...(typeof clientId === 'string' && clientId.length > 0 ? { clientId } : {}),
-      });
-      return ok({ id: server.id, url: server.url, origin: endpointOrigin(server.url), connected: false });
-    } catch (err) {
-      return bad(400, err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  /**
-   * Begin a sign-in. Requires the passphrase (ADR 0035 Decision 7), and stops
-   * BEFORE opening a browser so the page can show where the server wants to
-   * send the user. A server names its own authorization address and nothing
-   * constrains it to the server's own origin, so this is a destination a human
-   * has to look at, not a redirect to follow.
-   */
-  if (method === 'POST' && route === '/api/mcp/connect/begin') {
-    const { id, passphrase, clientSecret, scope } = parseJson<{
-      id?: unknown;
-      passphrase?: unknown;
-      clientSecret?: unknown;
-      scope?: unknown;
-    }>(body);
-    if (typeof id !== 'string') return bad(400, 'id is required.');
-    if (typeof passphrase !== 'string' || passphrase.length === 0) {
-      return bad(401, 'Connecting a server needs your passphrase.');
-    }
-    if (!(await session.verifyPassphrase(passphrase))) return bad(401, 'That passphrase is not right.');
-    const server = getMcpServer(id);
-    if (server === undefined) return bad(404, `No such MCP server: ${id}`);
-    if (!isHttpServer(server)) return bad(400, `"${id}" is a local server; there is nothing to sign in to.`);
-    // A pending attempt for this id is replaced, never stacked: two live
-    // listeners on one port is a failure mode, and an abandoned attempt should
-    // not keep a port bound.
-    pendingConnects.get(id)?.cancel();
-    pendingConnects.delete(id);
-    let pending;
-    try {
-      pending = await startRemoteConnect(server, {
-        ...(typeof clientSecret === 'string' && clientSecret.length > 0 ? { clientSecret } : {}),
-        ...(typeof scope === 'string' && scope.length > 0 ? { scope } : {}),
-      });
-    } catch (err) {
-      // A remote server's own failure text is ITS text. Sanitized and labelled.
-      return bad(400, sanitizeServerText(err instanceof Error ? err.message : String(err), 300));
-    }
-    pendingConnects.set(id, pending);
-    return ok({
-      id,
-      server_origin: endpointOrigin(server.url),
-      auth_origin: pending.authOrigin,
-      same_origin: pending.sameOrigin,
-      redirect_uri: pending.redirectUri,
-    });
-  }
-
-  /** Open the browser and wait. Only reachable after /begin showed the origin. */
-  if (method === 'POST' && route === '/api/mcp/connect/proceed') {
-    const { id } = parseJson<{ id?: unknown }>(body);
-    if (typeof id !== 'string') return bad(400, 'id is required.');
-    const pending = pendingConnects.get(id);
-    if (pending === undefined) return bad(409, 'That sign-in is no longer pending. Start it again.');
-    try {
-      await pending.proceed();
-    } catch (err) {
-      return bad(400, sanitizeServerText(err instanceof Error ? err.message : String(err), 300));
-    } finally {
-      // Dropped only once proceed() has SETTLED. Deleting first meant that a
-      // client going away mid-wait — closed tab, dropped connection — left a
-      // listener holding the fixed callback port with nobody able to cancel it,
-      // and the next attempt failed with "port already in use", which points at
-      // the wrong culprit entirely.
-      pendingConnects.delete(id);
-    }
-    return ok({ id, connected: true });
-  }
-
-  if (method === 'POST' && route === '/api/mcp/connect/cancel') {
-    const { id } = parseJson<{ id?: unknown }>(body);
-    if (typeof id !== 'string') return bad(400, 'id is required.');
-    pendingConnects.get(id)?.cancel();
-    pendingConnects.delete(id);
-    return ok({ id, cancelled: true });
-  }
-
-  if (method === 'POST' && route === '/api/mcp/inspect') {
-    const { id } = parseJson<{ id?: unknown }>(body);
-    if (typeof id !== 'string') return bad(400, 'id is required.');
-    const server = getMcpServer(id);
-    if (server === undefined) return bad(404, `No such MCP server: ${id}`);
-    let conn;
-    const skipped: string[] = [];
-    try {
-      conn = await connectServer(server, {
-        enforcePin: false,
-        // The browser review screen must show what a server tried to sneak
-        // past us, not just what survived — otherwise it is strictly less
-        // informative than the terminal on the one question it exists to answer.
-        onSkipped: (_id, reasons) => skipped.push(...reasons),
-      });
-    } catch (err) {
-      // A failing server's message is ITS text. Sanitize it, cap it, and let
-      // the client label it — an error path is where a hostile server speaks.
-      return bad(
-        400,
-        `This server did not start. It said: ${sanitizeServerText(err instanceof Error ? err.message : String(err), 300)}`,
-      );
-    }
-    try {
-      return ok({
-        id: server.id,
-        pin: conn.pin,
-        reviewed: server.toolsPin !== undefined,
-        changed: server.toolsPin !== undefined && server.toolsPin !== conn.pin,
-        skipped,
-        tools: conn.tools.map((t) => ({
-          name: t.name,
-          // Already stripped of control characters by the adapter; the browser
-          // renders it with textContent, so it cannot inject markup either.
-          description: t.description,
-          risk: t.risk,
-        })),
-      });
-    } finally {
-      await conn.close().catch(() => {});
-    }
-  }
-
-  if (method === 'POST' && route === '/api/mcp/accept') {
-    const { id, pin } = parseJson<{ id?: unknown; pin?: unknown }>(body);
-    if (typeof id !== 'string' || typeof pin !== 'string') return bad(400, 'id and pin are required.');
-    if (getMcpServer(id) === undefined) return bad(404, `No such MCP server: ${id}`);
-    try {
-      // The pin must be the one the browser was just shown, so accepting is
-      // always accepting something a human looked at.
-      setToolsPin(id, pin);
-    } catch (err) {
-      return bad(400, err instanceof Error ? err.message : String(err));
-    }
-    return ok({ ok: true });
-  }
-
-  if (method === 'POST' && route === '/api/mcp/safe-read') {
-    const { id, tools } = parseJson<{ id?: unknown; tools?: unknown }>(body);
-    if (typeof id !== 'string') return bad(400, 'id is required.');
-    if (!Array.isArray(tools) || tools.some((t) => typeof t !== 'string')) {
-      return bad(400, 'tools must be an array of tool names.');
-    }
-    if (tools.length > 64) return bad(400, 'Too many tools (max 64).');
-    if ((tools as string[]).some((t) => t.length > 64)) return bad(400, 'Tool name too long.');
-    if (getMcpServer(id) === undefined) return bad(404, `No such MCP server: ${id}`);
-    // The inspect route returns NAMESPACED names (`vault__memory_retrieve`) and
-    // riskOf matches the BARE name, so accepting a namespaced name here would
-    // return 200 and change nothing — a permission setting that silently does
-    // not apply. Normalize, and refuse a prefix that is not this server's.
-    const prefix = `${id}__`;
-    const bare: string[] = [];
-    for (const t of tools as string[]) {
-      if (t.startsWith(prefix)) bare.push(t.slice(prefix.length));
-      else if (t.includes('__')) return bad(400, `"${t}" does not belong to server "${id}".`);
-      else bare.push(t);
-    }
-    if (bare.some((t) => t.length === 0)) return bad(400, 'Empty tool name.');
-    setSafeRead(id, bare);
-    return ok({ ok: true });
-  }
-
-  if (method === 'POST' && route === '/api/mcp/remove') {
-    const { id } = parseJson<{ id?: unknown }>(body);
-    if (typeof id !== 'string') return bad(400, 'id is required.');
-    if (!removeMcpServer(id)) return bad(404, `No such MCP server: ${id}`);
-    return ok({ ok: true });
-  }
-
-  // --- Routing policy (M7b). Rules only — no secrets, no content. ---
-
-  if (method === 'GET' && route === '/api/routing') {
-    return ok({ rules: loadRoutingPolicy().rules });
-  }
-
-  if (method === 'PUT' && route === '/api/routing') {
-    const { rules } = parseJson<{ rules?: unknown }>(body);
-    if (!Array.isArray(rules)) return bad(400, 'rules must be an array.');
-    // routing.json is re-read on every auto turn; keep it small by construction.
-    if (rules.length > 100) return bad(400, 'Too many rules (max 100).');
-    // Reject anything the loader would silently drop — a 200 must mean every
-    // submitted rule is live (isRoutingRule is the SAME validator the loader
-    // filters with, so write and read can never disagree). Persist only the
-    // known fields; extra keys are not written to disk.
-    const endpointIds = new Set(listEndpoints().map((e) => e.id));
-    const normalized = [];
-    for (const r of rules) {
-      if (!isRoutingRule(r)) {
-        return bad(400, 'Each rule needs a known task kind, an endpointId, and (optionally) a string model.');
-      }
-      if (!endpointIds.has(r.endpointId)) {
-        return bad(400, `Unknown endpoint in rule: ${r.endpointId}`);
-      }
-      normalized.push({ task: r.task, endpointId: r.endpointId, ...(r.model ? { model: r.model } : {}) });
-    }
-    saveRoutingPolicy({ rules: normalized });
-    return ok({ rules: loadRoutingPolicy().rules });
-  }
-
-  // --- Converse endpoint management (M6). API keys go straight to the
-  // Keychain and are NEVER present in any response from these routes. ---
+  // --- Model endpoint management (Settings -> Models & Cloud Review). API
+  // keys go straight to the Keychain and are NEVER in any response. ---
 
   if (method === 'GET' && route === '/api/providers') {
     return ok({
@@ -1853,7 +1435,7 @@ async function dispatch(
     };
     pullJobs.set(job.id, job);
     // Fire and let the client poll. On success, auto-add the pulled model as a
-    // loopback endpoint so it's immediately usable in chat.
+    // loopback endpoint so it's immediately usable for local search/review.
     void createOllamaClient()
       .pull(model, (p) => {
         job.status = p.status;
@@ -1900,30 +1482,6 @@ async function dispatch(
       done: job.done,
       error: job.error,
     });
-  }
-
-  if (method === 'POST' && route === '/api/converse/undo') {
-    const { ids } = parseJson<{ ids?: string[] }>(body);
-    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 50) {
-      return bad(400, 'ids must be a non-empty array.');
-    }
-    if (!ids.every((id) => typeof id === 'string' && /^[0-9a-f-]{8,36}$/i.test(id))) {
-      return bad(400, 'Invalid memory id.');
-    }
-    return ok(
-      await session.withVault((vault) => {
-        const forgotten: string[] = [];
-        for (const id of ids) {
-          try {
-            forgotten.push(vault.forget(id, { actor: 'owner' }).id);
-          } catch {
-            // already forgotten or unknown — undo is best-effort per id
-          }
-        }
-        if (forgotten.length > 0) vault.save();
-        return { forgotten };
-      }),
-    );
   }
 
   // --- Connect (M8, ADR 0013). Register the MCP server that ships *inside*

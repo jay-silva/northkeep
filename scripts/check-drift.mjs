@@ -6,6 +6,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, normalize, relative, resolve, sep, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkSharedDomainSync } from './sync-shared-domain.mjs';
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
 
@@ -32,6 +33,18 @@ export function readVersions(root) {
   const webMatch = web && web.match(/const APP_VERSION = '([^']+)'/);
   if (!webMatch) found.problems.push("apps/web/src/api.ts has no `const APP_VERSION = '...'` line.");
   else found.web = webMatch[1];
+
+  const cliPkg = readIfExists(join(root, 'packages/cli/package.json'));
+  if (cliPkg === null) found.problems.push('packages/cli/package.json is missing.');
+  else {
+    const cliVersion = JSON.parse(cliPkg).version;
+    if (!cliVersion) found.problems.push('packages/cli/package.json has no `version` field.');
+    else found.cli = cliVersion;
+  }
+
+  const cliIndex = readIfExists(join(root, 'packages/cli/src/index.ts'));
+  const cliIndexMatch = cliIndex && cliIndex.match(/\.version\(\s*'([^']+)'\s*\)/);
+  if (cliIndexMatch) found.cliIndex = cliIndexMatch[1];
 
   const mobile = readIfExists(join(root, 'apps/mobile/app.config.ts'));
   const mobileMatch = mobile && mobile.match(/^\s*version:\s*'([^']+)'/m);
@@ -65,6 +78,12 @@ export function checkVersions(root) {
 
   if (v.web && v.web !== release) {
     problems.push(`apps/web/src/api.ts says APP_VERSION ${v.web}, but the desktop release is ${release}. Settings → About and the update check would report the wrong version.`);
+  }
+  if (v.cli && v.cli !== release) {
+    problems.push(`packages/cli/package.json says version ${v.cli}, but the desktop release is ${release}. "northkeep --version" would report the wrong version.`);
+  }
+  if (v.cliIndex && v.cliIndex !== release) {
+    problems.push(`packages/cli/src/index.ts hardcodes .version('${v.cliIndex}'), but the desktop release is ${release}.`);
   }
   // The iPhone's marketing version moves with App Store submissions, not with
   // every Mac release, so it may lag. It may never lead: that would name a
@@ -248,13 +267,17 @@ function main() {
   const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
   const versions = checkVersions(root);
   const links = checkLinks(root);
+  const domainSync = existsSync(join(root, 'packages/domain/src'))
+    ? checkSharedDomainSync(root)
+    : { problems: [] };
   for (const n of versions.notes) console.log(`note: ${n}`);
   const all = [
     ...versions.problems.map((p) => ['Version drift', p]),
     ...links.problems.map((p) => ['Dead file reference', p]),
+    ...domainSync.problems.map((p) => ['Shared domain drift', p]),
   ];
   if (all.length === 0) {
-    console.log('Drift check passed: versions agree and every Markdown file reference exists.');
+    console.log('Drift check passed: versions agree, shared domain files match, and every Markdown file reference exists.');
     return 0;
   }
   console.error(`Drift check failed with ${all.length} problem(s):\n`);

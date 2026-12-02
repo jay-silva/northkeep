@@ -60,7 +60,6 @@ import {
   type ProjectUpdateRequest,
   type ProjectWriter,
   sharedEntryTooLargeMessage,
-  PROJECT_STATUS_AGENT_MAX_CHARS,
   checkSave,
   isProjectPaperwork,
   CORRECT_MAX,
@@ -78,6 +77,10 @@ import {
   northkeepNote,
   stripNoteMarker,
 } from '@northkeep/core';
+import {
+  LOCAL_SECTION_TEXT_RULES as SECTION_TEXT_RULES,
+  LOCAL_STATUS_TEXT_RULES as STATUS_TEXT_RULES,
+} from '@northkeep/domain';
 import { nodePlatform } from '@northkeep/platform-node';
 import { createCachedEmbedder, createOllamaEmbedder } from '@northkeep/librarian';
 import type { PseudonymMap } from '@northkeep/redact';
@@ -215,15 +218,7 @@ const AGENT_DETAIL_RULES =
   'Detail a later AI session needs and the user does not: branches, commit hashes, file paths, commands, ' +
   'gotchas. The app folds this section away, so write it for an agent, as dense as you like.';
 
-// The project page shows Current Status as the summary, so its first line must read on its own.
-const STATUS_TEXT_RULES =
-  `At most ${PROJECT_STATUS_AGENT_MAX_CHARS} characters. Start with one short plain sentence saying where the project ` +
-  'stands, with no commit hashes or ids; the user sees that line first. Technical detail goes in agent_detail.';
-
-// What every multi-line section field accepts, stated where hosts read it.
-const SECTION_TEXT_RULES =
-  'Markdown without headings: a line starting with # and a space is refused. ' +
-  'Line breaks at either end are removed and CRLF becomes LF.';
+// STATUS_TEXT_RULES and SECTION_TEXT_RULES come from @northkeep/domain.
 
 /**
  * F1: line-ending noise is removed before core sees a section field. CRLF

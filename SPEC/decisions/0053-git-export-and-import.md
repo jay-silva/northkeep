@@ -15,7 +15,7 @@ Jay wants a human-readable, git-versioned backup of project documents, exported 
 - D7: `northkeep projects import --from <dir> [--write]`, dry run by default, no git; strict UTF-8; refuses a scope with any live entry; 60,000-byte rows.
 
 ## Consequences
-- Limits: plaintext project content now sits on disk, mode 0644, at a path the user chose (KNOWN-LIMITS amended). The pins are a list a future git could outgrow. A directory swapped between `lstat` and write is not closed. On journal loss export refuses every file while verify still says `matches`. Archives beyond 20 are not mirrored. Log direction is inferred; earlier imports keep the old shape.
+- Limits: plaintext project content now sits on disk, mode 0600, at a path the user chose (KNOWN-LIMITS amended). The pins are a list a future git could outgrow. A directory swapped between `lstat` and write is not closed. On journal loss export refuses every file while verify still says `matches`. Archives beyond 20 are not mirrored. Log direction is inferred; earlier imports keep the old shape.
 
 ## Rejected
 - Porcelain git: `add` and `diff` ran a clean filter over plaintext.

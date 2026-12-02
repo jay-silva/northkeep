@@ -11,7 +11,7 @@
  * is never served and never merged into, only delivered to devices to hold.
  */
 
-import { parseProjectSlug } from './project-doc.js';
+import { parseProjectSlug } from './generated/project-doc.js';
 import { BASE_NEW, type SharedEntry } from './storage.js';
 
 export type ProjectHead =

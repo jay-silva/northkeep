@@ -329,10 +329,48 @@ export async function loadJournalCardDismissed(): Promise<boolean> {
   return (await SecureStore.getItemAsync(JOURNAL_CARD_DISMISSED_KEY, BASE_OPTIONS)) === '1';
 }
 
+// --- retired Converse cleanup (ADR 0104 D4) ---
+
+const CONVERSE_PROVIDERS_KEY = 'nk.converse.providers';
+const CONVERSE_SELECTED_KEY = 'nk.converse.selected';
+const CONVERSE_KEY_PREFIX = 'nk.converse.key.';
+
+/**
+ * Deletes legacy Converse provider metadata and BYOK API keys from iOS Keychain
+ * (ADR 0104 D4). Safe to call repeatedly: reads the provider list first to
+ * enumerate `nk.converse.key.<id>` entries, then deletes list and selection.
+ */
+export async function wipeConverseSecrets(): Promise<void> {
+  try {
+    const raw = await SecureStore.getItemAsync(CONVERSE_PROVIDERS_KEY, BASE_OPTIONS);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string') {
+              const id = (item as { id: string }).id;
+              if (id.length > 0) {
+                await SecureStore.deleteItemAsync(`${CONVERSE_KEY_PREFIX}${id}`, BASE_OPTIONS);
+              }
+            }
+          }
+        }
+      } catch {
+        // Corrupt list — still clear the metadata keys below.
+      }
+    }
+  } finally {
+    await SecureStore.deleteItemAsync(CONVERSE_PROVIDERS_KEY, BASE_OPTIONS);
+    await SecureStore.deleteItemAsync(CONVERSE_SELECTED_KEY, BASE_OPTIONS);
+  }
+}
+
 // --- sign-out / wipe-local ---
 
 /** Removes every NorthKeep item from the keychain. The vault file is deleted separately. */
 export async function wipeAllSecrets(): Promise<void> {
+  await wipeConverseSecrets();
   await SecureStore.deleteItemAsync(CACHED_MASTER_KEY);
   await SecureStore.deleteItemAsync(BIOMETRIC_FLAG_KEY);
   await SecureStore.deleteItemAsync(DEVICE_SECRET_KEY);

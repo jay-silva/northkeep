@@ -253,6 +253,4 @@ self-host that has opted into passthrough (above).
 
 ## Status line
 
-Adversarial review required before merge (invariant #3). This ADR records the
-design that already survived one adversarial design review; the code-level
-review gates the merge.
+Design survived an adversarial design review and crypto review (`crypto-review.test.ts`). Subsequent implementation in `apps/connector-server/src/crypto.ts` and `neon-storage.ts`, verified by `crypto.test.ts`, `encryption.test.ts`, `c3-property.test.ts` (canary invariant), and the ADR 0061 code recheck (`code-r2-recheck.md`: CLEARED), resolved the pre-merge code-level review gate.

@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import http from 'node:http';
 import { handleSync, parseAllowlist, type SyncRequest } from './handler.js';
-import { ipRateLimitKey } from './ip-key.js';
+import { ipRateLimitKey } from './generated/ip-key.js';
 import { capFromEnv, SINGLE_REQUEST_MAX } from './parts.js';
 import { createRateLimiter, rateLimitFromEnv, type RateLimiter } from './rate-limit.js';
 import {

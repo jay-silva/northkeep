@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from '../src/mcp.js';
-import { EXCERPT_OVER, excerptFor } from '../src/search-rules.js';
+import { EXCERPT_OVER, excerptFor } from '../src/generated/search-rules.js';
 import { InMemoryConnectorStorage } from '../src/storage.js';
 import { seedEncryptedEntry, testAccountDek } from './helpers.js';
 
