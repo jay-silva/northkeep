@@ -16,11 +16,25 @@ import {
   generateDeviceSecret,
   getPlatform,
   memzero,
+  type BrainIdentityRecord,
+  type ListLivingPagesOptions,
+  type ListLivingPagesResult,
+  type LivingPageView,
   type MemoryEntry,
   type RememberInput,
   type RetrieveOptions,
   type ScoredEntry,
 } from '@northkeep/core';
+import {
+  buildMobileGardenerBrief,
+  getMobileLivingPage,
+  listMobileLivingPages,
+  listMobileSharedBrains,
+  promoteInboxItem,
+  saveMobileLivingPage,
+  type MobileGardenerSummary,
+  type MobileSavePageInput,
+} from './second-brain';
 import {
   ackPending,
   applyDownSync,
@@ -298,6 +312,12 @@ export interface VaultSession {
     no(item: NeedsYesItem): Promise<ReviewResult>;
     notNow(item: NeedsYesItem): Promise<void>;
   };
+  listLivingPages(opts?: ListLivingPagesOptions): ListLivingPagesResult;
+  getLivingPage(key: string, scope?: string): LivingPageView;
+  saveLivingPage(input: MobileSavePageInput): Promise<LivingPageView>;
+  promoteInbox(id: string, targetScope: string): Promise<MemoryEntry>;
+  getGardenerBrief(): MobileGardenerSummary | null;
+  listSharedBrains(): BrainIdentityRecord[];
 }
 
 const SessionContext = createContext<VaultSession | null>(null);
@@ -1688,6 +1708,60 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     return vault.retrieve(query, options);
   }, []);
 
+  const listLivingPages = useCallback((opts?: ListLivingPagesOptions): ListLivingPagesResult => {
+    const vault = vaultRef.current;
+    if (!vault) return { pages: [], next_cursor: null, total: 0 };
+    return listMobileLivingPages(vault, opts);
+  }, []);
+
+  const getLivingPage = useCallback((key: string, scope?: string): LivingPageView => {
+    const vault = vaultRef.current;
+    if (!vault) throw new Error('Unlock the vault before reading a Living Page.');
+    return getMobileLivingPage(vault, key, scope);
+  }, []);
+
+  const saveLivingPage = useCallback(
+    async (input: MobileSavePageInput): Promise<LivingPageView> => {
+      const saved = await vaultGate.run(async () => {
+        const vault = vaultRef.current;
+        if (!vault) throw new Error('Unlock the vault before editing a Living Page.');
+        await saveLocalDirty(true);
+        return saveMobileLivingPage(vault, input);
+      });
+      reloadEntries();
+      await pushAfterSave();
+      return saved;
+    },
+    [reloadEntries, pushAfterSave],
+  );
+
+  const promoteInbox = useCallback(
+    async (id: string, targetScope: string): Promise<MemoryEntry> => {
+      const moved = await vaultGate.run(async () => {
+        const vault = vaultRef.current;
+        if (!vault) throw new Error('Unlock the vault before promoting inbox items.');
+        await saveLocalDirty(true);
+        return promoteInboxItem(vault, id, targetScope);
+      });
+      reloadEntries();
+      await pushAfterSave();
+      return moved;
+    },
+    [reloadEntries, pushAfterSave],
+  );
+
+  const getGardenerBrief = useCallback((): MobileGardenerSummary | null => {
+    const vault = vaultRef.current;
+    if (!vault) return null;
+    return buildMobileGardenerBrief(vault);
+  }, []);
+
+  const listSharedBrains = useCallback((): BrainIdentityRecord[] => {
+    const vault = vaultRef.current;
+    if (!vault) return [];
+    return listMobileSharedBrains(vault);
+  }, []);
+
   const value = useMemo<VaultSession>(
     () => ({
       status,
@@ -1726,6 +1800,12 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       connectorStartPairing,
       reviewCount,
       review,
+      listLivingPages,
+      getLivingPage,
+      saveLivingPage,
+      promoteInbox,
+      getGardenerBrief,
+      listSharedBrains,
     }),
     [
       status,
@@ -1764,6 +1844,12 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       connectorStartPairing,
       reviewCount,
       review,
+      listLivingPages,
+      getLivingPage,
+      saveLivingPage,
+      promoteInbox,
+      getGardenerBrief,
+      listSharedBrains,
     ],
   );
 

@@ -79,7 +79,9 @@ import {
   LAPSED_UNSHARE_HINT,
   ConnectorOversizeError,
   type OversizeSharedEntry,
+  UpgradeRequiredError,
 } from '@northkeep/sync';
+import { handleSecondBrainApi, SecondBrainRequestError } from './secondBrainApi.js';
 import {
   PASTE_PROMPT,
   parseChatgptExport,
@@ -401,6 +403,24 @@ export async function handleApi(
     if (err instanceof VaultAuthError) return bad(401, err.message);
     if (err instanceof SubscriptionRequiredError)
       return bad(402, 'A $10/month subscription is required to sync on this server.');
+    if (err instanceof UpgradeRequiredError)
+      return { status: 426, body: { error: err.message, code: 'upgrade_required' } };
+    if (err instanceof SecondBrainRequestError) return bad(err.status, err.message);
+    if (err instanceof LivingPageError) {
+      if (err.code === 'not_found') return bad(404, err.message);
+      if (err.code === 'scope_denied') return bad(403, err.message);
+      if (err.code === 'stale_page' || err.code === 'page_conflict') {
+        return {
+          status: 409,
+          body: {
+            error: err.message,
+            code: err.code,
+            ...(err.current !== undefined ? { current: err.current } : {}),
+          },
+        };
+      }
+      return bad(400, err.message);
+    }
     if (err instanceof ConnectorTombstoneError) return bad(412, err.message);
     // ADR 0063 D5: Cloud Connect holds a newer copy, or this Mac must sync first. Nothing was sent.
     if (err instanceof ConnectorStalePushError) return { status: 428, body: { error: err.message, code: 'stale_push', reset_route: '/api/share/push' } };
@@ -442,6 +462,8 @@ async function dispatch(
   if (localSearch !== null) return localSearch;
   const keepWatch = await handleKeepWatchApi(method, route, body);
   if (keepWatch !== null) return keepWatch;
+  const secondBrain = await handleSecondBrainApi(session, method, route, query, body);
+  if (secondBrain !== null) return secondBrain;
   if (method === 'GET' && route === '/api/status') {
     const unlocked = session.isUnlocked();
     let counts: Record<string, number> = {};
@@ -684,18 +706,19 @@ async function dispatch(
           ? vault.scopes().filter((candidate) => !candidate.startsWith('project:'))
           : undefined;
         if (q.length > 0) {
-          // Semantic search when the local embedder is up; retrieveSemantic
-          // degrades to keyword on its own and tells us which happened, so the
-          // UI can say so (invariant #6 — never silently worse).
-          const r = await vault.retrieveSemantic(q, searchEmbedder, {
+          // Encrypted FTS5/vector sidecar search when available, degrading cleanly
+          // to keyword on its own and reporting search_mode / semantic_reason.
+          const r = await vault.searchWithSidecar(q, {
             type,
             scope,
             allowedScopes,
             limit: 50,
+            embedder: searchEmbedder,
           });
           return {
             search_mode: r.mode,
             ...(r.mode === 'keyword' ? { semantic_reason: r.reason } : {}),
+            ...(r.sidecarStatus !== undefined ? { sidecar_status: r.sidecarStatus } : {}),
             memories: r.results.map((s) => ({
               ...publicEntry(s.entry),
               relevance: Number(s.score.toFixed(3)),

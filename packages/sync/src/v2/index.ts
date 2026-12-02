@@ -49,3 +49,11 @@ export {
   unwrapScopeKeyForMember,
   type CreateSharedBrainResult,
 } from './brains.js';
+export {
+  isV2MigratedVault,
+  seedInitialStagedMarkers,
+  stageLocalPersonalV2Ops,
+  syncPersonalV2Cycle,
+  trySyncPersonalV2IfMigrated,
+  type V2SyncCycleResult,
+} from './auto-v2.js';

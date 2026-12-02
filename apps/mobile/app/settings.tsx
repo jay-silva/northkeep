@@ -226,6 +226,26 @@ export default function Settings() {
       <ErrorNote message={error} />
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
+      <FieldLabel>Second Brain</FieldLabel>
+      <Button
+        title="Living Pages & Gardener Brief"
+        kind="secondary"
+        onPress={() => router.push('/pages')}
+        style={styles.stackedButton}
+      />
+      <Button
+        title="Quick Capture & Inbox Triage"
+        kind="secondary"
+        onPress={() => router.push('/capture')}
+        style={styles.stackedButton}
+      />
+      <Button
+        title="Shared Brains"
+        kind="secondary"
+        onPress={() => router.push('/brains')}
+        style={styles.stackedButton}
+      />
+
       <FieldLabel>Diagnostics</FieldLabel>
       <Button
         title="On-device model eval (Tier-2 gate)"

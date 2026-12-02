@@ -135,6 +135,9 @@ export default function RootLayout() {
               <Stack.Screen name="sharing/pair" options={{ title: 'Pair an AI app' }} />
               <Stack.Screen name="sharing/connection" options={{ title: 'Connection details' }} />
               <Stack.Screen name="journal-setup" options={{ title: 'AI journal' }} />
+              <Stack.Screen name="pages" options={{ title: 'Living Pages' }} />
+              <Stack.Screen name="capture" options={{ title: 'Quick Capture' }} />
+              <Stack.Screen name="brains" options={{ title: 'Shared Brains' }} />
             </Stack>
           </View>
           <BottomNav />

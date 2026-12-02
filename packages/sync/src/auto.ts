@@ -15,6 +15,8 @@ import {
   syncState,
   type SyncState,
 } from './client.js';
+import { trySyncPersonalV2IfMigrated } from './v2/auto-v2.js';
+import { UpgradeRequiredError } from './v2/client.js';
 
 /**
  * Automatic sync (ADR 0044). One engine per host process (GUI server, MCP
@@ -56,7 +58,7 @@ export interface AutoSyncStatus {
   /** Epoch ms of the next automatic retry, when one is scheduled. */
   nextRetryAt: number | null;
   /** Why the engine is paused, when it is. */
-  pausedReason: 'subscription' | 'private' | null;
+  pausedReason: 'subscription' | 'private' | 'upgrade' | null;
   /** The last automatic pull this engine made, with where the displaced copy went. */
   lastPull: { version: number; backupPath: string; at: string } | null;
   /** A write is waiting to be pushed (pending, or mid-upload with the debounce drained). */
@@ -74,7 +76,7 @@ export type AutoSyncEvent =
   /** ADR 0063 D6: the automatic pull would have removed or undone something here, so it did not run. */
   | { type: 'pull-refused'; report: PullDropReport }
   | { type: 'error'; message: string }
-  | { type: 'paused'; reason: 'subscription' | 'private' };
+  | { type: 'paused'; reason: 'subscription' | 'private' | 'upgrade' };
 
 export interface AutoSyncOptions {
   vaultPath: string;
@@ -160,7 +162,7 @@ export class AutoSync {
   private message: string | null = null;
   private failures = 0;
   private nextRetryAt: number | null = null;
-  private pausedReason: 'subscription' | 'private' | null = null;
+  private pausedReason: 'subscription' | 'private' | 'upgrade' | null = null;
   private pullRefusal: PullDropReport | null = null;
 
   /** A write happened that has not been pushed yet. */
@@ -399,6 +401,22 @@ export class AutoSync {
     this.inOwnOperation = true;
     try {
       const deviceSecret = this.loadDeviceSecret();
+      const cfg = loadSyncConfig();
+      if (cfg) {
+        const v2Res = await trySyncPersonalV2IfMigrated({
+          vaultPath: this.vaultPath,
+          masterKey: key,
+          deviceSecret,
+          serverUrl: cfg.serverUrl,
+        });
+        if (v2Res !== null) {
+          this.pushPending = false;
+          this.firstPendingAt = null;
+          this.settle('in-sync');
+          if (v2Res.pushedCount > 0) this.onEvent({ type: 'pushed', version: v2Res.latestSeq });
+          return;
+        }
+      }
       // A write that left the bytes identical to the last sync (or a stale
       // pending flag) is nothing to upload.
       if (this.matchesRecordedSha()) {
@@ -464,6 +482,30 @@ export class AutoSync {
     this.inOwnOperation = true;
     try {
       const deviceSecret = this.loadDeviceSecret();
+      const cfg = loadSyncConfig();
+      if (cfg) {
+        const v2Res = await trySyncPersonalV2IfMigrated({
+          vaultPath: this.vaultPath,
+          masterKey: key,
+          deviceSecret,
+          serverUrl: cfg.serverUrl,
+        });
+        if (v2Res !== null) {
+          this.pushPending = false;
+          this.firstPendingAt = null;
+          this.settle('in-sync');
+          if (v2Res.pulledCount > 0) {
+            this.onEvent({
+              type: 'pulled',
+              version: v2Res.latestSeq,
+              backupPath: `${this.vaultPath}${v2Res.rebased ? '.pre-rebase.bak' : AUTO_PULL_BACKUP_SUFFIX}`,
+            });
+          } else if (v2Res.pushedCount > 0) {
+            this.onEvent({ type: 'pushed', version: v2Res.latestSeq });
+          }
+          return;
+        }
+      }
       const s = await syncState({ vaultPath: this.vaultPath, deviceSecret });
       switch (s.state) {
         case 'behind': {
@@ -635,6 +677,10 @@ export class AutoSync {
       return;
     }
     const message = err instanceof Error ? err.message : String(err);
+    if (err instanceof UpgradeRequiredError || /HTTP 426/.test(message)) {
+      this.pause('upgrade', 'This account upgraded to encrypted delta sync. Update NorthKeep to continue syncing.');
+      return;
+    }
     if (/HTTP 403/.test(message)) {
       this.pause('private', 'This sync server is private and does not list this account.');
       return;
@@ -659,7 +705,7 @@ export class AutoSync {
     this.resume();
   }
 
-  private pause(reason: 'subscription' | 'private', message: string): void {
+  private pause(reason: 'subscription' | 'private' | 'upgrade', message: string): void {
     this.pausedReason = reason;
     this.pausedAt = this.clock.now();
     this.phase = 'paused';

@@ -20,6 +20,7 @@
 /** Machine-readable category for a sync failure (drives distinct UI states). */
 export type SyncErrorKind =
   | 'subscription-required'
+  | 'upgrade-required'
   | 'not-enabled'
   | 'network'
   | 'redirect-refused'
@@ -41,6 +42,10 @@ export const SUBSCRIPTION_ACTIVATION_HINT =
 /** HTTP 403 from the sync server: the account is not on the private-beta allowlist. */
 export const PRIVATE_BETA_MESSAGE =
   "This sync server is in private beta. Your account isn't enabled yet.";
+
+/** HTTP 426 from the sync server: the account uses v2 op-log delta sync. */
+export const UPGRADE_REQUIRED_MESSAGE =
+  'This account now uses Delta Sync (v2). Update NorthKeep on this phone to continue syncing. Your local vault remains safe on this device.';
 
 /** Transport-level failure (offline, DNS, timeout). Always retryable. */
 export const NETWORK_FAILURE_MESSAGE =
@@ -161,6 +166,13 @@ export function classifySyncError(err: unknown): UserFacingSyncError {
     };
   }
   const msg = messageOf(err);
+  if (
+    (err instanceof Error && err.name === 'UpgradeRequiredError') ||
+    /\bHTTP 426\b/.test(msg) ||
+    /migrated to v2/i.test(msg)
+  ) {
+    return { kind: 'upgrade-required', message: UPGRADE_REQUIRED_MESSAGE };
+  }
   if (/\bHTTP 403\b/.test(msg)) {
     return { kind: 'not-enabled', message: PRIVATE_BETA_MESSAGE };
   }
