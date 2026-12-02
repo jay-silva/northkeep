@@ -173,7 +173,9 @@ describe('exportProjects end to end', () => {
     const state = await runner((v) => stateOf(v));
     expect(state?.nk_commits).toEqual([res.commit]);
     expect(Object.keys(state!.projects).sort()).toEqual(['demo', 'other']);
-    expect(fs.statSync(path.join(repo, 'projects', 'demo.md')).mode & 0o777).toBe(0o644);
+    expect(fs.statSync(path.join(repo, 'projects', 'demo.md')).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(path.join(repo, 'INDEX.md')).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(path.join(repo, '.northkeep-mirror')).mode & 0o777).toBe(0o600);
     expect(fs.readFileSync(path.join(repo, 'projects', 'demo.md'), 'utf8')).toMatch(/^<!-- northkeep: vault \S+ project demo revision/);
     const v = await verifyReadOnly();
     expect(v.ok).toBe(true);

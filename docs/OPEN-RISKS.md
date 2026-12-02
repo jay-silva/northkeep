@@ -15,7 +15,6 @@ Open questions where a record contradicts itself, contradicts the code, or may m
 ## Records that disagree with the code or themselves
 
 - **ADR 0049:** forbids starting a service automatically, but D7's search warmer can start Ollama. The record marks this open.
-- **ADR 0053:** mirror files are written mode 0644 (`writeMirrorFile`, `packages/mcp-server/src/fs-safe.ts`). The ADR 0061 design record (finding C6) left it for a separate fix that has not landed.
 - **ADR 0025:** the phone code has moved past the record (per-kind NER adapters in `packages/platform-mobile/src/local-model/`), which the record does not describe.
 
 ## Re-checked and still accurate

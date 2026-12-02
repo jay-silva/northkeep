@@ -29,10 +29,10 @@ afterEach(() => {
 });
 
 describe('writeMirrorFile', () => {
-  it('writes the bytes at 0o644 through a unique temp and leaves no temp behind', () => {
+  it('writes the bytes at 0o600 through a unique temp and leaves no temp behind', () => {
     writeMirrorFile(target, Buffer.from('VERSION 1\n'));
     expect(fs.readFileSync(target, 'utf8')).toBe('VERSION 1\n');
-    expect(fs.statSync(target).mode & 0o777).toBe(0o644);
+    expect(fs.statSync(target).mode & 0o777).toBe(0o600);
     writeMirrorFile(target, Buffer.from('VERSION 2\n'));
     expect(fs.readFileSync(target, 'utf8')).toBe('VERSION 2\n');
     expect(fs.readdirSync(proj)).toEqual(['root.md']);
@@ -122,7 +122,7 @@ writeMirrorFile(${JSON.stringify(target)}, Buffer.from('VERSION 3\\n'));`;
     const left = fs.readdirSync(proj).filter((n) => TEMP.test(n));
     expect(left).toHaveLength(1);
     expect(fs.readFileSync(target, 'utf8')).toBe('VERSION 2\n');
-    expect(fs.statSync(path.join(proj, left[0] as string)).mode & 0o777).toBe(0o644);
+    expect(fs.statSync(path.join(proj, left[0] as string)).mode & 0o777).toBe(0o600);
     expect(cleanStaleMirrorTemps(proj)).toEqual(left);
     writeMirrorFile(target, Buffer.from('VERSION 3\n'));
     expect(fs.readFileSync(target, 'utf8')).toBe('VERSION 3\n');
