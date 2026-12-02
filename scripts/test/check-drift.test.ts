@@ -19,12 +19,13 @@ function repo(files: Record<string, string>): string {
   return root;
 }
 
-function release(v: { desktop?: string; web?: string; mobile?: string; readme?: string; site?: string }) {
+function release(v: { desktop?: string; web?: string; cli?: string; mobile?: string; readme?: string; site?: string }) {
   const d = v.desktop ?? '1.2.0';
   const site = v.site ?? d;
   return {
     'apps/desktop/src-tauri/tauri.conf.json': JSON.stringify({ productName: 'NorthKeep', version: d }),
     'apps/web/src/api.ts': `const APP_VERSION = '${v.web ?? d}';\n`,
+    'packages/cli/package.json': JSON.stringify({ name: '@northkeep/cli', version: v.cli ?? d }),
     'apps/mobile/app.config.ts': `export default {\n  version: '${v.mobile ?? d}',\n  ios: { buildNumber: '9' },\n};\n`,
     'README.md': `# App\n\nThe current download is ${v.readme ?? d}.\n`,
     'site/index.html': `<a href="https://github.com/o/r/releases/download/v${site}/NorthKeep_${site}_aarch64.dmg">Get</a>`,
@@ -44,6 +45,22 @@ describe('version drift', () => {
     const { problems } = checkVersions(repo(release({ web: '1.1.0' })));
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('apps/web/src/api.ts says APP_VERSION 1.1.0');
+  });
+
+  it('flags packages/cli/package.json when it disagrees with the desktop release', () => {
+    const { problems } = checkVersions(repo(release({ cli: '0.2.0' })));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('packages/cli/package.json says version 0.2.0');
+  });
+
+  it('flags a hardcoded .version() in packages/cli/src/index.ts when it disagrees with the desktop release', () => {
+    const files = {
+      ...release({}),
+      'packages/cli/src/index.ts': "program.name('northkeep').version('0.2.0');\n",
+    };
+    const { problems } = checkVersions(repo(files));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("packages/cli/src/index.ts hardcodes .version('0.2.0')");
   });
 
   it('flags a stale README download line', () => {

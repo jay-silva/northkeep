@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Command, Option } from 'commander';
 import {
   MEMORY_TYPES,
@@ -122,12 +123,18 @@ import { projectsMilestonesCmd, projectsPassCmd } from './milestonesCmd.js';
 // before any vault or crypto operation runs (ADR 0018 platform seam).
 setPlatform(nodePlatform());
 
+const cliPackagePath = path.resolve(
+  path.dirname(fs.realpathSync(fileURLToPath(import.meta.url))),
+  '../package.json',
+);
+const cliVersion = (JSON.parse(fs.readFileSync(cliPackagePath, 'utf8')) as { version: string }).version;
+
 const program = new Command();
 
 program
   .name('northkeep')
   .description('NorthKeep: your AI memory, in a vault you own.')
-  .version('0.2.0')
+  .version(cliVersion)
   .option('--vault <path>', 'vault file path', defaultVaultPath())
   // Bare `northkeep` (no subcommand) opens the branded launcher (M9a).
   .action(async () => {

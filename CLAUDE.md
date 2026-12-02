@@ -131,7 +131,8 @@ catches this, and it is the most common way this repo has been wrong.
   apps/connector-server through Vercel's Git integration (see
   .github/workflows/hosted-probe.yml), so after a merge check both deploys.
 - A release bumps `version` in apps/desktop/src-tauri/tauri.conf.json,
-  `APP_VERSION` in apps/web/src/api.ts, and `buildNumber` in
+  `APP_VERSION` in apps/web/src/api.ts, `version` in
+  packages/cli/package.json, and `buildNumber` in
   apps/mobile/app.config.ts (bump its `version` too; 6bebcf3 left it at
   0.23.0).
 - Mac signing and notarization: scripts/desktop-bundle/README.md. The Apple

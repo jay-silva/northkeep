@@ -33,6 +33,18 @@ export function readVersions(root) {
   if (!webMatch) found.problems.push("apps/web/src/api.ts has no `const APP_VERSION = '...'` line.");
   else found.web = webMatch[1];
 
+  const cliPkg = readIfExists(join(root, 'packages/cli/package.json'));
+  if (cliPkg === null) found.problems.push('packages/cli/package.json is missing.');
+  else {
+    const cliVersion = JSON.parse(cliPkg).version;
+    if (!cliVersion) found.problems.push('packages/cli/package.json has no `version` field.');
+    else found.cli = cliVersion;
+  }
+
+  const cliIndex = readIfExists(join(root, 'packages/cli/src/index.ts'));
+  const cliIndexMatch = cliIndex && cliIndex.match(/\.version\(\s*'([^']+)'\s*\)/);
+  if (cliIndexMatch) found.cliIndex = cliIndexMatch[1];
+
   const mobile = readIfExists(join(root, 'apps/mobile/app.config.ts'));
   const mobileMatch = mobile && mobile.match(/^\s*version:\s*'([^']+)'/m);
   if (!mobileMatch) found.problems.push("apps/mobile/app.config.ts has no `version: '...'` line.");
@@ -65,6 +77,12 @@ export function checkVersions(root) {
 
   if (v.web && v.web !== release) {
     problems.push(`apps/web/src/api.ts says APP_VERSION ${v.web}, but the desktop release is ${release}. Settings → About and the update check would report the wrong version.`);
+  }
+  if (v.cli && v.cli !== release) {
+    problems.push(`packages/cli/package.json says version ${v.cli}, but the desktop release is ${release}. "northkeep --version" would report the wrong version.`);
+  }
+  if (v.cliIndex && v.cliIndex !== release) {
+    problems.push(`packages/cli/src/index.ts hardcodes .version('${v.cliIndex}'), but the desktop release is ${release}.`);
   }
   // The iPhone's marketing version moves with App Store submissions, not with
   // every Mac release, so it may lag. It may never lead: that would name a

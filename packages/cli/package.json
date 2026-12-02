@@ -1,6 +1,6 @@
 {
   "name": "@northkeep/cli",
-  "version": "0.2.0",
+  "version": "0.32.0",
   "description": "NorthKeep command-line interface",
   "license": "AGPL-3.0-only",
   "type": "module",
