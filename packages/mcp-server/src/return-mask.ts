@@ -43,6 +43,7 @@ export const DATE_KEYS: ReadonlySet<string> = new Set([
   'created_at', 'updated_at', 'checked_at', 'saved_at', 'recorded_at', 'opened_at', 'last_read_at',
   'oldest', 'newest', 'date', 'last_activity', 'generated_at', 'completed_at', 'forgotten_at',
   'dirty_since', 'user_edited_at', 'last_compiled_at',
+  'due_at', 'expires_at', 'review_after',
 ]);
 
 /** A whole string that is a full date or date-time, the structural catch-all for Tier 3. */
@@ -95,7 +96,7 @@ function yearOf(value: string): string {
  * text, exactly the fields the Tier-1 project walk masks.
  */
 function isUserText(kind: 'memory' | 'project', key: string | undefined): boolean {
-  if (kind === 'memory') return key === 'content' || key === 'source';
+  if (kind === 'memory') return key === 'content' || key === 'source' || key === 'subject' || key === 'object';
   // `code` is our own error code in a refusal payload, never user text.
   return !(key !== undefined && (PROJECT_IDENTIFIER_KEYS.has(key) || key === 'code'));
 }
@@ -109,8 +110,14 @@ async function walk(
 ): Promise<unknown> {
   if (typeof value === 'string') {
     if (key !== undefined && HANDLE_KEYS.has(key)) return value;
+    // Temporal keys bypass NER (DATE_KEYS checked before isUserText, ADR 0102 Wound 1):
+    // untouched at Tier 2, collapsed to YYYY at Tier 3.
+    if (key !== undefined && DATE_KEYS.has(key)) {
+      if (ctx.tier === 3 && /^\d{4}/.test(value)) return yearOf(value);
+      return value;
+    }
     if (isUserText(kind, key)) return onText(value);
-    if (ctx.tier === 3 && ((key !== undefined && DATE_KEYS.has(key) && /^\d{4}/.test(value)) || FULL_DATE.test(value))) {
+    if (ctx.tier === 3 && FULL_DATE.test(value)) {
       return yearOf(value);
     }
     return value;
@@ -132,7 +139,11 @@ async function walk(
 }
 
 function maskMemoryTier1(value: unknown, key?: string): unknown {
-  if (typeof value === 'string') return key === 'content' || key === 'source' ? applyTier1(value).text : value;
+  if (typeof value === 'string') {
+    return key === 'content' || key === 'source' || key === 'subject' || key === 'object'
+      ? applyTier1(value).text
+      : value;
+  }
   if (Array.isArray(value)) return value.map((item) => maskMemoryTier1(item));
   if (value && typeof value === 'object') {
     return Object.fromEntries(

@@ -426,7 +426,7 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     expect(push.size).toEqual({
       bytes,
       cap_bytes: 4 * 1024 * 1024,
-      percent: 0,
+      percent: Math.floor((bytes / (4 * 1024 * 1024)) * 100),
       warning: false,
       over_cap: false,
       over_single_request: false,

@@ -25,6 +25,9 @@ export {
   VaultSchemaError,
   generateDeviceSecret,
   deriveNotesKey,
+  deriveSearchKey,
+  deriveSearchKeySecure,
+  SEARCH_KEY_LABEL,
   type KdfParams,
 } from './crypto.js';
 export {
@@ -174,3 +177,5 @@ export {
   type LivingPageView,
   type UpdateLivingPageInput,
 } from './living-pages.js';
+export * from './search-index.js';
+export * from './gardener.js';

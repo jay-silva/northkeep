@@ -113,6 +113,8 @@ import {
 import { runLauncher } from './launcher.js';
 import { projectsMilestonesCmd, projectsPassCmd } from './milestonesCmd.js';
 import { pagesCompileCmd, pagesListCmd } from './pagesCmd.js';
+import { captureCmd } from './captureCmd.js';
+import { gardenerCmd } from './gardenerCmd.js';
 
 // Register the Node platform adapters (crypto/sqlite/storage) exactly once,
 // before any vault or crypto operation runs (ADR 0018 platform seam).
@@ -1039,6 +1041,42 @@ pages
   .option('--json', 'print the raw result as JSON')
   .action(async (page: string | undefined, options: { scope?: string; all?: boolean; model?: string; json?: boolean }) => {
     await pagesCompileCmd(page, options, withVault, fail);
+  });
+
+program
+  .command('capture')
+  .description('Capture a local file or note into the unsharable inbox scope (ADR 0102)')
+  .argument('[file]', 'optional local text or PDF file to extract')
+  .option('--text <text>', 'note text to capture')
+  .option('--due <iso>', 'due date (ISO-8601)')
+  .option('--expires <iso>', 'expiration date (ISO-8601)')
+  .option('--review-after <iso>', 'review-after date (ISO-8601)')
+  .option('--type <type>', 'memory type (default: working)')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (file: string | undefined, options: { text?: string; due?: string; expires?: string; reviewAfter?: string; type?: string; json?: boolean }) => {
+    await captureCmd(file, options, withVault, fail);
+  });
+
+program
+  .command('gardener')
+  .description('Read-only maintenance brief: due items, stale projects, open sessions, inbox, questions (ADR 0102)')
+  .option('--days <n>', 'lookahead window in days (default: 14)')
+  .option('--stale-days <n>', 'days before active projects count as stale (default: 14)')
+  .option('--inbox', 'include unreviewed inbox previews')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (options: { days?: string; staleDays?: string; inbox?: boolean; json?: boolean }) => {
+    await gardenerCmd(options, withVault, fail);
+  });
+
+program
+  .command('brief')
+  .description('Alias for northkeep gardener')
+  .option('--days <n>', 'lookahead window in days (default: 14)')
+  .option('--stale-days <n>', 'days before active projects count as stale (default: 14)')
+  .option('--inbox', 'include unreviewed inbox previews')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (options: { days?: string; staleDays?: string; inbox?: boolean; json?: boolean }) => {
+    await gardenerCmd(options, withVault, fail);
   });
 
 const share = program
