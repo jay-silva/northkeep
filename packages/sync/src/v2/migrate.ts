@@ -1,5 +1,3 @@
-import { randomBytes, randomUUID } from 'node:crypto';
-import fs from 'node:fs';
 import {
   derivePersonalScopeKey,
   deriveScopeId,
@@ -12,9 +10,11 @@ import {
   type OplogOpPayload,
   type Platform,
 } from '@northkeep/core';
+import { BUILTIN_PERSONAL_SCOPES, seedInitialStagedMarkers } from './auto-v2.js';
 import {
   enqueueSealedV2Op,
   packEncryptedV2Snapshot,
+  randomUuidV4,
   unpackEncryptedV2Snapshot,
   v2FetchJson,
   type V2ClientOptions,
@@ -49,11 +49,12 @@ export async function migrateVaultToV2(params: MigrateToV2Params): Promise<Migra
   const platform = params.platform ?? getPlatform();
   const vaultPath = params.vault.getPath();
   const backupPath = `${vaultPath}.pre-oplog.bak`;
-  if (fs.existsSync(vaultPath)) {
-    fs.copyFileSync(vaultPath, backupPath);
+  if (!vaultPath.startsWith(':memory:') && platform.storage.exists(vaultPath)) {
+    const writeBackup = platform.storage.writeAtomicNoBak ?? platform.storage.writeAtomic;
+    writeBackup(backupPath, platform.storage.readBytes(vaultPath));
   }
 
-  const snapshotId = params.snapshotId ?? randomBytes(16).toString('hex');
+  const snapshotId = params.snapshotId ?? platform.crypto.randomBytes(16).toString('hex');
   const image = params.vault.exportSnapshotImage();
   const { blob, sha256 } = packEncryptedV2Snapshot({
     targetId: params.accountId,
@@ -64,6 +65,8 @@ export async function migrateVaultToV2(params: MigrateToV2Params): Promise<Migra
       kind: 'personal_snapshot_v1',
       sqlite_b64: image.toString('base64'),
     },
+    kdfHeader: params.vault.getHeaderParams(),
+    sha256Hex: params.opts.sha256Hex,
     platform,
   });
 
@@ -119,6 +122,7 @@ export function diffLaggingVaultAgainstGenesis(params: {
   vaultSyncKey: Buffer;
   deviceId: string;
   epoch?: number;
+  sha256Hex?: (bytes: Uint8Array) => string;
   platform?: Platform;
 }): DiffAgainstGenesisResult {
   const platform = params.platform ?? getPlatform();
@@ -131,6 +135,7 @@ export function diffLaggingVaultAgainstGenesis(params: {
     snapshotSeq: 0,
     epoch: 1,
     key: params.vaultSyncKey,
+    sha256Hex: params.sha256Hex,
     platform,
   });
   if (decoded.kind !== 'personal_snapshot_v1') {
@@ -139,7 +144,7 @@ export function diffLaggingVaultAgainstGenesis(params: {
 
   const header = params.localVault.getHeaderParams();
   const stagingVault = Vault.openFromSnapshotImage(
-    `:memory:genesis-diff-${randomUUID()}`,
+    `:memory:genesis-diff-${randomUuidV4(crypto)}`,
     Buffer.from(decoded.sqlite_b64, 'base64'),
     params.masterKey,
     { salt: header.salt, kdf: header.kdf },
@@ -155,6 +160,8 @@ export function diffLaggingVaultAgainstGenesis(params: {
     const localEntries = params.localVault.list({ includeForgotten: true, includeSuperseded: true });
     const genesisEntries = stagingVault.list({ includeForgotten: true, includeSuperseded: true });
     const genesisById = new Map(genesisEntries.map((e) => [e.id, e]));
+    const genesisScopes = new Set<string>(genesisEntries.map((e) => e.scope));
+    const announcedCustomScopes = new Set<string>();
 
     // Emit missing remember ops (creation hashes untouched) and supersede/page_edit differences.
     for (const local of localEntries) {
@@ -162,10 +169,45 @@ export function diffLaggingVaultAgainstGenesis(params: {
       const scopeId = deriveScopeId(local.scope, scopeIdKey, crypto);
       const scopeKey = derivePersonalScopeKey(local.scope, epoch, params.vaultSyncKey, crypto);
       try {
+        if (
+          !gen &&
+          local.scope &&
+          !BUILTIN_PERSONAL_SCOPES.has(local.scope) &&
+          !genesisScopes.has(local.scope) &&
+          !announcedCustomScopes.has(local.scope)
+        ) {
+          announcedCustomScopes.add(local.scope);
+          const annOpId = `op-scope-ann-${scopeId}`;
+          const ctrlKey = Buffer.from(params.vaultSyncKey);
+          try {
+            enqueueSealedV2Op(params.localVault, {
+              envelopeKind: 'vault_control',
+              targetId: params.accountId,
+              scopeId: ctrlScopeId,
+              epoch,
+              deviceId: params.deviceId,
+              opId: annOpId,
+              scopeKey: ctrlKey,
+              opPayload: {
+                kind: 'scope_mark',
+                scope: 'personal',
+                data: {
+                  scope: local.scope,
+                  shared: params.localVault.isScopeShared(local.scope),
+                  announce_only: !params.localVault.isScopeShared(local.scope),
+                },
+              },
+              platform,
+            });
+            emittedOpIds.push(annOpId);
+          } finally {
+            memzero(ctrlKey, crypto);
+          }
+        }
         if (!gen) {
           if (local.forgotten_at !== null) {
             // Forgotten locally before ever reaching genesis: keep tombstone silent on push, or record forget tombstone.
-            const opId = randomUUID();
+            const opId = randomUuidV4(crypto);
             enqueueSealedV2Op(params.localVault, {
               envelopeKind: 'scope_op',
               targetId: params.accountId,
@@ -184,20 +226,24 @@ export function diffLaggingVaultAgainstGenesis(params: {
             emittedOpIds.push(opId);
             continue;
           }
+          const cleanLocal =
+            local.superseded_by || local.superseded_at
+              ? { ...local, superseded_at: null, superseded_by: null }
+              : local;
           const proj = parseProjectSlug(local.scope);
           const payload: OplogOpPayload =
             proj && local.type === 'working'
               ? {
                   kind: 'page_edit',
                   scope: local.scope,
-                  data: { project: proj, entry: local, base_revision: null },
+                  data: { project: proj, entry: cleanLocal, base_revision: null },
                 }
               : {
                   kind: 'remember',
                   scope: local.scope,
-                  data: { entry: local },
+                  data: { entry: cleanLocal },
                 };
-          const opId = randomUUID();
+          const opId = randomUuidV4(crypto);
           enqueueSealedV2Op(params.localVault, {
             envelopeKind: 'scope_op',
             targetId: params.accountId,
@@ -210,9 +256,49 @@ export function diffLaggingVaultAgainstGenesis(params: {
             platform,
           });
           emittedOpIds.push(opId);
-        } else {
-          if (local.forgotten_at !== null && gen.forgotten_at === null) {
-            const opId = randomUUID();
+        }
+      } finally {
+        memzero(scopeKey, crypto);
+      }
+    }
+
+    // Pass 2: emit forget and supersede edges after all missing nodes exist.
+    for (const local of localEntries) {
+      const gen = genesisById.get(local.id);
+      if (!gen && local.forgotten_at !== null) continue;
+      if (!((local.superseded_by && !(gen?.superseded_by)) || (gen && local.forgotten_at !== null && gen.forgotten_at === null))) {
+        continue;
+      }
+      const scopeId = deriveScopeId(local.scope, scopeIdKey, crypto);
+      const scopeKey = derivePersonalScopeKey(local.scope, epoch, params.vaultSyncKey, crypto);
+      try {
+        if (gen && local.forgotten_at !== null && gen.forgotten_at === null) {
+          const opId = randomUuidV4(crypto);
+          enqueueSealedV2Op(params.localVault, {
+            envelopeKind: 'scope_op',
+            targetId: params.accountId,
+            scopeId,
+            epoch,
+            deviceId: params.deviceId,
+            opId,
+            scopeKey,
+            opPayload: {
+              kind: 'forget',
+              scope: local.scope,
+              data: { id: local.id, forgotten_at: local.forgotten_at },
+            },
+            platform,
+          });
+          emittedOpIds.push(opId);
+        }
+        if (local.superseded_by && !(gen?.superseded_by)) {
+          const nextEntry = localEntries.find((e) => e.id === local.superseded_by);
+          if (nextEntry) {
+            const cleanNext =
+              nextEntry.superseded_by || nextEntry.superseded_at
+                ? { ...nextEntry, superseded_at: null, superseded_by: null }
+                : nextEntry;
+            const opId = randomUuidV4(crypto);
             enqueueSealedV2Op(params.localVault, {
               envelopeKind: 'scope_op',
               targetId: params.accountId,
@@ -222,39 +308,17 @@ export function diffLaggingVaultAgainstGenesis(params: {
               opId,
               scopeKey,
               opPayload: {
-                kind: 'forget',
+                kind: 'supersede',
                 scope: local.scope,
-                data: { id: local.id, forgotten_at: local.forgotten_at },
+                data: {
+                  old_id: local.id,
+                  entry: cleanNext,
+                  superseded_at: local.superseded_at ?? nextEntry.created_at,
+                },
               },
               platform,
             });
             emittedOpIds.push(opId);
-          }
-          if (local.superseded_by && !gen.superseded_by) {
-            const nextEntry = localEntries.find((e) => e.id === local.superseded_by);
-            if (nextEntry) {
-              const opId = randomUUID();
-              enqueueSealedV2Op(params.localVault, {
-                envelopeKind: 'scope_op',
-                targetId: params.accountId,
-                scopeId,
-                epoch,
-                deviceId: params.deviceId,
-                opId,
-                scopeKey,
-                opPayload: {
-                  kind: 'supersede',
-                  scope: local.scope,
-                  data: {
-                    old_id: local.id,
-                    entry: nextEntry,
-                    superseded_at: local.superseded_at ?? nextEntry.created_at,
-                  },
-                },
-                platform,
-              });
-              emittedOpIds.push(opId);
-            }
           }
         }
       } finally {
@@ -272,7 +336,7 @@ export function diffLaggingVaultAgainstGenesis(params: {
         const isLocal = localShared.has(s);
         const isGen = genShared.has(s);
         if (isLocal !== isGen) {
-          const opId = randomUUID();
+          const opId = randomUuidV4(crypto);
           enqueueSealedV2Op(params.localVault, {
             envelopeKind: 'vault_control',
             targetId: params.accountId,
@@ -298,6 +362,7 @@ export function diffLaggingVaultAgainstGenesis(params: {
 
     params.localVault.setSyncMeta('oplog_v2_target_id', params.accountId);
     params.localVault.setSyncMeta('oplog_v2_device_id', params.deviceId);
+    seedInitialStagedMarkers(params.localVault);
     params.localVault.save();
     return { emittedOpIds, failClosedScopes };
   } finally {

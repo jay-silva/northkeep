@@ -51,6 +51,7 @@ import {
   startPairing,
   undoAnswerInVault,
   unshareScope,
+  UpgradeRequiredError,
   type AcceptedLine,
   type DownSyncResult,
   type NeedsYesItem,
@@ -109,6 +110,13 @@ import {
   hashVaultFile,
   type VerifiedRemoteBlob,
 } from './sync';
+import {
+  adoptV2OnPhoneMobile,
+  bootstrapFreshV2OnPhoneMobile,
+  isVaultOnV2,
+  syncVaultV2Mobile,
+  upgradeVaultToV2OnPhoneMobile,
+} from './sync-v2';
 import { classifySyncError } from './sync-errors';
 import {
   NEEDS_PULL_MESSAGE,
@@ -318,6 +326,18 @@ export interface VaultSession {
   promoteInbox(id: string, targetScope: string): Promise<MemoryEntry>;
   getGardenerBrief(): MobileGardenerSummary | null;
   listSharedBrains(): BrainIdentityRecord[];
+  syncProtocol: 'v1' | 'v2';
+  upgradeToV2Sync(): Promise<void>;
+}
+
+function isUpgradeRequiredError(err: unknown): boolean {
+  if (err instanceof UpgradeRequiredError) return true;
+  if (err instanceof Error) {
+    if (err.name === 'UpgradeRequiredError') return true;
+    if ((err as { status?: unknown }).status === 426) return true;
+    if (/\bHTTP 426\b/i.test(err.message)) return true;
+  }
+  return false;
 }
 
 const SessionContext = createContext<VaultSession | null>(null);
@@ -334,6 +354,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
   const [biometricCacheEnabled, setBiometricCacheEnabled] = useState(false);
   const [accountIdShort, setAccountIdShort] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<SyncState>(() => initialSyncState());
+  const [syncProtocol, setSyncProtocol] = useState<'v1' | 'v2'>('v1');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [isDemo, setIsDemo] = useState(false);
   // One-shot onboarding flag for backup-secret; see the interface doc. Survives
@@ -391,6 +412,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       masterKeyRef.current = null;
     }
     setEntries([]);
+    setSyncProtocol('v1');
   }, []);
 
   const reloadEntries = useCallback(() => {
@@ -398,6 +420,27 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     if (!vault) return;
     setEntries(vault.list().reverse());
   }, []);
+
+  /**
+   * Persist the post-sync baseline after a v2 sync, adopt, upgrade, or bootstrap.
+   * Callers MUST already hold vaultGate (vaultGate is non-reentrant).
+   */
+  const recordV2SyncedBaselineUnlocked = useCallback(
+    async (latestSeq: number) => {
+      const sha = await hashVaultFile(vaultPath());
+      await saveLocalDirty(false);
+      await saveSyncBaseline({
+        version: latestSeq,
+        sha,
+        generation: null,
+        pendingStampSha: null,
+      });
+      await markSyncedNow();
+      setSyncProtocol('v2');
+      reloadEntries();
+    },
+    [markSyncedNow, reloadEntries],
+  );
 
   const openWithSessionKey = useCallback(
     (key: Buffer) => {
@@ -413,6 +456,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       }
       vaultRef.current = vault;
       masterKeyRef.current = sessionCopy;
+      setSyncProtocol(isVaultOnV2(vault) ? 'v2' : 'v1');
       setEntries(vault.list().reverse());
       setStatus('unlocked');
     },
@@ -450,11 +494,37 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         // vault gate with the install and written as ONE value (ADR 0044,
         // sixth review): no pull path can record it in pieces, and no pull
         // path can forget it.
-        const pulled = await pullVaultMobile({
-          serverUrl,
-          deviceSecretHex: secretHex,
-          vaultPath: path,
-        });
+        let pulled: Awaited<ReturnType<typeof pullVaultMobile>>;
+        try {
+          pulled = await pullVaultMobile({
+            serverUrl,
+            deviceSecretHex: secretHex,
+            vaultPath: path,
+          });
+        } catch (err) {
+          if (!isUpgradeRequiredError(err)) throw err;
+          // Server account has upgraded to v2 delta sync: bootstrap straight from NK2K snapshot + tail ops.
+          const bootstrapped = await bootstrapFreshV2OnPhoneMobile({
+            vaultPath: path,
+            passphrase,
+            deviceSecretHex: secretHex,
+            serverUrl,
+          });
+          vaultRef.current = bootstrapped.vault;
+          masterKeyRef.current = bootstrapped.masterKey;
+          setStatus('unlocked');
+          await recordV2SyncedBaselineUnlocked(bootstrapped.latestSeq);
+          setSyncState((s) => reduceSync(s, { type: 'synced', version: bootstrapped.latestSeq }));
+          if (opts?.enableBiometricCache && masterKeyRef.current) {
+            const hardware = await LocalAuthentication.hasHardwareAsync();
+            const enrolled = await LocalAuthentication.isEnrolledAsync();
+            if (hardware && enrolled) {
+              await cacheMasterKeyHex(masterKeyRef.current.toString('hex'));
+              setBiometricCacheEnabled(true);
+            }
+          }
+          return;
+        }
         if (!pulled.ok) {
           throw new Error(
             'Your sync account has no vault yet. Sync from your computer first, or import a vault file.',
@@ -483,7 +553,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         }
       }
     },
-    [openWithSessionKey],
+    [openWithSessionKey, recordV2SyncedBaselineUnlocked],
   );
 
   const unlockWithBiometrics = useCallback(async (): Promise<boolean> => {
@@ -643,59 +713,101 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     const serverUrl = await loadSyncServerUrl();
     if (!secretHex) throw new Error('This phone is not linked.');
     if (!serverUrl) throw new Error('No sync server configured. Set one in Settings.');
-    const result = await pullVaultMobile({
-      serverUrl,
-      deviceSecretHex: secretHex,
-      vaultPath: vaultPath(),
-      masterKey: key,
-      expectLocalSha,
-      // Only an AUTOMATIC pull keeps the durable `.auto-pull.bak` copy (ADR
-      // 0044, seventh review). The wake's pull and its repair fast-forward
-      // pass true; the manual pull-to-refresh (memories.tsx, which calls this
-      // with no arguments) keeps today's behaviour, because the user asked for
-      // the replacement and was warned when anything was unpushed.
-      keepDisplacedCopy,
-      // Runs INSIDE the vault gate, between the write and the first chance any
-      // queued save gets to run. That is what closes the fourth review's second
-      // phone wound: the OLD Vault instance can no longer save pre-pull content
-      // over the file we just installed, because the reopen happens before the
-      // save is let through. The baseline itself is written by the install
-      // (one value, one call, under this same gate), so a save can never see
-      // "installed file, stale baseline" and no half-written baseline can
-      // exist at all. Nothing in here may take the gate again (not reentrant).
-      afterInstall: async () => {
-        await markSyncedNow();
-        // Reopen from the freshly written file with the held key.
-        vaultRef.current?.close();
-        vaultRef.current = null;
-        try {
-          const reopenKey = Buffer.from(key);
-          vaultRef.current = Vault.openWithKey(vaultPath(), reopenKey);
-        } catch (err) {
-          // The vault is already closed and nulled by this point, so a throw
-          // here (a native sqlite failure, a bad header, a migration error)
-          // would strand the session at status 'unlocked' with no vault: the UI
-          // keeps claiming unlocked while every action fails with "Unlock the
-          // vault first", and there is no route back because the lock screen
-          // never shows. Drop to locked so the user can simply unlock again.
-          // The vault file on disk is intact either way (the previous image is
-          // at .bak).
-          closeSession();
-          setStatus('locked');
-          throw err;
-        }
-      },
-    });
+    if (isVaultOnV2(vaultRef.current)) {
+      const latestSeq = await vaultGate.run(async () => {
+        const vault = vaultRef.current;
+        if (!vault) throw new Error('Unlock the vault before syncing.');
+        const res = await syncVaultV2Mobile({
+          vault,
+          masterKey: key,
+          deviceSecretHex: secretHex,
+          serverUrl,
+          onVaultReplaced: (next) => {
+            vaultRef.current = next;
+          },
+        });
+        vaultRef.current = res.vault;
+        await recordV2SyncedBaselineUnlocked(res.latestSeq);
+        return res.latestSeq;
+      });
+      return { pulled: true, version: latestSeq };
+    }
+    let result: Awaited<ReturnType<typeof pullVaultMobile>>;
+    try {
+      result = await pullVaultMobile({
+        serverUrl,
+        deviceSecretHex: secretHex,
+        vaultPath: vaultPath(),
+        masterKey: key,
+        expectLocalSha,
+        // Only an AUTOMATIC pull keeps the durable `.auto-pull.bak` copy (ADR
+        // 0044, seventh review). The wake's pull and its repair fast-forward
+        // pass true; the manual pull-to-refresh (memories.tsx, which calls this
+        // with no arguments) keeps today's behaviour, because the user asked for
+        // the replacement and was warned when anything was unpushed.
+        keepDisplacedCopy,
+        // Runs INSIDE the vault gate, between the write and the first chance any
+        // queued save gets to run. That is what closes the fourth review's second
+        // phone wound: the OLD Vault instance can no longer save pre-pull content
+        // over the file we just installed, because the reopen happens before the
+        // save is let through. The baseline itself is written by the install
+        // (one value, one call, under this same gate), so a save can never see
+        // "installed file, stale baseline" and no half-written baseline can
+        // exist at all. Nothing in here may take the gate again (not reentrant).
+        afterInstall: async () => {
+          await markSyncedNow();
+          // Reopen from the freshly written file with the held key.
+          vaultRef.current?.close();
+          vaultRef.current = null;
+          try {
+            const reopenKey = Buffer.from(key);
+            vaultRef.current = Vault.openWithKey(vaultPath(), reopenKey);
+          } catch (err) {
+            // The vault is already closed and nulled by this point, so a throw
+            // here (a native sqlite failure, a bad header, a migration error)
+            // would strand the session at status 'unlocked' with no vault: the UI
+            // keeps claiming unlocked while every action fails with "Unlock the
+            // vault first", and there is no route back because the lock screen
+            // never shows. Drop to locked so the user can simply unlock again.
+            // The vault file on disk is intact either way (the previous image is
+            // at .bak).
+            closeSession();
+            setStatus('locked');
+            throw err;
+          }
+        },
+      });
+    } catch (err) {
+      if (!isUpgradeRequiredError(err)) throw err;
+      const latestSeq = await vaultGate.run(async () => {
+        const vault = vaultRef.current;
+        if (!vault) throw new Error('Unlock the vault before syncing.');
+        const res = await adoptV2OnPhoneMobile({
+          vault,
+          masterKey: key,
+          deviceSecretHex: secretHex,
+          serverUrl,
+          onVaultReplaced: (next) => {
+            vaultRef.current = next;
+          },
+        });
+        vaultRef.current = res.vault;
+        await recordV2SyncedBaselineUnlocked(res.latestSeq);
+        return res.latestSeq;
+      });
+      return { pulled: true, version: latestSeq };
+    }
     if (!result.ok) return { pulled: false };
     reloadEntries();
     return { pulled: true, version: result.version };
-  }, [reloadEntries, closeSession, markSyncedNow]);
+  }, [reloadEntries, closeSession, markSyncedNow, recordV2SyncedBaselineUnlocked]);
 
   /**
    * The unpushed-bytes test for the manual pull's confirmation. Bytes and the
    * persisted dirty flag, the same two signals the wake decides on.
    */
   const hasUnpushedChanges = useCallback(async (): Promise<boolean> => {
+    if (vaultRef.current && isVaultOnV2(vaultRef.current)) return false;
     return hasUnpushedBytes({
       localDirty: await loadLocalDirty(),
       lastSyncSha: await loadLastSyncSha(),
@@ -742,138 +854,171 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
+  const executeV2Locked = useCallback(
+    async (mode: 'sync' | 'adopt', serverUrl: string, secretHex: string): Promise<number> =>
+      vaultGate.run(async () => {
+        const key = masterKeyRef.current;
+        const vault = vaultRef.current;
+        if (!vault || !key) throw new Error('Unlock the vault before syncing.');
+        const fn = mode === 'adopt' ? adoptV2OnPhoneMobile : syncVaultV2Mobile;
+        const res = await fn({
+          vault,
+          masterKey: key,
+          deviceSecretHex: secretHex,
+          serverUrl,
+          onVaultReplaced: (next) => {
+            vaultRef.current = next;
+          },
+        });
+        vaultRef.current = res.vault;
+        await recordV2SyncedBaselineUnlocked(res.latestSeq);
+        return res.latestSeq;
+      }),
+    [recordV2SyncedBaselineUnlocked],
+  );
+
   const runPushSequence = useCallback(
     async (serverUrl: string, secretHex: string): Promise<SyncEvent> =>
       trackPush(async () => {
+        if (vaultRef.current && isVaultOnV2(vaultRef.current)) {
+          const latestSeq = await executeV2Locked('sync', serverUrl, secretHex);
+          return { type: 'synced', version: latestSeq };
+        }
         const path = vaultPath();
         // The remote fetched during conflict recovery, held so verify + stash act on
         // the SAME verified blob the fetch port returned.
         let pendingRemote: VerifiedRemoteBlob | null = null;
         let pendingRemoteGen = 0;
-        return runSyncAfterSave({
-          hasMasterKey: () => masterKeyRef.current !== null,
-          loadBaseVersion: () => loadLastSyncVersion(),
-          push: async (baseVersion, opts) => {
-            const key = masterKeyRef.current;
-            if (!key) throw new Error('Unlock the vault before pushing.');
-            // Prepare-then-upload, explicitly, so the gate scope is visible right
-            // here: the stamp-and-read runs under the vault gate and the gate is
-            // RELEASED before the PUT. A save queued behind this push proceeds as
-            // soon as the bytes are read, not after the network round trip.
-            const prepared = await preparePushMobile({
-              vaultPath: path,
-              baseVersion,
-              masterKey: key,
-              skipGenerationBump: opts?.skipGenerationBump,
-            });
-            // Adopt the stamped generation now rather than after the upload: it
-            // shrinks the window in which the session's own save could write the
-            // pre-bump value back from "a network round trip" to one microtask.
-            if (prepared.generation !== undefined) vaultRef.current?.setSyncGeneration(prepared.generation);
-            return uploadPreparedMobile({ serverUrl, deviceSecretHex: secretHex, prepared });
-          },
-          fetchRemote: async () => {
-            pendingRemote = await fetchRemoteBlob({ serverUrl, deviceSecretHex: secretHex });
-            return pendingRemote === null ? null : { version: pendingRemote.version };
-          },
-          verifyRemoteOpens: () => {
-            const key = masterKeyRef.current;
-            if (pendingRemote === null || key === null) return false;
-            const opened = verifyBlobOpensWithKey(pendingRemote.blob, key);
-            if (!opened.ok) return false;
-            pendingRemoteGen = opened.syncGeneration;
-            return true;
-          },
-          remoteSyncGeneration: () => pendingRemoteGen,
-          // Reads the vault FILE, so it takes the gate: an install must not be
-          // half-written underneath it.
-          localSyncGeneration: () =>
-            vaultGate.run(() => {
+        try {
+          return await runSyncAfterSave({
+            hasMasterKey: () => masterKeyRef.current !== null,
+            loadBaseVersion: () => loadLastSyncVersion(),
+            push: async (baseVersion, opts) => {
               const key = masterKeyRef.current;
               if (!key) throw new Error('Unlock the vault before pushing.');
-              const opened = Vault.openWithKey(path, Buffer.from(key), getPlatform());
-              try {
-                return opened.getSyncGeneration();
-              } finally {
-                opened.close();
-              }
-            }),
-          // A vault WRITE, so it belongs to the gate. runSyncAfterSave awaits it,
-          // and the gate is FIFO, so the re-push's preparePushMobile (which takes
-          // the gate again, after this section) always reads the stamped file.
-          applyConflictRepushGeneration: (nextGeneration) =>
-            vaultGate.run(() => {
-              const vault = vaultRef.current;
-              if (!vault) throw new Error('Unlock the vault before pushing.');
-              vault.setSyncGeneration(nextGeneration);
-              vault.save();
-            }),
-          stashRemote: () => {
-            if (pendingRemote !== null) stashRecoverableBak(path, pendingRemote.blob);
-          },
-          // Wording only (ADR 0044, fifth review): a re-push that displaces
-          // THIS PHONE's own earlier upload (typically its establish push)
-          // must not be reported as another device changing the vault. The
-          // stored sha is still the one the last accepted push wrote, because
-          // saveBaseVersion has not run for the re-push yet.
-          displacedRemoteWasOwnUpload: async () => {
-            if (pendingRemote === null) return false;
-            return conflictDisplacedOwnUpload(await hashBytes(pendingRemote.blob), await loadLastSyncSha());
-          },
-          adoptGeneration: (generation) => {
-            // The transport stamped this on disk in its own Vault instance; the
-            // session's open vault must carry it, or its next save writes the
-            // old value back and the phone's generation never rises.
-            vaultRef.current?.setSyncGeneration(generation);
-          },
-          saveBaseVersion: async (version, sha256, generation) => {
-            // NOTE: a save that queued behind this push's stamp-and-read (the
-            // gate is released before the PUT) has already rewritten the file,
-            // so this stored hash can be older than disk. That is intentional:
-            // a wake then sees the dirty flag that save set AND moved bytes,
-            // which is the one combination that pushes. It only holds because
-            // the flag write below refuses to clear a flag that belongs to
-            // that save.
-            //
-            // Under the gate, and in this order (ADR 0044, sixth review): the
-            // dirty flag first, then ONE baseline write. If the baseline write
-            // fails, the next wake sees "bytes moved, user wrote nothing" and
-            // repairs from the server (the server holds exactly these bytes,
-            // so the repair records the baseline with no network write). The
-            // old three-key write could tear and leave the sha naming bytes
-            // the server had never seen.
-            await vaultGate.run(async () => {
-              const fileSha = await hashVaultFile(path);
-              const sha = sha256 ?? fileSha;
-              // THE FLAG IS CLEARED ONLY IF THE ACCEPTED BYTES ARE STILL THE
-              // BYTES ON DISK. The gate is released before the PUT, so a save
-              // can land while it is in flight: that save set the flag under
-              // the gate before writing, and clearing it here would erase the
-              // one signal that says its bytes are unpushed. The wake would
-              // then see moved bytes with nothing dirty, call it a torn
-              // baseline, and fast-forward the server's copy over the save.
-              // A transport that reports no sha cannot be checked, so the flag
-              // simply stays set; the next wake clears it with no network once
-              // the file hashes to the baseline.
-              if (sha256 !== undefined && fileSha === sha256) await saveLocalDirty(false);
-              await saveSyncBaseline({
-                version,
-                sha,
-                // The generation sealed in the bytes the server just accepted.
-                // The next push bumps against it (one bump per logical push)
-                // and the next pull's replay check compares to it. Recorded
-                // ONLY on acceptance: writing it on an attempt would make the
-                // phone refuse honest blobs.
-                generation: generation ?? (await loadSyncBaseline())?.generation ?? null,
-                // The push landed, so nothing is stamped-but-unlanded.
-                pendingStampSha: null,
+              // Prepare-then-upload, explicitly, so the gate scope is visible right
+              // here: the stamp-and-read runs under the vault gate and the gate is
+              // RELEASED before the PUT. A save queued behind this push proceeds as
+              // soon as the bytes are read, not after the network round trip.
+              const prepared = await preparePushMobile({
+                vaultPath: path,
+                baseVersion,
+                masterKey: key,
+                skipGenerationBump: opts?.skipGenerationBump,
               });
-            });
-            await markSyncedNow();
-          },
-        });
+              // Adopt the stamped generation now rather than after the upload: it
+              // shrinks the window in which the session's own save could write the
+              // pre-bump value back from "a network round trip" to one microtask.
+              if (prepared.generation !== undefined) vaultRef.current?.setSyncGeneration(prepared.generation);
+              return uploadPreparedMobile({ serverUrl, deviceSecretHex: secretHex, prepared });
+            },
+            fetchRemote: async () => {
+              pendingRemote = await fetchRemoteBlob({ serverUrl, deviceSecretHex: secretHex });
+              return pendingRemote === null ? null : { version: pendingRemote.version };
+            },
+            verifyRemoteOpens: () => {
+              const key = masterKeyRef.current;
+              if (pendingRemote === null || key === null) return false;
+              const opened = verifyBlobOpensWithKey(pendingRemote.blob, key);
+              if (!opened.ok) return false;
+              pendingRemoteGen = opened.syncGeneration;
+              return true;
+            },
+            remoteSyncGeneration: () => pendingRemoteGen,
+            // Reads the vault FILE, so it takes the gate: an install must not be
+            // half-written underneath it.
+            localSyncGeneration: () =>
+              vaultGate.run(() => {
+                const key = masterKeyRef.current;
+                if (!key) throw new Error('Unlock the vault before pushing.');
+                const opened = Vault.openWithKey(path, Buffer.from(key), getPlatform());
+                try {
+                  return opened.getSyncGeneration();
+                } finally {
+                  opened.close();
+                }
+              }),
+            // A vault WRITE, so it belongs to the gate. runSyncAfterSave awaits it,
+            // and the gate is FIFO, so the re-push's preparePushMobile (which takes
+            // the gate again, after this section) always reads the stamped file.
+            applyConflictRepushGeneration: (nextGeneration) =>
+              vaultGate.run(() => {
+                const vault = vaultRef.current;
+                if (!vault) throw new Error('Unlock the vault before pushing.');
+                vault.setSyncGeneration(nextGeneration);
+                vault.save();
+              }),
+            stashRemote: () => {
+              if (pendingRemote !== null) stashRecoverableBak(path, pendingRemote.blob);
+            },
+            // Wording only (ADR 0044, fifth review): a re-push that displaces
+            // THIS PHONE's own earlier upload (typically its establish push)
+            // must not be reported as another device changing the vault. The
+            // stored sha is still the one the last accepted push wrote, because
+            // saveBaseVersion has not run for the re-push yet.
+            displacedRemoteWasOwnUpload: async () => {
+              if (pendingRemote === null) return false;
+              return conflictDisplacedOwnUpload(await hashBytes(pendingRemote.blob), await loadLastSyncSha());
+            },
+            adoptGeneration: (generation) => {
+              // The transport stamped this on disk in its own Vault instance; the
+              // session's open vault must carry it, or its next save writes the
+              // old value back and the phone's generation never rises.
+              vaultRef.current?.setSyncGeneration(generation);
+            },
+            saveBaseVersion: async (version, sha256, generation) => {
+              // NOTE: a save that queued behind this push's stamp-and-read (the
+              // gate is released before the PUT) has already rewritten the file,
+              // so this stored hash can be older than disk. That is intentional:
+              // a wake then sees the dirty flag that save set AND moved bytes,
+              // which is the one combination that pushes. It only holds because
+              // the flag write below refuses to clear a flag that belongs to
+              // that save.
+              //
+              // Under the gate, and in this order (ADR 0044, sixth review): the
+              // dirty flag first, then ONE baseline write. If the baseline write
+              // fails, the next wake sees "bytes moved, user wrote nothing" and
+              // repairs from the server (the server holds exactly these bytes,
+              // so the repair records the baseline with no network write). The
+              // old three-key write could tear and leave the sha naming bytes
+              // the server had never seen.
+              await vaultGate.run(async () => {
+                const fileSha = await hashVaultFile(path);
+                const sha = sha256 ?? fileSha;
+                // THE FLAG IS CLEARED ONLY IF THE ACCEPTED BYTES ARE STILL THE
+                // BYTES ON DISK. The gate is released before the PUT, so a save
+                // can land while it is in flight: that save set the flag under
+                // the gate before writing, and clearing it here would erase the
+                // one signal that says its bytes are unpushed. The wake would
+                // then see moved bytes with nothing dirty, call it a torn
+                // baseline, and fast-forward the server's copy over the save.
+                // A transport that reports no sha cannot be checked, so the flag
+                // simply stays set; the next wake clears it with no network once
+                // the file hashes to the baseline.
+                if (sha256 !== undefined && fileSha === sha256) await saveLocalDirty(false);
+                await saveSyncBaseline({
+                  version,
+                  sha,
+                  // The generation sealed in the bytes the server just accepted.
+                  // The next push bumps against it (one bump per logical push)
+                  // and the next pull's replay check compares to it. Recorded
+                  // ONLY on acceptance: writing it on an attempt would make the
+                  // phone refuse honest blobs.
+                  generation: generation ?? (await loadSyncBaseline())?.generation ?? null,
+                  // The push landed, so nothing is stamped-but-unlanded.
+                  pendingStampSha: null,
+                });
+              });
+              await markSyncedNow();
+            },
+          });
+        } catch (err) {
+          if (!isUpgradeRequiredError(err)) throw err;
+          const latestSeq = await executeV2Locked('adopt', serverUrl, secretHex);
+          return { type: 'synced', version: latestSeq };
+        }
       }),
-    [markSyncedNow, trackPush],
+    [executeV2Locked, markSyncedNow, trackPush],
   );
 
   const pushAfterSave = useCallback(async (): Promise<void> =>
@@ -1023,6 +1168,13 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       const secretHex = await loadDeviceSecretHex();
       const serverUrl = await loadSyncServerUrl();
       const configured = Boolean(secretHex && serverUrl);
+      if (unlocked && configured && vaultRef.current && isVaultOnV2(vaultRef.current)) {
+        if (pushInFlightRef.current > 0) return;
+        setSyncState((s) => reduceSync(s, { type: 'start' }));
+        const latestSeq = await executeV2Locked('sync', serverUrl as string, secretHex as string);
+        setSyncState((s) => reduceSync(s, { type: 'synced', version: latestSeq }));
+        return;
+      }
       const lastSyncedVersion = await loadLastSyncVersion();
       // Everything that can change while a request is in flight is read
       // here, and read AGAIN after the status request (third review: a save
@@ -1189,12 +1341,80 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         }
       }
     } catch (err) {
+      if (isUpgradeRequiredError(err) && vaultRef.current && masterKeyRef.current && pushInFlightRef.current === 0) {
+        try {
+          const secretHex = await loadDeviceSecretHex();
+          const serverUrl = await loadSyncServerUrl();
+          if (secretHex && serverUrl) {
+            setSyncState((s) => reduceSync(s, { type: 'start' }));
+            const latestSeq = await executeV2Locked('adopt', serverUrl, secretHex);
+            setSyncState((s) => reduceSync(s, { type: 'synced', version: latestSeq }));
+            return;
+          }
+        } catch (adoptErr) {
+          const friendly = classifySyncError(adoptErr);
+          setSyncState((s) => reduceSync(s, { type: 'error', message: friendly.message, kind: friendly.kind }));
+          return;
+        }
+      }
       const friendly = classifySyncError(err);
       setSyncState((s) => reduceSync(s, { type: 'error', message: friendly.message, kind: friendly.kind }));
     } finally {
       wakeInFlightRef.current = false;
     }
-  }, [pullAndReload, pushNow, establishBaseline]);
+  }, [pullAndReload, pushNow, establishBaseline, executeV2Locked]);
+
+  const upgradeToV2Sync = useCallback(async (): Promise<void> => {
+    await trackPush(async () => {
+      if (isDemoRef.current) throw new Error('The demo vault never syncs.');
+      const key = masterKeyRef.current;
+      const vault = vaultRef.current;
+      if (!vault || !key) throw new Error('Unlock the vault before upgrading sync.');
+      const secretHex = await loadDeviceSecretHex();
+      const serverUrl = await loadSyncServerUrl();
+      if (!secretHex) throw new Error('This phone is not linked.');
+      if (!serverUrl) throw new Error('No sync server configured. Set one in Settings.');
+
+      setSyncState((s) => reduceSync(s, { type: 'start' }));
+      try {
+        if (isVaultOnV2(vault)) {
+          const latestSeq = await executeV2Locked('sync', serverUrl, secretHex);
+          setSyncState((s) => reduceSync(s, { type: 'synced', version: latestSeq }));
+          return;
+        }
+        let expectedV1Version = 0;
+        try {
+          const remote = await fetchRemoteStatus({ serverUrl, deviceSecretHex: secretHex });
+          expectedV1Version = remote?.version ?? 0;
+        } catch (err) {
+          if (isUpgradeRequiredError(err)) {
+            const latestSeq = await executeV2Locked('adopt', serverUrl, secretHex);
+            setSyncState((s) => reduceSync(s, { type: 'synced', version: latestSeq }));
+            return;
+          }
+          throw err;
+        }
+        const latestSeq = await vaultGate.run(async () => {
+          const curVault = vaultRef.current;
+          if (!curVault) throw new Error('Unlock the vault before upgrading sync.');
+          const res = await upgradeVaultToV2OnPhoneMobile({
+            vault: curVault,
+            masterKey: key,
+            deviceSecretHex: secretHex,
+            serverUrl,
+            expectedV1Version,
+          });
+          await recordV2SyncedBaselineUnlocked(res.latestSeq);
+          return res.latestSeq;
+        });
+        setSyncState((s) => reduceSync(s, { type: 'synced', version: latestSeq }));
+      } catch (err) {
+        const friendly = classifySyncError(err);
+        setSyncState((s) => reduceSync(s, { type: 'error', message: friendly.message, kind: friendly.kind }));
+        throw err;
+      }
+    });
+  }, [executeV2Locked, recordV2SyncedBaselineUnlocked, trackPush]);
 
   // Unlock is the main wake trigger: the app locks on background (_layout), so
   // "back in the foreground" almost always arrives here, after the key is held.
@@ -1806,6 +2026,8 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       promoteInbox,
       getGardenerBrief,
       listSharedBrains,
+      syncProtocol,
+      upgradeToV2Sync,
     }),
     [
       status,
@@ -1850,6 +2072,8 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       promoteInbox,
       getGardenerBrief,
       listSharedBrains,
+      syncProtocol,
+      upgradeToV2Sync,
     ],
   );
 

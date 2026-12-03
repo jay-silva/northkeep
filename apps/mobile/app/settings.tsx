@@ -33,6 +33,7 @@ export default function Settings() {
   const [vaultPresent, setVaultPresent] = useState<boolean | null>(null);
   const [syncId, setSyncId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [upgradingV2, setUpgradingV2] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -113,6 +114,34 @@ export default function Settings() {
     }
   }
 
+  function onUpgradeV2() {
+    Alert.alert(
+      'Upgrade to Delta Sync (v2)',
+      'Upgrades this sync account to encrypted delta sync so edits, Living Pages, and Quick Capture sync incrementally across your devices. Once upgraded, older NorthKeep app builds on other devices must update to keep syncing.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Upgrade',
+          onPress: () => {
+            setError(null);
+            setNotice(null);
+            setUpgradingV2(true);
+            void session
+              .upgradeToV2Sync()
+              .then(async () => {
+                setLastVersion(await loadLastSyncVersion());
+                setNotice('Account upgraded to Delta Sync (v2).');
+              })
+              .catch((err) => {
+                setError(err instanceof Error ? err.message : String(err));
+              })
+              .finally(() => setUpgradingV2(false));
+          },
+        },
+      ],
+    );
+  }
+
   function onLock() {
     Alert.alert('Lock vault', 'This also turns off Face ID unlock until your next passphrase unlock.', [
       { text: 'Cancel', style: 'cancel' },
@@ -185,8 +214,22 @@ export default function Settings() {
       <Info label="Vault on this phone" value={vaultPresent === null ? 'unknown' : vaultPresent ? 'yes' : 'no'} />
       <Info label="Last synced" value={syncAgeLabel(session.lastSyncedAt) ?? 'never'} />
       <Info label="Last synced version" value={lastVersion > 0 ? String(lastVersion) : 'never'} />
+      <Info
+        label="Sync protocol"
+        value={session.syncProtocol === 'v2' ? 'Delta Sync (v2)' : 'Snapshot (v1)'}
+      />
       <Info label="Sync server" value={savedUrl ?? 'not set'} />
       <Info label="Face ID unlock" value={session.biometricCacheEnabled ? 'on' : 'off'} />
+
+      {session.status === 'unlocked' && savedUrl !== null && session.syncProtocol === 'v1' ? (
+        <Button
+          title="Upgrade to Delta Sync (v2)"
+          kind="secondary"
+          busy={upgradingV2}
+          onPress={onUpgradeV2}
+          style={styles.stackedButton}
+        />
+      ) : null}
 
       {syncId ? (
         <>

@@ -1,11 +1,14 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect } from 'expo-router';
 import { useVaultSession } from '../src/lib/vault-session';
-import { FieldLabel, colors, type, weight } from '../src/ui';
+import { Button, ErrorNote, FieldLabel, colors, type, weight } from '../src/ui';
 
 export default function BrainsScreen() {
   const session = useVaultSession();
+  const [syncing, setSyncing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const brains = useMemo(() => {
     if (session.status !== 'unlocked') return [];
@@ -16,8 +19,34 @@ export default function BrainsScreen() {
     return <Redirect href={session.status === 'unlinked' ? '/onboarding' : '/unlock'} />;
   }
 
+  async function onSyncBrains() {
+    setError(null);
+    setNotice(null);
+    setSyncing(true);
+    try {
+      await session.pullAndReload();
+      setNotice('Shared Brains synced.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      {session.syncProtocol === 'v2' ? (
+        <View style={styles.actions}>
+          <Button
+            title="Sync Shared Brains"
+            kind="secondary"
+            busy={syncing}
+            onPress={() => void onSyncBrains()}
+          />
+          <ErrorNote message={error} />
+          {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+        </View>
+      ) : null}
       <FieldLabel>Configured Shared Brains</FieldLabel>
       {brains.length === 0 ? (
         <View style={styles.card}>
@@ -49,6 +78,8 @@ export default function BrainsScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 20, paddingBottom: 48 },
+  actions: { marginBottom: 12 },
+  notice: { ...type.subhead, color: '#4cc38a', marginTop: 8 },
   card: {
     backgroundColor: colors.card,
     borderColor: colors.border,

@@ -23,6 +23,7 @@ export {
   VaultAuthError,
   VaultChangedError,
   VaultSchemaError,
+  kdfParamsInBounds,
   generateDeviceSecret,
   deriveNotesKey,
   deriveSearchKey,
