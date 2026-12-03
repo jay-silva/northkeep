@@ -366,6 +366,7 @@ export async function trySyncPersonalV2IfMigrated(params: {
         }
         saveSyncConfig({
           ...cfg,
+          protocol: 'v2',
           lastVersion: cursor,
           lastSha: sha,
           lastSyncedAt: new Date().toISOString(),

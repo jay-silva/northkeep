@@ -10,6 +10,9 @@ import {
   ensureDeviceSecret,
   searchIndexPathForVault,
 } from '@northkeep/core';
+import { deriveSyncCreds, setSyncServer } from '@northkeep/sync';
+import { createSyncServer } from '../../sync-server/dist/server.js';
+import { InMemoryStorage } from '../../sync-server/dist/storage.js';
 import { handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
 
@@ -221,5 +224,44 @@ describe('second-brain web API & Meridian UI', () => {
     expect(indexHtml).toContain('id="brainsList"');
     expect(indexHtml).toContain('input[type=date]');
     expect(indexHtml).toContain('color-scheme: dark;');
+  });
+
+  it('serves GET /api/sync/status, POST /api/sync/push, and POST /api/sync/pull with protocol="v2" once migrated (no 426)', async () => {
+    const prevOpen = process.env.NORTHKEEP_SYNC_OPEN;
+    process.env.NORTHKEEP_SYNC_OPEN = '1';
+    const server = createSyncServer(new InMemoryStorage(), null);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const serverUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    try {
+      const { secret } = ensureDeviceSecret();
+      const { accountId } = deriveSyncCreds(secret);
+      setSyncServer(serverUrl, accountId);
+
+      const mig = await handleApi(session, 'POST', '/api/sync/v2/migrate', new URLSearchParams(), Buffer.alloc(0));
+      expect(mig.status).toBe(200);
+
+      const statusRes = await handleApi(session, 'GET', '/api/sync/status', new URLSearchParams(), Buffer.alloc(0));
+      expect(statusRes.status).toBe(200);
+      expect(statusRes.body).toMatchObject({ configured: true, protocol: 'v2', state: 'in-sync' });
+
+      await handleApi(
+        session,
+        'POST',
+        '/api/capture',
+        new URLSearchParams(),
+        Buffer.from(JSON.stringify({ content: 'Capture to push over v2 push route', type: 'semantic' })),
+      );
+      const pushRes = await handleApi(session, 'POST', '/api/sync/push', new URLSearchParams(), Buffer.alloc(0));
+      expect(pushRes.status).toBe(200);
+      expect(pushRes.body).toMatchObject({ ok: true, protocol: 'v2', pushed: 1 });
+
+      const pullRes = await handleApi(session, 'POST', '/api/sync/pull', new URLSearchParams(), Buffer.alloc(0));
+      expect(pullRes.status).toBe(200);
+      expect(pullRes.body).toMatchObject({ ok: true, protocol: 'v2', pulled: 0, pushed: 0 });
+    } finally {
+      await new Promise((r) => server.close(r));
+      if (prevOpen === undefined) delete process.env.NORTHKEEP_SYNC_OPEN;
+      else process.env.NORTHKEEP_SYNC_OPEN = prevOpen;
+    }
   });
 });

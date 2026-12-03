@@ -11,6 +11,7 @@ import {
   Vault,
 } from '@northkeep/core';
 import { AutoSync, type AutoSyncEvent } from '../src/auto.js';
+import { syncState } from '../src/client.js';
 import { setSyncServer } from '../src/config.js';
 import { deriveSyncCreds } from '../src/creds.js';
 import {
@@ -243,5 +244,56 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
       key: vaultSyncKey,
     });
     expect(unpacked.kind).toBe('personal_snapshot_v1');
+  });
+
+  it('returns protocol="v2" and in-sync/behind from syncState without hitting v1 426 on a migrated default vault', async () => {
+    process.env.NORTHKEEP_HOME = dirA;
+    const vaultA = path.join(dirA, 'vault.nkv');
+    const vaultB = path.join(dirB, 'vault.nkv');
+    const vInit = Vault.create({ path: vaultA, passphrase, deviceSecret });
+    vInit.remember({ content: 'Seed entry for syncState v2 test', type: 'semantic', scope: 'personal' });
+    vInit.save();
+    vInit.close();
+    fs.copyFileSync(vaultA, vaultB);
+
+    const hdr = Vault.readHeader(vaultA);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    const vaultSyncKey = deriveVaultSyncKey(masterKey);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
+    setSyncServer(serverUrl, accountId);
+
+    const vOpenA = Vault.openWithKey(vaultA, Buffer.from(masterKey));
+    await migrateVaultToV2({
+      vault: vOpenA,
+      opts: { serverUrl, token },
+      accountId,
+      masterKey,
+      vaultSyncKey,
+      expectedV1Version: 0,
+      deviceId: 'mac-syncstate',
+    });
+    vOpenA.close();
+    await syncPersonalV2Cycle({ vaultPath: vaultA, masterKey, deviceSecret, serverUrl });
+
+    const s1 = await syncState({ vaultPath: vaultA, deviceSecret });
+    expect(s1.protocol).toBe('v2');
+    expect(s1.state).toBe('in-sync');
+
+    // Second peer writes and pushes a delta; vaultA's syncState reports 'behind' cleanly without 426.
+    const vOpenB = Vault.openWithKey(vaultB, Buffer.from(masterKey));
+    vOpenB.setSyncMeta('oplog_v2_target_id', accountId);
+    vOpenB.setSyncMeta('oplog_v2_device_id', 'peer-syncstate');
+    vOpenB.setSyncMeta('oplog_v2_cursor', '0');
+    vOpenB.remember({ content: 'Peer delta making A behind', type: 'semantic', scope: 'personal' });
+    vOpenB.save();
+    vOpenB.close();
+    process.env.NORTHKEEP_HOME = dirB;
+    await syncPersonalV2Cycle({ vaultPath: vaultB, masterKey, deviceSecret, serverUrl });
+
+    process.env.NORTHKEEP_HOME = dirA;
+    const s2 = await syncState({ vaultPath: vaultA, deviceSecret });
+    expect(s2.protocol).toBe('v2');
+    expect(s2.state).toBe('behind');
+    expect(s2.remoteVersion).toBeGreaterThan(s2.localVersion);
   });
 });

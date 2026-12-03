@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { thisDevicePhrase, type MemoryEntry, type Vault } from '@northkeep/core';
 import { loadSyncConfig } from './config.js';
 import { isAutoSyncVault, pushVault, syncState, type PushResult } from './client.js';
+import { trySyncPersonalV2IfMigrated } from './v2/auto-v2.js';
 import { pushSharedScopes, type ManifestEntry, type PushSharedResult, type PushSource, type VaultStamp } from './connector-client.js';
 import { markConnectorPushed } from './connector-config.js';
 
@@ -73,7 +74,20 @@ export async function manualVaultStamp(opts: {
   const s = await syncState({ vaultPath: opts.vaultPath, deviceSecret: opts.deviceSecret });
   if (s.state === 'in-sync' && s.remoteVersion !== null) return { server: vaultServerHash(config.serverUrl), version: s.remoteVersion };
   if (s.state === 'ahead' || s.state === 'no-remote') {
-    const push = () => pushVault({ vaultPath: opts.vaultPath, deviceSecret: opts.deviceSecret, masterKey: Buffer.from(opts.masterKey) });
+    const push = async (): Promise<PushResult> => {
+      if (s.protocol === 'v2') {
+        const v2Res = await trySyncPersonalV2IfMigrated({
+          vaultPath: opts.vaultPath,
+          masterKey: Buffer.from(opts.masterKey),
+          deviceSecret: opts.deviceSecret,
+          serverUrl: config.serverUrl,
+        });
+        if (v2Res !== null) {
+          return { ok: true, conflict: false, version: v2Res.latestSeq };
+        }
+      }
+      return pushVault({ vaultPath: opts.vaultPath, deviceSecret: opts.deviceSecret, masterKey: Buffer.from(opts.masterKey) });
+    };
     const result = await (opts.runVaultPush ? opts.runVaultPush(push) : push());
     if (!result.ok) throw new ConnectorPushBlockedError('moved');
     return { server: vaultServerHash(config.serverUrl), version: result.version };

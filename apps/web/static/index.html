@@ -5879,6 +5879,15 @@
     $('syncSaveBtn').disabled = on;
   }
   function syncSentence(s) {
+    if (s.protocol === 'v2') {
+      switch (s.state) {
+        case 'in-sync': return '✓ In sync (Delta Sync v2, cursor ' + s.localVersion + ').';
+        case 'behind': return '↓ New encrypted deltas on server (cursor ' + s.remoteVersion + '). Pull or Sync v2 Delta to update.';
+        case 'ahead': return '↑ You have local changes. Push or Sync v2 Delta to upload.';
+        case 'diverged': return '↕ Both this device and the server have new deltas. Pull or Sync v2 Delta to merge.';
+        default: break;
+      }
+    }
     switch (s.state) {
       case 'in-sync': return '✓ In sync (version ' + s.localVersion + ').';
       case 'behind': return '↓ The server has newer changes. Pull to update.';
@@ -5999,7 +6008,9 @@
     try {
       const r = await api('/api/sync/push', { method: 'POST' });
       if (r.size) renderSyncSize(r.size);
-      if (!r.ok && r.conflict) {
+      if (r.protocol === 'v2') {
+        out.textContent = 'Synced (Delta Sync v2, cursor ' + r.version + ': ' + (r.pulled || 0) + ' pulled, ' + (r.pushed || 0) + ' pushed).';
+      } else if (!r.ok && r.conflict) {
         out.textContent = 'The vault changed on another device. Pull first, then Push.';
       } else if (r.ok) {
         out.textContent = 'Pushed: server now at version ' + r.version + '.';
@@ -6093,7 +6104,9 @@
     syncBusy(true);
     try {
       const r = await api('/api/sync/pull', { method: 'POST' });
-      if (r.ok) {
+      if (r.ok && r.protocol === 'v2') {
+        out.textContent = 'Synced (Delta Sync v2, cursor ' + r.version + ': ' + (r.pulled || 0) + ' pulled, ' + (r.pushed || 0) + ' pushed).';
+      } else if (r.ok) {
         out.textContent = r.wroteVault
           ? 'Pulled: local vault replaced with version ' + r.version + '.'
           : 'Already up to date (version ' + r.version + ').';
