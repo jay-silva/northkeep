@@ -1,29 +1,37 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { getPlatform } from '@northkeep/core';
 import { assertSyncUrl } from '@northkeep/sync';
 import { importVaultFile } from '../src/lib/import-vault';
 import { vaultPath } from '../src/lib/paths';
 import {
+  loadDeviceSecretHex,
   loadLastSyncVersion,
   loadSyncServerUrl,
   saveSyncServerUrl,
 } from '../src/lib/secure-store';
 import { syncAgeLabel } from '../src/lib/sync-flow';
+import { userFacingSyncError } from '../src/lib/sync-errors';
+import { MAX_SCALE_DENSE } from '../src/lib/type-scale';
 import { useVaultSession, syncAllowlistHash } from '../src/lib/vault-session';
-import { loadDeviceSecretHex } from '../src/lib/secure-store';
 import * as Clipboard from 'expo-clipboard';
-import { Button, ErrorNote, FieldLabel, colors, type } from '../src/ui';
+import {
+  Button,
+  ErrorNote,
+  FieldLabel,
+  NavRow,
+  SectionCard,
+  colors,
+  type,
+  weight,
+} from '../src/ui';
 
 /**
- * Settings (M6-1): sync server, device info, lock, sign out / wipe local.
- * assertSyncUrl is reused from @northkeep/sync so the https-or-loopback rule
- * matches desktop exactly.
- *
- * NEEDS ON-DEVICE VALIDATION: assertSyncUrl relies on the global URL class;
- * React Native's URL implementation must be confirmed to parse protocol and
- * hostname correctly on Hermes.
+ * Settings: sync configuration, Cloud Connect, device status, vault recovery,
+ * diagnostics, and session controls. Second Brain screens live in their own
+ * Brain tab.
  */
 export default function Settings() {
   const session = useVaultSession();
@@ -33,6 +41,7 @@ export default function Settings() {
   const [vaultPresent, setVaultPresent] = useState<boolean | null>(null);
   const [syncId, setSyncId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [syncingNow, setSyncingNow] = useState(false);
   const [upgradingV2, setUpgradingV2] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -48,7 +57,7 @@ export default function Settings() {
       try {
         setVaultPresent(getPlatform().storage.exists(vaultPath()));
       } catch {
-        setVaultPresent(null); // platform adapters not wired in yet
+        setVaultPresent(null);
       }
     })();
   }, []);
@@ -68,15 +77,42 @@ export default function Settings() {
     }
   }
 
+  async function onSyncNow() {
+    setError(null);
+    setNotice(null);
+    setSyncingNow(true);
+    try {
+      if (await session.hasUnpushedChanges()) {
+        const proceed = await new Promise<boolean>((resolve) => {
+          Alert.alert(
+            "Replace this phone's vault with the server's copy?",
+            'Unpushed changes on this phone are kept in a backup.',
+            [
+              { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+              { text: 'Replace', style: 'destructive', onPress: () => resolve(true) },
+            ],
+            { onDismiss: () => resolve(false) },
+          );
+        });
+        if (!proceed) return;
+      }
+      const res = await session.pullAndReload();
+      setLastVersion(await loadLastSyncVersion());
+      if (res.pulled) setNotice('Vault synced.');
+      else setError('No vault on the sync server yet. Sync from your computer first.');
+    } catch (err) {
+      setError(userFacingSyncError(err));
+    } finally {
+      setSyncingNow(false);
+    }
+  }
+
   function onImport() {
-    // An import is a user write: it replaces this phone's vault and the next
-    // wake pushes it (ADR 0044, eighth review). Say so before the picker opens,
-    // the way pull-to-refresh warns before it replaces.
     Alert.alert(
       'Import a vault file',
       (vaultPresent
         ? 'The file replaces the vault on this phone and is pushed to your sync server the next time the app wakes. The vault this phone holds now is kept as vault.nkv.pre-import.bak until your next import. '
-        : 'The file becomes this phone\'s vault and is pushed to your sync server the next time the app wakes. ') +
+        : "The file becomes this phone's vault and is pushed to your sync server the next time the app wakes. ") +
         'A vault from a different account locks this phone until you wipe it and pull.',
       [
         { text: 'Cancel', style: 'cancel' },
@@ -92,11 +128,6 @@ export default function Settings() {
       const result = await importVaultFile({ afterInstall: session.reopenAfterImport });
       if (result.ok) {
         setVaultPresent(true);
-        // The import closed the open vault under the gate (ADR 0044, seventh
-        // review). A vault of the same lineage reopened with the key already
-        // held and the session is still unlocked; anything else left the phone
-        // locked, and leaving Settings rendering as though nothing happened is
-        // the "stranded session" wound from the fourth review. Route to unlock.
         if (session.status !== 'unlocked') {
           router.replace('/unlock');
           return;
@@ -174,145 +205,216 @@ export default function Settings() {
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <FieldLabel>Sync</FieldLabel>
-      {savedUrl === null ? (
-        <>
-          <Button title="Enable sync" onPress={() => router.push('/sync-setup')} />
-          <Text style={styles.footnote}>
-            Keeps an end-to-end encrypted copy of your vault on your account. Or set a custom
-            server below.
-          </Text>
-        </>
-      ) : null}
-      <TextInput
-        style={styles.input}
-        value={serverUrl}
-        onChangeText={setServerUrl}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="url"
-        placeholder="https://sync.northkeep.ai"
-        placeholderTextColor={colors.muted}
-      />
-      <Button title="Save server" kind={savedUrl === null ? 'secondary' : 'primary'} onPress={() => void onSaveServer()} disabled={serverUrl.trim().length === 0} />
-      <Text style={styles.footnote}>
-        An automatic pull keeps the previous copy as vault.nkv.auto-pull.bak.
-      </Text>
-
-      <FieldLabel>Cloud Connect</FieldLabel>
-      <Button title="Cloud Connect" kind="secondary" onPress={() => router.push('/sharing')} />
-      <Text style={styles.footnote}>
-        Make chosen memory scopes readable inside the AI apps you use (Claude, ChatGPT, Manus).
-        Private by default: you pick each scope, confirm what leaves this phone, and can unshare
-        anytime. One exception: a new project an AI app creates, which this phone does not have
-        yet, is marked Shared when it arrives, and later edits to it are pushed.
-      </Text>
-
-      <FieldLabel>This device</FieldLabel>
-      <Info label="Linked" value={session.accountIdShort ? `yes (account ${session.accountIdShort})` : 'no'} />
-      <Info label="Vault on this phone" value={vaultPresent === null ? 'unknown' : vaultPresent ? 'yes' : 'no'} />
-      <Info label="Last synced" value={syncAgeLabel(session.lastSyncedAt) ?? 'never'} />
-      <Info label="Last synced version" value={lastVersion > 0 ? String(lastVersion) : 'never'} />
-      <Info
-        label="Sync protocol"
-        value={session.syncProtocol === 'v2' ? 'Delta Sync (v2)' : 'Snapshot (v1)'}
-      />
-      <Info label="Sync server" value={savedUrl ?? 'not set'} />
-      <Info label="Face ID unlock" value={session.biometricCacheEnabled ? 'on' : 'off'} />
-
-      {session.status === 'unlocked' && savedUrl !== null && session.syncProtocol === 'v1' ? (
-        <Button
-          title="Upgrade to Delta Sync (v2)"
-          kind="secondary"
-          busy={upgradingV2}
-          onPress={onUpgradeV2}
-          style={styles.stackedButton}
-        />
-      ) : null}
-
-      {syncId ? (
-        <>
-          <Info label="Sync id" value={`${syncId.slice(0, 12)}...`} />
-          <Button
-            title={copied ? 'Sync id copied' : 'Copy sync id'}
-            kind="secondary"
-            onPress={() => {
-              void Clipboard.setStringAsync(syncId).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 2000);
-              });
-            }}
-          />
-          <Text style={styles.footnote}>
-            Send this to support to have sync enabled on your account during the beta. It is a
-            one-way id: it identifies your account and reveals nothing about your memories, and it
-            cannot decrypt anything. Cloud Connect uses a separate id, shown on its own screen.
-          </Text>
-        </>
-      ) : null}
-
-      <FieldLabel>Recovery</FieldLabel>
-      <Button
-        title="Back up recovery secret"
-        kind="secondary"
-        onPress={() => router.push('/backup-secret')}
-      />
-      <Text style={styles.footnote}>
-        Shows the secret stored on this phone. You need it plus your passphrase to open your vault
-        on a new phone. Face ID or your passcode is required to view it.
-      </Text>
-
-      <FieldLabel>Vault file</FieldLabel>
-      <Button title="Import a vault file (.nkv)" kind="secondary" onPress={() => void onImport()} />
-
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       <ErrorNote message={error} />
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
-      <FieldLabel>Second Brain</FieldLabel>
-      <Button
-        title="Living Pages & Gardener Brief"
-        kind="secondary"
-        onPress={() => router.push('/pages')}
-        style={styles.stackedButton}
-      />
-      <Button
-        title="Quick Capture & Inbox Triage"
-        kind="secondary"
-        onPress={() => router.push('/capture')}
-        style={styles.stackedButton}
-      />
-      <Button
-        title="Shared Brains"
-        kind="secondary"
-        onPress={() => router.push('/brains')}
-        style={styles.stackedButton}
-      />
+      <FieldLabel style={styles.firstLabel}>Sync</FieldLabel>
+      <SectionCard>
+        <View style={styles.cardPad}>
+          <View style={styles.syncStatusTop}>
+            <View
+              style={[
+                styles.protocolBadge,
+                session.syncProtocol === 'v2' ? styles.protocolV2 : styles.protocolV1,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.protocolText,
+                  session.syncProtocol === 'v2' ? styles.protocolTextV2 : styles.protocolTextV1,
+                ]}
+                maxFontSizeMultiplier={MAX_SCALE_DENSE}
+              >
+                {session.syncProtocol === 'v2' ? 'Delta Sync (v2)' : 'Snapshot (v1)'}
+              </Text>
+            </View>
+            <Text style={styles.lastSyncText}>
+              Last synced: {syncAgeLabel(session.lastSyncedAt) ?? 'never'}
+            </Text>
+          </View>
+
+          {savedUrl === null ? (
+            <Button
+              title="Enable sync"
+              onPress={() => router.push('/sync-setup')}
+              style={styles.cardBtn}
+            />
+          ) : null}
+
+          {session.status === 'unlocked' && savedUrl !== null ? (
+            <Button
+              title="Sync now"
+              busy={syncingNow}
+              onPress={() => void onSyncNow()}
+              style={styles.cardBtn}
+            />
+          ) : null}
+
+          {session.status === 'unlocked' && savedUrl !== null && session.syncProtocol === 'v1' ? (
+            <Button
+              title="Upgrade to Delta Sync (v2)"
+              kind="secondary"
+              busy={upgradingV2}
+              onPress={onUpgradeV2}
+              style={styles.cardBtn}
+            />
+          ) : null}
+
+          <Text style={styles.inputLabel}>Sync server URL</Text>
+          <TextInput
+            style={styles.input}
+            value={serverUrl}
+            onChangeText={setServerUrl}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            placeholder="https://sync.northkeep.ai"
+            placeholderTextColor={colors.muted}
+          />
+          <Button
+            title="Save server"
+            kind="secondary"
+            onPress={() => void onSaveServer()}
+            disabled={serverUrl.trim().length === 0}
+          />
+        </View>
+      </SectionCard>
+      <Text style={styles.footnote}>
+        Keeps an end-to-end encrypted copy on your account. Automatic pulls keep the prior copy as
+        vault.nkv.auto-pull.bak.
+      </Text>
+
+      <FieldLabel>Cloud Connect</FieldLabel>
+      <SectionCard>
+        <NavRow
+          icon="cloud-outline"
+          title="Cloud Connect"
+          subtitle="Share chosen scopes with Claude, ChatGPT, or Manus"
+          onPress={() => router.push('/sharing')}
+          isLast
+        />
+      </SectionCard>
+      <Text style={styles.footnote}>
+        Private by default: you pick each scope, confirm what leaves this phone, and can unshare
+        anytime.
+      </Text>
+
+      <FieldLabel>This device</FieldLabel>
+      <SectionCard>
+        <View style={styles.infoPad}>
+          <Info
+            label="Linked"
+            value={session.accountIdShort ? `yes (account ${session.accountIdShort})` : 'no'}
+          />
+          <Info
+            label="Vault on this phone"
+            value={vaultPresent === null ? 'unknown' : vaultPresent ? 'yes' : 'no'}
+          />
+          <Info
+            label="Last synced version"
+            value={lastVersion > 0 ? String(lastVersion) : 'never'}
+          />
+          <Info label="Face ID unlock" value={session.biometricCacheEnabled ? 'on' : 'off'} />
+          {syncId ? (
+            <View style={[styles.infoRow, styles.infoRowLast]}>
+              <Text style={styles.infoLabel}>Sync id</Text>
+              <Pressable
+                onPress={() => {
+                  void Clipboard.setStringAsync(syncId).then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2000);
+                  });
+                }}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={copied ? 'Sync id copied' : 'Copy sync id'}
+                style={styles.copyInline}
+              >
+                <Text style={styles.infoValue}>{`${syncId.slice(0, 12)}...`}</Text>
+                <Ionicons
+                  name={copied ? 'checkmark' : 'copy-outline'}
+                  size={15}
+                  color={colors.accent}
+                />
+                <Text style={styles.copyText} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
+                  {copied ? 'Copied' : 'Copy'}
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Info label="Sync server" value={savedUrl ?? 'not set'} isLast />
+          )}
+        </View>
+      </SectionCard>
+
+      <FieldLabel>Vault & recovery</FieldLabel>
+      <SectionCard>
+        <NavRow
+          icon="shield-checkmark-outline"
+          title="Back up recovery secret"
+          subtitle="View or copy the device secret required on a new phone"
+          onPress={() => router.push('/backup-secret')}
+        />
+        <NavRow
+          icon="document-text-outline"
+          title="Import a vault file (.nkv)"
+          subtitle="Replace the local vault from an encrypted backup"
+          onPress={onImport}
+          isLast
+        />
+      </SectionCard>
 
       <FieldLabel>Diagnostics</FieldLabel>
-      <Button
-        title="On-device model eval (Tier-2 gate)"
-        kind="secondary"
-        onPress={() => router.push('/model-eval')}
-        style={styles.stackedButton}
-      />
+      <SectionCard>
+        <NavRow
+          icon="hardware-chip-outline"
+          title="On-device model eval"
+          subtitle="Tier-2 privacy and extraction benchmark"
+          onPress={() => router.push('/model-eval')}
+          isLast
+        />
+      </SectionCard>
 
       <FieldLabel>Session</FieldLabel>
       {session.status === 'unlocked' ? (
-        <Button title="Lock vault" kind="secondary" onPress={onLock} style={styles.stackedButton} />
+        <Button
+          title="Lock vault"
+          kind="secondary"
+          onPress={onLock}
+          style={styles.stackedButton}
+        />
       ) : null}
-      <Button title="Sign out and wipe this phone" kind="danger" onPress={onWipe} style={styles.stackedButton} />
+      <Button
+        title="Sign out and wipe this phone"
+        kind="danger"
+        onPress={onWipe}
+        style={styles.stackedButton}
+      />
       <Text style={styles.footnote}>
-        Wiping removes everything NorthKeep stored on this phone. It does not touch your Mac or
-        the encrypted copy on the sync server.
+        Wiping removes everything NorthKeep stored on this phone. It does not touch your Mac or the
+        encrypted copy on the sync server.
       </Text>
     </ScrollView>
   );
 }
 
-function Info({ label, value }: { label: string; value: string }) {
+function Info({
+  label,
+  value,
+  isLast,
+}: {
+  label: string;
+  value: string;
+  isLast?: boolean;
+}) {
   return (
-    <View style={styles.infoRow}>
+    <View style={[styles.infoRow, isLast && styles.infoRowLast]}>
       <Text style={styles.infoLabel}>{label}</Text>
       <Text style={styles.infoValue} selectable>
         {value}
@@ -323,9 +425,39 @@ function Info({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 20, paddingBottom: 48 },
+  content: { paddingHorizontal: 16, paddingBottom: 48, paddingTop: 12 },
+  firstLabel: { marginTop: 4 },
+  cardPad: { padding: 14 },
+  infoPad: { paddingHorizontal: 14 },
+  syncStatusTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 12,
+  },
+  protocolBadge: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderWidth: 1,
+  },
+  protocolV2: {
+    backgroundColor: colors.chip,
+    borderColor: colors.accentStrong,
+  },
+  protocolV1: {
+    backgroundColor: colors.warnBg,
+    borderColor: colors.border,
+  },
+  protocolText: { ...type.caption },
+  protocolTextV2: { color: colors.accent },
+  protocolTextV1: { color: colors.warnText },
+  lastSyncText: { ...type.footnote, color: colors.muted },
+  cardBtn: { marginBottom: 12 },
+  inputLabel: { ...type.caption, color: colors.muted, marginBottom: 6, marginTop: 2 },
   input: {
-    backgroundColor: colors.card,
+    backgroundColor: colors.surfaceInset,
     borderColor: colors.border,
     borderWidth: 1,
     borderRadius: 10,
@@ -337,14 +469,19 @@ const styles = StyleSheet.create({
   infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     gap: 16,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
+    paddingVertical: 11,
+    minHeight: 42,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
+  infoRowLast: { borderBottomWidth: 0 },
   infoLabel: { ...type.subhead, color: colors.muted },
   infoValue: { ...type.subhead, color: colors.text, flexShrink: 1, textAlign: 'right' },
-  notice: { ...type.subhead, color: '#4cc38a', marginVertical: 8 },
+  copyInline: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  copyText: { ...type.caption, color: colors.accent },
+  notice: { ...type.subhead, color: colors.success, fontWeight: weight.medium, marginVertical: 8 },
   stackedButton: { marginBottom: 12 },
-  footnote: { ...type.footnote, color: colors.muted },
+  footnote: { ...type.footnote, color: colors.muted, marginTop: 8, paddingHorizontal: 2 },
 });
