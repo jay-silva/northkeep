@@ -15,8 +15,10 @@ import {
   enqueueSealedV2Op,
   packEncryptedV2Snapshot,
   randomUuidV4,
+  SINGLE_SNAPSHOT_MAX_BYTES,
   unpackEncryptedV2Snapshot,
   v2FetchJson,
+  v2UploadAndCommitSnapshot,
   type V2ClientOptions,
   type V2RemoteStatus,
 } from './client.js';
@@ -70,6 +72,22 @@ export async function migrateVaultToV2(params: MigrateToV2Params): Promise<Migra
     platform,
   });
 
+  let snapshotParts = 0;
+  let snapshotB64: string | undefined = blob.toString('base64');
+  if (blob.length > SINGLE_SNAPSHOT_MAX_BYTES) {
+    const uploaded = await v2UploadAndCommitSnapshot(params.opts, {
+      snapshotId,
+      targetId: params.accountId,
+      snapshotSeq: 0,
+      epoch: 1,
+      isGenesis: true,
+      blob,
+      sha256,
+    });
+    snapshotParts = uploaded.parts;
+    snapshotB64 = undefined;
+  }
+
   const resp = await v2FetchJson<{ status: V2RemoteStatus }>(params.opts, '/api/v2/migrate-from-v1', {
     method: 'POST',
     body: {
@@ -78,8 +96,8 @@ export async function migrateVaultToV2(params: MigrateToV2Params): Promise<Migra
       expected_v1_version: params.expectedV1Version,
       snapshot_sha256: sha256,
       snapshot_size_bytes: blob.length,
-      snapshot_parts: 0,
-      snapshot_b64: blob.toString('base64'),
+      snapshot_parts: snapshotParts,
+      ...(snapshotB64 !== undefined ? { snapshot_b64: snapshotB64 } : {}),
     },
   });
 

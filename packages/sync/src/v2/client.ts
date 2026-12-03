@@ -24,7 +24,7 @@ const NK2K_MAGIC = Buffer.from('NK2K', 'ascii');
 const NK2K_SALT_BYTES = 16;
 const NK2K_KDF_HEADER_BYTES = NK2K_SALT_BYTES + 8;
 const NONCE_BYTES = 24;
-const SINGLE_SNAPSHOT_MAX_BYTES = 1_500_000; // stay well inside 8 MB JSON limit after base64
+export const SINGLE_SNAPSHOT_MAX_BYTES = 1_500_000; // stay well inside 8 MB JSON limit after base64
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export class UpgradeRequiredError extends Error {
@@ -317,7 +317,7 @@ export async function v2UploadAndCommitSnapshot(
     blob: Buffer;
     sha256: string;
   },
-): Promise<{ snapshot_id: string; compacted_before_seq: number }> {
+): Promise<{ snapshot_id: string; compacted_before_seq: number; parts: number }> {
   const fetchFn = opts.fetchImpl ?? fetch;
   const create = await v2FetchJson<{
     snapshot_id: string;
@@ -336,7 +336,7 @@ export async function v2UploadAndCommitSnapshot(
   });
 
   if (params.blob.length <= SINGLE_SNAPSHOT_MAX_BYTES) {
-    return v2FetchJson<{ snapshot_id: string; compacted_before_seq: number }>(
+    const res = await v2FetchJson<{ snapshot_id: string; compacted_before_seq: number }>(
       opts,
       `/api/v2/snapshots/uploads/${encodeURIComponent(params.snapshotId)}/commit`,
       {
@@ -353,6 +353,7 @@ export async function v2UploadAndCommitSnapshot(
         },
       },
     );
+    return { ...res, parts: 0 };
   }
 
   const partBytes = Math.max(1, create.part_bytes);
@@ -380,7 +381,7 @@ export async function v2UploadAndCommitSnapshot(
     }
   }
 
-  return v2FetchJson<{ snapshot_id: string; compacted_before_seq: number }>(
+  const res = await v2FetchJson<{ snapshot_id: string; compacted_before_seq: number }>(
     opts,
     `/api/v2/snapshots/uploads/${encodeURIComponent(params.snapshotId)}/commit`,
     {
@@ -396,6 +397,7 @@ export async function v2UploadAndCommitSnapshot(
       },
     },
   );
+  return { ...res, parts };
 }
 
 export async function v2DownloadSnapshot(
