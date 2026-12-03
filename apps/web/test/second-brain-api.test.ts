@@ -219,5 +219,7 @@ describe('second-brain web API & Meridian UI', () => {
     expect(indexHtml).toContain('id="pageOpenModelsBtn"');
     expect(indexHtml).toContain('id="v2MigrateBtn"');
     expect(indexHtml).toContain('id="brainsList"');
+    expect(indexHtml).toContain('input[type=date]');
+    expect(indexHtml).toContain('color-scheme: dark;');
   });
 });
