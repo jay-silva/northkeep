@@ -17,9 +17,9 @@ import {
   type Platform,
 } from '@northkeep/core';
 import {
+  adoptLaggingVaultFromGenesis,
   CompactionRequiredError,
   deriveSyncCreds,
-  diffLaggingVaultAgainstGenesis,
   isV2MigratedVault,
   migrateVaultToV2,
   pullOplogV2,
@@ -100,6 +100,9 @@ export async function syncMobileV2OnVault(params: {
   const targetId = activeVault.getSyncMeta('oplog_v2_target_id');
   if (!targetId) {
     throw new Error('Vault is not migrated to Delta Sync (v2) yet.');
+  }
+  if (!activeVault.hasSchema10Support()) {
+    return adoptV2FromServerMobile(params);
   }
 
   const deviceId = activeVault.getSyncMeta('oplog_v2_device_id') ?? makeMobileDeviceId(platform);
@@ -241,14 +244,16 @@ export async function adoptV2FromServerMobile(params: {
   const st = await v2GetStatus(opts, accountId);
   const deviceId = params.vault.getSyncMeta('oplog_v2_device_id') ?? makeMobileDeviceId(platform);
   const vaultSyncKey = deriveVaultSyncKey(params.masterKey, crypto);
+  let adoptedVault = params.vault;
 
   try {
     if (st.genesis_snapshot_id) {
       const dl = await v2DownloadSnapshot(opts, st.genesis_snapshot_id);
-      diffLaggingVaultAgainstGenesis({
+      const adopted = adoptLaggingVaultFromGenesis({
         localVault: params.vault,
         genesisSnapshotBlob: dl.bytes,
         genesisSnapshotSha256: dl.sha256,
+        genesisSnapshotId: st.genesis_snapshot_id,
         accountId,
         masterKey: params.masterKey,
         vaultSyncKey,
@@ -257,20 +262,22 @@ export async function adoptV2FromServerMobile(params: {
         sha256Hex: params.sha256Hex,
         platform,
       });
+      params.onVaultReplaced?.(adopted.vault);
+      params.vault.close();
+      adoptedVault = adopted.vault;
     } else {
+      params.vault.ensureSchema10();
       params.vault.setSyncMeta('oplog_v2_target_id', accountId);
       params.vault.setSyncMeta('oplog_v2_device_id', deviceId);
+      params.vault.setSyncMeta('oplog_v2_cursor', '0');
+      seedInitialStagedMarkers(params.vault);
+      params.vault.save();
     }
-    params.vault.setSyncMeta('oplog_v2_cursor', '0');
-    if (st.genesis_snapshot_id) {
-      params.vault.setSyncMeta('oplog_v2_genesis_snapshot', st.genesis_snapshot_id);
-    }
-    params.vault.save();
   } finally {
     memzero(vaultSyncKey, crypto);
   }
 
-  return syncMobileV2OnVault(params);
+  return syncMobileV2OnVault({ ...params, vault: adoptedVault });
 }
 
 export async function bootstrapFreshV2VaultMobile(params: {

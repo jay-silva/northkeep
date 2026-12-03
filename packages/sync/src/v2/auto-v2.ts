@@ -33,7 +33,7 @@ export interface V2SyncCycleResult {
 }
 
 export function isV2MigratedVault(vault: Vault): boolean {
-  return Boolean(vault.getSyncMeta('oplog_v2_target_id'));
+  return Boolean(vault.getSyncMeta('oplog_v2_target_id')) && vault.hasSchema10Support();
 }
 
 export const BUILTIN_PERSONAL_SCOPES = new Set([
