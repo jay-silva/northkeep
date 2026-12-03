@@ -36,13 +36,28 @@ export function isV2MigratedVault(vault: Vault): boolean {
   return Boolean(vault.getSyncMeta('oplog_v2_target_id'));
 }
 
+export const BUILTIN_PERSONAL_SCOPES = new Set([
+  'personal',
+  'work',
+  'inbox',
+  'home',
+  'health',
+  'finance',
+  'learning',
+]);
+
 export function seedInitialStagedMarkers(vault: Vault): void {
   const entries = vault.list({ includeForgotten: true, includeSuperseded: true });
   const markers: string[] = [];
+  const announced = new Set<string>();
   for (const e of entries) {
     markers.push(`rem:${e.id}`);
     if (e.forgotten_at !== null) markers.push(`fgt:${e.id}`);
     if (e.superseded_by) markers.push(`sup:${e.id}:${e.superseded_by}`);
+    if (e.scope && !BUILTIN_PERSONAL_SCOPES.has(e.scope) && !announced.has(e.scope)) {
+      announced.add(e.scope);
+      markers.push(`scope:${e.scope}`);
+    }
   }
   vault.setSyncMeta('oplog_v2_staged_ops', JSON.stringify(markers));
 }
@@ -84,6 +99,7 @@ export function stageLocalPersonalV2Ops(
   const crypto = platform.crypto;
   const epoch = params.epoch ?? 1;
   const scopeIdKey = deriveScopeIdKey(params.masterKey, crypto);
+  const ctrlScopeId = deriveVaultControlScopeId(scopeIdKey, crypto);
   const entries = vault.list({ includeForgotten: true, includeSuperseded: true });
   const byId = new Map(entries.map((e) => [e.id, e]));
   const stagedRaw = vault.getSyncMeta('oplog_v2_staged_ops');
@@ -98,16 +114,53 @@ export function stageLocalPersonalV2Ops(
       const scopeId = deriveScopeId(e.scope, scopeIdKey, crypto);
       const scopeKey = derivePersonalScopeKey(e.scope, epoch, params.vaultSyncKey, crypto);
       try {
+        const scopeMarker = `scope:${e.scope}`;
+        const scopeOpId = `op-scope-ann-${scopeId}`;
+        if (
+          !BUILTIN_PERSONAL_SCOPES.has(e.scope) &&
+          !staged.has(scopeMarker) &&
+          !vault.isOplogApplied(params.targetId, scopeOpId) &&
+          !pendingIds.has(scopeOpId)
+        ) {
+          staged.add(scopeMarker);
+          const shared = vault.isScopeShared(e.scope);
+          const ctrlKey = Buffer.from(params.vaultSyncKey);
+          try {
+            enqueueSealedV2Op(vault, {
+              envelopeKind: 'vault_control',
+              targetId: params.targetId,
+              scopeId: ctrlScopeId,
+              epoch,
+              deviceId: params.deviceId,
+              opId: scopeOpId,
+              scopeKey: ctrlKey,
+              opPayload: {
+                kind: 'scope_mark',
+                scope: 'personal',
+                data: { scope: e.scope, shared, announce_only: !shared },
+              },
+              platform,
+            });
+          } finally {
+            memzero(ctrlKey, crypto);
+          }
+          pendingIds.add(scopeOpId);
+          added += 1;
+        } else if (!BUILTIN_PERSONAL_SCOPES.has(e.scope)) {
+          staged.add(scopeMarker);
+        }
         const remKey = `rem:${e.id}`;
         const remOpId = `op-rem-${e.id}`;
         if (!staged.has(remKey)) {
           staged.add(remKey);
           if (!vault.isOplogApplied(params.targetId, remOpId) && !pendingIds.has(remOpId)) {
+            // Insert every node without a forward `superseded_by` FK edge; Pass 2 applies `supersede` once targets exist.
+            const cleanEntry = e.superseded_by || e.superseded_at ? { ...e, superseded_at: null, superseded_by: null } : e;
             const proj = parseProjectSlug(e.scope);
             const payload: OplogOpPayload =
               proj && e.type === 'working'
-                ? { kind: 'page_edit', scope: e.scope, data: { project: proj, entry: e, base_revision: null } }
-                : { kind: 'remember', scope: e.scope, data: { entry: e } };
+                ? { kind: 'page_edit', scope: e.scope, data: { project: proj, entry: cleanEntry, base_revision: null } }
+                : { kind: 'remember', scope: e.scope, data: { entry: cleanEntry } };
             enqueueSealedV2Op(vault, {
               envelopeKind: 'scope_op',
               targetId: params.targetId,
@@ -119,10 +172,22 @@ export function stageLocalPersonalV2Ops(
               opPayload: payload,
               platform,
             });
+            pendingIds.add(remOpId);
             added += 1;
           }
         }
+      } finally {
+        memzero(scopeKey, crypto);
+      }
+    }
 
+    // Pass 2: supersede & forget edges run only after all nodes exist in `memories`.
+    for (const e of entries) {
+      if (brains.has(e.scope)) continue;
+      if (!e.superseded_by && e.forgotten_at === null) continue;
+      const scopeId = deriveScopeId(e.scope, scopeIdKey, crypto);
+      const scopeKey = derivePersonalScopeKey(e.scope, epoch, params.vaultSyncKey, crypto);
+      try {
         if (e.superseded_by) {
           const supKey = `sup:${e.id}:${e.superseded_by}`;
           const supOpId = `op-sup-${e.id}-${e.superseded_by}`;
@@ -130,6 +195,9 @@ export function stageLocalPersonalV2Ops(
             staged.add(supKey);
             const nextEntry = byId.get(e.superseded_by);
             if (nextEntry && !vault.isOplogApplied(params.targetId, supOpId) && !pendingIds.has(supOpId)) {
+              const cleanNext = nextEntry.superseded_by || nextEntry.superseded_at
+                ? { ...nextEntry, superseded_at: null, superseded_by: null }
+                : nextEntry;
               enqueueSealedV2Op(vault, {
                 envelopeKind: 'scope_op',
                 targetId: params.targetId,
@@ -143,12 +211,13 @@ export function stageLocalPersonalV2Ops(
                   scope: e.scope,
                   data: {
                     old_id: e.id,
-                    entry: nextEntry,
+                    entry: cleanNext,
                     superseded_at: e.superseded_at ?? nextEntry.created_at,
                   },
                 },
                 platform,
               });
+              pendingIds.add(supOpId);
               added += 1;
             }
           }
@@ -171,6 +240,7 @@ export function stageLocalPersonalV2Ops(
                 opPayload: { kind: 'forget', scope: e.scope, data: { id: e.id, forgotten_at: e.forgotten_at } },
                 platform,
               });
+              pendingIds.add(fgtOpId);
               added += 1;
             }
           }
@@ -218,13 +288,7 @@ export async function trySyncPersonalV2IfMigrated(params: {
     let pushedCount = 0;
     let rebased = false;
 
-    const knownScopes = (): Set<string> => {
-      const s = new Set<string>(['personal', ...vault.sharedScopes()]);
-      for (const e of vault.list({ includeForgotten: true, includeSuperseded: true })) {
-        s.add(e.scope);
-      }
-      return s;
-    };
+    const knownScopes = (): Set<string> => new Set<string>(vault.knownPersonalScopeNames());
 
     try {
       stageLocalPersonalV2Ops(vault, {

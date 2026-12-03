@@ -3641,7 +3641,7 @@ export class Vault {
     return row ? rowToEntry(row) : null;
   }
 
-  private isScopeShared(scope: string): boolean {
+  isScopeShared(scope: string): boolean {
     const row = this.db.prepare('SELECT shared FROM scopes WHERE scope = ?').get(scope) as { shared: number } | undefined;
     return row?.shared === 1;
   }
@@ -4494,6 +4494,30 @@ export class Vault {
       )
       .all() as Array<{ scope: string }>;
     return rows.map((r) => r.scope);
+  }
+
+  /**
+   * All known personal scope names on this vault (built-ins, all scopes seen in
+   * memories/scopes, and any custom scopes announced via v2 control ops), used to
+   * derive per-scope keys for personal v2 op-log sync and rebase.
+   */
+  knownPersonalScopeNames(): string[] {
+    this.assertOpen();
+    const names = new Set<string>(['personal', 'work', 'inbox', 'home', 'health', 'finance', 'learning']);
+    for (const r of this.db.prepare('SELECT DISTINCT scope FROM memories').all() as Array<{ scope: string }>) {
+      if (r.scope) names.add(r.scope);
+    }
+    for (const r of this.db.prepare('SELECT scope FROM scopes').all() as Array<{ scope: string }>) {
+      if (r.scope) names.add(r.scope);
+    }
+    if (this.hasSchema10Support()) {
+      for (const r of this.db
+        .prepare("SELECT DISTINCT entity_key FROM sync_lww_registers WHERE entity_kind IN ('scope_share', 'scope_announce')")
+        .all() as Array<{ entity_key: string }>) {
+        if (r.entity_key) names.add(r.entity_key);
+      }
+    }
+    return [...names].sort();
   }
 
   /**
@@ -5675,6 +5699,17 @@ export class Vault {
         }
       } else if (kind === 'scope_mark') {
         const targetScope = String(data.scope ?? '');
+        if (data.announce_only === true && targetScope) {
+          this.setLwwRegister({
+            entity_kind: 'scope_announce',
+            entity_key: targetScope,
+            hlc_wall_ms: incomingTuple.wall_ms,
+            hlc_logical: incomingTuple.logical,
+            hlc_device_id: incomingTuple.device_id,
+            hlc_op_id: incomingTuple.op_id,
+            value_state: '1',
+          });
+        } else {
         const sharedVal = data.shared === true;
         const reg = this.getLwwRegister('scope_share', targetScope);
         const cmp = reg
@@ -5718,6 +5753,7 @@ export class Vault {
             hlc_op_id: incomingTuple.op_id,
             value_state: sharedVal ? '1' : '0',
           });
+        }
         }
       } else if (kind === 'meta_sync') {
         if (data.scope_key) {

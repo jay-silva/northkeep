@@ -1,4 +1,3 @@
-import { randomBytes, randomUUID } from 'node:crypto';
 import {
   deriveBrainDeviceId,
   GENESIS_HASH,
@@ -20,6 +19,7 @@ import {
   EpochStaleError,
   packEncryptedV2Snapshot,
   pushOplogV2,
+  randomUuidV4,
   unpackEncryptedV2Snapshot,
   v2DownloadSnapshot,
   v2FetchJson,
@@ -54,11 +54,11 @@ export async function createSharedBrainClient(params: {
     throw new Error('Asymmetric cryptography primitives (Ed25519/X25519) are required for Shared Brains.');
   }
 
-  const brainId = params.brainId ?? randomBytes(32).toString('hex');
-  const scopeId = params.scopeId ?? randomBytes(32).toString('hex');
+  const brainId = params.brainId ?? Buffer.from(crypto.randomBytes(32)).toString('hex');
+  const scopeId = params.scopeId ?? Buffer.from(crypto.randomBytes(32)).toString('hex');
   const ownerSigning = crypto.ed25519Keypair();
   const ownerKx = crypto.x25519Keypair();
-  const scopeKey = randomBytes(32);
+  const scopeKey = Buffer.from(crypto.randomBytes(32));
 
   try {
     const ownerSigningPk = Buffer.from(ownerSigning.publicKey).toString('base64');
@@ -66,7 +66,7 @@ export async function createSharedBrainClient(params: {
     const ownerKxPk = Buffer.from(ownerKx.publicKey).toString('base64');
     const ownerKxSkB64 = Buffer.from(ownerKx.secretKey).toString('base64');
     const ownerMemberId = crypto.generichash(Buffer.from(ownerSigning.publicKey)).toString('hex').slice(0, 32);
-    const brainDeviceId = deriveBrainDeviceId(brainId, randomBytes(16).toString('hex'), ownerSigning.secretKey, crypto);
+    const brainDeviceId = deriveBrainDeviceId(brainId, Buffer.from(crypto.randomBytes(16)).toString('hex'), ownerSigning.secretKey, crypto);
 
     const wrappedOwner = wrapScopeKeyForMember({
       brainId,
@@ -77,7 +77,7 @@ export async function createSharedBrainClient(params: {
       crypto,
     });
 
-    const ctrlOpId = randomUUID();
+    const ctrlOpId = randomUuidV4(crypto);
     const { envelope: ctrlEnv } = signBrainControlOp({
       op_id: ctrlOpId,
       device_id: brainDeviceId,
@@ -173,13 +173,15 @@ export async function startBrainPairingClient(params: {
   opts: V2ClientOptions;
   identity: BrainIdentityRecord;
   pairingId?: string;
+  platform?: Platform;
 }): Promise<{
   pairingId: string;
   brainId: string;
   initiatorSigningPk: string;
   initiatorKxPk: string;
 }> {
-  const pairingId = params.pairingId ?? randomBytes(16).toString('hex');
+  const crypto = (params.platform ?? getPlatform()).crypto;
+  const pairingId = params.pairingId ?? Buffer.from(crypto.randomBytes(16)).toString('hex');
   const res = await v2FetchJson<{
     pairing: {
       brain_id: string;
@@ -348,7 +350,7 @@ export async function approveBrainMemberClient(params: {
       },
     ];
 
-    const ctrlOpId = randomUUID();
+    const ctrlOpId = randomUuidV4(crypto);
     const { envelope: ctrlEnv } = signBrainControlOp({
       op_id: ctrlOpId,
       device_id: params.identity.brain_device_id,
@@ -475,7 +477,7 @@ export async function revokeAndRotateBrainClient(params: {
   const revokeSet = new Set(params.revokeMemberIds);
   const nextRoster = chain.roster.filter((m) => m.role === 'owner' || !revokeSet.has(m.member_id));
 
-  const nextScopeKey = randomBytes(32);
+  const nextScopeKey = Buffer.from(crypto.randomBytes(32));
   const ownerSk = Buffer.from(params.identity.owner_signing_sk_b64, 'base64');
 
   try {
@@ -491,7 +493,7 @@ export async function revokeAndRotateBrainClient(params: {
       });
     }
 
-    const ctrlOpId = randomUUID();
+    const ctrlOpId = randomUuidV4(crypto);
     const { envelope: ctrlEnv } = signBrainControlOp({
       op_id: ctrlOpId,
       device_id: params.identity.brain_device_id,
@@ -513,7 +515,7 @@ export async function revokeAndRotateBrainClient(params: {
     });
 
     const snap = params.vault.exportBrainScopeSnapshot(params.identity.brain_id, params.identity.local_scope_name);
-    const snapshotId = randomBytes(16).toString('hex');
+    const snapshotId = Buffer.from(crypto.randomBytes(16)).toString('hex');
     const { blob } = packEncryptedV2Snapshot({
       targetId: params.identity.brain_id,
       snapshotSeq: chain.latestSeq,
@@ -529,6 +531,7 @@ export async function revokeAndRotateBrainClient(params: {
         lww_registers: snap.lwwRegisters,
         oplog_heads: snap.heads,
       },
+      sha256Hex: params.opts.sha256Hex,
       platform,
     });
 
@@ -688,6 +691,7 @@ export async function syncSharedBrainClient(params: {
             snapshotSeq: dl.snapshotSeq,
             epoch: dl.epoch,
             key: sk,
+            sha256Hex: params.opts.sha256Hex,
             platform,
           });
           if (decoded.kind === 'brain_snapshot_v1') {

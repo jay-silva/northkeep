@@ -13,5 +13,13 @@ function createHash() {
   );
 }
 
-module.exports = { createHash };
+function randomBytes() {
+  throw new Error('node:crypto.randomBytes is not available on mobile; use getPlatform().crypto.randomBytes.');
+}
+
+function randomUUID() {
+  throw new Error('node:crypto.randomUUID is not available on mobile; use randomUuidV4(getPlatform().crypto).');
+}
+
+module.exports = { createHash, randomBytes, randomUUID };
 module.exports.default = module.exports;

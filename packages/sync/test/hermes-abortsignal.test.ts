@@ -29,7 +29,15 @@ const repoRoot = path.resolve(here, '../../..');
 /** Trees the phone actually executes. connector-client.ts lives in packages/sync. */
 const DEVICE_TREES = ['apps/mobile/src', 'packages/platform-mobile/src'];
 /** Plus the specific shared modules the mobile app imports at runtime. */
-const DEVICE_FILES = ['packages/sync/src/connector-client.ts', 'packages/sync/src/creds.ts'];
+const DEVICE_FILES = [
+  'packages/sync/src/connector-client.ts',
+  'packages/sync/src/creds.ts',
+  'packages/sync/src/v2/client.ts',
+  'packages/sync/src/v2/rebase.ts',
+  'packages/sync/src/v2/migrate.ts',
+  'packages/sync/src/v2/brains.ts',
+  'packages/sync/src/v2/auto-v2.ts',
+];
 /** The single sanctioned home for these statics; everything else must delegate. */
 const HELPER = 'packages/sync/src/abort.ts';
 
@@ -103,6 +111,15 @@ describe('connector transport under a Hermes-like runtime', () => {
     // TRANSPORT error, not by calling a method that isn't there.
     await expect(
       startPairing({ server: 'http://127.0.0.1:9', deviceSecret: Buffer.alloc(32, 7) }),
+    ).rejects.toThrow(/^(?!.*undefined is not a function).*$/s);
+  });
+
+  it('v2GetStatus does not throw "undefined is not a function" without AbortSignal.timeout', async () => {
+    goHermes();
+    expect(typeof (AbortSignal as { timeout?: unknown }).timeout).toBe('undefined');
+    const { v2GetStatus } = await import('../src/v2/client.js');
+    await expect(
+      v2GetStatus({ serverUrl: 'http://127.0.0.1:9', token: 't' }),
     ).rejects.toThrow(/^(?!.*undefined is not a function).*$/s);
   });
 

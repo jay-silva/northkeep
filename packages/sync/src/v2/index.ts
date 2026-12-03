@@ -7,6 +7,7 @@ export {
   packEncryptedV2Snapshot,
   pullOplogV2,
   pushOplogV2,
+  readV2SnapshotKdfHeader,
   unpackEncryptedV2Snapshot,
   v2DownloadSnapshot,
   v2FetchJson,

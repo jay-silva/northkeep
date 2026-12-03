@@ -1,22 +1,28 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
   advanceHlc,
   formatHlc,
   GENESIS_HASH,
   getPlatform,
+  kdfParamsInBounds,
   openOplogOp,
   parseHlc,
   sealOplogOp,
   Vault,
   VaultAuthError,
+  type KdfParams,
   type LwwRegisterRecord,
   type OplogEnvelope,
   type OplogOpPayload,
   type Platform,
 } from '@northkeep/core';
+import { timeoutSignal } from '../abort.js';
 import { SubscriptionRequiredError } from '../client.js';
 
 const NKV2_MAGIC = Buffer.from('NKV2', 'ascii');
+const NK2K_MAGIC = Buffer.from('NK2K', 'ascii');
+const NK2K_SALT_BYTES = 16;
+const NK2K_KDF_HEADER_BYTES = NK2K_SALT_BYTES + 8;
 const NONCE_BYTES = 24;
 const SINGLE_SNAPSHOT_MAX_BYTES = 1_500_000; // stay well inside 8 MB JSON limit after base64
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -56,6 +62,19 @@ export interface V2ClientOptions {
   token: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  sha256Hex?: (bytes: Uint8Array) => string;
+}
+
+export function computeSha256Hex(bytes: Uint8Array, sha256Hex?: (b: Uint8Array) => string): string {
+  return sha256Hex ? sha256Hex(bytes) : createHash('sha256').update(bytes).digest('hex');
+}
+
+export function randomUuidV4(crypto: Platform['crypto'] = getPlatform().crypto): string {
+  const b = Buffer.from(crypto.randomBytes(16));
+  b[6] = (b[6]! & 0x0f) | 0x40;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const h = b.toString('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
 export interface V2RemoteStatus {
@@ -113,21 +132,75 @@ function snapshotAad(targetId: string, snapshotSeq: number, epoch: number): Buff
   return Buffer.from(`northkeep-v2-snapshot:${targetId}:seq=${snapshotSeq}:epoch=${epoch}`, 'utf8');
 }
 
+function encodeKdfHeader(kdfHeader: { salt: Buffer; kdf: KdfParams }): Buffer {
+  if (kdfHeader.salt.length !== NK2K_SALT_BYTES) {
+    throw new VaultAuthError(`Snapshot KDF salt must be ${NK2K_SALT_BYTES} bytes.`);
+  }
+  const buf = Buffer.alloc(NK2K_KDF_HEADER_BYTES);
+  kdfHeader.salt.copy(buf, 0);
+  buf.writeUInt32LE(kdfHeader.kdf.opslimit, NK2K_SALT_BYTES);
+  buf.writeUInt32LE(kdfHeader.kdf.memlimit, NK2K_SALT_BYTES + 4);
+  return buf;
+}
+
+export function readV2SnapshotKdfHeader(blob: Buffer): { salt: Buffer; kdf: KdfParams } | null {
+  const minLen = NK2K_MAGIC.length + NK2K_KDF_HEADER_BYTES + NONCE_BYTES + 16;
+  if (blob.length < minLen || Buffer.compare(blob.subarray(0, NK2K_MAGIC.length), NK2K_MAGIC) !== 0) {
+    return null;
+  }
+  const offset = NK2K_MAGIC.length;
+  const salt = Buffer.from(blob.subarray(offset, offset + NK2K_SALT_BYTES));
+  const opslimit = blob.readUInt32LE(offset + NK2K_SALT_BYTES);
+  const memlimit = blob.readUInt32LE(offset + NK2K_SALT_BYTES + 4);
+  const kdf: KdfParams = { opslimit, memlimit };
+  if (!kdfParamsInBounds(kdf)) {
+    throw new VaultAuthError('Snapshot KDF parameters are out of bounds.');
+  }
+  return { salt, kdf };
+}
+
+function decryptSnapshotPayload(
+  crypto: Platform['crypto'],
+  ct: Buffer,
+  aad: Buffer,
+  nonce: Buffer,
+  key: Buffer,
+): V2SnapshotPayload {
+  let pt: Buffer;
+  try {
+    pt = crypto.aeadDecrypt(ct, aad, nonce, key);
+  } catch (err) {
+    if (err instanceof VaultAuthError) throw err;
+    throw new VaultAuthError('Snapshot decryption failed.');
+  }
+  return JSON.parse(pt.toString('utf8')) as V2SnapshotPayload;
+}
+
 export function packEncryptedV2Snapshot(params: {
   targetId: string;
   snapshotSeq: number;
   epoch: number;
   key: Buffer;
   payload: V2SnapshotPayload;
+  kdfHeader?: { salt: Buffer; kdf: KdfParams };
+  sha256Hex?: (bytes: Uint8Array) => string;
   platform?: Platform;
 }): { blob: Buffer; sha256: string } {
   const crypto = (params.platform ?? getPlatform()).crypto;
-  const nonce = randomBytes(NONCE_BYTES);
+  const nonce = Buffer.from(crypto.randomBytes(NONCE_BYTES));
   const pt = Buffer.from(JSON.stringify(params.payload), 'utf8');
-  const aad = snapshotAad(params.targetId, params.snapshotSeq, params.epoch);
-  const ct = crypto.aeadEncrypt(pt, aad, nonce, params.key);
-  const blob = Buffer.concat([NKV2_MAGIC, nonce, ct]);
-  const sha256 = createHash('sha256').update(blob).digest('hex');
+  const baseAad = snapshotAad(params.targetId, params.snapshotSeq, params.epoch);
+  let blob: Buffer;
+  if (params.kdfHeader) {
+    const kdfBuf = encodeKdfHeader(params.kdfHeader);
+    const aad = Buffer.concat([baseAad, kdfBuf]);
+    const ct = crypto.aeadEncrypt(pt, aad, nonce, params.key);
+    blob = Buffer.concat([NK2K_MAGIC, kdfBuf, nonce, ct]);
+  } else {
+    const ct = crypto.aeadEncrypt(pt, baseAad, nonce, params.key);
+    blob = Buffer.concat([NKV2_MAGIC, nonce, ct]);
+  }
+  const sha256 = computeSha256Hex(blob, params.sha256Hex);
   return { blob, sha256 };
 }
 
@@ -138,24 +211,42 @@ export function unpackEncryptedV2Snapshot(params: {
   snapshotSeq: number;
   epoch: number;
   key: Buffer;
+  sha256Hex?: (bytes: Uint8Array) => string;
   platform?: Platform;
 }): V2SnapshotPayload {
   const crypto = (params.platform ?? getPlatform()).crypto;
   if (params.expectedSha256) {
-    const actual = createHash('sha256').update(params.blob).digest('hex');
+    const actual = computeSha256Hex(params.blob, params.sha256Hex);
     if (actual !== params.expectedSha256) {
       throw new VaultAuthError('Snapshot SHA-256 verification failed.');
     }
   }
+  const baseAad = snapshotAad(params.targetId, params.snapshotSeq, params.epoch);
+  if (
+    params.blob.length >= NK2K_MAGIC.length &&
+    Buffer.compare(params.blob.subarray(0, NK2K_MAGIC.length), NK2K_MAGIC) === 0
+  ) {
+    // Bounds-check KDF header and authenticate header bytes alongside snapshot AAD.
+    readV2SnapshotKdfHeader(params.blob);
+    const minLen = NK2K_MAGIC.length + NK2K_KDF_HEADER_BYTES + NONCE_BYTES + 16;
+    if (params.blob.length < minLen) {
+      throw new VaultAuthError('Invalid NK2K snapshot length.');
+    }
+    const kdfStart = NK2K_MAGIC.length;
+    const kdfEnd = kdfStart + NK2K_KDF_HEADER_BYTES;
+    const kdfBuf = Buffer.from(params.blob.subarray(kdfStart, kdfEnd));
+    const nonce = Buffer.from(params.blob.subarray(kdfEnd, kdfEnd + NONCE_BYTES));
+    const ct = Buffer.from(params.blob.subarray(kdfEnd + NONCE_BYTES));
+    return decryptSnapshotPayload(crypto, ct, Buffer.concat([baseAad, kdfBuf]), nonce, params.key);
+  }
+
   const minLen = NKV2_MAGIC.length + NONCE_BYTES + 16;
   if (params.blob.length < minLen || Buffer.compare(params.blob.subarray(0, NKV2_MAGIC.length), NKV2_MAGIC) !== 0) {
     throw new VaultAuthError('Invalid NKV2 snapshot magic header.');
   }
   const nonce = Buffer.from(params.blob.subarray(NKV2_MAGIC.length, NKV2_MAGIC.length + NONCE_BYTES));
   const ct = Buffer.from(params.blob.subarray(NKV2_MAGIC.length + NONCE_BYTES));
-  const aad = snapshotAad(params.targetId, params.snapshotSeq, params.epoch);
-  const pt = crypto.aeadDecrypt(ct, aad, nonce, params.key);
-  return JSON.parse(pt.toString('utf8')) as V2SnapshotPayload;
+  return decryptSnapshotPayload(crypto, ct, baseAad, nonce, params.key);
 }
 
 export async function v2FetchJson<T = Record<string, unknown>>(
@@ -172,7 +263,7 @@ export async function v2FetchJson<T = Record<string, unknown>>(
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
     redirect: 'error',
-    signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    signal: timeoutSignal(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
   });
 
   const text = await res.text();
@@ -280,7 +371,7 @@ export async function v2UploadAndCommitSnapshot(
         },
         body: new Uint8Array(slice),
         redirect: 'error',
-        signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+        signal: timeoutSignal(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
       },
     );
     if (putRes.status === 402) throw new SubscriptionRequiredError();
@@ -323,7 +414,7 @@ export async function v2DownloadSnapshot(
       method: 'GET',
       headers: { authorization: `Bearer ${opts.token}` },
       redirect: 'error',
-      signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      signal: timeoutSignal(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     },
   );
   if (res.status === 402) throw new SubscriptionRequiredError();
@@ -344,7 +435,7 @@ export async function v2DownloadSnapshot(
           method: 'GET',
           headers: { authorization: `Bearer ${opts.token}` },
           redirect: 'error',
-          signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+          signal: timeoutSignal(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
         },
       );
       if (!partRes.ok) throw new Error(`Snapshot part download failed (HTTP ${partRes.status}).`);
@@ -352,7 +443,7 @@ export async function v2DownloadSnapshot(
     }
     bytes = Buffer.concat(chunks);
   }
-  const actualSha = createHash('sha256').update(bytes).digest('hex');
+  const actualSha = computeSha256Hex(bytes, opts.sha256Hex);
   if (sha256 && actualSha !== sha256) {
     throw new VaultAuthError('Downloaded snapshot SHA-256 mismatch.');
   }
@@ -563,7 +654,8 @@ export async function compactOplogV2(
     platform?: Platform;
   },
 ): Promise<{ snapshotId: string; compactedBeforeSeq: number }> {
-  const snapshotId = params.snapshotId ?? randomBytes(16).toString('hex');
+  const platform = params.platform ?? getPlatform();
+  const snapshotId = params.snapshotId ?? platform.crypto.randomBytes(16).toString('hex');
   const payload: V2SnapshotPayload = params.brain
     ? (() => {
         const snap = vault.exportBrainScopeSnapshot(params.brain.brainId, params.brain.localScopeName);
@@ -589,7 +681,9 @@ export async function compactOplogV2(
     epoch: params.epoch,
     key: params.key,
     payload,
-    platform: params.platform,
+    kdfHeader: params.brain ? undefined : vault.getHeaderParams(),
+    sha256Hex: opts.sha256Hex,
+    platform,
   });
   const committed = await v2UploadAndCommitSnapshot(opts, {
     snapshotId,

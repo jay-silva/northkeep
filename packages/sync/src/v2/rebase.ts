@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
 import {
   advanceHlc,
   derivePersonalScopeKey,
@@ -229,10 +227,7 @@ export async function rebaseOn410Or409(params: {
         }
         memzero(key, crypto);
         shouldZero = false;
-        const candidateScopes = new Set<string>(['personal', ...params.vault.sharedScopes()]);
-        for (const e of params.vault.list({ includeForgotten: true, includeSuperseded: true })) {
-          candidateScopes.add(e.scope);
-        }
+        const candidateScopes = new Set<string>(params.vault.knownPersonalScopeNames());
         const scopeIdKey = deriveScopeIdKey(params.masterKey, crypto);
         try {
           for (const scopeName of candidateScopes) {
@@ -273,8 +268,9 @@ export async function rebaseOn410Or409(params: {
   }
 
   // Backup existing on-disk vault before swap
-  if (fs.existsSync(vaultPath)) {
-    fs.copyFileSync(vaultPath, `${vaultPath}.pre-rebase.bak`);
+  if (!vaultPath.startsWith(':memory:') && platform.storage.exists(vaultPath)) {
+    const writeBackup = platform.storage.writeAtomicNoBak ?? platform.storage.writeAtomic;
+    writeBackup(`${vaultPath}.pre-rebase.bak`, platform.storage.readBytes(vaultPath));
   }
 
   // 2. Shared Brain control chain MUST be fetched FIRST so we verify roster + hold new epoch key!
@@ -310,6 +306,7 @@ export async function rebaseOn410Or409(params: {
           snapshotSeq: dl.snapshotSeq,
           epoch: dl.epoch,
           key: snapKey,
+          sha256Hex: params.opts.sha256Hex,
           platform,
         });
         if (payload.kind !== 'brain_snapshot_v1') {
@@ -434,6 +431,7 @@ export async function rebaseOn410Or409(params: {
     snapshotSeq: dl.snapshotSeq,
     epoch: dl.epoch,
     key: params.vaultSyncKey,
+    sha256Hex: params.opts.sha256Hex,
     platform,
   });
   if (snapPayload.kind !== 'personal_snapshot_v1') {
@@ -562,11 +560,7 @@ function deriveScopeKeyForPersonalRebase(
   scopeIdKey: Buffer,
   crypto: Platform['crypto'],
 ): Buffer {
-  const scopes = new Set<string>(['personal', ...vault.sharedScopes()]);
-  for (const e of vault.list({ includeForgotten: true, includeSuperseded: true })) {
-    scopes.add(e.scope);
-  }
-  for (const name of scopes) {
+  for (const name of vault.knownPersonalScopeNames()) {
     if (deriveScopeId(name, scopeIdKey, crypto) === scopeId) {
       return derivePersonalScopeKey(name, epoch, vaultSyncKey, crypto);
     }
