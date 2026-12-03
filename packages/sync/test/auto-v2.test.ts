@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +13,13 @@ import {
 import { AutoSync, type AutoSyncEvent } from '../src/auto.js';
 import { setSyncServer } from '../src/config.js';
 import { deriveSyncCreds } from '../src/creds.js';
-import { compactOplogV2, migrateVaultToV2, syncPersonalV2Cycle } from '../src/v2/index.js';
+import {
+  compactOplogV2,
+  migrateVaultToV2,
+  syncPersonalV2Cycle,
+  unpackEncryptedV2Snapshot,
+  v2DownloadSnapshot,
+} from '../src/v2/index.js';
 import { createSyncServer } from '../../../apps/sync-server/dist/server.js';
 import { InMemoryStorage } from '../../../apps/sync-server/dist/storage.js';
 
@@ -173,5 +180,68 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
     expect(engine.status().phase).toBe('paused');
     expect(engine.status().pausedReason).toBe('upgrade');
     expect(events).toContainEqual({ type: 'paused', reason: 'upgrade' });
+  });
+
+  it('uses multipart upload and download when migrating a >1.5 MB genesis vault', async () => {
+    process.env.NORTHKEEP_HOME = dirA;
+    const vaultA = path.join(dirA, 'vault.nkv');
+    const vInit = Vault.create({ path: vaultA, passphrase, deviceSecret });
+    for (let i = 0; i < 180; i += 1) {
+      vInit.remember({ content: `entry-${i}-${randomBytes(10_000).toString('hex')}`, type: 'semantic', scope: 'personal' });
+    }
+    vInit.save();
+    vInit.close();
+
+    const hdr = Vault.readHeader(vaultA);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    const vaultSyncKey = deriveVaultSyncKey(masterKey);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
+    setSyncServer(serverUrl, accountId);
+
+    const seenRequests: Array<{ url: string; method: string; hasSnapshotB64?: boolean; snapshotParts?: number }> = [];
+    const spyingFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/api/v2/migrate-from-v1') && typeof init?.body === 'string') {
+        const parsed = JSON.parse(init.body) as { snapshot_b64?: unknown; snapshot_parts?: number };
+        seenRequests.push({
+          url,
+          method: init.method ?? 'GET',
+          hasSnapshotB64: parsed.snapshot_b64 !== undefined,
+          snapshotParts: parsed.snapshot_parts,
+        });
+      } else {
+        seenRequests.push({ url, method: init?.method ?? 'GET' });
+      }
+      return fetch(input, init);
+    };
+
+    const vOpenA = Vault.openWithKey(vaultA, Buffer.from(masterKey));
+    const mig = await migrateVaultToV2({
+      vault: vOpenA,
+      opts: { serverUrl, token, fetchImpl: spyingFetch },
+      accountId,
+      masterKey,
+      vaultSyncKey,
+      expectedV1Version: 0,
+      deviceId: 'mac-large',
+    });
+    vOpenA.close();
+
+    const migReq = seenRequests.find((r) => r.url.endsWith('/api/v2/migrate-from-v1'));
+    expect(migReq?.hasSnapshotB64).toBe(false);
+    expect(migReq?.snapshotParts).toBeGreaterThanOrEqual(2);
+    expect(seenRequests.some((r) => r.method === 'PUT' && r.url.includes('/api/v2/snapshots/uploads/'))).toBe(true);
+
+    const dl = await v2DownloadSnapshot({ serverUrl, token, fetchImpl: spyingFetch }, mig.genesisSnapshotId);
+    expect(seenRequests.some((r) => r.method === 'GET' && r.url.endsWith('/parts/0'))).toBe(true);
+    const unpacked = unpackEncryptedV2Snapshot({
+      blob: dl.bytes,
+      expectedSha256: dl.sha256,
+      targetId: accountId,
+      snapshotSeq: dl.snapshotSeq,
+      epoch: dl.epoch,
+      key: vaultSyncKey,
+    });
+    expect(unpacked.kind).toBe('personal_snapshot_v1');
   });
 });

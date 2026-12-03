@@ -731,7 +731,7 @@ export class InMemoryStorage implements Storage {
     this.v2Snapshots.set(params.snapshotId, {
       meta,
       uploaderTokenHash: callerTokenHash,
-      blob: blobBytes,
+      blob: params.parts > 0 ? Buffer.alloc(0) : blobBytes,
       partData: existing?.partData ?? new Map(),
     });
     // Mark prior non-genesis committed snapshots as pruned.
@@ -752,7 +752,11 @@ export class InMemoryStorage implements Storage {
     const snap = this.v2Snapshots.get(snapshotId);
     if (!snap || snap.meta.state !== 'committed') return { ok: false, code: 404 };
     if (!this.authorizeTarget(callerTokenHash, snap.meta.target_id)) return { ok: false, code: 403 };
-    return { ok: true, meta: { ...snap.meta }, bytes: Buffer.from(snap.blob) };
+    return {
+      ok: true,
+      meta: { ...snap.meta },
+      bytes: snap.meta.parts > 0 ? Buffer.alloc(0) : Buffer.from(snap.blob),
+    };
   }
 
   async getV2SnapshotPart(callerTokenHash: string, snapshotId: string, n: number): Promise<Buffer | null> {

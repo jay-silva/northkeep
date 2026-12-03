@@ -310,4 +310,65 @@ describe.each(backends)('ADR 0103 v2 op-log & Shared Brains server (%s)', (_name
     expect(jayStale.status).toBe(409);
     expect((jayStale.body as any).min_active_epoch).toBe(2);
   });
+
+  it('supports multipart pre-uploaded genesis snapshot in migrate-from-v1 without duplicating or returning inline body', async () => {
+    const part0 = Buffer.from('genesis-part-zero-payload-');
+    const part1 = Buffer.from('genesis-part-one-payload');
+    const full = Buffer.concat([part0, part1]);
+
+    const createUp = await call('POST', '/api/v2/snapshots/uploads', TOKEN_OWNER, {
+      snapshot_id: 'gen-mp-1',
+      target_id: ACCOUNT_ID,
+      snapshot_seq: 0,
+      epoch: 1,
+      is_genesis: true,
+    });
+    expect(createUp.status).toBe(200);
+
+    const p0 = await call('PUT', '/api/v2/snapshots/uploads/gen-mp-1/0', TOKEN_OWNER, part0);
+    expect(p0.status).toBe(200);
+    const p1 = await call('PUT', '/api/v2/snapshots/uploads/gen-mp-1/1', TOKEN_OWNER, part1);
+    expect(p1.status).toBe(200);
+
+    const commit = await call('POST', '/api/v2/snapshots/uploads/gen-mp-1/commit', TOKEN_OWNER, {
+      target_id: ACCOUNT_ID,
+      snapshot_seq: 0,
+      epoch: 1,
+      is_genesis: true,
+      sha256: sha256(full),
+      size_bytes: full.length,
+      parts: 2,
+    });
+    expect(commit.status).toBe(200);
+
+    const mig = await call('POST', '/api/v2/migrate-from-v1', TOKEN_OWNER, {
+      account_id: ACCOUNT_ID,
+      snapshot_id: 'gen-mp-1',
+      expected_v1_version: 0,
+      snapshot_sha256: sha256(full),
+      snapshot_size_bytes: full.length,
+      snapshot_parts: 2,
+    });
+    expect(mig.status).toBe(200);
+    expect((mig.body as any).status.genesis_snapshot_id).toBe('gen-mp-1');
+
+    if (db) {
+      const snapRow = await db.query('SELECT parts, blob_b64 FROM sync_v2_snapshots WHERE snapshot_id = $1', ['gen-mp-1']);
+      expect((snapRow.rows[0] as any).parts).toBe(2);
+      expect((snapRow.rows[0] as any).blob_b64).toBe('');
+    }
+
+    const metaGet = await call('GET', '/api/v2/snapshots/gen-mp-1', TOKEN_OWNER);
+    expect(metaGet.status).toBe(200);
+    expect(Buffer.isBuffer(metaGet.body) ? metaGet.body.length : 0).toBe(0);
+    expect(metaGet.headers?.['x-parts']).toBe('2');
+    expect(metaGet.headers?.['x-sha256']).toBe(sha256(full));
+
+    const dl0 = await call('GET', '/api/v2/snapshots/gen-mp-1/parts/0', TOKEN_OWNER);
+    const dl1 = await call('GET', '/api/v2/snapshots/gen-mp-1/parts/1', TOKEN_OWNER);
+    expect(dl0.status).toBe(200);
+    expect(dl1.status).toBe(200);
+    const reassembled = Buffer.concat([dl0.body as Buffer, dl1.body as Buffer]);
+    expect(reassembled.equals(full)).toBe(true);
+  });
 });

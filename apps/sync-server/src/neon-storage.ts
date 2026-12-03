@@ -820,7 +820,7 @@ export class NeonStorage implements Storage {
       return { ok: false, code: 400, message: 'Snapshot digest or size mismatch.' };
     }
 
-    const b64 = blobBytes.toString('base64');
+    const b64 = params.parts > 0 ? '' : blobBytes.toString('base64');
     const rows = (await this.sql`
       WITH upd_acct AS (
         UPDATE sync_v2_accounts
@@ -914,13 +914,7 @@ export class NeonStorage implements Storage {
     const r = rows[0];
     if (!r) return { ok: false, code: 404 };
     if (!(await this.authorizeTargetNeon(callerTokenHash, r.target_id))) return { ok: false, code: 403 };
-    let bytes = r.blob_b64 ? Buffer.from(r.blob_b64, 'base64') : Buffer.alloc(0);
-    if (bytes.length === 0 && r.parts > 0) {
-      const partRows = (await this.sql`
-        SELECT b64 FROM sync_v2_snapshot_parts WHERE snapshot_id = ${snapshotId} ORDER BY n ASC
-      `) as unknown as Array<{ b64: string }>;
-      bytes = Buffer.concat(partRows.map((p) => Buffer.from(p.b64, 'base64')));
-    }
+    const bytes = r.parts > 0 ? Buffer.alloc(0) : (r.blob_b64 ? Buffer.from(r.blob_b64, 'base64') : Buffer.alloc(0));
     return {
       ok: true,
       bytes,
