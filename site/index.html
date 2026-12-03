@@ -237,7 +237,7 @@
   <h1>Your memories and projects, coordinated across your AI apps.</h1>
   <p class="tag">One encrypted vault on your Mac, owned by <em>you</em>, that every AI app you connect works from. Start a piece of work in Claude, pick it up in Codex or Cursor, and the next app picks up where the last one stopped.</p>
   <div class="cta">
-    <a class="btn primary" href="https://github.com/jay-silva/northkeep/releases/download/v0.32.0/NorthKeep_0.32.0_aarch64.dmg">Download for Mac</a>
+    <a class="btn primary" href="https://github.com/jay-silva/northkeep/releases/download/v0.33.0/NorthKeep_0.33.0_aarch64.dmg">Download for Mac</a>
     <a class="btn ghost" href="./start.html">Getting started</a>
     <a class="btn ghost" href="https://github.com/jay-silva/northkeep">View source</a>
   </div>
@@ -368,8 +368,9 @@
       <div class="feat wide"><h3><span class="dot"></span>On-device redaction</h3><p>Keys with a known issuer prefix, card numbers, SSNs, emails, phone numbers and similar identifiers are always masked before a cloud memory review leaves your machine, and names too at Tier 2 and up. A key with no recognizable prefix or a password is not caught.</p></div>
       <div class="feat"><h3><span class="dot"></span>Per-app scopes</h3><p>Grant one app your work memory only, another nothing sensitive. Enforced at the vault, not on trust.</p></div>
       <div class="feat"><h3><span class="dot"></span>Bring your history</h3><p>Import your ChatGPT or Claude export. Extraction runs entirely on your machine, and you review every memory before it's kept.</p></div>
+      <div class="feat"><h3><span class="dot"></span>Living Pages &amp; Quick Capture</h3><p>Compile structured markdown pages grounded in cited vault memories (<code>brain_brief</code>) so AI apps orient fast, plus Quick Capture inbox and Gardener triage. Draft via Claude or Cursor, or compile offline via Ollama.</p></div>
       <div class="feat"><h3><span class="dot"></span>Any model</h3><p>Run memory review on a local model via Ollama, or with your own key on Claude Sonnet 5.5, Opus 5.5 or Fable 5.1, or on an OpenAI-compatible endpoint. Near-duplicate checks still need Ollama with nomic-embed-text on this Mac. You pay the provider directly.</p></div>
-      <div class="feat"><h3><span class="dot"></span>Encrypted sync</h3><p>Move your vault between machines. The server only ever holds ciphertext it cannot decrypt, never a key, never plaintext. We could not read it if we wanted to.</p></div>
+      <div class="feat"><h3><span class="dot"></span>Encrypted Delta Sync (v2)</h3><p>Sync small encrypted operations across Mac and iPhone instead of overwriting the whole file, with per-entry concurrent merge and optional Shared Brains. The server only ever holds ciphertext it cannot decrypt.</p></div>
       <div class="feat wide"><h3><span class="dot"></span>Cloud Connect (Beta)</h3><p>Share the scopes you choose to the AI apps you already use, so Claude and ChatGPT remember you on your phone too. Stored encrypted at rest with no key kept in that database; decrypted only for the moment it takes to answer your app. Opt-in per scope (a new project an app you connected creates arrives shared), reversible.</p></div>
       <div class="feat full"><h3><span class="dot"></span>Keep Watch (Mac)</h3><p>Close your MacBook’s lid and a long agent job keeps running. Turn it on from Settings or the menu bar for up to 12 hours, and confirm with your Mac password each time. It turns itself off when the time is up, when you unplug the charger (unless you allow battery), at 25% battery, if the Mac runs hot, or when you quit NorthKeep. A small helper signed by NorthKeep can only turn it off, and Settings can remove it.</p></div>
     </div>
@@ -383,7 +384,7 @@
       <ul>
         <li>It can't scrub what you type into someone else's app. Connect is portability, not a firewall.</li>
         <li>Nothing forces an AI app to save a project. The session contract asks it to; a session that ends abruptly keeps only what it saved with a checkpoint.</li>
-        <li>Two machines that edit the same project before syncing keep one machine's version, not a merge.</li>
+        <li>On accounts upgraded to Delta Sync (v2), concurrent edits to different memories or fields merge per entry (same-field edits resolve last-writer-wins). Legacy v1 whole-vault sync keeps one machine's copy until you upgrade.</li>
         <li>Redaction masks identifiers and names well, but can't make free text anonymous. "The lieutenant in Bourne whose partner runs compliance" survives every filter. We never claim otherwise.</li>
         <li>No recovery. Lose your passphrase or device secret and the vault is gone. There's no back door, which is the whole point. Back up your secret.</li>
         <li>Apple Silicon Macs for now. Other platforms run from source.</li>
@@ -409,7 +410,7 @@
           <li>Redaction, import, scopes, audit</li>
           <li>Self-host sync yourself</li>
         </ul>
-        <a class="btn ghost" href="https://github.com/jay-silva/northkeep/releases/download/v0.32.0/NorthKeep_0.32.0_aarch64.dmg">Download</a>
+        <a class="btn ghost" href="https://github.com/jay-silva/northkeep/releases/download/v0.33.0/NorthKeep_0.33.0_aarch64.dmg">Download</a>
       </div>
       <div class="tier hi">
         <h3>Sync + Cloud Connect</h3>
@@ -421,7 +422,7 @@
           <li>Card handled by Stripe, never us</li>
           <li>Cancel anytime</li>
         </ul>
-        <a class="btn primary" href="https://github.com/jay-silva/northkeep/releases/download/v0.32.0/NorthKeep_0.32.0_aarch64.dmg">Get started</a>
+        <a class="btn primary" href="https://github.com/jay-silva/northkeep/releases/download/v0.33.0/NorthKeep_0.33.0_aarch64.dmg">Get started</a>
       </div>
       <div class="tier">
         <h3>Teams &amp; business</h3>

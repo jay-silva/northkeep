@@ -9,7 +9,7 @@ Open questions where a record contradicts itself, contradicts the code, or still
 
 ## Re-checked and still accurate
 
-- **ADR 0039:** "two machines editing before sync still lose one side" holds for whole-vault sync until ADR 0103 (encrypted oplog sync) ships. ADR 0063 guards cloud project writes, not vault sync.
+- **ADR 0039:** "two machines editing before sync still lose one side" holds only for accounts still on legacy v1 whole-vault sync; accounts upgraded to ADR 0103 Delta Sync (v2) merge concurrent edits per entry and field. ADR 0063 guards cloud project writes, not v1 vault sync.
 
 ## Already fixed (dropped)
 
