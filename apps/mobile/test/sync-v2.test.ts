@@ -7,6 +7,9 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   deriveMasterKey,
+  derivePersonalScopeKey,
+  deriveScopeId,
+  deriveScopeIdKey,
   deriveVaultSyncKey,
   generateDeviceSecret,
   getPlatform,
@@ -17,7 +20,9 @@ import {
 import {
   compactOplogV2,
   deriveSyncCreds,
+  enqueueSealedV2Op,
   migrateVaultToV2,
+  pushOplogV2,
   readV2SnapshotKdfHeader,
   syncPersonalV2Cycle,
   v2DownloadSnapshot,
@@ -658,6 +663,103 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     phoneVault = syncRes.vault;
     expect(syncRes.pushedCount).toBe(1);
     expect(phoneVault.list().some((m) => m.id === next.id)).toBe(true);
+    phoneVault.close();
+  });
+
+  it('recovers iPhone sync when Mac repairs an unannounced custom scope earlier in the op-log', async () => {
+    const macPath = path.join(macDir, 'vault.nkv');
+    const phonePath = path.join(phoneDir, 'vault.nkv');
+    const vInit = Vault.create({ path: macPath, passphrase, deviceSecret });
+    vInit.remember({ content: 'Baseline before custom scope', type: 'semantic', scope: 'personal' });
+    vInit.save();
+    vInit.close();
+    fs.copyFileSync(macPath, phonePath);
+
+    const hdr = Vault.readHeader(macPath);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    const vaultSyncKey = deriveVaultSyncKey(masterKey);
+    const scopeIdKey = deriveScopeIdKey(masterKey);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
+
+    const macVault = Vault.openWithKey(macPath, Buffer.from(masterKey));
+    await migrateVaultToV2({
+      vault: macVault,
+      opts: { serverUrl, token },
+      accountId,
+      masterKey,
+      vaultSyncKey,
+      expectedV1Version: 0,
+      deviceId: 'mac-owner',
+    });
+
+    let phoneVault = Vault.openWithKey(phonePath, Buffer.from(masterKey));
+    const adopted = await adoptV2FromServerMobile({
+      vault: phoneVault,
+      masterKey,
+      deviceSecret,
+      serverUrl,
+      sha256Hex: mobileSha256Hex,
+      onVaultReplaced: (n) => {
+        phoneVault = n;
+      },
+    });
+    phoneVault = adopted.vault;
+
+    // Simulate an older Mac MCP client pushing a custom scope op without op-scope-ann
+    // and leaving `scope:<name>` marked as staged.
+    const customScope = 'project:legacy-mcp';
+    const customScopeId = deriveScopeId(customScope, scopeIdKey);
+    const customScopeKey = derivePersonalScopeKey(customScope, 1, vaultSyncKey);
+    const mcpEntry = macVault.remember({ content: 'Legacy MCP scope memory', type: 'semantic', scope: customScope });
+    enqueueSealedV2Op(macVault, {
+      envelopeKind: 'scope_op',
+      targetId: accountId,
+      scopeId: customScopeId,
+      epoch: 1,
+      deviceId: 'mac-owner',
+      opId: `op-rem-${mcpEntry.id}`,
+      scopeKey: customScopeKey,
+      opPayload: { kind: 'remember', scope: customScope, data: { entry: mcpEntry } },
+    });
+    await pushOplogV2(macVault, { serverUrl, token }, { targetId: accountId, clientCursor: 0 });
+    const prevStaged = JSON.parse(macVault.getSyncMeta('oplog_v2_staged_ops') ?? '[]') as string[];
+    macVault.setSyncMeta('oplog_v2_staged_ops', JSON.stringify([...prevStaged, `scope:${customScope}`, `rem:${mcpEntry.id}`]));
+    macVault.setSyncMeta('oplog_v2_cursor', '1');
+    macVault.save();
+    macVault.close();
+
+    // iPhone initially fails closed while server truly lacks the announcement.
+    await expect(
+      syncMobileV2OnVault({
+        vault: phoneVault,
+        masterKey,
+        deviceSecret,
+        serverUrl,
+        sha256Hex: mobileSha256Hex,
+        onVaultReplaced: (n) => {
+          phoneVault = n;
+        },
+      }),
+    ).rejects.toThrow(/Missing scope key for scope/);
+
+    // Mac runs one v2 sync cycle, emitting the missing scope announcement at seq 2.
+    const macRepair = await syncPersonalV2Cycle({ vaultPath: macPath, masterKey, deviceSecret, serverUrl });
+    expect(macRepair.pushedCount).toBe(1);
+
+    // iPhone now self-heals on pull (applying seq 2 vault_control before seq 1 scope_op).
+    const phoneRecovered = await syncMobileV2OnVault({
+      vault: phoneVault,
+      masterKey,
+      deviceSecret,
+      serverUrl,
+      sha256Hex: mobileSha256Hex,
+      onVaultReplaced: (n) => {
+        phoneVault = n;
+      },
+    });
+    phoneVault = phoneRecovered.vault;
+    expect(phoneRecovered.pulledCount).toBe(2);
+    expect(phoneVault.list({ scope: customScope }).some((m) => m.id === mcpEntry.id)).toBe(true);
     phoneVault.close();
   });
 });

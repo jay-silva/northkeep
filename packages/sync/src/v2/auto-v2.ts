@@ -49,15 +49,10 @@ export const BUILTIN_PERSONAL_SCOPES = new Set([
 export function seedInitialStagedMarkers(vault: Vault): void {
   const entries = vault.list({ includeForgotten: true, includeSuperseded: true });
   const markers: string[] = [];
-  const announced = new Set<string>();
   for (const e of entries) {
     markers.push(`rem:${e.id}`);
     if (e.forgotten_at !== null) markers.push(`fgt:${e.id}`);
     if (e.superseded_by) markers.push(`sup:${e.id}:${e.superseded_by}`);
-    if (e.scope && !BUILTIN_PERSONAL_SCOPES.has(e.scope) && !announced.has(e.scope)) {
-      announced.add(e.scope);
-      markers.push(`scope:${e.scope}`);
-    }
   }
   vault.setSyncMeta('oplog_v2_staged_ops', JSON.stringify(markers));
 }
@@ -109,46 +104,44 @@ export function stageLocalPersonalV2Ops(
   let added = 0;
 
   try {
+    // Pass 0: ensure every non-builtin personal scope is announced via vault_control before any scope_op.
+    for (const scopeName of vault.knownPersonalScopeNames()) {
+      if (!scopeName || BUILTIN_PERSONAL_SCOPES.has(scopeName) || brains.has(scopeName)) continue;
+      const scopeId = deriveScopeId(scopeName, scopeIdKey, crypto);
+      const scopeOpId = `op-scope-ann-${scopeId}`;
+      if (vault.isOplogApplied(params.targetId, scopeOpId) || pendingIds.has(scopeOpId)) {
+        continue;
+      }
+      const shared = vault.isScopeShared(scopeName);
+      const ctrlKey = Buffer.from(params.vaultSyncKey);
+      try {
+        enqueueSealedV2Op(vault, {
+          envelopeKind: 'vault_control',
+          targetId: params.targetId,
+          scopeId: ctrlScopeId,
+          epoch,
+          deviceId: params.deviceId,
+          opId: scopeOpId,
+          scopeKey: ctrlKey,
+          opPayload: {
+            kind: 'scope_mark',
+            scope: 'personal',
+            data: { scope: scopeName, shared, announce_only: !shared },
+          },
+          platform,
+        });
+      } finally {
+        memzero(ctrlKey, crypto);
+      }
+      pendingIds.add(scopeOpId);
+      added += 1;
+    }
+
     for (const e of entries) {
       if (brains.has(e.scope)) continue;
       const scopeId = deriveScopeId(e.scope, scopeIdKey, crypto);
       const scopeKey = derivePersonalScopeKey(e.scope, epoch, params.vaultSyncKey, crypto);
       try {
-        const scopeMarker = `scope:${e.scope}`;
-        const scopeOpId = `op-scope-ann-${scopeId}`;
-        if (
-          !BUILTIN_PERSONAL_SCOPES.has(e.scope) &&
-          !staged.has(scopeMarker) &&
-          !vault.isOplogApplied(params.targetId, scopeOpId) &&
-          !pendingIds.has(scopeOpId)
-        ) {
-          staged.add(scopeMarker);
-          const shared = vault.isScopeShared(e.scope);
-          const ctrlKey = Buffer.from(params.vaultSyncKey);
-          try {
-            enqueueSealedV2Op(vault, {
-              envelopeKind: 'vault_control',
-              targetId: params.targetId,
-              scopeId: ctrlScopeId,
-              epoch,
-              deviceId: params.deviceId,
-              opId: scopeOpId,
-              scopeKey: ctrlKey,
-              opPayload: {
-                kind: 'scope_mark',
-                scope: 'personal',
-                data: { scope: e.scope, shared, announce_only: !shared },
-              },
-              platform,
-            });
-          } finally {
-            memzero(ctrlKey, crypto);
-          }
-          pendingIds.add(scopeOpId);
-          added += 1;
-        } else if (!BUILTIN_PERSONAL_SCOPES.has(e.scope)) {
-          staged.add(scopeMarker);
-        }
         const remKey = `rem:${e.id}`;
         const remOpId = `op-rem-${e.id}`;
         if (!staged.has(remKey)) {

@@ -187,46 +187,56 @@ function stageGenesisDiffOps(params: {
     const genesisScopes = new Set<string>(genesisEntries.map((e) => e.scope));
     const announcedCustomScopes = new Set<string>();
 
-    // Pass 1: emit missing remember/page_edit ops (creation hashes untouched) and custom-scope announcements.
+    // Pass 0: emit custom-scope announcements before any scope_op so peers can derive keys cleanly.
+    const candidateCustomScopes = new Set<string>();
+    for (const local of localEntries) {
+      if (local.scope) candidateCustomScopes.add(local.scope);
+    }
+    for (const s of localShared) {
+      if (s) candidateCustomScopes.add(s);
+    }
+    for (const scopeName of candidateCustomScopes) {
+      if (BUILTIN_PERSONAL_SCOPES.has(scopeName) || genesisScopes.has(scopeName) || announcedCustomScopes.has(scopeName)) {
+        continue;
+      }
+      announcedCustomScopes.add(scopeName);
+      const scopeId = deriveScopeId(scopeName, scopeIdKey, crypto);
+      const annOpId = `op-scope-ann-${scopeId}`;
+      if (targetVault.isOplogApplied(params.accountId, annOpId)) {
+        continue;
+      }
+      const ctrlKey = Buffer.from(params.vaultSyncKey);
+      try {
+        emitOp({
+          envelopeKind: 'vault_control',
+          targetId: params.accountId,
+          scopeId: ctrlScopeId,
+          epoch: params.epoch,
+          deviceId: params.deviceId,
+          opId: annOpId,
+          scopeKey: ctrlKey,
+          opPayload: {
+            kind: 'scope_mark',
+            scope: 'personal',
+            data: {
+              scope: scopeName,
+              shared: params.reShareLocalOnlyScopes ? localShared.has(scopeName) : false,
+              announce_only: params.reShareLocalOnlyScopes ? !localShared.has(scopeName) : true,
+            },
+          },
+          platform,
+        });
+      } finally {
+        memzero(ctrlKey, crypto);
+      }
+    }
+
+    // Pass 1: emit missing remember/page_edit ops (creation hashes untouched).
     for (const local of localEntries) {
       const gen = genesisById.get(local.id);
       const scopeId = deriveScopeId(local.scope, scopeIdKey, crypto);
       const scopeKey = derivePersonalScopeKey(local.scope, params.epoch, params.vaultSyncKey, crypto);
       try {
-        if (
-          !gen &&
-          local.scope &&
-          !BUILTIN_PERSONAL_SCOPES.has(local.scope) &&
-          !genesisScopes.has(local.scope) &&
-          !announcedCustomScopes.has(local.scope)
-        ) {
-          announcedCustomScopes.add(local.scope);
-          const annOpId = `op-scope-ann-${scopeId}`;
-          const ctrlKey = Buffer.from(params.vaultSyncKey);
-          try {
-            emitOp({
-              envelopeKind: 'vault_control',
-              targetId: params.accountId,
-              scopeId: ctrlScopeId,
-              epoch: params.epoch,
-              deviceId: params.deviceId,
-              opId: annOpId,
-              scopeKey: ctrlKey,
-              opPayload: {
-                kind: 'scope_mark',
-                scope: 'personal',
-                data: {
-                  scope: local.scope,
-                  shared: params.reShareLocalOnlyScopes ? localShared.has(local.scope) : false,
-                  announce_only: params.reShareLocalOnlyScopes ? !localShared.has(local.scope) : true,
-                },
-              },
-              platform,
-            });
-          } finally {
-            memzero(ctrlKey, crypto);
-          }
-        }
         if (!gen) {
           if (local.forgotten_at !== null) {
             emitOp({

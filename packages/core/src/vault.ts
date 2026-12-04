@@ -5709,7 +5709,7 @@ export class Vault {
         }
       } else if (kind === 'scope_mark') {
         const targetScope = String(data.scope ?? '');
-        if (data.announce_only === true && targetScope) {
+        if (targetScope && (data.announce_only === true || !this.getLwwRegister('scope_announce', targetScope))) {
           this.setLwwRegister({
             entity_kind: 'scope_announce',
             entity_key: targetScope,
@@ -5719,7 +5719,8 @@ export class Vault {
             hlc_op_id: incomingTuple.op_id,
             value_state: '1',
           });
-        } else {
+        }
+        if (data.announce_only !== true) {
         const sharedVal = data.shared === true;
         const reg = this.getLwwRegister('scope_share', targetScope);
         const cmp = reg
