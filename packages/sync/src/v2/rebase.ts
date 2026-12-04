@@ -3,6 +3,7 @@ import {
   derivePersonalScopeKey,
   deriveScopeId,
   deriveScopeIdKey,
+  deriveVaultControlScopeId,
   formatHlc,
   GENESIS_HASH,
   getPlatform,
@@ -24,6 +25,7 @@ import {
 import {
   enqueueSealedV2Op,
   packEncryptedV2Snapshot,
+  pullOplogV2,
   unpackEncryptedV2Snapshot,
   v2DownloadSnapshot,
   v2FetchJson,
@@ -450,54 +452,20 @@ export async function rebaseOn410Or409(params: {
   let cursor = dl.snapshotSeq;
   let latestSeq = st.latest_seq;
   const scopeIdKey = deriveScopeIdKey(params.masterKey, crypto);
+  const ctrlScopeId = deriveVaultControlScopeId(scopeIdKey, crypto);
 
   try {
-    while (true) {
-      const tail = await v2FetchJson<{
-        latest_seq: number;
-        compacted_before_seq: number;
-        ops: V2RemoteOp[];
-      }>(
-        params.opts,
-        `/api/v2/ops?target_id=${encodeURIComponent(params.targetId)}&since=${cursor}&limit=200`,
-      );
-      latestSeq = tail.latest_seq;
-      if (tail.ops.length === 0) break;
-      for (const rop of tail.ops) {
-        cursor = Math.max(cursor, rop.server_seq);
-        const env = JSON.parse(rop.envelope_json) as OplogEnvelope;
-        if (env.envelope_kind === 'brain_control' || staged.isOplogApplied(params.targetId, rop.op_id)) {
-          continue;
-        }
-        let opKey: Buffer;
-        if (env.envelope_kind === 'vault_control') {
-          opKey = Buffer.from(params.vaultSyncKey);
-        } else {
-          opKey = deriveScopeKeyForPersonalRebase(staged, env.scope_id, env.epoch, params.vaultSyncKey, scopeIdKey, crypto);
-        }
-        try {
-          const { opPayload, opHash } = openOplogOp({
-            envelope: env,
-            scopeKey: opKey,
-            expectedTargetId: params.targetId,
-            crypto,
-          });
-          staged.applyRemoteOp(opPayload, {
-            targetId: params.targetId,
-            opId: env.op_id,
-            scopeId: env.scope_id,
-            deviceId: env.device_id,
-            deviceSeq: env.device_seq,
-            hlc: env.hlc,
-            opHash,
-          });
-          staged.setOplogHead(params.targetId, env.scope_id, env.device_id, env.device_seq, opHash);
-        } finally {
-          memzero(opKey, crypto);
-        }
-      }
-      if (cursor >= latestSeq) break;
-    }
+    const pull = await pullOplogV2(staged, params.opts, {
+      targetId: params.targetId,
+      since: cursor,
+      resolveScopeKey: (scopeId, epoch) => {
+        if (scopeId === ctrlScopeId) return Buffer.from(params.vaultSyncKey!);
+        return deriveScopeKeyForPersonalRebase(staged, scopeId, epoch, params.vaultSyncKey!, scopeIdKey, crypto);
+      },
+      platform,
+    });
+    cursor = pull.latestSeq;
+    latestSeq = Math.max(latestSeq, pull.latestSeq);
 
     staged.clearOplogPending(staged.listOplogPending(params.targetId).map((x) => x.op_id));
     for (const item of decryptedPending) {
@@ -559,13 +527,13 @@ function deriveScopeKeyForPersonalRebase(
   vaultSyncKey: Buffer,
   scopeIdKey: Buffer,
   crypto: Platform['crypto'],
-): Buffer {
+): Buffer | null {
   for (const name of vault.knownPersonalScopeNames()) {
     if (deriveScopeId(name, scopeIdKey, crypto) === scopeId) {
       return derivePersonalScopeKey(name, epoch, vaultSyncKey, crypto);
     }
   }
-  throw new VaultAuthError(`Unknown personal scope_id ${scopeId}.`);
+  return null;
 }
 
 export function openSharedBrainEnvelopeWithRoster(

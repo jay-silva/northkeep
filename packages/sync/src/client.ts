@@ -13,6 +13,7 @@ import {
 import { deriveSyncCreds } from './creds.js';
 import { effectiveCap, MAX_BLOB_BYTES, SINGLE_REQUEST_MAX, vaultSizeReport, type VaultSizeReport } from './size.js';
 import { assertSyncUrl, loadSyncConfig, saveSyncConfig, type SyncConfig } from './config.js';
+import { v2GetStatus } from './v2/client.js';
 
 /**
  * The sync client (ADR 0009). Pushes/pulls the opaque `.nkv` ciphertext blob
@@ -977,6 +978,7 @@ export async function syncState(options: {
   vaultPath: string;
   deviceSecret: Buffer;
 }): Promise<{
+  protocol?: 'v1' | 'v2';
   state: SyncState;
   localVersion: number;
   remoteVersion: number | null;
@@ -999,9 +1001,50 @@ export async function syncState(options: {
   if (!config) {
     return { state: 'no-config', localVersion: 0, remoteVersion: null, localChanged: false, baselineKnown: true, localSha: null, remoteSha: null, size: null };
   }
-  const { token } = deriveSyncCreds(options.deviceSecret);
-  const remote = await remoteStatus(config.serverUrl, token);
+  const { accountId, token } = deriveSyncCreds(options.deviceSecret);
   const localExists = fs.existsSync(options.vaultPath);
+  if (config.protocol === 'v2' && isAutoSyncVault(options.vaultPath)) {
+    const v2 = await v2GetStatus({ serverUrl: config.serverUrl, token }, accountId);
+    if (!localExists) {
+      return {
+        protocol: 'v2',
+        state: 'no-local',
+        localVersion: config.lastVersion,
+        remoteVersion: v2.latest_seq,
+        localChanged: false,
+        baselineKnown: true,
+        localSha: null,
+        remoteSha: null,
+        size: null,
+      };
+    }
+    const localBytes = fs.readFileSync(options.vaultPath);
+    const localSha = createHash('sha256').update(localBytes).digest('hex');
+    const size = vaultSizeReport(localBytes.length, effectiveCap(v2.cap_bytes));
+    const localChanged = config.lastSha === null || localSha !== config.lastSha;
+    const localVersion = config.lastVersion;
+    const remoteVersion = v2.latest_seq;
+    const state: SyncState =
+      remoteVersion === localVersion && !localChanged
+        ? 'in-sync'
+        : remoteVersion > localVersion && localChanged
+          ? 'diverged'
+          : remoteVersion > localVersion
+            ? 'behind'
+            : 'ahead';
+    return {
+      protocol: 'v2',
+      state,
+      localVersion,
+      remoteVersion,
+      localChanged,
+      baselineKnown: config.lastSha !== null,
+      localSha,
+      remoteSha: null,
+      size,
+    };
+  }
+  const remote = await remoteStatus(config.serverUrl, token);
   if (remote === null) {
     const local = localExists ? fs.readFileSync(options.vaultPath) : null;
     return {

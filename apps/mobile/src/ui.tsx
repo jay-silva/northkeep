@@ -2,13 +2,17 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
   type StyleProp,
+  type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { MEMORY_TYPES, type MemoryType } from '@northkeep/core';
 import { announcementFor } from './lib/announce';
 // Import the kind rather than restating it: a hand-copied union here silently
@@ -35,12 +39,15 @@ export const colors = {
   // `accentStrong` is the darker green used to fill primary buttons so white
   // button text keeps its contrast.
   bg: '#16140f',
+  surfaceInset: '#1b1913',
   card: '#211e17',
+  chip: '#2f2b21',
   border: '#38332a',
   text: '#ece7db',
   muted: '#a39a88',
   accent: '#79b394',
   accentStrong: '#2f6a54',
+  success: '#4cc38a',
   danger: '#e5484d',
   warnBg: '#3b2f14',
   warnText: '#f5d90a',
@@ -49,6 +56,8 @@ export const colors = {
   // still reads as removed-red, distinct from the sage accent.
   removed: '#f0716b',
 };
+
+export const editorialFont = Platform.OS === 'ios' ? 'Georgia' : 'serif';
 
 // Re-export the semantic scale so screens import roles from the design system.
 export { type, weight };
@@ -156,9 +165,15 @@ export function WarningBanner({ message }: { message: string | null }) {
   );
 }
 
-export function FieldLabel({ children }: { children: React.ReactNode }) {
+export function FieldLabel({
+  children,
+  style,
+}: {
+  children: React.ReactNode;
+  style?: StyleProp<TextStyle>;
+}) {
   return (
-    <Text style={styles.fieldLabel} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
+    <Text style={[styles.fieldLabel, style]} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
       {children}
     </Text>
   );
@@ -248,26 +263,130 @@ export function SyncPill({
 
   return (
     <View style={styles.syncWrap} accessibilityLiveRegion="polite">
-      <View style={styles.syncRow} accessible accessibilityLabel={a11yLabel}>
-        {status === 'syncing' ? (
-          <ActivityIndicator size="small" color={colors.accent} />
-        ) : (
-          <View style={[styles.syncDot, { backgroundColor: s.dot }]} />
-        )}
-        <Text
-          maxFontSizeMultiplier={MAX_SCALE_DENSE}
-          style={[styles.syncLabel, { color: s.fg }]}
-        >
-          {s.label}
-        </Text>
+      <View style={styles.syncHeaderRow}>
+        <View style={styles.syncRow} accessible accessibilityLabel={a11yLabel}>
+          {status === 'syncing' ? (
+            <ActivityIndicator size="small" color={colors.accent} />
+          ) : (
+            <View style={[styles.syncDot, { backgroundColor: s.dot }]} />
+          )}
+          <Text
+            maxFontSizeMultiplier={MAX_SCALE_DENSE}
+            style={[styles.syncLabel, { color: s.fg }]}
+          >
+            {s.label}
+          </Text>
+        </View>
+        {ageLine ? (
+          <Text style={styles.syncAge} maxFontSizeMultiplier={MAX_SCALE_DENSE} numberOfLines={1}>
+            {ageLine}
+          </Text>
+        ) : null}
       </View>
       {showDetail ? <Text style={styles.syncDetail}>{detail}</Text> : null}
-      {ageLine ? (
-        <Text style={styles.syncAge} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
-          {ageLine}
-        </Text>
+    </View>
+  );
+}
+
+/** Shared search bar with leading icon and quick clear button. */
+export function SearchField({
+  value,
+  onChangeText,
+  placeholder,
+  accessibilityLabel,
+  style,
+}: {
+  value: string;
+  onChangeText: (v: string) => void;
+  placeholder: string;
+  accessibilityLabel?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <View style={[styles.searchWrap, style]}>
+      <Ionicons name="search-outline" size={18} color={colors.muted} />
+      <TextInput
+        style={styles.searchInput}
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={colors.muted}
+        accessibilityLabel={accessibilityLabel ?? placeholder}
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="search"
+      />
+      {value.length > 0 ? (
+        <Pressable
+          onPress={() => onChangeText('')}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Clear search"
+          style={styles.searchClear}
+        >
+          <Ionicons name="close-circle" size={18} color={colors.muted} />
+        </Pressable>
       ) : null}
     </View>
+  );
+}
+
+/** Meridian container card with subtle hairline border and 14px corners. */
+export function SectionCard({
+  children,
+  style,
+}: {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return <View style={[styles.sectionCard, style]}>{children}</View>;
+}
+
+/** Tappable list row inside a SectionCard with optional icon, subtitle, and badge. */
+export function NavRow({
+  icon,
+  title,
+  subtitle,
+  badge,
+  onPress,
+  isLast,
+}: {
+  icon?: keyof typeof Ionicons.glyphMap;
+  title: string;
+  subtitle?: string;
+  badge?: string | null;
+  onPress: () => void;
+  isLast?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={subtitle ? `${title}. ${subtitle}` : title}
+      style={({ pressed }) => [
+        styles.navRow,
+        !isLast && styles.navRowDivider,
+        pressed && styles.navRowPressed,
+      ]}
+    >
+      {icon ? (
+        <View style={styles.navIconWrap}>
+          <Ionicons name={icon} size={18} color={colors.accent} />
+        </View>
+      ) : null}
+      <View style={styles.navTextCol}>
+        <Text style={styles.navTitle}>{title}</Text>
+        {subtitle ? <Text style={styles.navSubtitle}>{subtitle}</Text> : null}
+      </View>
+      {badge ? (
+        <View style={styles.navBadge}>
+          <Text style={styles.navBadgeText} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
+            {badge}
+          </Text>
+        </View>
+      ) : null}
+      <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+    </Pressable>
   );
 }
 
@@ -313,13 +432,98 @@ const styles = StyleSheet.create({
   },
   syncWrap: {
     paddingHorizontal: 16,
-    paddingBottom: 8,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.surfaceInset,
   },
-  syncRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 24 },
+  syncHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    minHeight: 22,
+  },
+  syncRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   syncDot: { width: 8, height: 8, borderRadius: 4 },
   syncLabel: { ...type.footnote, fontWeight: weight.semibold },
   syncDetail: { ...type.caption, color: colors.muted, fontWeight: weight.regular, lineHeight: 17, marginTop: 4 },
-  syncAge: { ...type.caption, color: colors.muted, fontWeight: weight.regular, lineHeight: 17, marginTop: 2 },
+  syncAge: { ...type.caption, color: colors.muted, fontWeight: weight.regular, lineHeight: 17, flexShrink: 1, textAlign: 'right' },
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    minHeight: 44,
+  },
+  searchInput: {
+    flex: 1,
+    color: colors.text,
+    ...type.body,
+    paddingVertical: 9,
+  },
+  searchClear: {
+    padding: 4,
+  },
+  sectionCard: {
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 14,
+    overflow: 'hidden',
+  },
+  navRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    minHeight: 48,
+  },
+  navRowDivider: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  navRowPressed: {
+    backgroundColor: colors.chip,
+  },
+  navIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: colors.chip,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  navTitle: {
+    ...type.body,
+    color: colors.text,
+    fontWeight: weight.semibold,
+  },
+  navSubtitle: {
+    ...type.footnote,
+    color: colors.muted,
+  },
+  navBadge: {
+    backgroundColor: colors.chip,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  navBadgeText: {
+    ...type.caption,
+    color: colors.accent,
+  },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
     paddingVertical: 8,

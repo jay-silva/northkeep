@@ -655,7 +655,7 @@ export class Vault {
    * step stamps its version before the single save() at the end, so a
    * mid-migration crash re-runs from the last stamped version on next open.
    */
-  private migrate(): void {
+  private migrate(forceSchemaSteps = false, persist = true): void {
     let version = this.getMeta('schema_version');
     if (version === SCHEMA_VERSION) return;
     const from = version;
@@ -703,7 +703,7 @@ export class Vault {
     }
     if (version === '0.4') {
       // ADR 0092: the phone reads 0.4 and 0.5 and leaves the step to a Mac.
-      if (this.platform.makeSchemaSteps === false) {
+      if (!forceSchemaSteps && this.platform.makeSchemaSteps === false) {
         if (from !== '0.4') this.save();
         return;
       }
@@ -714,7 +714,7 @@ export class Vault {
     }
     if (version === '0.5') {
       // ADR 0102 KS-5: mobile builds with makeSchemaSteps === false keep 0.5 intact until Mac migrates.
-      if (this.platform.makeSchemaSteps === false) {
+      if (!forceSchemaSteps && this.platform.makeSchemaSteps === false) {
         if (from !== '0.5') this.save();
         return;
       }
@@ -734,7 +734,7 @@ export class Vault {
       version = '0.6';
     }
     if (version === '0.6') {
-      if (this.platform.makeSchemaSteps === false) {
+      if (!forceSchemaSteps && this.platform.makeSchemaSteps === false) {
         if (from !== '0.6') this.save();
         return;
       }
@@ -752,8 +752,18 @@ export class Vault {
         `Vault schema ${version} is newer than this build understands (${SCHEMA_VERSION}). Update NorthKeep.`,
       );
     }
-    this.save();
+    if (persist && !this.path.startsWith(':memory:')) this.save();
     console.error(`northkeep: migrated vault schema ${from} → ${SCHEMA_VERSION}`);
+  }
+
+  /**
+   * Explicitly advances a held-back mobile vault (`makeSchemaSteps === false`)
+   * to Schema 1.0 when opting into or adopting Delta Sync (v2).
+   */
+  ensureSchema10(persist = true): void {
+    this.assertOpen();
+    if (this.hasSchema10Support()) return;
+    this.migrate(true, persist);
   }
 
   /** True while the image still holds the pre-ADR 0067 embeddings table. */
@@ -5699,7 +5709,7 @@ export class Vault {
         }
       } else if (kind === 'scope_mark') {
         const targetScope = String(data.scope ?? '');
-        if (data.announce_only === true && targetScope) {
+        if (targetScope && (data.announce_only === true || !this.getLwwRegister('scope_announce', targetScope))) {
           this.setLwwRegister({
             entity_kind: 'scope_announce',
             entity_key: targetScope,
@@ -5709,7 +5719,8 @@ export class Vault {
             hlc_op_id: incomingTuple.op_id,
             value_state: '1',
           });
-        } else {
+        }
+        if (data.announce_only !== true) {
         const sharedVal = data.shared === true;
         const reg = this.getLwwRegister('scope_share', targetScope);
         const cmp = reg

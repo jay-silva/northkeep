@@ -56,7 +56,7 @@
 <div class="step">
 <h2><span class="num">1</span>Install the app</h2>
 <ol>
-  <li><a href="https://github.com/jay-silva/northkeep/releases/download/v0.32.0/NorthKeep_0.32.0_aarch64.dmg">Download NorthKeep for Mac</a> (Apple Silicon, macOS 13.5 or newer).</li>
+  <li><a href="https://github.com/jay-silva/northkeep/releases/download/v0.33.0/NorthKeep_0.33.0_aarch64.dmg">Download NorthKeep for Mac</a> (Apple Silicon, macOS 13.5 or newer).</li>
   <li>Open the downloaded file and drag <strong>NorthKeep</strong> onto the <strong>Applications</strong> folder.</li>
   <li>Open NorthKeep from Applications. It is signed and notarized by Apple, so it opens like any other Mac app.</li>
 </ol>
@@ -99,10 +99,24 @@
 <h2><span class="num">5</span>Optional: your phone and other devices</h2>
 <p>The <strong>Sync + Cloud Connect</strong> subscription ($10/month) adds the two hosted pieces:</p>
 <ul>
-  <li><strong>Sync</strong> moves your encrypted vault between machines. Our server holds ciphertext it cannot read.</li>
+  <li><strong>Delta Sync (v2)</strong> syncs encrypted operations across your devices and merges concurrent edits per entry. Our server holds ciphertext it cannot read. If you created a vault in 0.33.0 or earlier, see <a href="#upgrade-v2">Upgrading an existing vault to Delta Sync (v2)</a>.</li>
   <li><strong>Cloud Connect (Beta)</strong> shares chosen scopes to Claude and ChatGPT wherever you use them, including your phone. Open <strong>Connect</strong>, then <strong>Cloud</strong>, share a scope (you confirm exactly what leaves), then pair your app with the URL and one-time code shown. One exception to confirming: a new project that a paired app creates arrives on your devices already shared, so that app can keep it updated; unsharing revokes it.</li>
 </ul>
 <p class="tip">Design partners: your subscription is on us during the pilot. Just tell Jay when you reach this step.</p>
+</div>
+
+<div class="step" id="upgrade-v2">
+<h2>Upgrading an existing vault to Delta Sync (v2)</h2>
+<p>NorthKeep 0.33.0 replaces whole-vault snapshot overwrites with <strong>Delta Sync (v2)</strong>, merging edits between your Mac and iPhone per entry and enabling Shared Brains. Upgrading takes a minute and keeps your same passphrase and <code>device.secret</code>.</p>
+<ol>
+  <li><strong>Back up first:</strong> copy your <code>vault.nkv</code> and <code>device.secret</code> files somewhere safe. NorthKeep also saves an automatic <code>vault.nkv.pre-oplog.bak</code> copy before switching.</li>
+  <li><strong>Update every synced device to 0.33.0 first:</strong> fully quit NorthKeep and every connected local AI app (Claude Desktop, Claude Code, Codex, Cursor), install Mac 0.33.0 in Applications, and install the 0.33.0 TestFlight build on iPhone. Builds <code>0.32.0</code> and older stop syncing once an account upgrades to v2.</li>
+  <li><strong>Run one v1 sync:</strong> unlock your Mac vault and click Sync so it holds the latest server state.</li>
+  <li><strong>Upgrade on one device:</strong> on Mac, open <strong>Settings</strong>, then <strong>Sync</strong>, then <strong>Delta Sync (v2) &amp; Shared Brains</strong>, and click <strong>Upgrade to Delta Sync (v2)</strong> (or on iPhone, <strong>Settings</strong>, then <strong>Sync</strong>, then <strong>Upgrade to Delta Sync (v2)</strong>).</li>
+  <li><strong>Wake your other devices:</strong> open NorthKeep on your iPhone (or second Mac), unlock, and tap <strong>Sync now</strong>. It upgrades automatically and shows <code>Sync protocol: Delta Sync (v2)</code>.</li>
+  <li><strong>Reinstall the session contract (Mac):</strong> under <strong>Connect</strong>, then <strong>Desktop</strong>, click Install so connected apps see the new Living Pages tools (<code>brain_brief</code>, <code>page_list</code>, <code>page_get</code>, <code>page_update</code>).</li>
+</ol>
+<p class="tip">New vault in 0.33.0? It starts on the v2 schema already. After enabling Sync, click <strong>Upgrade to Delta Sync (v2)</strong> to activate Delta Sync on your account. Adding a fresh second device downloads and decrypts the v2 snapshot automatically.</p>
 </div>
 
 <div class="step">

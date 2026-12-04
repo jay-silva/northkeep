@@ -66,8 +66,11 @@ transmitted to us. There is no account to create to use NorthKeep locally.
 - an **opaque, client-side-encrypted copy of your vault** (ciphertext bytes we
   cannot decrypt, because we never receive your key; the file's short
   unencrypted header holds only the non-secret settings needed to decrypt it),
-  together with technical details such as a version number, its size, a
-  checksum of the ciphertext, and the time it last changed;
+  and under **Delta Sync (v2)** and **Shared Brains**, encrypted snapshots and
+  signed encrypted operation envelopes (ciphertext only, zero plaintext),
+  together with technical routing metadata: opaque target and scope hashes,
+  active member token hashes, epoch numbers, sequence cursors, ciphertext sizes,
+  checksums, timestamps, and (for Shared Brains) the owner billing link;
 - an **account identifier derived from your device secret** (a one-way hash,
   of which our server stores only a further hash), so your encrypted vault can
   be matched to your account. It is not linked to your name, email, or device

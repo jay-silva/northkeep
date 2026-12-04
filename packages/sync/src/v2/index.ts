@@ -19,8 +19,10 @@ export {
   type V2SnapshotPayload,
 } from './client.js';
 export {
+  adoptLaggingVaultFromGenesis,
   diffLaggingVaultAgainstGenesis,
   migrateVaultToV2,
+  type AdoptGenesisResult,
   type DiffAgainstGenesisResult,
   type MigrateToV2Params,
   type MigrateToV2Result,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterMemories, type SearchableEntry } from '../src/lib/search.js';
+import { filterMemories, topScopes, type SearchableEntry } from '../src/lib/search.js';
 
 function entry(content: string, scope = 'personal', type = 'semantic'): SearchableEntry {
   return { content, scope, type };
@@ -48,5 +48,30 @@ describe('filterMemories', () => {
   it('preserves input order for multiple matches', () => {
     const result = filterMemories(ENTRIES, 'in');
     expect(result).toEqual(ENTRIES.filter((e) => result.includes(e)));
+  });
+
+  it('filters by exact scope before keyword matching when scopeFilter is provided', () => {
+    const combined = [...ENTRIES, entry('Espresso recipe note', 'work', 'semantic')];
+    expect(filterMemories(combined, '', 'work')).toEqual([combined[4]]);
+    expect(filterMemories(combined, 'coffee', 'work')).toEqual([]);
+    expect(filterMemories(combined, 'coffee', 'personal')).toEqual([ENTRIES[0]]);
+    expect(filterMemories(combined, 'coffee', null)).toEqual([ENTRIES[0]]);
+  });
+});
+
+describe('topScopes', () => {
+  it('prioritizes inbox, personal, and work when present, then sorts by frequency', () => {
+    const entries: SearchableEntry[] = [
+      entry('a', 'project:alpha'),
+      entry('b', 'project:alpha'),
+      entry('c', 'project:alpha'),
+      entry('d', 'work'),
+      entry('e', 'personal'),
+      entry('f', 'inbox'),
+      entry('g', 'home'),
+      entry('h', 'home'),
+      entry('i', 'learning'),
+    ];
+    expect(topScopes(entries, 5)).toEqual(['inbox', 'personal', 'work', 'project:alpha', 'home']);
   });
 });
