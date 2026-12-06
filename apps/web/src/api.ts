@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,6 +30,7 @@ import {
   checkoutUrl,
   confirmPull,
   deriveSyncCreds,
+  isV2MigratedVault,
   LocalChangedError,
   loadSyncConfig,
   portalUrl,
@@ -37,12 +38,15 @@ import {
   pushVault,
   RemoteChangedError,
   type PullPreview,
+  saveSyncConfig,
   setSyncServer,
   subscriptionStatus,
   AlreadySubscribedError,
   SubscriptionRequiredError,
   syncAge,
+  syncPersonalV2Cycle,
   syncState,
+  v2GetStatus,
   vaultSizeReport,
   // Hosted connector / sharing (ADR 0019). These CALL the already-exported
   // @northkeep/sync client — the connector token is derived from the device
@@ -220,7 +224,7 @@ const MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
 // to match apps/desktop/src-tauri/tauri.conf.json on every release, or the
 // check will misreport. Kept as a constant (not read from a package.json) to
 // avoid bundle-path fragility.
-const APP_VERSION = '0.32.0';
+const APP_VERSION = '0.33.0';
 const RELEASES_LATEST_API = 'https://api.github.com/repos/jay-silva/northkeep/releases/latest';
 const RELEASES_PAGE = 'https://github.com/jay-silva/northkeep/releases/latest';
 
@@ -872,6 +876,53 @@ async function dispatch(
       const bytes = fs.existsSync(session.vaultPath) ? fs.statSync(session.vaultPath).size : null;
       return ok({ configured: false, size: bytes === null ? null : vaultSizeReport(bytes) });
     }
+    let v2Info: { targetId: string; cursor: number; pending: number } | null = null;
+    if (session.isUnlocked()) {
+      v2Info = await session.withVault((vault) => {
+        if (!isV2MigratedVault(vault)) return null;
+        const targetId = vault.getSyncMeta('oplog_v2_target_id')!;
+        const cursor = Number.parseInt(vault.getSyncMeta('oplog_v2_cursor') ?? '0', 10) || 0;
+        const pending = vault.listOplogPending(targetId).length;
+        return { targetId, cursor, pending };
+      });
+    }
+    if (v2Info) {
+      const { token } = deriveSyncCreds(deviceSecret);
+      const v2 = await v2GetStatus({ serverUrl: config.serverUrl, token }, v2Info.targetId);
+      const localBytes = fs.existsSync(session.vaultPath) ? fs.readFileSync(session.vaultPath) : Buffer.alloc(0);
+      const localSha = localBytes.length > 0 ? createHash('sha256').update(localBytes).digest('hex') : null;
+      const size = localBytes.length > 0 ? vaultSizeReport(localBytes.length, v2.cap_bytes) : null;
+      const localChanged = v2Info.pending > 0 || (config.lastSha !== null && localSha !== null && config.lastSha !== localSha);
+      const state =
+        v2Info.cursor === v2.latest_seq && !localChanged
+          ? 'in-sync'
+          : v2Info.cursor < v2.latest_seq && localChanged
+            ? 'diverged'
+            : v2Info.cursor < v2.latest_seq
+              ? 'behind'
+              : 'ahead';
+      if (config.protocol !== 'v2' && isAutoSyncVault(session.vaultPath)) {
+        saveSyncConfig({
+          ...config,
+          protocol: 'v2',
+          lastVersion: v2Info.cursor,
+          lastSha: config.lastSha ?? localSha,
+        });
+      }
+      return ok({
+        configured: true,
+        server_url: config.serverUrl,
+        protocol: 'v2',
+        state,
+        localVersion: v2Info.cursor,
+        remoteVersion: v2.latest_seq,
+        localChanged,
+        baselineKnown: true,
+        localSha,
+        remoteSha: null,
+        size,
+      });
+    }
     const s = await syncState({ vaultPath: session.vaultPath, deviceSecret });
     return ok({ configured: true, server_url: config.serverUrl, ...s });
   }
@@ -895,12 +946,33 @@ async function dispatch(
 
   if (method === 'POST' && route === '/api/sync/push') {
     const deviceSecret = deviceSecretOrError();
-    if (!loadSyncConfig()) return bad(400, 'Sync is not configured.');
+    const cfg = loadSyncConfig();
+    if (!cfg) return bad(400, 'Sync is not configured.');
     if (!session.isUnlocked()) {
       return bad(423, 'Unlock the vault before pushing (needed to stamp the sync generation).');
     }
     const masterKey = Buffer.from(session.keyHex(), 'hex');
     try {
+      if (await session.withVault((v) => isV2MigratedVault(v))) {
+        const res = await session.autoSync.runManual(() =>
+          syncPersonalV2Cycle({
+            vaultPath: session.vaultPath,
+            masterKey,
+            deviceSecret,
+            serverUrl: cfg.serverUrl,
+          }),
+        );
+        const bytes = fs.existsSync(session.vaultPath) ? fs.statSync(session.vaultPath).size : null;
+        return ok({
+          ok: true,
+          protocol: 'v2',
+          version: res.latestSeq,
+          pulled: res.pulledCount,
+          pushed: res.pushedCount,
+          rebased: res.rebased,
+          size: bytes === null ? null : vaultSizeReport(bytes),
+        });
+      }
       // Through the engine (ADR 0044): its own generation-bump save is not a
       // new write to push, and a 402/403 pause lifts because the user acted.
       const result = await session.autoSync.runManual(() =>
@@ -918,7 +990,8 @@ async function dispatch(
   // pass the user saw, re-checked against the server, installing the held bytes.
   if (method === 'POST' && route === '/api/sync/pull') {
     const deviceSecret = deviceSecretOrError();
-    if (!loadSyncConfig()) return bad(400, 'Sync is not configured.');
+    const cfg = loadSyncConfig();
+    if (!cfg) return bad(400, 'Sync is not configured.');
     // A local vault always exists here → the pulled blob must open with the
     // held key before it can replace it, so the session must be unlocked.
     if (!session.isUnlocked()) return bad(423, 'Unlock the vault before pulling (needed to verify the download).');
@@ -930,6 +1003,25 @@ async function dispatch(
       body: { error: message, code, version: preview.version, sha256: preview.sha256, report: preview.report, backup_file: `${path.basename(vaultPath)}.bak`, review_command: 'northkeep sync pull' },
     });
     try {
+      if (await session.withVault((v) => isV2MigratedVault(v))) {
+        const res = await session.autoSync.runManual(() =>
+          syncPersonalV2Cycle({
+            vaultPath: session.vaultPath,
+            masterKey,
+            deviceSecret,
+            serverUrl: cfg.serverUrl,
+          }),
+        );
+        return ok({
+          ok: true,
+          protocol: 'v2',
+          wroteVault: res.pulledCount > 0 || res.rebased,
+          version: res.latestSeq,
+          pulled: res.pulledCount,
+          pushed: res.pushedCount,
+          rebased: res.rebased,
+        });
+      }
       return await session.autoSync.runManual(async () => {
         if (input.confirm === true) {
           if (typeof input.version !== 'number' || typeof input.sha256 !== 'string') return bad(400, 'confirm needs the version and sha256 of the report you reviewed.');

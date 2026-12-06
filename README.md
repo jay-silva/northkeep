@@ -22,8 +22,10 @@ memory lives on your computer, not theirs.
   A project can carry milestones, each with an acceptance test: an AI app can
   propose them and report on them, but only you confirm a pass (ADR 0065;
   `KNOWN-LIMITS.md` says exactly how far that holds).
-- **Memories.** Import your ChatGPT or Claude history, review what your apps
-  save, and keep one memory of you across all of them.
+- **Memories & Second Brain.** Import your ChatGPT or Claude history, review what your apps
+  save, jot notes into **Quick Capture** (triaged by **Gardener**), compile
+  structured **Living Pages** grounded in cited vault memories (`brain_brief`),
+  and keep one memory of you across all your AI apps.
 
 Legacy Converse (NorthKeep's own chat) was removed after the archival
 `v0.32-legacy-converse` release tag (ADR 0104); `northkeep redact` and Mac
@@ -31,24 +33,23 @@ Cloud Memory Review remain.
 
 ## Local workspace
 
-Projects opens first, with a searchable portfolio of current status and next actions. Sort by recent saves or name, and filter projects that need attention or are drafts. Projects that need you to choose between saved versions are listed first under either sort. Memories groups your vault by collection. A project brings together current status, next actions, decisions, questions and file references, with Resume, Checkpoint and Wrap up. Local project saves check for newer changes before writing and retain saved versions. File references do not open or verify their targets. Review handles memory curation; Connect groups assistant setup.
+Projects opens first, with a searchable portfolio of current status and next actions. Sort by recent saves or name, and filter projects that need attention or are drafts. Projects that need you to choose between saved versions are listed first under either sort. Memories groups your vault by collection, with Quick Capture inbox and Gardener triage, and **Pages** brings together Living Pages (`brain_brief`, `page_list`, `page_get`, `page_update`). A project brings together current status, next actions, decisions, questions and file references, with Resume, Checkpoint and Wrap up. Local project saves check for newer changes before writing and retain saved versions. File references do not open or verify their targets. Review handles memory curation; Connect groups assistant setup.
 
 Local project saves and the hosted connector's project updates check the revision they started from. On the phone, attention currently covers conflicting local documents; cloud versions waiting for a decision are reviewed on the Mac.
 
 ## Install
 
-**The Mac app (recommended).** The current release is **0.32.0**: download
+**The Mac app (recommended).** The current release is **0.33.0**: download
 the signed, notarized DMG from the
-[v0.32.0 release](https://github.com/jay-silva/northkeep/releases/tag/v0.32.0),
+[v0.33.0 release](https://github.com/jay-silva/northkeep/releases/tag/v0.33.0),
 drag NorthKeep to Applications, and open it, a native window wraps the whole
 thing, no terminal required. *Apple Silicon only, macOS 13.5 or later.* The
 app does not install the `northkeep` command and has no chat view; the
 terminal commands below come from a source install.
 
-**Updating:** fully quit NorthKeep and every locally connected AI app before
+**Updating & upgrading to V2 Vault (Delta Sync):** fully quit NorthKeep and every locally connected AI app before
 installing, then reopen them and verify the project tools before continuing
-work. An app left running can retain the previous project writer. Follow the
-[upgrade steps](docs/update-memory-projects.md).
+work. An app left running can retain the previous project writer. If you sync across devices, update every device to **0.33.0** and follow the [V2 Vault upgrade guide](docs/upgrade-v2-vault.md) (and the general [update steps](docs/update-memory-projects.md)).
 
 **iPhone.** A beta is with design partners on TestFlight.
 

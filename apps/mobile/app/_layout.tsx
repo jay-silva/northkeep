@@ -125,6 +125,7 @@ export default function RootLayout() {
               <Stack.Screen name="project/[slug]" options={{ title: 'Project' }} />
               {/* ADR 0095: what needs a yes. The screen draws its own "Review" heading. */}
               <Stack.Screen name="review" options={{ title: REVIEW_TITLE, headerBackVisible: false }} />
+              <Stack.Screen name="brain" options={{ title: 'Second Brain', headerBackVisible: false }} />
               <Stack.Screen name="settings" options={{ title: 'Settings', headerBackVisible: false }} />
               <Stack.Screen name="model-eval" options={{ title: 'On-device model eval' }} />
               {/* Phase B Cloud Connect (Wave 3): a hub that routes to focused

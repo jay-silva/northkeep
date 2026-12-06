@@ -5,17 +5,26 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   deriveMasterKey,
+  derivePersonalScopeKey,
+  deriveScopeId,
+  deriveScopeIdKey,
+  deriveVaultControlScopeId,
   deriveVaultSyncKey,
   generateDeviceSecret,
   KDF_INTERACTIVE,
   Vault,
+  VaultAuthError,
 } from '@northkeep/core';
 import { AutoSync, type AutoSyncEvent } from '../src/auto.js';
+import { syncState } from '../src/client.js';
 import { setSyncServer } from '../src/config.js';
 import { deriveSyncCreds } from '../src/creds.js';
 import {
   compactOplogV2,
+  enqueueSealedV2Op,
   migrateVaultToV2,
+  pushOplogV2,
+  seedInitialStagedMarkers,
   syncPersonalV2Cycle,
   unpackEncryptedV2Snapshot,
   v2DownloadSnapshot,
@@ -243,5 +252,341 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
       key: vaultSyncKey,
     });
     expect(unpacked.kind).toBe('personal_snapshot_v1');
+  });
+
+  it('returns protocol="v2" and in-sync/behind from syncState without hitting v1 426 on a migrated default vault', async () => {
+    process.env.NORTHKEEP_HOME = dirA;
+    const vaultA = path.join(dirA, 'vault.nkv');
+    const vaultB = path.join(dirB, 'vault.nkv');
+    const vInit = Vault.create({ path: vaultA, passphrase, deviceSecret });
+    vInit.remember({ content: 'Seed entry for syncState v2 test', type: 'semantic', scope: 'personal' });
+    vInit.save();
+    vInit.close();
+    fs.copyFileSync(vaultA, vaultB);
+
+    const hdr = Vault.readHeader(vaultA);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    const vaultSyncKey = deriveVaultSyncKey(masterKey);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
+    setSyncServer(serverUrl, accountId);
+
+    const vOpenA = Vault.openWithKey(vaultA, Buffer.from(masterKey));
+    await migrateVaultToV2({
+      vault: vOpenA,
+      opts: { serverUrl, token },
+      accountId,
+      masterKey,
+      vaultSyncKey,
+      expectedV1Version: 0,
+      deviceId: 'mac-syncstate',
+    });
+    vOpenA.close();
+    await syncPersonalV2Cycle({ vaultPath: vaultA, masterKey, deviceSecret, serverUrl });
+
+    const s1 = await syncState({ vaultPath: vaultA, deviceSecret });
+    expect(s1.protocol).toBe('v2');
+    expect(s1.state).toBe('in-sync');
+
+    // Second peer writes and pushes a delta; vaultA's syncState reports 'behind' cleanly without 426.
+    const vOpenB = Vault.openWithKey(vaultB, Buffer.from(masterKey));
+    vOpenB.setSyncMeta('oplog_v2_target_id', accountId);
+    vOpenB.setSyncMeta('oplog_v2_device_id', 'peer-syncstate');
+    vOpenB.setSyncMeta('oplog_v2_cursor', '0');
+    vOpenB.remember({ content: 'Peer delta making A behind', type: 'semantic', scope: 'personal' });
+    vOpenB.save();
+    vOpenB.close();
+    process.env.NORTHKEEP_HOME = dirB;
+    await syncPersonalV2Cycle({ vaultPath: vaultB, masterKey, deviceSecret, serverUrl });
+
+    process.env.NORTHKEEP_HOME = dirA;
+    const s2 = await syncState({ vaultPath: vaultA, deviceSecret });
+    expect(s2.protocol).toBe('v2');
+    expect(s2.state).toBe('behind');
+    expect(s2.remoteVersion).toBeGreaterThan(s2.localVersion);
+  });
+
+  it('pulls custom scope ops cleanly even when vault_control scope_mark appears after scope_op on the same page', async () => {
+    process.env.NORTHKEEP_HOME = dirA;
+    const vaultA = path.join(dirA, 'vault.nkv');
+    const vaultB = path.join(dirB, 'vault.nkv');
+    const vInit = Vault.create({ path: vaultA, passphrase, deviceSecret });
+    vInit.remember({ content: 'Seed baseline', type: 'semantic', scope: 'personal' });
+    vInit.save();
+    vInit.close();
+    fs.copyFileSync(vaultA, vaultB);
+
+    const hdr = Vault.readHeader(vaultA);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    const vaultSyncKey = deriveVaultSyncKey(masterKey);
+    const scopeIdKey = deriveScopeIdKey(masterKey);
+    const ctrlScopeId = deriveVaultControlScopeId(scopeIdKey);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
+    setSyncServer(serverUrl, accountId);
+
+    const vOpenA = Vault.openWithKey(vaultA, Buffer.from(masterKey));
+    await migrateVaultToV2({
+      vault: vOpenA,
+      opts: { serverUrl, token },
+      accountId,
+      masterKey,
+      vaultSyncKey,
+      expectedV1Version: 0,
+      deviceId: 'mac-ooo',
+    });
+
+    const vOpenB = Vault.openWithKey(vaultB, Buffer.from(masterKey));
+    vOpenB.setSyncMeta('oplog_v2_target_id', accountId);
+    vOpenB.setSyncMeta('oplog_v2_device_id', 'iphone-ooo');
+    vOpenB.setSyncMeta('oplog_v2_cursor', '0');
+    seedInitialStagedMarkers(vOpenB);
+    vOpenB.save();
+    vOpenB.close();
+
+    // Manually construct an out-of-order server batch where scope_op gets server_seq 1
+    // and vault_control scope_mark gets server_seq 2 on the same page.
+    const customScope = 'project:late-announce';
+    const customScopeId = deriveScopeId(customScope, scopeIdKey);
+    const customScopeKey = derivePersonalScopeKey(customScope, 1, vaultSyncKey);
+    const entry = vOpenA.remember({ content: 'Late announced custom scope entry', type: 'semantic', scope: customScope });
+    vOpenA.save();
+
+    enqueueSealedV2Op(vOpenA, {
+      envelopeKind: 'scope_op',
+      targetId: accountId,
+      scopeId: customScopeId,
+      epoch: 1,
+      deviceId: 'mac-ooo',
+      opId: `op-rem-${entry.id}`,
+      scopeKey: customScopeKey,
+      opPayload: { kind: 'remember', scope: customScope, data: { entry } },
+    });
+    enqueueSealedV2Op(vOpenA, {
+      envelopeKind: 'vault_control',
+      targetId: accountId,
+      scopeId: ctrlScopeId,
+      epoch: 1,
+      deviceId: 'mac-ooo',
+      opId: `op-scope-ann-${customScopeId}`,
+      scopeKey: vaultSyncKey,
+      opPayload: { kind: 'scope_mark', scope: 'personal', data: { scope: customScope, shared: false, announce_only: true } },
+    });
+    const pendingRaw = vOpenA.listOplogPending(accountId);
+    const dataFirst = pendingRaw.find((p) => p.op_id === `op-rem-${entry.id}`)!;
+    const ctrlSecond = pendingRaw.find((p) => p.op_id === `op-scope-ann-${customScopeId}`)!;
+    const postRes = await fetch(`${serverUrl}/api/v2/ops`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        target_id: accountId,
+        client_cursor: 0,
+        ops: [
+          {
+            op_id: dataFirst.op_id,
+            scope_id: dataFirst.scope_id,
+            epoch: dataFirst.epoch,
+            device_id: dataFirst.envelope.device_id,
+            device_seq: dataFirst.envelope.device_seq,
+            envelope_json: JSON.stringify(dataFirst.envelope),
+          },
+          {
+            op_id: ctrlSecond.op_id,
+            scope_id: ctrlSecond.scope_id,
+            epoch: ctrlSecond.epoch,
+            device_id: ctrlSecond.envelope.device_id,
+            device_seq: ctrlSecond.envelope.device_seq,
+            envelope_json: JSON.stringify(ctrlSecond.envelope),
+          },
+        ],
+      }),
+    });
+    expect(postRes.ok).toBe(true);
+    vOpenA.close();
+
+    const peerCycle = await syncPersonalV2Cycle({ vaultPath: vaultB, masterKey, deviceSecret, serverUrl });
+    expect(peerCycle.pulledCount).toBe(2);
+    const vBCheck = Vault.openWithKey(vaultB, Buffer.from(masterKey));
+    expect(vBCheck.list({ scope: customScope }).some((e) => e.id === entry.id)).toBe(true);
+    expect(vBCheck.knownPersonalScopeNames()).toContain(customScope);
+    vBCheck.close();
+  });
+
+  it('scans ahead across >200 ops for vault_control scope_mark without double-applying ops', async () => {
+    process.env.NORTHKEEP_HOME = dirA;
+    const vaultA = path.join(dirA, 'vault.nkv');
+    const vaultB = path.join(dirB, 'vault.nkv');
+    const vInit = Vault.create({ path: vaultA, passphrase, deviceSecret });
+    vInit.remember({ content: 'Seed baseline', type: 'semantic', scope: 'personal' });
+    vInit.save();
+    vInit.close();
+    fs.copyFileSync(vaultA, vaultB);
+
+    const hdr = Vault.readHeader(vaultA);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    const vaultSyncKey = deriveVaultSyncKey(masterKey);
+    const scopeIdKey = deriveScopeIdKey(masterKey);
+    const ctrlScopeId = deriveVaultControlScopeId(scopeIdKey);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
+    setSyncServer(serverUrl, accountId);
+
+    const vOpenA = Vault.openWithKey(vaultA, Buffer.from(masterKey));
+    await migrateVaultToV2({
+      vault: vOpenA,
+      opts: { serverUrl, token },
+      accountId,
+      masterKey,
+      vaultSyncKey,
+      expectedV1Version: 0,
+      deviceId: 'mac-page2',
+    });
+
+    const vOpenB = Vault.openWithKey(vaultB, Buffer.from(masterKey));
+    vOpenB.setSyncMeta('oplog_v2_target_id', accountId);
+    vOpenB.setSyncMeta('oplog_v2_device_id', 'iphone-page2');
+    vOpenB.setSyncMeta('oplog_v2_cursor', '0');
+    seedInitialStagedMarkers(vOpenB);
+    vOpenB.save();
+    vOpenB.close();
+
+    // Push custom scope_op at seq 1, 205 personal filler ops (seqs 2..206), then scope_mark at seq 207 (page 2).
+    const customScope = 'project:page-two';
+    const customScopeId = deriveScopeId(customScope, scopeIdKey);
+    const customScopeKey = derivePersonalScopeKey(customScope, 1, vaultSyncKey);
+    const personalScopeId = deriveScopeId('personal', scopeIdKey);
+    const personalScopeKey = derivePersonalScopeKey('personal', 1, vaultSyncKey);
+
+    const targetEntry = vOpenA.remember({ content: 'Cross-page custom scope entry', type: 'semantic', scope: customScope });
+    enqueueSealedV2Op(vOpenA, {
+      envelopeKind: 'scope_op',
+      targetId: accountId,
+      scopeId: customScopeId,
+      epoch: 1,
+      deviceId: 'mac-page2',
+      opId: `op-rem-${targetEntry.id}`,
+      scopeKey: customScopeKey,
+      opPayload: { kind: 'remember', scope: customScope, data: { entry: targetEntry } },
+    });
+    for (let i = 0; i < 205; i += 1) {
+      const filler = vOpenA.remember({ content: `filler-${i}`, type: 'semantic', scope: 'personal' });
+      enqueueSealedV2Op(vOpenA, {
+        envelopeKind: 'scope_op',
+        targetId: accountId,
+        scopeId: personalScopeId,
+        epoch: 1,
+        deviceId: 'mac-page2',
+        opId: `op-rem-${filler.id}`,
+        scopeKey: personalScopeKey,
+        opPayload: { kind: 'remember', scope: 'personal', data: { entry: filler } },
+      });
+    }
+    enqueueSealedV2Op(vOpenA, {
+      envelopeKind: 'vault_control',
+      targetId: accountId,
+      scopeId: ctrlScopeId,
+      epoch: 1,
+      deviceId: 'mac-page2',
+      opId: `op-scope-ann-${customScopeId}`,
+      scopeKey: vaultSyncKey,
+      opPayload: { kind: 'scope_mark', scope: 'personal', data: { scope: customScope, shared: false, announce_only: true } },
+    });
+    const allPending = vOpenA.listOplogPending(accountId);
+    const bodyOps = allPending.map((p) => ({
+      op_id: p.op_id,
+      scope_id: p.scope_id,
+      epoch: p.epoch,
+      device_id: p.envelope.device_id,
+      device_seq: p.envelope.device_seq,
+      envelope_json: JSON.stringify(p.envelope),
+    }));
+    const postRes = await fetch(`${serverUrl}/api/v2/ops`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ target_id: accountId, client_cursor: 0, ops: bodyOps }),
+    });
+    expect(postRes.ok).toBe(true);
+    vOpenA.close();
+
+    const peerCycle = await syncPersonalV2Cycle({ vaultPath: vaultB, masterKey, deviceSecret, serverUrl });
+    expect(peerCycle.pulledCount).toBe(207);
+    expect(peerCycle.latestSeq).toBe(207);
+    const vBCheck = Vault.openWithKey(vaultB, Buffer.from(masterKey));
+    expect(vBCheck.list({ scope: customScope }).some((e) => e.id === targetEntry.id)).toBe(true);
+    expect(vBCheck.list()).toHaveLength(207);
+    vBCheck.close();
+  });
+
+  it('repairs a missing custom scope announcement even when oplog_v2_staged_ops already marked scope:<name>, and fails closed if never announced', async () => {
+    process.env.NORTHKEEP_HOME = dirA;
+    const vaultA = path.join(dirA, 'vault.nkv');
+    const vaultB = path.join(dirB, 'vault.nkv');
+    const vInit = Vault.create({ path: vaultA, passphrase, deviceSecret });
+    vInit.remember({ content: 'Seed baseline', type: 'semantic', scope: 'personal' });
+    vInit.save();
+    vInit.close();
+    fs.copyFileSync(vaultA, vaultB);
+
+    const hdr = Vault.readHeader(vaultA);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    const vaultSyncKey = deriveVaultSyncKey(masterKey);
+    const scopeIdKey = deriveScopeIdKey(masterKey);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
+    setSyncServer(serverUrl, accountId);
+
+    const vOpenA = Vault.openWithKey(vaultA, Buffer.from(masterKey));
+    await migrateVaultToV2({
+      vault: vOpenA,
+      opts: { serverUrl, token },
+      accountId,
+      masterKey,
+      vaultSyncKey,
+      expectedV1Version: 0,
+      deviceId: 'mac-repair',
+    });
+
+    const vOpenB = Vault.openWithKey(vaultB, Buffer.from(masterKey));
+    vOpenB.setSyncMeta('oplog_v2_target_id', accountId);
+    vOpenB.setSyncMeta('oplog_v2_device_id', 'iphone-repair');
+    vOpenB.setSyncMeta('oplog_v2_cursor', '0');
+    seedInitialStagedMarkers(vOpenB);
+    vOpenB.save();
+    vOpenB.close();
+
+    // Simulate legacy process pushing a custom-scope scope_op WITHOUT op-scope-ann,
+    // and pollute oplog_v2_staged_ops with `scope:<name>` like pre-fix seedInitialStagedMarkers did.
+    const customScope = 'project:unannounced-legacy';
+    const customScopeId = deriveScopeId(customScope, scopeIdKey);
+    const customScopeKey = derivePersonalScopeKey(customScope, 1, vaultSyncKey);
+    const entry = vOpenA.remember({ content: 'Unannounced custom scope item', type: 'semantic', scope: customScope });
+    enqueueSealedV2Op(vOpenA, {
+      envelopeKind: 'scope_op',
+      targetId: accountId,
+      scopeId: customScopeId,
+      epoch: 1,
+      deviceId: 'mac-repair',
+      opId: `op-rem-${entry.id}`,
+      scopeKey: customScopeKey,
+      opPayload: { kind: 'remember', scope: customScope, data: { entry } },
+    });
+    await pushOplogV2(vOpenA, { serverUrl, token }, { targetId: accountId, clientCursor: 0 });
+    const prevStaged = JSON.parse(vOpenA.getSyncMeta('oplog_v2_staged_ops') ?? '[]') as string[];
+    vOpenA.setSyncMeta('oplog_v2_staged_ops', JSON.stringify([...prevStaged, `scope:${customScope}`, `rem:${entry.id}`]));
+    vOpenA.setSyncMeta('oplog_v2_cursor', '1');
+    vOpenA.save();
+    vOpenA.close();
+
+    // While genuinely unannounced, peer MUST still fail closed with VaultAuthError!
+    await expect(
+      syncPersonalV2Cycle({ vaultPath: vaultB, masterKey, deviceSecret, serverUrl }),
+    ).rejects.toThrow(VaultAuthError);
+
+    // Sender runs syncPersonalV2Cycle -> Pass 0 emits missing op-scope-ann despite stale staged marker.
+    const macRepair = await syncPersonalV2Cycle({ vaultPath: vaultA, masterKey, deviceSecret, serverUrl });
+    expect(macRepair.pushedCount).toBe(1);
+
+    // Lagging peer now pulls cleanly (applying op-scope-ann at seq 2 before scope_op at seq 1)!
+    const peerFixed = await syncPersonalV2Cycle({ vaultPath: vaultB, masterKey, deviceSecret, serverUrl });
+    expect(peerFixed.pulledCount).toBe(2);
+    const vBCheck = Vault.openWithKey(vaultB, Buffer.from(masterKey));
+    expect(vBCheck.list({ scope: customScope }).some((e) => e.id === entry.id)).toBe(true);
+    vBCheck.close();
   });
 });

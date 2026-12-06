@@ -8,6 +8,7 @@ import {
   pushVault,
   SubscriptionRequiredError,
   SyncBusyError,
+  trySyncPersonalV2IfMigrated,
 } from '@northkeep/sync';
 
 /**
@@ -43,7 +44,8 @@ export const SYNC_LOCK_WAIT_MS = 2_000;
 export async function autoPushAfterWrite(options: AutoPushOptions): Promise<AutoPushOutcome> {
   const log = options.log ?? ((line: string) => console.error(line));
   if (!options.saved) return 'skipped';
-  if (loadSyncConfig() === null) {
+  const cfg = loadSyncConfig();
+  if (cfg === null) {
     // ADR 0063 D5: with no vault sync this device is the only copy, so its save is the trigger.
     await connectorAfterWrite(options, log);
     return 'not-configured';
@@ -61,9 +63,21 @@ export async function autoPushAfterWrite(options: AutoPushOptions): Promise<Auto
   // transfer. A failure is one line; the write is on disk regardless, and the
   // GUI or MCP engine (or the next command) picks it up.
   try {
+    const deviceSecret = (options.loadDeviceSecret ?? loadDeviceSecret)();
+    const v2Res = await trySyncPersonalV2IfMigrated({
+      vaultPath: options.vaultPath,
+      masterKey: Buffer.from(options.masterKey),
+      deviceSecret,
+      serverUrl: cfg.serverUrl,
+    });
+    if (v2Res !== null) {
+      log(`↑ synced (Delta Sync v2, cursor ${v2Res.latestSeq})`);
+      await connectorAfterWrite(options, log);
+      return 'pushed';
+    }
     const result = await pushVault({
       vaultPath: options.vaultPath,
-      deviceSecret: (options.loadDeviceSecret ?? loadDeviceSecret)(),
+      deviceSecret,
       masterKey: Buffer.from(options.masterKey),
       syncLockWaitMs: SYNC_LOCK_WAIT_MS,
     });

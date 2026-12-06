@@ -37,6 +37,7 @@ export interface SyncConfig {
    * and on a server change; the first push or pull records one.
    */
   lastGeneration: number | null;
+  protocol?: 'v1' | 'v2';
 }
 
 export function syncConfigPath(): string {
@@ -54,6 +55,7 @@ export function loadSyncConfig(): SyncConfig | null {
       lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : null,
       lastSha: typeof parsed.lastSha === 'string' ? parsed.lastSha : null,
       lastGeneration: Number.isInteger(parsed.lastGeneration) ? parsed.lastGeneration : null,
+      ...(parsed.protocol === 'v1' || parsed.protocol === 'v2' ? { protocol: parsed.protocol } : {}),
     };
   } catch {
     return null;
@@ -128,6 +130,7 @@ export function setSyncServer(serverUrl: string, accountId: string): SyncConfig 
     lastSyncedAt: existing && existing.accountId === accountId ? existing.lastSyncedAt : null,
     lastSha: existing && existing.accountId === accountId ? existing.lastSha : null,
     lastGeneration: existing && existing.accountId === accountId ? existing.lastGeneration : null,
+    ...(existing && existing.accountId === accountId && existing.protocol ? { protocol: existing.protocol } : {}),
   };
   saveSyncConfig(config);
   return config;

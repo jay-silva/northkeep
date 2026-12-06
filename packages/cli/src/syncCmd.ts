@@ -19,6 +19,7 @@ import {
   syncAge,
   syncState,
   tokenHash,
+  trySyncPersonalV2IfMigrated,
 } from '@northkeep/sync';
 import { getPassphrase } from './prompt.js';
 
@@ -54,7 +55,8 @@ export async function syncConfig(
 
 export async function syncPush(vaultPath: string, fail: (m: string) => never): Promise<void> {
   const deviceSecret = deviceSecretOrFail(fail);
-  if (!loadSyncConfig()) fail('Sync is not configured. Run: northkeep sync config --server <url>');
+  const cfg = loadSyncConfig();
+  if (!cfg) fail('Sync is not configured. Run: northkeep sync config --server <url>');
   if (!fs.existsSync(vaultPath)) fail('No local vault to push. Run "northkeep init" first.');
 
   // Unlock-to-push (ADR 0038 addendum): same key resolution as syncPull.
@@ -69,6 +71,18 @@ export async function syncPush(vaultPath: string, fail: (m: string) => never): P
   }
   let result: Awaited<ReturnType<typeof pushVault>>;
   try {
+    const v2Res = await trySyncPersonalV2IfMigrated({
+      vaultPath,
+      masterKey: Buffer.from(masterKey),
+      deviceSecret,
+      serverUrl: cfg.serverUrl,
+    });
+    if (v2Res !== null) {
+      console.log(
+        `✓ Synced (Delta Sync v2, cursor ${v2Res.latestSeq}; ${v2Res.pulledCount} pulled, ${v2Res.pushedCount} pushed).`,
+      );
+      return;
+    }
     result = await pushVault({ vaultPath, deviceSecret, masterKey });
   } catch (err) {
     if (err instanceof SubscriptionRequiredError) fail(SUBSCRIBE_HINT);
@@ -112,7 +126,8 @@ export async function syncPull(
   ask: (question: string) => Promise<string | null>,
 ): Promise<void> {
   const deviceSecret = deviceSecretOrFail(fail);
-  if (!loadSyncConfig()) fail('Sync is not configured. Run: northkeep sync config --server <url>');
+  const cfg = loadSyncConfig();
+  if (!cfg) fail('Sync is not configured. Run: northkeep sync config --server <url>');
   const localExists = fs.existsSync(vaultPath);
 
   try {
@@ -136,6 +151,18 @@ export async function syncPull(
       masterKey = deriveMasterKey(passphrase, deviceSecret, header.salt, header.kdf);
     }
     try {
+      const v2Res = await trySyncPersonalV2IfMigrated({
+        vaultPath,
+        masterKey: Buffer.from(masterKey),
+        deviceSecret,
+        serverUrl: cfg.serverUrl,
+      });
+      if (v2Res !== null) {
+        console.log(
+          `✓ Synced (Delta Sync v2, cursor ${v2Res.latestSeq}; ${v2Res.pulledCount} pulled, ${v2Res.pushedCount} pushed).`,
+        );
+        return;
+      }
       const preview = await previewPull({ vaultPath, deviceSecret, masterKey });
       if (!preview.ok) fail('Nothing to pull: no vault has been pushed to this sync server yet.');
       const described = describeDropReport(preview.report);
@@ -171,8 +198,11 @@ export async function syncStatusCmd(vaultPath: string, fail: (m: string) => neve
     console.log('Sync is not configured. Run: northkeep sync config --server <url>');
     return;
   }
-  const { state, localVersion, remoteVersion, baselineKnown, size } = await syncState({ vaultPath, deviceSecret });
+  const { protocol, state, localVersion, remoteVersion, baselineKnown, size } = await syncState({ vaultPath, deviceSecret });
   console.log(`Server: ${config.serverUrl}`);
+  if (protocol === 'v2') {
+    console.log('Protocol: Delta Sync (v2)');
+  }
   // ADR 0044: staleness is visible even when nothing has failed.
   console.log(`Last synced: ${syncAge(config.lastSyncedAt) ?? 'never'}`);
 
@@ -199,22 +229,33 @@ export async function syncStatusCmd(vaultPath: string, fail: (m: string) => neve
 
   // "In sync" means the bytes match, not just that the version numbers line up
   // — see syncState(). Everything else names what to run next.
-  const messages: Record<typeof state, string> = {
-    'in-sync': '✓ In sync: this vault and the server hold the same bytes.',
-    behind: `↓ Behind: the server has newer changes (local v${localVersion}, server v${remoteVersion}). Run: northkeep sync pull`,
-    ahead: `↑ Ahead: this vault has changes the server does not have (local v${localVersion}, server v${remoteVersion}). Run: northkeep sync push`,
-    // Without a recorded baseline we only know the bytes differ, not that BOTH
-    // sides moved — so don't claim they did. The advice is the same either way.
-    diverged:
-      (baselineKnown
-        ? `⚠ Diverged: this vault differs from the server's newer copy (local v${localVersion}, server v${remoteVersion}).\n`
-        : `⚠ Diverged: the server has newer changes and this vault may have changed too (local v${localVersion}, server v${remoteVersion}).\n`) +
-      '  Pull first (your current vault is kept as vault.nkv.bak), then push:\n' +
-      '  northkeep sync pull && northkeep sync push',
-    'no-remote': 'No vault has been pushed to the server yet. Run: northkeep sync push',
-    'no-local': `No local vault; the server has version ${remoteVersion}. Run: northkeep sync pull`,
-    'no-config': 'Sync is not configured.',
-  };
+  const messages: Record<typeof state, string> =
+    protocol === 'v2'
+      ? {
+          'in-sync': `✓ In sync (Delta Sync v2, cursor ${localVersion}).`,
+          behind: `↓ Behind: server has newer encrypted deltas (local cursor ${localVersion}, server cursor ${remoteVersion}). Run: northkeep sync pull`,
+          ahead: `↑ Ahead: this vault has local changes (local cursor ${localVersion}, server cursor ${remoteVersion}). Run: northkeep sync push`,
+          diverged: `↕ Both this vault and the server have new deltas (local cursor ${localVersion}, server cursor ${remoteVersion}). Run: northkeep sync pull`,
+          'no-remote': 'No v2 state on server yet. Run: northkeep sync push',
+          'no-local': `No local vault; server is at cursor ${remoteVersion}. Run: northkeep sync pull`,
+          'no-config': 'Sync is not configured.',
+        }
+      : {
+          'in-sync': '✓ In sync: this vault and the server hold the same bytes.',
+          behind: `↓ Behind: the server has newer changes (local v${localVersion}, server v${remoteVersion}). Run: northkeep sync pull`,
+          ahead: `↑ Ahead: this vault has changes the server does not have (local v${localVersion}, server v${remoteVersion}). Run: northkeep sync push`,
+          // Without a recorded baseline we only know the bytes differ, not that BOTH
+          // sides moved — so don't claim they did. The advice is the same either way.
+          diverged:
+            (baselineKnown
+              ? `⚠ Diverged: this vault differs from the server's newer copy (local v${localVersion}, server v${remoteVersion}).\n`
+              : `⚠ Diverged: the server has newer changes and this vault may have changed too (local v${localVersion}, server v${remoteVersion}).\n`) +
+            '  Pull first (your current vault is kept as vault.nkv.bak), then push:\n' +
+            '  northkeep sync pull && northkeep sync push',
+          'no-remote': 'No vault has been pushed to the server yet. Run: northkeep sync push',
+          'no-local': `No local vault; the server has version ${remoteVersion}. Run: northkeep sync pull`,
+          'no-config': 'Sync is not configured.',
+        };
   console.log(messages[state]);
   if (size) printVaultSize(size);
 }

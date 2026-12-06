@@ -73,6 +73,10 @@
     <tr><td><code>memory_tidy_scan</code></td><td>List shared memories for a cleanup you asked for, a page at a time.</td><td>Read-only</td></tr>
     <tr><td><code>project_list</code></td><td>List shared projects.</td><td>Read-only</td></tr>
     <tr><td><code>project_get</code></td><td>Read one shared project document.</td><td>Read-only</td></tr>
+    <tr><td><code>brain_brief</code></td><td>Read your Me page, page index, and project summary for shared scopes.</td><td>Read-only</td></tr>
+    <tr><td><code>page_list</code></td><td>List Living Pages in shared scopes.</td><td>Read-only</td></tr>
+    <tr><td><code>page_get</code></td><td>Read one shared Living Page with its citations.</td><td>Read-only</td></tr>
+    <tr><td><code>page_update</code></td><td>Create or update a Living Page in a shared scope with cited memory ids.</td><td>Write</td></tr>
     <tr><td><code>memory_remember</code></td><td>Save a new memory into a scope you already share. It can name a memory to replace, which happens only after you confirm it in NorthKeep.</td><td>Write</td></tr>
     <tr><td><code>memory_resolve</code></td><td>Record which of two shared memories you said is right. Your device decides at its next sync whether that is accepted or waits for your yes.</td><td>Write</td></tr>
     <tr><td><code>memory_tidy_apply</code></td><td>Set aside, replace or combine shared memories in a cleanup you agreed to in chat. Connected apps see it at once, with no second approval. Your vault changes at a Sync now on a Mac that takes cleanups in.</td><td>Write</td></tr>

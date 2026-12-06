@@ -7,8 +7,12 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   deriveMasterKey,
+  derivePersonalScopeKey,
+  deriveScopeId,
+  deriveScopeIdKey,
   deriveVaultSyncKey,
   generateDeviceSecret,
+  getPlatform,
   KDF_INTERACTIVE,
   Vault,
   VaultAuthError,
@@ -16,7 +20,9 @@ import {
 import {
   compactOplogV2,
   deriveSyncCreds,
+  enqueueSealedV2Op,
   migrateVaultToV2,
+  pushOplogV2,
   readV2SnapshotKdfHeader,
   syncPersonalV2Cycle,
   v2DownloadSnapshot,
@@ -444,5 +450,316 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     });
     expect(macBoot.vault.list().some((m) => m.id === phoneDelta.id)).toBe(true);
     macBoot.vault.close();
+  });
+
+  it('upgrades a lagging makeSchemaSteps: false (Schema 0.4) phone vault onto v2 genesis + Mac deltas + offline phone edits', async () => {
+    const macPath = path.join(macDir, 'vault.nkv');
+    const phonePath = path.join(phoneDir, 'vault.nkv');
+    const phonePlatform = { ...getPlatform(), makeSchemaSteps: false };
+
+    // Initial vault created on mobile (Schema 0.4) and copied to Mac.
+    const vInit = Vault.create({ path: phonePath, passphrase, deviceSecret, platform: phonePlatform });
+    vInit.remember({ content: 'Baseline shared memory', type: 'semantic', scope: 'personal' });
+    vInit.save();
+    expect(vInit.hasSchema10Support()).toBe(false);
+    vInit.close();
+    fs.copyFileSync(phonePath, macPath);
+
+    const hdr = Vault.readHeader(macPath);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    const vaultSyncKey = deriveVaultSyncKey(masterKey);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
+
+    // Mac upgrades to Schema 1.0, adds a pre-migration memory, migrates to v2, then adds a post-migration delta.
+    const macVault = Vault.openWithKey(macPath, Buffer.from(masterKey));
+    macVault.remember({ content: 'Mac pre-migration memory in genesis', type: 'semantic', scope: 'personal' });
+    macVault.save();
+    await migrateVaultToV2({
+      vault: macVault,
+      opts: { serverUrl, token },
+      accountId,
+      masterKey,
+      vaultSyncKey,
+      expectedV1Version: 0,
+      deviceId: 'mac-owner',
+    });
+    macVault.remember({ content: 'Mac post-migration delta op', type: 'semantic', scope: 'personal' });
+    macVault.save();
+    macVault.close();
+    await syncPersonalV2Cycle({ vaultPath: macPath, masterKey, deviceSecret, serverUrl });
+
+    // Phone still on Schema 0.4 writes an offline memory while makeSchemaSteps: false.
+    let phoneVault = Vault.openWithKey(phonePath, Buffer.from(masterKey), phonePlatform);
+    expect(phoneVault.hasSchema10Support()).toBe(false);
+    expect(isVaultOnV2(phoneVault)).toBe(false);
+    const phoneOffline = phoneVault.remember({ content: 'Phone offline memory on 0.4', type: 'semantic', scope: 'personal' });
+    phoneVault.save();
+
+    const adopted = await adoptV2FromServerMobile({
+      vault: phoneVault,
+      masterKey,
+      deviceSecret,
+      serverUrl,
+      sha256Hex: mobileSha256Hex,
+      platform: phonePlatform,
+      onVaultReplaced: (n) => {
+        phoneVault = n;
+      },
+    });
+    phoneVault = adopted.vault;
+    expect(phoneVault.hasSchema10Support()).toBe(true);
+    expect(isVaultOnV2(phoneVault)).toBe(true);
+    const phoneContents = phoneVault.list().map((m) => m.content);
+    expect(phoneContents).toContain('Baseline shared memory');
+    expect(phoneContents).toContain('Mac pre-migration memory in genesis');
+    expect(phoneContents).toContain('Mac post-migration delta op');
+    expect(phoneContents).toContain('Phone offline memory on 0.4');
+    phoneVault.close();
+
+    // Mac syncs and receives the phone's offline memory.
+    await syncPersonalV2Cycle({ vaultPath: macPath, masterKey, deviceSecret, serverUrl });
+    const macAfter = Vault.openWithKey(macPath, Buffer.from(masterKey));
+    expect(macAfter.list().some((m) => m.id === phoneOffline.id)).toBe(true);
+    macAfter.close();
+  });
+
+  it('recovers a half-adopted build-38 Schema 0.4 phone vault via both adoptV2FromServerMobile and syncMobileV2OnVault', async () => {
+    const macPath = path.join(macDir, 'vault.nkv');
+    const phonePathAdopt = path.join(phoneDir, 'vault-adopt.nkv');
+    const phonePathDirect = path.join(phoneDir, 'vault-direct.nkv');
+    const phonePlatform = { ...getPlatform(), makeSchemaSteps: false };
+
+    const vInit = Vault.create({ path: phonePathAdopt, passphrase, deviceSecret, platform: phonePlatform });
+    vInit.remember({ content: 'Half-adopted shared baseline', type: 'semantic', scope: 'personal' });
+    vInit.save();
+    vInit.close();
+    fs.copyFileSync(phonePathAdopt, macPath);
+
+    const hdr = Vault.readHeader(macPath);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    const vaultSyncKey = deriveVaultSyncKey(masterKey);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
+
+    // Simulate half-adopted build-38 state on phone: oplog_v2_target_id stamped on a Schema 0.4 vault.
+    let phoneAdopt = Vault.openWithKey(phonePathAdopt, Buffer.from(masterKey), phonePlatform);
+    phoneAdopt.setSyncMeta('oplog_v2_target_id', accountId);
+    phoneAdopt.setSyncMeta('oplog_v2_cursor', '0');
+    phoneAdopt.save();
+    phoneAdopt.close();
+    fs.copyFileSync(phonePathAdopt, phonePathDirect);
+
+    // Mac adds memories, migrates, and pushes a delta.
+    const macVault = Vault.openWithKey(macPath, Buffer.from(masterKey));
+    macVault.remember({ content: 'Mac genesis memory for recovery', type: 'semantic', scope: 'personal' });
+    macVault.save();
+    await migrateVaultToV2({
+      vault: macVault,
+      opts: { serverUrl, token },
+      accountId,
+      masterKey,
+      vaultSyncKey,
+      expectedV1Version: 0,
+      deviceId: 'mac-owner',
+    });
+    macVault.remember({ content: 'Mac tail memory for recovery', type: 'semantic', scope: 'personal' });
+    macVault.save();
+    macVault.close();
+    await syncPersonalV2Cycle({ vaultPath: macPath, masterKey, deviceSecret, serverUrl });
+
+    // Recovery 1: via adoptV2FromServerMobile (when isVaultOnV2 correctly returns false).
+    phoneAdopt = Vault.openWithKey(phonePathAdopt, Buffer.from(masterKey), phonePlatform);
+    expect(phoneAdopt.hasSchema10Support()).toBe(false);
+    expect(isVaultOnV2(phoneAdopt)).toBe(false);
+    const resAdopt = await adoptV2FromServerMobile({
+      vault: phoneAdopt,
+      masterKey,
+      deviceSecret,
+      serverUrl,
+      sha256Hex: mobileSha256Hex,
+      platform: phonePlatform,
+      onVaultReplaced: (n) => {
+        phoneAdopt = n;
+      },
+    });
+    phoneAdopt = resAdopt.vault;
+    expect(phoneAdopt.hasSchema10Support()).toBe(true);
+    expect(isVaultOnV2(phoneAdopt)).toBe(true);
+    expect(phoneAdopt.list().map((m) => m.content)).toEqual(
+      expect.arrayContaining([
+        'Half-adopted shared baseline',
+        'Mac genesis memory for recovery',
+        'Mac tail memory for recovery',
+      ]),
+    );
+    phoneAdopt.close();
+
+    // Recovery 2: via direct syncMobileV2OnVault defense-in-depth redirect.
+    let phoneDirect = Vault.openWithKey(phonePathDirect, Buffer.from(masterKey), phonePlatform);
+    expect(isVaultOnV2(phoneDirect)).toBe(false);
+    const resDirect = await syncMobileV2OnVault({
+      vault: phoneDirect,
+      masterKey,
+      deviceSecret,
+      serverUrl,
+      sha256Hex: mobileSha256Hex,
+      platform: phonePlatform,
+      onVaultReplaced: (n) => {
+        phoneDirect = n;
+      },
+    });
+    phoneDirect = resDirect.vault;
+    expect(phoneDirect.hasSchema10Support()).toBe(true);
+    expect(isVaultOnV2(phoneDirect)).toBe(true);
+    expect(phoneDirect.list().map((m) => m.content)).toEqual(
+      expect.arrayContaining([
+        'Half-adopted shared baseline',
+        'Mac genesis memory for recovery',
+        'Mac tail memory for recovery',
+      ]),
+    );
+    phoneDirect.close();
+  });
+
+  it('upgrades a Schema 0.4 makeSchemaSteps: false vault via upgradeLocalVaultToV2Mobile', async () => {
+    const phonePath = path.join(phoneDir, 'vault-upgrade-04.nkv');
+    const phonePlatform = { ...getPlatform(), makeSchemaSteps: false };
+    const vInit = Vault.create({ path: phonePath, passphrase, deviceSecret, platform: phonePlatform });
+    vInit.remember({ content: 'Phone 0.4 upgrade baseline', type: 'semantic', scope: 'personal' });
+    vInit.save();
+    expect(vInit.hasSchema10Support()).toBe(false);
+    vInit.close();
+
+    const hdr = Vault.readHeader(phonePath);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    let phoneVault = Vault.openWithKey(phonePath, Buffer.from(masterKey), phonePlatform);
+    expect(phoneVault.hasSchema10Support()).toBe(false);
+
+    const upgraded = await upgradeLocalVaultToV2Mobile({
+      vault: phoneVault,
+      masterKey,
+      deviceSecret,
+      serverUrl,
+      expectedV1Version: 0,
+      sha256Hex: mobileSha256Hex,
+      platform: phonePlatform,
+    });
+    expect(upgraded.genesisSnapshotId).toBeTruthy();
+    expect(phoneVault.hasSchema10Support()).toBe(true);
+    expect(isVaultOnV2(phoneVault)).toBe(true);
+
+    const next = phoneVault.remember({ content: 'Post-upgrade delta on phone', type: 'semantic', scope: 'personal' });
+    phoneVault.save();
+    const syncRes = await syncMobileV2OnVault({
+      vault: phoneVault,
+      masterKey,
+      deviceSecret,
+      serverUrl,
+      sha256Hex: mobileSha256Hex,
+      platform: phonePlatform,
+      onVaultReplaced: (n) => {
+        phoneVault = n;
+      },
+    });
+    phoneVault = syncRes.vault;
+    expect(syncRes.pushedCount).toBe(1);
+    expect(phoneVault.list().some((m) => m.id === next.id)).toBe(true);
+    phoneVault.close();
+  });
+
+  it('recovers iPhone sync when Mac repairs an unannounced custom scope earlier in the op-log', async () => {
+    const macPath = path.join(macDir, 'vault.nkv');
+    const phonePath = path.join(phoneDir, 'vault.nkv');
+    const vInit = Vault.create({ path: macPath, passphrase, deviceSecret });
+    vInit.remember({ content: 'Baseline before custom scope', type: 'semantic', scope: 'personal' });
+    vInit.save();
+    vInit.close();
+    fs.copyFileSync(macPath, phonePath);
+
+    const hdr = Vault.readHeader(macPath);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    const vaultSyncKey = deriveVaultSyncKey(masterKey);
+    const scopeIdKey = deriveScopeIdKey(masterKey);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
+
+    const macVault = Vault.openWithKey(macPath, Buffer.from(masterKey));
+    await migrateVaultToV2({
+      vault: macVault,
+      opts: { serverUrl, token },
+      accountId,
+      masterKey,
+      vaultSyncKey,
+      expectedV1Version: 0,
+      deviceId: 'mac-owner',
+    });
+
+    let phoneVault = Vault.openWithKey(phonePath, Buffer.from(masterKey));
+    const adopted = await adoptV2FromServerMobile({
+      vault: phoneVault,
+      masterKey,
+      deviceSecret,
+      serverUrl,
+      sha256Hex: mobileSha256Hex,
+      onVaultReplaced: (n) => {
+        phoneVault = n;
+      },
+    });
+    phoneVault = adopted.vault;
+
+    // Simulate an older Mac MCP client pushing a custom scope op without op-scope-ann
+    // and leaving `scope:<name>` marked as staged.
+    const customScope = 'project:legacy-mcp';
+    const customScopeId = deriveScopeId(customScope, scopeIdKey);
+    const customScopeKey = derivePersonalScopeKey(customScope, 1, vaultSyncKey);
+    const mcpEntry = macVault.remember({ content: 'Legacy MCP scope memory', type: 'semantic', scope: customScope });
+    enqueueSealedV2Op(macVault, {
+      envelopeKind: 'scope_op',
+      targetId: accountId,
+      scopeId: customScopeId,
+      epoch: 1,
+      deviceId: 'mac-owner',
+      opId: `op-rem-${mcpEntry.id}`,
+      scopeKey: customScopeKey,
+      opPayload: { kind: 'remember', scope: customScope, data: { entry: mcpEntry } },
+    });
+    await pushOplogV2(macVault, { serverUrl, token }, { targetId: accountId, clientCursor: 0 });
+    const prevStaged = JSON.parse(macVault.getSyncMeta('oplog_v2_staged_ops') ?? '[]') as string[];
+    macVault.setSyncMeta('oplog_v2_staged_ops', JSON.stringify([...prevStaged, `scope:${customScope}`, `rem:${mcpEntry.id}`]));
+    macVault.setSyncMeta('oplog_v2_cursor', '1');
+    macVault.save();
+    macVault.close();
+
+    // iPhone initially fails closed while server truly lacks the announcement.
+    await expect(
+      syncMobileV2OnVault({
+        vault: phoneVault,
+        masterKey,
+        deviceSecret,
+        serverUrl,
+        sha256Hex: mobileSha256Hex,
+        onVaultReplaced: (n) => {
+          phoneVault = n;
+        },
+      }),
+    ).rejects.toThrow(/Missing scope key for scope/);
+
+    // Mac runs one v2 sync cycle, emitting the missing scope announcement at seq 2.
+    const macRepair = await syncPersonalV2Cycle({ vaultPath: macPath, masterKey, deviceSecret, serverUrl });
+    expect(macRepair.pushedCount).toBe(1);
+
+    // iPhone now self-heals on pull (applying seq 2 vault_control before seq 1 scope_op).
+    const phoneRecovered = await syncMobileV2OnVault({
+      vault: phoneVault,
+      masterKey,
+      deviceSecret,
+      serverUrl,
+      sha256Hex: mobileSha256Hex,
+      onVaultReplaced: (n) => {
+        phoneVault = n;
+      },
+    });
+    phoneVault = phoneRecovered.vault;
+    expect(phoneRecovered.pulledCount).toBe(2);
+    expect(phoneVault.list({ scope: customScope }).some((m) => m.id === mcpEntry.id)).toBe(true);
+    phoneVault.close();
   });
 });

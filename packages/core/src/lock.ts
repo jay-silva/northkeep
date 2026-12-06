@@ -287,7 +287,11 @@ export async function withFileLock<T>(
   }
 }
 
-const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
+let sleepBuf: Int32Array | null = null;
+function getSleepBuf(): Int32Array {
+  if (!sleepBuf) sleepBuf = new Int32Array(new SharedArrayBuffer(4));
+  return sleepBuf;
+}
 
 export function withFileLockSync<T>(
   targetPath: string,
@@ -300,7 +304,7 @@ export function withFileLockSync<T>(
   const token = lockToken();
   const deadline = Date.now() + timeoutMs;
   while (!tryAcquireLockOnce(lockPath, token, deadline, staleMs, options.takeOverLiveOwner === true)) {
-    Atomics.wait(SLEEP_BUF, 0, 0, RETRY_MS);
+    Atomics.wait(getSleepBuf(), 0, 0, RETRY_MS);
   }
   try {
     return fn();

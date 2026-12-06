@@ -42,11 +42,17 @@ function phoneImports(): string[] {
 }
 
 const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+const realSharedArrayBuffer = Object.getOwnPropertyDescriptor(globalThis, 'SharedArrayBuffer');
+const realAtomics = Object.getOwnPropertyDescriptor(globalThis, 'Atomics');
 let platform: NodeJS.Platform | undefined;
 
 function loadLikeThePhone(): void {
   platform = undefined;
   Object.defineProperty(process, 'platform', { configurable: true, get: () => platform });
+  // Hermes on iOS does not ship SharedArrayBuffer or Atomics; hide both so any
+  // top-level access fails at import time instead of only on a physical device.
+  Object.defineProperty(globalThis, 'SharedArrayBuffer', { configurable: true, writable: true, value: undefined });
+  Object.defineProperty(globalThis, 'Atomics', { configurable: true, writable: true, value: undefined });
   vi.resetModules();
   for (const [name, file] of Object.entries(SHIMS)) {
     const shim = requireShim(`./shims/${file}`) as Record<string, unknown>;
@@ -58,6 +64,8 @@ function loadLikeThePhone(): void {
 
 afterEach(() => {
   Object.defineProperty(process, 'platform', realPlatform);
+  if (realSharedArrayBuffer) Object.defineProperty(globalThis, 'SharedArrayBuffer', realSharedArrayBuffer);
+  if (realAtomics) Object.defineProperty(globalThis, 'Atomics', realAtomics);
   for (const name of Object.keys(SHIMS)) {
     vi.doUnmock(name);
     vi.doUnmock(`node:${name}`);

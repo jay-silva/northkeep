@@ -507,11 +507,15 @@ export async function pushOplogV2(
     clientCursor: number;
   },
 ): Promise<{ latestSeq: number; pushedCount: number }> {
-  const pending = vault.listOplogPending(params.targetId);
-  if (pending.length === 0) {
+  const rawPending = vault.listOplogPending(params.targetId);
+  if (rawPending.length === 0) {
     const st = await v2GetStatus(opts, params.targetId);
     return { latestSeq: st.latest_seq, pushedCount: 0 };
   }
+  const pending = [
+    ...rawPending.filter((p) => p.envelope.envelope_kind === 'vault_control'),
+    ...rawPending.filter((p) => p.envelope.envelope_kind !== 'vault_control'),
+  ];
   const resp = await v2FetchJson<{
     latest_seq: number;
     seqs: Array<{ op_id: string; server_seq: number }>;
@@ -565,12 +569,96 @@ export async function pullOplogV2(
   let latestSeq = params.since;
   let compactedBeforeSeq = 0;
   let appliedCount = 0;
+  let controlScannedUpTo = params.since;
   const conflicts: Array<{
     op_id: string;
     parentForgottenConflict?: boolean;
     pairConflictId?: string;
     projectConflict?: string;
   }> = [];
+
+  const applyOneRemoteOp = (remoteOp: V2RemoteOp, envelope: OplogEnvelope): { missingKey: boolean } => {
+    if (envelope.envelope_kind === 'brain_control') {
+      return { missingKey: false };
+    }
+    if (vault.isOplogApplied(params.targetId, remoteOp.op_id)) {
+      return { missingKey: false };
+    }
+    const key = params.resolveScopeKey(envelope.scope_id, envelope.epoch);
+    if (!key) {
+      return { missingKey: true };
+    }
+    const signerPk = params.resolveSenderSigningPk
+      ? params.resolveSenderSigningPk(envelope.device_id, envelope)
+      : null;
+    if (params.resolveSenderSigningPk && !signerPk) {
+      throw new VaultAuthError(`Untrusted sender device ${envelope.device_id} for Shared Brain op.`);
+    }
+    const { opPayload, opHash } = openOplogOp({
+      envelope,
+      scopeKey: key,
+      expectedTargetId: params.targetId,
+      signerPublicKey: signerPk ?? undefined,
+      crypto,
+    });
+    const res = vault.applyRemoteOp(opPayload, {
+      targetId: params.targetId,
+      opId: envelope.op_id,
+      scopeId: envelope.scope_id,
+      deviceId: envelope.device_id,
+      deviceSeq: envelope.device_seq,
+      hlc: envelope.hlc,
+      opHash,
+    });
+    if (res.applied) {
+      appliedCount += 1;
+      if (res.parentForgottenConflict || res.pairConflictId || res.projectConflict) {
+        conflicts.push({
+          op_id: envelope.op_id,
+          parentForgottenConflict: res.parentForgottenConflict,
+          pairConflictId: res.pairConflictId,
+          projectConflict: res.projectConflict,
+        });
+      }
+    }
+    const existingHead = vault.getOplogHead(params.targetId, envelope.scope_id, envelope.device_id);
+    if (!existingHead || envelope.device_seq > existingHead.last_seq) {
+      vault.setOplogHead(params.targetId, envelope.scope_id, envelope.device_id, envelope.device_seq, opHash);
+    }
+    return { missingKey: false };
+  };
+
+  const scanAheadVaultControlOps = async (startSeq: number, targetLatestSeq: number): Promise<void> => {
+    let scanCursor = startSeq;
+    let currentLatest = targetLatestSeq;
+    while (scanCursor < currentLatest) {
+      const ahead = await v2FetchJson<{
+        latest_seq: number;
+        compacted_before_seq: number;
+        ops: V2RemoteOp[];
+      }>(
+        opts,
+        `/api/v2/ops?target_id=${encodeURIComponent(params.targetId)}&since=${scanCursor}&limit=200`,
+      );
+      currentLatest = Math.max(currentLatest, ahead.latest_seq);
+      latestSeq = Math.max(latestSeq, ahead.latest_seq);
+      compactedBeforeSeq = Math.max(compactedBeforeSeq, ahead.compacted_before_seq);
+      if (ahead.ops.length === 0) break;
+      for (const rop of ahead.ops) {
+        scanCursor = Math.max(scanCursor, rop.server_seq);
+        const env = JSON.parse(rop.envelope_json) as OplogEnvelope;
+        if (env.envelope_kind === 'vault_control' && !vault.isOplogApplied(params.targetId, rop.op_id)) {
+          const applied = applyOneRemoteOp(rop, env);
+          if (applied.missingKey) {
+            throw new VaultAuthError(`Missing scope key for scope ${env.scope_id} epoch ${env.epoch}.`);
+          }
+        }
+      }
+      controlScannedUpTo = Math.max(controlScannedUpTo, scanCursor);
+      if (scanCursor >= currentLatest) break;
+    }
+    controlScannedUpTo = Math.max(controlScannedUpTo, currentLatest);
+  };
 
   while (true) {
     const page = await v2FetchJson<{
@@ -581,59 +669,40 @@ export async function pullOplogV2(
       opts,
       `/api/v2/ops?target_id=${encodeURIComponent(params.targetId)}&since=${cursor}&limit=200`,
     );
-    latestSeq = page.latest_seq;
-    compactedBeforeSeq = page.compacted_before_seq;
+    latestSeq = Math.max(latestSeq, page.latest_seq);
+    compactedBeforeSeq = Math.max(compactedBeforeSeq, page.compacted_before_seq);
     if (page.ops.length === 0) break;
 
-    for (const remoteOp of page.ops) {
+    const parsed = page.ops.map((remoteOp) => ({
+      remoteOp,
+      envelope: JSON.parse(remoteOp.envelope_json) as OplogEnvelope,
+    }));
+
+    for (const { remoteOp, envelope } of parsed) {
+      if (envelope.envelope_kind !== 'vault_control') continue;
+      if (vault.isOplogApplied(params.targetId, remoteOp.op_id)) continue;
+      const res = applyOneRemoteOp(remoteOp, envelope);
+      if (res.missingKey) {
+        throw new VaultAuthError(`Missing scope key for scope ${envelope.scope_id} epoch ${envelope.epoch}.`);
+      }
+    }
+    controlScannedUpTo = Math.max(controlScannedUpTo, parsed[parsed.length - 1]!.remoteOp.server_seq);
+
+    for (const { remoteOp, envelope } of parsed) {
       cursor = Math.max(cursor, remoteOp.server_seq);
-      const envelope = JSON.parse(remoteOp.envelope_json) as OplogEnvelope;
-      if (envelope.envelope_kind === 'brain_control') {
+      if (envelope.envelope_kind === 'brain_control' || envelope.envelope_kind === 'vault_control') {
         continue;
       }
       if (vault.isOplogApplied(params.targetId, remoteOp.op_id)) {
         continue;
       }
-      const key = params.resolveScopeKey(envelope.scope_id, envelope.epoch);
-      if (!key) {
+      let res = applyOneRemoteOp(remoteOp, envelope);
+      if (res.missingKey && controlScannedUpTo < latestSeq) {
+        await scanAheadVaultControlOps(controlScannedUpTo, latestSeq);
+        res = applyOneRemoteOp(remoteOp, envelope);
+      }
+      if (res.missingKey) {
         throw new VaultAuthError(`Missing scope key for scope ${envelope.scope_id} epoch ${envelope.epoch}.`);
-      }
-      const signerPk = params.resolveSenderSigningPk
-        ? params.resolveSenderSigningPk(envelope.device_id, envelope)
-        : null;
-      if (params.resolveSenderSigningPk && !signerPk) {
-        throw new VaultAuthError(`Untrusted sender device ${envelope.device_id} for Shared Brain op.`);
-      }
-      const { opPayload, opHash } = openOplogOp({
-        envelope,
-        scopeKey: key,
-        expectedTargetId: params.targetId,
-        signerPublicKey: signerPk ?? undefined,
-        crypto,
-      });
-      const res = vault.applyRemoteOp(opPayload, {
-        targetId: params.targetId,
-        opId: envelope.op_id,
-        scopeId: envelope.scope_id,
-        deviceId: envelope.device_id,
-        deviceSeq: envelope.device_seq,
-        hlc: envelope.hlc,
-        opHash,
-      });
-      if (res.applied) {
-        appliedCount += 1;
-        if (res.parentForgottenConflict || res.pairConflictId || res.projectConflict) {
-          conflicts.push({
-            op_id: envelope.op_id,
-            parentForgottenConflict: res.parentForgottenConflict,
-            pairConflictId: res.pairConflictId,
-            projectConflict: res.projectConflict,
-          });
-        }
-      }
-      const existingHead = vault.getOplogHead(params.targetId, envelope.scope_id, envelope.device_id);
-      if (!existingHead || envelope.device_seq > existingHead.last_seq) {
-        vault.setOplogHead(params.targetId, envelope.scope_id, envelope.device_id, envelope.device_seq, opHash);
       }
     }
     if (cursor >= latestSeq) break;

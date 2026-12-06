@@ -4,66 +4,64 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Redirect, router, Stack } from 'expo-router';
 import type { MemoryEntry } from '@northkeep/core';
 import { hasConversationsScope } from '../src/lib/journal-recipe';
-import { filterMemories } from '../src/lib/search';
+import { filterMemories, topScopes } from '../src/lib/search';
 import {
   loadJournalCardDismissed,
   saveJournalCardDismissed,
 } from '../src/lib/secure-store';
 import { userFacingSyncError } from '../src/lib/sync-errors';
 import { syncAgeLine } from '../src/lib/sync-flow';
+import { MAX_SCALE_DENSE } from '../src/lib/type-scale';
 import { useVaultSession } from '../src/lib/vault-session';
-import { ErrorNote, SyncPill, colors, type } from '../src/ui';
+import { ErrorNote, SearchField, SyncPill, colors, type, weight } from '../src/ui';
 
 /**
- * Memories (M6-2): browse + keyword search over Vault.list(), newest first
- * (mirrors the web GUI). Pull-to-refresh runs a sync pull with
- * verify-before-replace. The header "+ Add" opens the compose screen; each
- * card opens detail where it can be edited or forgotten. The loud SyncPill
- * shows the state of the last save/push (idle / syncing / synced /
- * conflict-recovered / error), invariant #6 style.
+ * Memories: browse, filter by scope, and keyword search over Vault.list().
+ * Pull-to-refresh syncs deltas on v2 or verifies-before-replacing on v1.
  */
 export default function Memories() {
   const session = useVaultSession();
   const [query, setQuery] = useState('');
+  const [scopeFilter, setScopeFilter] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // null until the persisted flag loads, so the card never flashes in and out.
   const [journalDismissed, setJournalDismissed] = useState<boolean | null>(null);
 
   useEffect(() => {
     void loadJournalCardDismissed().then(setJournalDismissed);
   }, []);
 
+  const scopes = useMemo(() => topScopes(session.entries, 6), [session.entries]);
+
+  useEffect(() => {
+    if (scopeFilter && !scopes.includes(scopeFilter)) {
+      setScopeFilter(null);
+    }
+  }, [scopes, scopeFilter]);
+
   const shown = useMemo(
-    () => filterMemories(session.entries, query),
-    [session.entries, query],
+    () => filterMemories(session.entries, query, scopeFilter),
+    [session.entries, query, scopeFilter],
   );
 
   if (session.status === 'locked') return <Redirect href="/unlock" />;
   if (session.status === 'unlinked') return <Redirect href="/onboarding" />;
 
-  // Journal setup card (Phase B WS3): only until the recipe's scope exists or
-  // the user dismisses it, and never over a search.
   const showJournalCard =
-    journalDismissed === false && !hasConversationsScope(session.entries) && query.trim().length === 0;
+    journalDismissed === false &&
+    !hasConversationsScope(session.entries) &&
+    query.trim().length === 0 &&
+    scopeFilter === null;
 
-  /**
-   * Pull-to-refresh is a MANUAL pull, and a manual pull REPLACES this phone's
-   * vault with the server's copy (the automatic wake pull never does; it is
-   * fast-forward only). When this phone holds bytes the server has not
-   * accepted, replacing them silently is how a pre-0044 unpushed edit got
-   * buried (ADR 0044, fourth review), so ask first. The displaced vault is
-   * still recoverable from the .bak the atomic write leaves.
-   */
   async function confirmReplace(): Promise<boolean> {
     if (!(await session.hasUnpushedChanges())) return true;
     return new Promise<boolean>((resolve) => {
@@ -83,26 +81,31 @@ export default function Memories() {
     setRefreshing(true);
     setError(null);
     try {
-      // Cancel does nothing at all: no pull, no error line, no state change.
       if (!(await confirmReplace())) return;
       const { pulled } = await session.pullAndReload();
       if (!pulled) setError('No vault on the sync server yet. Sync from your computer first.');
     } catch (err) {
-      // userFacingSyncError keeps the server's CLI-flavored 402 copy (price +
-      // "northkeep sync subscribe") off this screen: neutral activation copy only.
       setError(userFacingSyncError(err));
     } finally {
       setRefreshing(false);
     }
   }
 
+  const visibleError = error && error !== session.syncState.detail ? error : null;
+
   return (
     <View style={styles.screen}>
       <Stack.Screen
         options={{
           headerRight: () => (
-            <Pressable onPress={() => router.push('/memory/new')} hitSlop={12} accessibilityLabel="Add memory">
-              <Ionicons name="add" size={30} color={colors.accent} />
+            <Pressable
+              onPress={() => router.push('/memory/new')}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Add memory"
+              style={styles.headerAddBtn}
+            >
+              <Ionicons name="add" size={24} color={colors.accent} />
             </Pressable>
           ),
         }}
@@ -113,22 +116,67 @@ export default function Memories() {
         errorKind={session.syncState.errorKind}
         ageLine={syncAgeLine(session.lastSyncedAt)}
       />
-      <TextInput
-        style={styles.search}
-        value={query}
-        onChangeText={setQuery}
-        placeholder="Search your memory (keyword search)"
-        placeholderTextColor={colors.muted}
-        autoCapitalize="none"
-        autoCorrect={false}
-        clearButtonMode="while-editing"
-      />
-      <ErrorNote message={error} />
+      <View style={styles.toolbar}>
+        <SearchField
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search memories"
+          accessibilityLabel="Search memories"
+        />
+        {scopes.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.scopeChips}
+          >
+            <Pressable
+              onPress={() => setScopeFilter(null)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: scopeFilter === null }}
+              style={[styles.scopeChip, scopeFilter === null && styles.scopeChipActive]}
+            >
+              <Text
+                style={[styles.scopeChipText, scopeFilter === null && styles.scopeChipTextActive]}
+                maxFontSizeMultiplier={MAX_SCALE_DENSE}
+              >
+                All
+              </Text>
+            </Pressable>
+            {scopes.map((s) => {
+              const selected = scopeFilter === s;
+              return (
+                <Pressable
+                  key={s}
+                  onPress={() => setScopeFilter(selected ? null : s)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  style={[styles.scopeChip, selected && styles.scopeChipActive]}
+                >
+                  <Text
+                    style={[styles.scopeChipText, selected && styles.scopeChipTextActive]}
+                    maxFontSizeMultiplier={MAX_SCALE_DENSE}
+                  >
+                    {s}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+        {visibleError ? <ErrorNote message={visibleError} /> : null}
+      </View>
+
       <FlatList
         data={shown}
         keyExtractor={(entry) => entry.id}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={colors.muted} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void onRefresh()}
+            tintColor={colors.muted}
+          />
         }
         contentContainerStyle={shown.length === 0 ? styles.emptyContainer : styles.listContent}
         ListHeaderComponent={
@@ -144,8 +192,8 @@ export default function Memories() {
         }
         ListEmptyComponent={
           <Text style={styles.empty}>
-            {query.trim().length > 0
-              ? 'No memories match that search.'
+            {query.trim().length > 0 || scopeFilter !== null
+              ? 'No memories match that filter.'
               : 'No memories in this vault yet. Pull down to sync from your account.'}
           </Text>
         }
@@ -155,11 +203,6 @@ export default function Memories() {
   );
 }
 
-/**
- * Dismissible "set up your journal" card (Phase B WS3). Routes to the guided
- * recipe; the dismissed flag persists in SecureStore alongside the other
- * non-secret app state.
- */
 function JournalSetupCard({ onOpen, onDismiss }: { onOpen: () => void; onDismiss: () => void }) {
   return (
     <Pressable
@@ -191,9 +234,18 @@ function MemoryCard({ entry }: { entry: MemoryEntry }) {
       accessibilityRole="button"
     >
       <View style={styles.cardMeta}>
-        <Text style={styles.badge}>{entry.type}</Text>
-        <Text style={styles.scope}>{entry.scope}</Text>
-        <Text style={styles.date}>{entry.created_at.slice(0, 10)}</Text>
+        <View style={styles.typePill}>
+          <Text style={styles.badge} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
+            {entry.type}
+          </Text>
+        </View>
+        <Text style={styles.scope} numberOfLines={1}>
+          {entry.scope}
+        </Text>
+        <Text style={styles.date} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
+          {entry.created_at.slice(0, 10)}
+        </Text>
+        <Ionicons name="chevron-forward" size={15} color={colors.muted} />
       </View>
       <Text style={styles.cardContent} numberOfLines={3}>
         {entry.content}
@@ -204,27 +256,46 @@ function MemoryCard({ entry }: { entry: MemoryEntry }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  search: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 10,
-    color: colors.text,
-    padding: 12,
-    margin: 16,
-    marginBottom: 8,
-    ...type.body,
+  headerAddBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  listContent: { paddingHorizontal: 16, paddingBottom: 24 },
+  toolbar: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
+  scopeChips: { gap: 8, paddingTop: 10, paddingBottom: 4 },
+  scopeChip: {
+    minHeight: 34,
+    paddingHorizontal: 13,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scopeChipActive: {
+    borderColor: colors.accent,
+    backgroundColor: colors.accent,
+  },
+  scopeChipText: {
+    ...type.footnote,
+    color: colors.muted,
+    fontWeight: weight.semibold,
+  },
+  scopeChipTextActive: {
+    color: colors.bg,
+  },
+  listContent: { paddingHorizontal: 16, paddingBottom: 24, paddingTop: 4 },
   emptyContainer: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
   empty: { ...type.body, color: colors.muted, textAlign: 'center', lineHeight: 22 },
   card: {
     backgroundColor: colors.card,
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: 14,
-    marginVertical: 6,
+    padding: 15,
+    marginVertical: 5,
   },
   cardPressed: { opacity: 0.8 },
   journalCard: { borderColor: colors.accentStrong },
@@ -238,7 +309,13 @@ const styles = StyleSheet.create({
   journalTitle: { ...type.body, color: colors.text, fontWeight: '700', flexShrink: 1 },
   journalBody: { ...type.footnote, color: colors.muted, marginBottom: 8 },
   journalLink: { ...type.subhead, color: colors.accent, fontWeight: '600' },
-  cardMeta: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+  cardMeta: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  typePill: {
+    backgroundColor: colors.chip,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 2,
+  },
   badge: {
     ...type.caption,
     color: colors.accent,
@@ -246,7 +323,13 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
-  scope: { ...type.caption, color: colors.muted, fontWeight: '400' },
-  date: { ...type.caption, color: colors.muted, fontWeight: '400', marginLeft: 'auto' },
-  cardContent: { ...type.body, color: colors.text },
+  scope: { ...type.caption, color: colors.muted, fontWeight: '400', flexShrink: 1 },
+  date: {
+    ...type.caption,
+    color: colors.muted,
+    fontWeight: '400',
+    marginLeft: 'auto',
+    fontVariant: ['tabular-nums'],
+  },
+  cardContent: { ...type.body, color: colors.text, lineHeight: 22 },
 });

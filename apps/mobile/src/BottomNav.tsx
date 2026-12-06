@@ -11,6 +11,7 @@ import { useVaultSession } from './lib/vault-session';
 type Tab = {
   route: string;
   label: string;
+  accessibilityLabel?: string;
   icon: keyof typeof Ionicons.glyphMap;
   activeIcon: keyof typeof Ionicons.glyphMap;
 };
@@ -24,6 +25,7 @@ const TABS: Tab[] = [
   { route: '/memories', label: 'Memories', icon: 'albums-outline', activeIcon: 'albums' },
   // ADR 0095: what needs a yes, with a red count.
   { route: '/review', label: 'Review', icon: 'checkmark-circle-outline', activeIcon: 'checkmark-circle' },
+  { route: '/brain', label: 'Brain', accessibilityLabel: 'Second Brain', icon: 'bulb-outline', activeIcon: 'bulb' },
   { route: '/settings', label: 'Settings', icon: 'settings-outline', activeIcon: 'settings' },
 ];
 
@@ -54,23 +56,32 @@ export function BottomNav() {
         return (
           <Pressable
             key={t.route}
-            style={styles.tab}
+            style={({ pressed }) => [styles.tab, pressed && styles.tabPressed]}
             onPress={() => {
               if (!active) router.replace(t.route as never);
             }}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
-            accessibilityLabel={t.route === '/review' ? tabLabel(reviewCount) : t.label}
+            accessibilityLabel={
+              t.route === '/review' ? tabLabel(reviewCount) : (t.accessibilityLabel ?? t.label)
+            }
           >
+            <View style={[styles.activeBar, active && styles.activeBarOn]} />
             <View>
-              <Ionicons name={active ? t.activeIcon : t.icon} size={23} color={tint} />
+              <Ionicons name={active ? t.activeIcon : t.icon} size={22} color={tint} />
               {badge !== null ? (
                 <View style={styles.badge} accessibilityElementsHidden importantForAccessibility="no">
                   <Text style={styles.badgeText} maxFontSizeMultiplier={MAX_SCALE_TABBAR}>{badge}</Text>
                 </View>
               ) : null}
             </View>
-            <Text style={[styles.label, { color: tint }]} maxFontSizeMultiplier={MAX_SCALE_TABBAR}>
+            <Text
+              style={[styles.label, { color: tint }]}
+              maxFontSizeMultiplier={MAX_SCALE_TABBAR}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+            >
               {t.label}
             </Text>
           </Pressable>
@@ -86,9 +97,12 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
     backgroundColor: colors.card,
-    paddingTop: 9,
+    paddingTop: 6,
   },
-  tab: { flex: 1, alignItems: 'center', gap: 3, minHeight: 44 },
+  tab: { flex: 1, alignItems: 'center', gap: 3, minHeight: 46, paddingHorizontal: 2 },
+  tabPressed: { opacity: 0.72 },
+  activeBar: { width: 24, height: 2, borderRadius: 1, marginBottom: 2, backgroundColor: 'transparent' },
+  activeBarOn: { backgroundColor: colors.accent },
   label: { ...type.caption, fontWeight: '600' },
   badge: {
     position: 'absolute',

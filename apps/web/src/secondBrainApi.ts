@@ -3,6 +3,8 @@
  * and Shared Brains. Inherits session-token checks from server.ts and error
  * mapping from api.ts.
  */
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import {
   buildGardenerReport,
   deriveVaultSyncKey,
@@ -33,6 +35,7 @@ import {
   migrateVaultToV2,
   respondBrainPairingClient,
   revokeAndRotateBrainClient,
+  saveSyncConfig,
   startBrainPairingClient,
   syncPersonalV2Cycle,
   syncSharedBrainClient,
@@ -617,6 +620,22 @@ export async function handleSecondBrainApi(
           });
         }),
       );
+      const cfg = loadSyncConfig();
+      if (cfg) {
+        let lastSha = cfg.lastSha;
+        try {
+          lastSha = createHash('sha256').update(fs.readFileSync(session.vaultPath)).digest('hex');
+        } catch {
+          // keep prior sha if file read fails
+        }
+        saveSyncConfig({
+          ...cfg,
+          protocol: 'v2',
+          lastVersion: result.status.latest_seq,
+          lastSha,
+          lastSyncedAt: new Date().toISOString(),
+        });
+      }
       return ok({
         ok: true,
         server_url: serverUrl,
