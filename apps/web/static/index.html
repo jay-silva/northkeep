@@ -1041,6 +1041,52 @@
   .brain-fields { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px 12px; margin-bottom:10px; }
   .brain-sas-box { margin:10px 0 0; padding:10px 12px; border-radius:10px; border:1px solid var(--warn-line); background:var(--warn-bg); color:var(--warn-ink); font-size:13px; overflow-wrap:anywhere; }
   .brain-sas-box:empty { display:none; }
+  /* M2 Command Center: Today / Agent Pulse, Privacy Shield, Omnibar, Live Toast, Quick Capture HUD */
+  body:has(#view-today:not([hidden])) main { max-width:1220px; width:100%; }
+  .live-dot { width:8px; height:8px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); flex:none; }
+  .omnibar-trigger { display:inline-flex; align-items:center; gap:8px; color:var(--muted); background:var(--panel); border:1px solid var(--line); min-height:36px; padding:4px 10px; font-size:13px; }
+  .omnibar-trigger kbd { font:600 11px/1 var(--mono); padding:2px 5px; border-radius:5px; border:1px solid var(--line); background:var(--chip); color:var(--ink); }
+  .nav-count { margin-left:auto; font:600 11px/1.2 var(--mono); padding:2px 7px; border-radius:999px; background:var(--accent-soft); color:var(--accent); font-variant-numeric:tabular-nums; }
+  .shield-bar { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; padding:14px 18px; margin-bottom:16px; border-left:3px solid var(--ok); }
+  .shield-lead { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .shield-stats { display:flex; flex-wrap:wrap; gap:14px; align-items:center; font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .shield-stats strong { color:var(--ink); font-weight:600; }
+  .shield-hosts { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .pulse-metrics { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:18px; }
+  .metric-card { text-align:left; width:100%; padding:14px 16px; border-radius:12px; border:1px solid var(--line); background:var(--panel); color:var(--ink); cursor:pointer; transition:border-color .15s ease, background .15s ease; }
+  .metric-card:hover { border-color:color-mix(in srgb, var(--accent) 55%, var(--line)); background:color-mix(in srgb, var(--chip) 35%, var(--panel)); }
+  .metric-card .m-label { display:block; font:600 11px/1.2 var(--sans); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin-bottom:6px; }
+  .metric-card .m-val { display:block; font:500 28px/1.1 var(--serif); font-variant-numeric:tabular-nums; }
+  .metric-card .m-sub { display:block; font-size:12px; color:var(--muted); margin-top:4px; }
+  .pulse-grid { display:grid; grid-template-columns:minmax(0, 1.3fr) minmax(0, 1fr); gap:18px; align-items:start; }
+  @media (max-width:860px) { .pulse-grid { grid-template-columns:1fr; } }
+  .pulse-feed-row, .pulse-item-row, .proposal-row { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:11px 0; border-top:1px solid var(--line); }
+  .pulse-feed-row:first-child, .pulse-item-row:first-child, .proposal-row:first-child { border-top:0; padding-top:4px; }
+  .pulse-feed-main { flex:1; min-width:0; }
+  .pulse-feed-title { font-size:14px; font-weight:500; line-height:1.35; overflow-wrap:anywhere; }
+  .pulse-feed-meta { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:4px; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .proposal-row { flex-direction:column; align-items:stretch; gap:8px; padding:12px 0; }
+  .proposal-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  .proposal-preview { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:400 12px/1.5 var(--mono); white-space:pre-wrap; max-height:220px; overflow:auto; margin-top:6px; }
+  .omnibar-dialog { width:min(620px, calc(100vw - 24px)); padding:0; overflow:hidden; }
+  .omnibar-head { display:flex; align-items:center; gap:10px; padding:12px 14px; border-bottom:1px solid var(--line); }
+  .omnibar-head input { flex:1; border:0; background:transparent; min-height:40px; font-size:15px; padding:0 4px; box-shadow:none; }
+  .omnibar-head input:focus { outline:none; box-shadow:none; border:0; }
+  .omnibar-results { max-height:min(420px, 60vh); overflow-y:auto; padding:8px; }
+  .omnibar-group { font:600 11px/1.2 var(--sans); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); padding:8px 10px 4px; }
+  .omnibar-row { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; text-align:left; border:1px solid transparent; border-radius:10px; padding:9px 11px; background:transparent; color:var(--ink); cursor:pointer; }
+  .omnibar-row.on, .omnibar-row:hover { background:color-mix(in srgb, var(--accent) 14%, var(--panel)); border-color:color-mix(in srgb, var(--accent) 40%, var(--line)); }
+  .omnibar-row-title { font-size:14px; font-weight:500; overflow-wrap:anywhere; }
+  .omnibar-row-sub { font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+  .omnibar-foot { display:flex; justify-content:space-between; gap:10px; padding:8px 14px; border-top:1px solid var(--line); font-size:12px; color:var(--muted); background:var(--bg); flex-wrap:wrap; }
+  .qc-dialog { width:min(540px, calc(100vw - 24px)); }
+  .qc-dialog textarea { width:100%; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px 12px; resize:vertical; min-height:92px; }
+  body.hud-capture header, body.hud-capture .shell, body.hud-capture #unlockOverlay, body.hud-capture #setupOverlay { display:none !important; }
+  body.hud-capture { background:var(--bg); overflow:hidden; }
+  body.hud-capture #quickCaptureOverlay { display:flex !important; position:fixed; inset:0; background:var(--bg); padding:10px; }
+  body.hud-capture #quickCaptureOverlay .qc-dialog { width:100%; max-width:none; height:100%; box-shadow:none; border:1px solid var(--line); display:flex; flex-direction:column; justify-content:space-between; }
+  .live-toast { position:fixed; right:18px; bottom:18px; z-index:45; max-width:340px; padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:var(--panel); color:var(--ink); box-shadow:0 12px 28px rgba(0,0,0,.22); font-size:13px; display:flex; align-items:center; gap:8px; }
+  @media not (prefers-color-scheme: dark) { #view-today, #omnibarOverlay, #quickCaptureOverlay { --muted: #6d675c; } }
 </style>
 </head>
 <body>
@@ -1053,11 +1099,15 @@
   <span id="envPill" class="pill locked" hidden title="An environment variable keeps this vault open; the Lock button can't revoke it.">env override</span>
   <span id="keyFilePill" class="pill info" hidden>Key file</span>
   <div class="grow"></div>
+  <span id="liveDot" class="live-dot" title="Live updates connected" hidden></span>
+  <button class="btn omnibar-trigger" id="omnibarTrigger" type="button" title="Command palette (Cmd+K)">Search <kbd>⌘K</kbd></button>
+  <button class="btn" id="quickCaptureBtn" type="button" title="Quick capture (Cmd+Shift+K)">Capture</button>
   <div class="header-actions"><button class="btn" id="exportBtn">Export</button><button class="btn" id="lockBtn" hidden>Lock</button></div>
 </header>
 <div class="shell">
 <aside id="sidebar">
 <nav id="mainNav" aria-label="Main navigation">
+  <button data-view="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Today<span id="todayBadge" class="nav-count" hidden></span></button>
   <button data-view="projects" class="active"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6l2 2h8v11H4zM4 7V5h7l2 2"/></svg>Projects</button>
   <button data-view="memories"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6"/></svg>Memories</button>
   <button data-view="curation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v5H5zM5 13h14v7H5zM8 6.5h8M8 16.5h5"/></svg>Review</button>
@@ -1084,6 +1134,45 @@
     <strong>Local AI is not running.</strong> Imports will use rough pattern-matching instead of
     the on-device model. Fix: <code id="ollamaFix">ollama serve</code><span id="ollamaFixAlt" hidden> or <code id="ollamaFixAltCmd">ollama serve</code></span>
   </div>
+  <section id="view-today" hidden>
+    <div class="page-head"><div><h2>Today</h2><p class="muted">Live activity across your AI apps, vault health, and pending approvals.</p></div><button class="btn" id="pulseRefreshBtn" type="button">Refresh</button></div>
+    <div class="card shield-bar" id="privacyShieldCard">
+      <div class="shield-lead">
+        <span class="pill ok">Privacy Shield</span>
+        <strong>Local E2E Encrypted</strong>
+        <div class="shield-hosts" id="shieldHosts"></div>
+      </div>
+      <div class="shield-stats" id="shieldStats">Loading 24h summary…</div>
+    </div>
+    <div class="pulse-metrics">
+      <button type="button" class="metric-card" id="pulseMetricProposals"><span class="m-label">Pending approvals</span><span class="m-val" id="pulseProposalsVal">0</span><span class="m-sub">Living Page refresh drafts</span></button>
+      <button type="button" class="metric-card" id="pulseMetricInbox"><span class="m-label">Inbox captures</span><span class="m-val" id="pulseInboxVal">0</span><span class="m-sub">Waiting for triage</span></button>
+      <button type="button" class="metric-card" id="pulseMetricDirty"><span class="m-label">Pages to refresh</span><span class="m-val" id="pulseDirtyVal">0</span><span class="m-sub">Cited memories changed</span></button>
+      <button type="button" class="metric-card" id="pulseMetricDue"><span class="m-label">Due or stale</span><span class="m-val" id="pulseDueVal">0</span><span class="m-sub">Reminders and projects</span></button>
+    </div>
+    <div class="card" id="pulseProposalsCard" hidden>
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <div><h3 class="sect" style="margin:0">Pending Living Page Approvals</h3><p class="muted" style="margin:4px 0 0;font-size:13px">Staged by connected AI apps. Accept to update the live Living Page or dismiss without changing it.</p></div>
+      </div>
+      <div id="pulseProposalsList"></div>
+    </div>
+    <div class="pulse-grid">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 class="sect" style="margin:0">Agent Pulse</h3><button class="btn" id="pulseOpenActivityBtn" type="button">Full log</button></div>
+        <div id="pulseFeedList"><p class="muted" style="font-size:13px">Loading recent activity…</p></div>
+      </div>
+      <div style="display:grid;gap:16px">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 class="sect" style="margin:0">Active Projects</h3><button class="btn" id="pulseOpenProjectsBtn" type="button">All projects</button></div>
+          <div id="pulseProjectsList"><p class="muted" style="font-size:13px">Unlock vault to view projects.</p></div>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 class="sect" style="margin:0">Recent Vault Writes</h3><button class="btn" id="pulseOpenMemoriesBtn" type="button">All memories</button></div>
+          <div id="pulseRecentMemList"><p class="muted" style="font-size:13px">Unlock vault to inspect recent writes.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
   <section id="view-memories" hidden>
     <div class="page-head"><div><h2>Memories</h2><p class="muted">Find what matters and keep it organized by collection.</p></div><button class="btn primary" id="addMemoryToggle" type="button" aria-expanded="false" aria-controls="addMemCard">Add memory</button></div>
     <div class="card" id="addMemCard" hidden>
@@ -1938,16 +2027,50 @@
     </div>
   </div>
 </div>
+<div class="overlay" id="omnibarOverlay" hidden>
+  <div class="dialog omnibar-dialog" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="omnibar-head">
+      <input type="text" id="omnibarInput" placeholder="Search projects, pages, memories, or type > to capture…" autocomplete="off">
+      <button class="btn" id="omnibarCloseBtn" type="button">Esc</button>
+    </div>
+    <div class="omnibar-results" id="omnibarResults"></div>
+    <div class="omnibar-foot"><span>Arrow keys to move, Enter to open</span><span>Prefix &gt; to capture directly to Inbox</span></div>
+  </div>
+</div>
+<div class="overlay" id="quickCaptureOverlay" hidden>
+  <div class="dialog qc-dialog" role="dialog" aria-modal="true" aria-label="Quick capture">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <div><h2 style="margin:0">Quick Capture</h2><p class="muted" style="margin:2px 0 0;font-size:13px">Encrypt straight into your Inbox for later triage.</p></div>
+      <button class="btn" id="qcCloseBtn" type="button">Close</button>
+    </div>
+    <textarea id="qcText" rows="4" placeholder="Write a quick note, decision, reminder, or follow-up…"></textarea>
+    <div class="row" style="margin-top:10px">
+      <select id="qcType" aria-label="Capture type">
+        <option value="semantic">Fact</option>
+        <option value="episodic">Event</option>
+        <option value="procedural">Habit / How-to</option>
+        <option value="identity">About me</option>
+      </select>
+      <input type="date" id="qcDue" aria-label="Optional due date" title="Optional reminder date">
+      <div class="grow"></div>
+      <button class="btn primary" id="qcSaveBtn" type="button">Save to Inbox</button>
+    </div>
+    <div class="muted" id="qcStatus" role="status" style="margin-top:8px;font-size:13px;min-height:18px"></div>
+  </div>
+</div>
+<div class="live-toast" id="liveToast" role="status" aria-live="polite" hidden></div>
 <script>
 (() => {
   'use strict';
   // --- session token: arrives once in the URL, then lives in sessionStorage
   const params = new URLSearchParams(location.search);
+  const HUD_MODE = params.get('hud') || '';
   if (params.get('token')) {
     sessionStorage.setItem('nk_token', params.get('token'));
-    history.replaceState(null, '', location.pathname);
+    history.replaceState(null, '', HUD_MODE ? location.pathname + '?hud=' + encodeURIComponent(HUD_MODE) : location.pathname);
   }
   const TOKEN = sessionStorage.getItem('nk_token') || '';
+  if (HUD_MODE === 'capture') document.body.classList.add('hud-capture');
 
   const $ = (id) => document.getElementById(id);
   // NorthKeep's hosted connector, pre-filled in Cloud Connect when no server is
@@ -1988,10 +2111,11 @@
   });
 
   // --- views: top-level tabs, plus a Settings group.
-  const sections = ['memories', 'projects', 'curation', 'pages', 'connect', 'sharing', 'models', 'import', 'activity', 'sync', 'keepwatch', 'about'];
+  const sections = ['today', 'memories', 'projects', 'curation', 'pages', 'connect', 'sharing', 'models', 'import', 'activity', 'sync', 'keepwatch', 'about'];
   let currentSub = 'import';
   function runLoader(v) {
-    if (v === 'activity') loadLog();
+    if (v === 'today') loadTodayPulse();
+    else if (v === 'activity') loadLog();
     else if (v === 'memories') { loadMemories(); loadScopes(); }
     else if (v === 'projects') { loadProjects(); renderContractOffer(); }
     else if (v === 'curation') { loadReviewPanel(); loadReviewCollections(); loadCurationCollections(); $('tidyStatus').textContent = ''; loadTidy(); }
@@ -2176,10 +2300,16 @@
     $('lockBtn').hidden = !status.unlocked;
     applyKeyStore(status.key_store, status.keychain_available);
     // No vault on disk → first-run wizard. Vault but locked → unlock dialog.
+    if (HUD_MODE === 'capture') {
+      openQuickCapture();
+      if (!status.unlocked) $('qcStatus').textContent = noVault ? 'Create a vault in NorthKeep first.' : 'Vault is locked. Open NorthKeep to unlock.';
+      else { $('qcStatus').textContent = ''; connectLiveEvents(); }
+      return;
+    }
     if (noVault) showSetup();
     else if (!status.unlocked) showUnlock();
     else if (status.backup_confirmed === false) { if ($('setupOverlay').hidden) { showSetup('setupStepBackup'); showSetupBackup(); } }
-    else { hideUnlock(); loadMemories(); loadReviewPanel(); loadScopes(); if (!$('view-projects').hidden) loadProjects(projectNavigation.mode === 'detail' ? projectNavigation.slug : ''); updateConnectPill(); syncWake('launch'); }
+    else { hideUnlock(); connectLiveEvents(); loadTodayPulse(); loadMemories(); loadReviewPanel(); loadScopes(); if (!$('view-projects').hidden) loadProjects(projectNavigation.mode === 'detail' ? projectNavigation.slug : ''); updateConnectPill(); syncWake('launch'); }
   }
 
   // --- automatic sync (ADR 0044). The engine lives in the server; this page
@@ -7990,6 +8120,569 @@
       await loadV2AndBrainsStatus();
     } catch (e) { $('brainSasLine').textContent = e.message; }
   });
+
+  // --- M2 Command Center: Today / Agent Pulse, Privacy Shield, Omnibar, Quick Capture HUD, Live SSE ---
+  let liveToastTimer = null;
+  function showLiveToast(text) {
+    const toast = $('liveToast');
+    if (!toast) return;
+    toast.textContent = text;
+    toast.hidden = false;
+    clearTimeout(liveToastTimer);
+    liveToastTimer = setTimeout(() => { toast.hidden = true; }, 3200);
+  }
+
+  function clearEl(node) {
+    while (node && node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function formatRelativePulseTime(iso) {
+    if (!iso) return '';
+    const ms = Date.now() - Date.parse(iso);
+    if (!Number.isFinite(ms) || ms < 0) return String(iso).slice(0, 16);
+    const min = Math.floor(ms / 60000);
+    if (min < 1) return 'just now';
+    if (min < 60) return min + 'm ago';
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return hr + 'h ago';
+    return String(iso).slice(0, 10);
+  }
+
+  async function loadTodayPulse() {
+    try {
+      const p = await api('/api/pulse');
+      const shield = p.privacy_shield || {};
+      const hostsEl = $('shieldHosts');
+      clearEl(hostsEl);
+      for (const h of Array.isArray(shield.hosts_24h) ? shield.hosts_24h : []) {
+        hostsEl.appendChild(el('span', 'tag', h));
+      }
+      $('shieldStats').textContent =
+        (shield.calls_24h || 0) + ' calls (24h) · ' +
+        (shield.writes_24h || 0) + ' writes · ' +
+        (shield.masked_calls_24h || 0) + ' masked · ' +
+        (shield.denied_calls_24h || 0) + ' blocked';
+
+      const proposals = Array.isArray(p.proposals) ? p.proposals : [];
+      const g = p.gardener || {};
+      const inboxCount = (g.inbox && typeof g.inbox.count === 'number') ? g.inbox.count : 0;
+      const dirtyCount = typeof p.dirty_pages_count === 'number' ? p.dirty_pages_count : 0;
+      const dueCount = (Array.isArray(g.temporal_due) ? g.temporal_due.length : 0) +
+        (Array.isArray(g.stale_projects) ? g.stale_projects.length : 0);
+
+      $('pulseProposalsVal').textContent = String(proposals.length);
+      $('pulseInboxVal').textContent = String(inboxCount);
+      $('pulseDirtyVal').textContent = String(dirtyCount);
+      $('pulseDueVal').textContent = String(dueCount);
+
+      const attentionTotal = proposals.length + inboxCount + dirtyCount;
+      const badge = $('todayBadge');
+      if (badge) {
+        badge.textContent = String(attentionTotal);
+        badge.hidden = attentionTotal === 0;
+      }
+
+      const propCard = $('pulseProposalsCard');
+      const propList = $('pulseProposalsList');
+      clearEl(propList);
+      propCard.hidden = proposals.length === 0;
+      for (const prop of proposals) {
+        const row = document.createElement('div');
+        row.className = 'proposal-row';
+        const head = document.createElement('div');
+        head.className = 'proposal-head';
+        const left = document.createElement('div');
+        left.style.display = 'flex';
+        left.style.flexWrap = 'wrap';
+        left.style.gap = '6px';
+        left.style.alignItems = 'center';
+        left.appendChild(el('strong', '', prop.title || prop.key));
+        left.appendChild(el('span', 'tag', prop.key));
+        left.appendChild(el('span', 'tag', prop.scope));
+        left.appendChild(el('span', 'pill', prop.proposed_by || 'agent'));
+        const btns = document.createElement('div');
+        btns.className = 'row';
+        const acceptBtn = el('button', 'btn primary', 'Accept & Update');
+        acceptBtn.type = 'button';
+        const dismissBtn = el('button', 'btn', 'Dismiss');
+        dismissBtn.type = 'button';
+        acceptBtn.addEventListener('click', async () => {
+          acceptBtn.disabled = true; dismissBtn.disabled = true;
+          try {
+            await api('/api/pages/proposals/accept', { method: 'POST', json: { id: prop.id } });
+            showLiveToast('Updated Living Page ' + prop.key);
+            await loadTodayPulse();
+            if (!$('view-pages').hidden) loadPagesView();
+          } catch (e) {
+            showLiveToast(e.message);
+            acceptBtn.disabled = false; dismissBtn.disabled = false;
+          }
+        });
+        dismissBtn.addEventListener('click', async () => {
+          acceptBtn.disabled = true; dismissBtn.disabled = true;
+          try {
+            await api('/api/pages/proposals/dismiss', { method: 'POST', json: { id: prop.id } });
+            showLiveToast('Dismissed proposal for ' + prop.key);
+            await loadTodayPulse();
+          } catch (e) {
+            showLiveToast(e.message);
+            acceptBtn.disabled = false; dismissBtn.disabled = false;
+          }
+        });
+        btns.append(acceptBtn, dismissBtn);
+        head.append(left, btns);
+        const sum = el('div', 'muted', prop.summary || '');
+        sum.style.fontSize = '13px';
+        const det = document.createElement('details');
+        const summ = document.createElement('summary');
+        summ.className = 'muted';
+        summ.style.cssText = 'cursor:pointer;font-size:12px';
+        summ.textContent = 'Preview proposed Markdown (' + (prop.cited_ids ? prop.cited_ids.length : 0) + ' citations)';
+        const pre = document.createElement('pre');
+        pre.className = 'proposal-preview';
+        pre.textContent = prop.content || '';
+        det.append(summ, pre);
+        row.append(head, sum, det);
+        propList.appendChild(row);
+      }
+
+      const feedEl = $('pulseFeedList');
+      clearEl(feedEl);
+      const feed = Array.isArray(p.feed) ? p.feed : [];
+      if (feed.length === 0) {
+        const empty = el('p', 'muted', 'No recent AI agent calls recorded yet.');
+        empty.style.fontSize = '13px';
+        feedEl.appendChild(empty);
+      } else {
+        for (const item of feed) {
+          const row = document.createElement('div');
+          row.className = 'pulse-feed-row';
+          const main = document.createElement('div');
+          main.className = 'pulse-feed-main';
+          main.appendChild(el('div', 'pulse-feed-title', item.summary || item.tool));
+          const meta = document.createElement('div');
+          meta.className = 'pulse-feed-meta';
+          meta.appendChild(el('span', 'tag', item.host || 'mcp'));
+          if (item.denied) meta.appendChild(el('span', 'pill locked', 'Blocked'));
+          else if (!item.ok) meta.appendChild(el('span', 'pill locked', 'Error'));
+          else meta.appendChild(el('span', 'pill ok', 'OK'));
+          if (item.redaction_tier > 0) meta.appendChild(el('span', 'pill', 'Tier ' + item.redaction_tier));
+          meta.appendChild(document.createTextNode(formatRelativePulseTime(item.ts)));
+          main.appendChild(meta);
+          row.appendChild(main);
+          if (item.scope && item.scope.startsWith('project:')) {
+            const openBtn = el('button', 'btn', 'Open');
+            openBtn.type = 'button';
+            openBtn.addEventListener('click', () => {
+              const slug = item.scope.slice('project:'.length);
+              showTop('projects');
+              loadProject(slug);
+            });
+            row.appendChild(openBtn);
+          }
+          feedEl.appendChild(row);
+        }
+      }
+
+      const projEl = $('pulseProjectsList');
+      clearEl(projEl);
+      const projs = Array.isArray(p.active_projects) ? p.active_projects : [];
+      if (projs.length === 0) {
+        const empty = el('p', 'muted', p.unlocked ? 'No active projects yet.' : 'Unlock vault to view projects.');
+        empty.style.fontSize = '13px';
+        projEl.appendChild(empty);
+      } else {
+        for (const pr of projs) {
+          const row = document.createElement('div');
+          row.className = 'pulse-item-row';
+          const info = document.createElement('div');
+          info.style.minWidth = '0';
+          info.appendChild(el('strong', '', pr.title || pr.project));
+          const sub = el('div', 'muted', pr.status || pr.project);
+          sub.style.cssText = 'font-size:12px;margin-top:2px;overflow-wrap:anywhere';
+          info.appendChild(sub);
+          const openBtn = el('button', 'btn', 'Open');
+          openBtn.type = 'button';
+          openBtn.addEventListener('click', () => {
+            showTop('projects');
+            loadProject(pr.project);
+          });
+          row.append(info, openBtn);
+          projEl.appendChild(row);
+        }
+      }
+
+      const memEl = $('pulseRecentMemList');
+      clearEl(memEl);
+      const recMems = Array.isArray(p.recent_memories) ? p.recent_memories : [];
+      if (recMems.length === 0) {
+        const empty = el('p', 'muted', p.unlocked ? 'No recent writes yet.' : 'Unlock vault to inspect recent writes.');
+        empty.style.fontSize = '13px';
+        memEl.appendChild(empty);
+      } else {
+        for (const m of recMems) {
+          const row = document.createElement('div');
+          row.className = 'pulse-item-row';
+          const info = document.createElement('div');
+          info.style.cssText = 'min-width:0;flex:1';
+          const txt = el('div', '', m.content || '');
+          txt.style.cssText = 'font-size:13px;line-height:1.4;overflow-wrap:anywhere';
+          const meta = el('div', 'pulse-feed-meta');
+          meta.appendChild(el('span', 'tag', m.scope));
+          meta.appendChild(el('span', 'tag', m.source || 'vault'));
+          meta.appendChild(document.createTextNode(formatRelativePulseTime(m.created_at)));
+          info.append(txt, meta);
+          const undoBtn = el('button', 'btn danger', 'Forget');
+          undoBtn.type = 'button';
+          undoBtn.title = 'Remove this memory from the live vault';
+          undoBtn.addEventListener('click', async () => {
+            undoBtn.disabled = true;
+            try {
+              await api('/api/memories/' + encodeURIComponent(m.id), { method: 'DELETE' });
+              showLiveToast('Removed memory from ' + m.scope);
+              await loadTodayPulse();
+              refreshStatus().catch(() => {});
+            } catch (e) {
+              showLiveToast(e.message);
+              undoBtn.disabled = false;
+            }
+          });
+          row.append(info, undoBtn);
+          memEl.appendChild(row);
+        }
+      }
+    } catch (e) {
+      if (e.message !== 'locked') $('shieldStats').textContent = e.message;
+    }
+  }
+
+  $('pulseRefreshBtn').addEventListener('click', () => loadTodayPulse());
+  $('pulseMetricProposals').addEventListener('click', () => {
+    if (!$('pulseProposalsCard').hidden) $('pulseProposalsCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else showTop('pages');
+  });
+  $('pulseMetricInbox').addEventListener('click', () => showTop('pages'));
+  $('pulseMetricDirty').addEventListener('click', () => showTop('pages'));
+  $('pulseMetricDue').addEventListener('click', () => showTop('pages'));
+  $('pulseOpenActivityBtn').addEventListener('click', () => openSettingsSub('activity'));
+  $('pulseOpenProjectsBtn').addEventListener('click', () => showTop('projects'));
+  $('pulseOpenMemoriesBtn').addEventListener('click', () => showTop('memories'));
+
+  // --- Omnibar (Cmd+K) ---
+  let omnibarItems = [];
+  let omnibarActiveIdx = 0;
+  let omnibarTimer = null;
+
+  function openOmnibar() {
+    if (HUD_MODE === 'capture') return;
+    $('omnibarOverlay').hidden = false;
+    $('omnibarInput').value = '';
+    omnibarActiveIdx = 0;
+    runOmnibarSearch('');
+    setTimeout(() => $('omnibarInput').focus(), 10);
+  }
+  function closeOmnibar() {
+    $('omnibarOverlay').hidden = true;
+  }
+
+  function renderOmnibarItems(items) {
+    omnibarItems = items;
+    const container = $('omnibarResults');
+    clearEl(container);
+    if (items.length === 0) {
+      const p = el('p', 'muted', 'No matching results.');
+      p.style.padding = '14px';
+      container.appendChild(p);
+      return;
+    }
+    if (omnibarActiveIdx >= items.length) omnibarActiveIdx = 0;
+    let lastGroup = '';
+    items.forEach((item, idx) => {
+      if (item.group && item.group !== lastGroup) {
+        lastGroup = item.group;
+        container.appendChild(el('div', 'omnibar-group', item.group));
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = idx === omnibarActiveIdx ? 'omnibar-row on' : 'omnibar-row';
+      const left = document.createElement('div');
+      left.style.minWidth = '0';
+      left.appendChild(el('div', 'omnibar-row-title', item.title));
+      if (item.sub) left.appendChild(el('div', 'omnibar-row-sub', item.sub));
+      btn.appendChild(left);
+      if (item.tag) btn.appendChild(el('span', 'tag', item.tag));
+      btn.addEventListener('click', () => { closeOmnibar(); item.run(); });
+      container.appendChild(btn);
+    });
+  }
+
+  async function runOmnibarSearch(raw) {
+    const q = String(raw || '').trim();
+    const ql = q.toLowerCase();
+    const staticCmds = [
+      { group: 'Actions', title: 'Quick Capture to Inbox', sub: 'Cmd+Shift+K', tag: 'Action', run: () => openQuickCapture() },
+      { group: 'Navigate', title: 'Go to Today (Agent Pulse)', sub: 'Live feed, Privacy Shield, approvals', tag: 'View', run: () => showTop('today') },
+      { group: 'Navigate', title: 'Go to Projects', sub: 'Active tracked projects', tag: 'View', run: () => showTop('projects') },
+      { group: 'Navigate', title: 'Go to Brain & Living Pages', sub: 'Inbox triage and compiled pages', tag: 'View', run: () => showTop('pages') },
+      { group: 'Navigate', title: 'Go to Memories', sub: 'Browse and search vault entries', tag: 'View', run: () => showTop('memories') },
+      { group: 'Navigate', title: 'Go to Review', sub: 'Consolidation and cleanup suggestions', tag: 'View', run: () => showTop('curation') },
+      { group: 'Settings', title: 'Settings: Sync & Shared Brains', sub: 'Delta Sync v2 and Shared Brains', tag: 'Settings', run: () => openSettingsSub('sync') },
+      { group: 'Settings', title: 'Settings: Local Models', sub: 'Ollama and cloud review models', tag: 'Settings', run: () => openSettingsSub('models') },
+    ];
+
+    if (q.startsWith('>')) {
+      const capText = q.slice(1).trim();
+      renderOmnibarItems([
+        {
+          group: 'Quick Capture',
+          title: capText ? 'Capture "' + capText + '" to Inbox' : 'Open Quick Capture dialog',
+          sub: 'Encrypts into inbox scope immediately',
+          tag: 'Inbox',
+          run: async () => {
+            if (!capText) { openQuickCapture(); return; }
+            try {
+              await api('/api/capture', { method: 'POST', json: { content: capText, type: 'semantic' } });
+              showLiveToast('Captured to Inbox');
+              if (!$('view-today').hidden) loadTodayPulse();
+              if (!$('view-pages').hidden) loadPagesView();
+            } catch (e) { showLiveToast(e.message); }
+          },
+        },
+      ]);
+      return;
+    }
+
+    const items = [];
+    for (const cmd of staticCmds) {
+      if (!ql || cmd.title.toLowerCase().includes(ql) || cmd.sub.toLowerCase().includes(ql)) {
+        items.push(cmd);
+      }
+    }
+    if (status.unlocked) {
+      try {
+        const res = await api('/api/omnibar?q=' + encodeURIComponent(q));
+        for (const pr of res.projects || []) {
+          items.push({
+            group: 'Projects',
+            title: pr.title || pr.project,
+            sub: pr.status || pr.scope,
+            tag: pr.project,
+            run: () => { showTop('projects'); loadProject(pr.project); },
+          });
+        }
+        for (const pg of res.pages || []) {
+          items.push({
+            group: 'Living Pages',
+            title: pg.title || pg.key,
+            sub: pg.summary_line || pg.key,
+            tag: pg.scope,
+            run: () => { showTop('pages'); openLivingPage(pg.key, pg.scope); },
+          });
+        }
+        for (const prop of res.proposals || []) {
+          items.push({
+            group: 'Pending Proposals',
+            title: prop.title || prop.key,
+            sub: prop.summary,
+            tag: 'Proposal',
+            run: () => showTop('today'),
+          });
+        }
+        for (const m of res.memories || []) {
+          items.push({
+            group: 'Memories',
+            title: m.content,
+            sub: m.scope + ' · ' + m.type,
+            tag: m.type,
+            run: () => { filterScope = m.scope || ''; showTop('memories'); },
+          });
+        }
+      } catch { /* keep static commands when locked/offline */ }
+    }
+    renderOmnibarItems(items);
+  }
+
+  $('omnibarTrigger').addEventListener('click', openOmnibar);
+  $('omnibarCloseBtn').addEventListener('click', closeOmnibar);
+  $('omnibarOverlay').addEventListener('click', (e) => { if (e.target === $('omnibarOverlay')) closeOmnibar(); });
+  $('omnibarInput').addEventListener('input', () => {
+    clearTimeout(omnibarTimer);
+    omnibarTimer = setTimeout(() => runOmnibarSearch($('omnibarInput').value), 120);
+  });
+  $('omnibarInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); closeOmnibar(); return; }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (omnibarItems.length > 0) {
+        omnibarActiveIdx = (omnibarActiveIdx + 1) % omnibarItems.length;
+        renderOmnibarItems(omnibarItems);
+      }
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (omnibarItems.length > 0) {
+        omnibarActiveIdx = (omnibarActiveIdx - 1 + omnibarItems.length) % omnibarItems.length;
+        renderOmnibarItems(omnibarItems);
+      }
+      return;
+    }
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      const chosen = omnibarItems[omnibarActiveIdx];
+      if (chosen) { closeOmnibar(); chosen.run(); }
+    }
+  });
+
+  // --- Quick Capture modal & Spotlight HUD ---
+  function openQuickCapture() {
+    $('quickCaptureOverlay').hidden = false;
+    $('qcStatus').textContent = '';
+    setTimeout(() => $('qcText').focus(), 10);
+  }
+  function closeQuickCapture() {
+    if (HUD_MODE === 'capture') {
+      try { window.close(); } catch { /* ignore */ }
+      return;
+    }
+    $('quickCaptureOverlay').hidden = true;
+  }
+  async function submitQuickCapture() {
+    const content = $('qcText').value.trim();
+    if (!content) { $('qcStatus').textContent = 'Write something to capture first.'; return; }
+    $('qcSaveBtn').disabled = true;
+    $('qcStatus').textContent = 'Saving to Inbox…';
+    try {
+      await api('/api/capture', {
+        method: 'POST',
+        json: {
+          content,
+          type: $('qcType').value,
+          due_at: $('qcDue').value || null,
+        },
+      });
+      $('qcText').value = '';
+      $('qcDue').value = '';
+      $('qcStatus').textContent = 'Saved to Inbox.';
+      if (HUD_MODE === 'capture') {
+        setTimeout(() => { try { window.close(); } catch {} }, 400);
+      } else {
+        closeQuickCapture();
+        showLiveToast('Saved to Inbox');
+        if (!$('view-today').hidden) loadTodayPulse();
+        if (!$('view-pages').hidden) loadPagesView();
+      }
+    } catch (e) {
+      $('qcStatus').textContent = e.message;
+    } finally {
+      $('qcSaveBtn').disabled = false;
+    }
+  }
+  $('quickCaptureBtn').addEventListener('click', openQuickCapture);
+  $('qcCloseBtn').addEventListener('click', closeQuickCapture);
+  $('quickCaptureOverlay').addEventListener('click', (e) => { if (e.target === $('quickCaptureOverlay') && HUD_MODE !== 'capture') closeQuickCapture(); });
+  $('qcSaveBtn').addEventListener('click', submitQuickCapture);
+  $('qcText').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || !e.shiftKey) && !e.isComposing) {
+      e.preventDefault();
+      submitQuickCapture();
+    }
+  });
+
+  let gChordAt = 0;
+  document.addEventListener('keydown', (e) => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.shiftKey && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if ($('omnibarOverlay').hidden) openOmnibar(); else closeOmnibar();
+      return;
+    }
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if ($('quickCaptureOverlay').hidden) openQuickCapture(); else closeQuickCapture();
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (!$('omnibarOverlay').hidden) { closeOmnibar(); return; }
+      if (!$('quickCaptureOverlay').hidden) { closeQuickCapture(); return; }
+    }
+    const target = e.target;
+    const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+    if (typing || mod || e.altKey || HUD_MODE === 'capture') return;
+    const k = e.key.toLowerCase();
+    const now = Date.now();
+    if (k === 'g') { gChordAt = now; return; }
+    if (now - gChordAt < 900) {
+      gChordAt = 0;
+      if (k === 't') showTop('today');
+      else if (k === 'p') showTop('projects');
+      else if (k === 'm') showTop('memories');
+      else if (k === 'r') showTop('curation');
+      else if (k === 'b') showTop('pages');
+      else if (k === 's') showTop('settings');
+    }
+  });
+
+  // --- Live Server-Sent Events (/api/events) ---
+  let liveAbort = null;
+  let liveBackoffMs = 1500;
+  let liveRefreshTimer = null;
+  function scheduleLiveRefresh(ev) {
+    if (ev && ev.detail === 'external') showLiveToast('Vault updated by AI app');
+    else if (ev && ev.kind === 'call_log') showLiveToast('New MCP agent activity');
+    clearTimeout(liveRefreshTimer);
+    liveRefreshTimer = setTimeout(() => {
+      if (!status.unlocked) return;
+      if (!$('view-today').hidden) loadTodayPulse();
+      else if (!$('view-projects').hidden) loadProjects(projectNavigation.mode === 'detail' ? projectNavigation.slug : '');
+      else if (!$('view-memories').hidden) { loadMemories(); loadScopes(); }
+      else if (!$('view-pages').hidden) loadPagesView();
+      else if (!$('view-activity').hidden) loadLog();
+    }, 400);
+  }
+  async function connectLiveEvents() {
+    if (liveAbort || !status.unlocked || HUD_MODE === 'capture') return;
+    liveAbort = new AbortController();
+    const dot = $('liveDot');
+    try {
+      const res = await fetch('/api/events', {
+        headers: { 'X-NorthKeep-Token': TOKEN },
+        signal: liveAbort.signal,
+      });
+      if (!res.ok || !res.body) throw new Error('SSE unavailable');
+      if (dot) dot.hidden = false;
+      liveBackoffMs = 1500;
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let nl = buf.indexOf('\n\n');
+        while (nl >= 0) {
+          const frame = buf.slice(0, nl);
+          buf = buf.slice(nl + 2);
+          for (const line of frame.split('\n')) {
+            if (line.startsWith('data: ')) {
+              try { scheduleLiveRefresh(JSON.parse(line.slice(6))); } catch { /* ignore */ }
+            }
+          }
+          nl = buf.indexOf('\n\n');
+        }
+      }
+    } catch {
+      /* reconnect below if still unlocked */
+    } finally {
+      liveAbort = null;
+      if (dot) dot.hidden = true;
+      if (status.unlocked && HUD_MODE !== 'capture') {
+        const wait = liveBackoffMs;
+        liveBackoffMs = Math.min(15000, liveBackoffMs * 2);
+        setTimeout(() => { if (status.unlocked) connectLiveEvents(); }, wait);
+      }
+    }
+  }
 
   refreshStatus().catch(() => { $('countPill').textContent = 'no connection'; });
 })();
