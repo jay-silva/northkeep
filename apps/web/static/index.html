@@ -1086,7 +1086,67 @@
   body.hud-capture #quickCaptureOverlay { display:flex !important; position:fixed; inset:0; background:var(--bg); padding:10px; }
   body.hud-capture #quickCaptureOverlay .qc-dialog { width:100%; max-width:none; height:100%; box-shadow:none; border:1px solid var(--line); display:flex; flex-direction:column; justify-content:space-between; }
   .live-toast { position:fixed; right:18px; bottom:18px; z-index:45; max-width:340px; padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:var(--panel); color:var(--ink); box-shadow:0 12px 28px rgba(0,0,0,.22); font-size:13px; display:flex; align-items:center; gap:8px; }
+  /* M3 Editorial Brain, Diff Viewer, Citation Popover, Backlinks, Constellation Map, Brain Switcher */
+  .brain-switcher { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); display:grid; gap:4px; }
+  .brain-switcher-head { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:0 8px 4px; font:600 11px/1.2 var(--sans); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  .brain-switch-btn { display:flex; align-items:center; gap:8px; width:100%; text-align:left; min-height:36px; padding:6px 10px; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--ink); font:500 13px/1.3 var(--sans); cursor:pointer; }
+  .brain-switch-btn:hover { background:color-mix(in srgb, var(--chip) 60%, var(--panel)); }
+  .brain-switch-btn.on { background:color-mix(in srgb, var(--accent) 14%, var(--panel)); border-color:color-mix(in srgb, var(--accent) 42%, var(--line)); color:var(--ink); font-weight:600; }
+  .brain-switch-dot { width:7px; height:7px; border-radius:50%; background:var(--muted); flex:none; }
+  .brain-switch-dot.shared { background:var(--accent); }
+  .brain-boundary-banner { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:14px; padding:10px 14px; border-radius:10px; border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background:color-mix(in srgb, var(--accent) 10%, var(--panel)); font-size:13px; }
+  .diff-box { border:1px solid var(--line); border-radius:10px; background:var(--bg); overflow:hidden; margin-top:8px; }
+  .diff-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 11px; border-bottom:1px solid var(--line); background:var(--panel); font:600 11px/1.2 var(--mono); color:var(--muted); }
+  .diff-stat-add { color:var(--ok); }
+  .diff-stat-del { color:var(--danger, #c44a3d); }
+  .diff-lines { max-height:260px; overflow:auto; font:400 12px/1.5 var(--mono); }
+  .diff-line { display:flex; gap:8px; padding:1px 10px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .diff-line.add { background:color-mix(in srgb, var(--ok) 14%, transparent); }
+  .diff-line.del { background:color-mix(in srgb, #c44a3d 14%, transparent); }
+  .diff-gutter { width:14px; flex:none; user-select:none; color:var(--muted); font-weight:600; }
+  .diff-line.add .diff-gutter { color:var(--ok); }
+  .diff-line.del .diff-gutter { color:#c44a3d; }
+  .page-proposal-banner { border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background:color-mix(in srgb, var(--accent) 8%, var(--panel)); border-radius:12px; padding:12px 14px; margin:12px 0; }
+  .page-reader-body h3, .page-reader-body h5 { margin:16px 0 6px; font:600 14px/1.3 var(--sans); color:var(--ink); }
+  .page-reader-body blockquote { margin:10px 0; padding:6px 12px; border-left:3px solid var(--accent); background:color-mix(in srgb, var(--chip) 45%, transparent); border-radius:0 8px 8px 0; color:var(--muted); }
+  .page-reader-body pre { margin:10px 0; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--bg); font:400 12px/1.5 var(--mono); overflow:auto; }
+  .page-reader-body code { font:500 12.5px/1.4 var(--mono); padding:1px 5px; border-radius:5px; background:var(--chip); }
+  .page-reader-body pre code { padding:0; background:transparent; }
+  .page-reader-body table { width:100%; border-collapse:collapse; margin:10px 0; font-size:13px; }
+  .page-reader-body th, .page-reader-body td { border:1px solid var(--line); padding:6px 9px; text-align:left; vertical-align:top; }
+  .page-reader-body th { background:var(--chip); font-weight:600; font-size:12px; }
+  .page-reader-body ol { margin:6px 0 10px; padding-left:22px; }
+  .md-task { list-style:none; margin-left:-14px; display:flex; align-items:flex-start; gap:7px; }
+  .md-task-box { display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px; border-radius:4px; border:1px solid var(--line); font:700 10px/1 var(--sans); margin-top:4px; flex:none; }
+  .md-task-box.done { background:var(--ok); border-color:var(--ok); color:#fff; }
+  .wikilink-chip { display:inline-flex; align-items:center; padding:0 6px; border-radius:6px; border:1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); background:color-mix(in srgb, var(--accent) 10%, var(--panel)); color:var(--ink); font:500 13px/1.45 var(--sans); cursor:pointer; }
+  .wikilink-chip:hover { border-color:var(--accent); }
+  .cite-popover { position:fixed; z-index:55; width:min(360px, calc(100vw - 24px)); background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; box-shadow:0 16px 36px rgba(0,0,0,.28); }
+  .cite-popover-meta { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:11px; color:var(--muted); margin-bottom:6px; }
+  .cite-popover-body { font-size:13.5px; line-height:1.5; color:var(--ink); overflow-wrap:anywhere; max-height:180px; overflow:auto; }
+  .cite-popover-foot { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:10px; padding-top:8px; border-top:1px solid var(--line); }
+  .backlinks-wrap { margin-top:16px; padding-top:12px; border-top:1px solid var(--line); max-width:68ch; }
+  .backlinks-list { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .backlink-chip { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:999px; border:1px solid var(--line); background:var(--bg); color:var(--ink); font-size:12.5px; cursor:pointer; }
+  .backlink-chip:hover { border-color:var(--accent); }
+  .pages-mode-toggle { display:inline-flex; border:1px solid var(--line); border-radius:9px; padding:2px; background:var(--bg); gap:2px; }
+  .pages-mode-toggle button { border:0; background:transparent; color:var(--muted); border-radius:7px; padding:5px 10px; font:500 12.5px/1.2 var(--sans); cursor:pointer; min-height:32px; }
+  .pages-mode-toggle button.on { background:var(--panel); color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .constellation-card { padding:18px 20px; }
+  .constellation-toolbar { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  .constellation-stage { position:relative; border:1px solid var(--line); border-radius:12px; background:var(--bg); overflow:hidden; min-height:360px; }
+  .constellation-svg { width:100%; height:440px; display:block; }
+  .constellation-node { cursor:pointer; }
+  .constellation-node text { font:500 11.5px/1.2 var(--sans); fill:var(--ink); pointer-events:none; }
+  .constellation-tooltip { position:absolute; left:12px; bottom:12px; max-width:340px; padding:8px 11px; border-radius:9px; border:1px solid var(--line); background:var(--panel); font-size:12px; pointer-events:none; box-shadow:0 8px 20px rgba(0,0,0,.18); }
+  .inbox-focus-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:6px; }
+  .inbox-focus-bar { padding:7px 11px; border-radius:8px; border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background:color-mix(in srgb, var(--accent) 10%, var(--panel)); font-size:12px; color:var(--ink); margin-bottom:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .inbox-row.focus-active { background:color-mix(in srgb, var(--accent) 10%, var(--panel)); border-radius:10px; padding:10px 12px; box-shadow:inset 3px 0 0 var(--accent); }
+  .inbox-suggest-wrap { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:4px; }
+  .inbox-suggest-chip { display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background:color-mix(in srgb, var(--accent) 12%, var(--panel)); color:var(--ink); font:500 12px/1.3 var(--sans); cursor:pointer; min-height:28px; }
+  .inbox-suggest-chip kbd { font:600 10px/1 var(--mono); color:var(--accent); }
   @media not (prefers-color-scheme: dark) { #view-today, #omnibarOverlay, #quickCaptureOverlay { --muted: #6d675c; } }
+  @media not (prefers-color-scheme: dark) { #citePopover, #brainConstellationCard, #brainSwitcher { --muted: #6d675c; } }
 </style>
 </head>
 <body>
@@ -1128,6 +1188,10 @@
   <button data-sub="keepwatch" id="keepWatchNav" hidden>Keep Watch</button>
   <button data-sub="about">About</button>
 </nav>
+<div id="brainSwitcher" class="brain-switcher" hidden>
+  <div class="brain-switcher-head"><span>Workspace</span><button type="button" class="btn link" id="brainSwitcherManageBtn" style="font-size:11px;min-height:24px;padding:0">Sync</button></div>
+  <div id="brainSwitcherList"></div>
+</div>
 </aside>
 <main>
   <div id="degradedBanner" class="banner" hidden>
@@ -1235,12 +1299,20 @@
     <div class="page-head">
       <div><h2>Second Brain</h2><p class="muted">Capture quick notes, triage your inbox, and read receipt-backed Living Pages.</p></div>
       <div class="row">
+        <div class="pages-mode-toggle" role="group" aria-label="Living Pages view mode">
+          <button type="button" id="pagesModeListBtn" class="on" aria-pressed="true">Reader</button>
+          <button type="button" id="pagesModeMapBtn" aria-pressed="false">Constellation</button>
+        </div>
         <button class="btn" id="pagesCompileBtn" type="button">Compile offline (local model)</button>
         <button class="btn" id="pageNewBtn" type="button">New page</button>
         <button class="btn" id="pagesRefreshBtn" type="button">Refresh</button>
       </div>
     </div>
     <p class="muted" id="pagesCompileStatus" role="status" aria-live="polite" style="margin:-14px 0 16px;font-size:13px"></p>
+    <div id="brainBoundaryBanner" class="brain-boundary-banner" hidden>
+      <span id="brainBoundaryText"></span>
+      <button type="button" class="btn" id="brainBoundaryResetBtn" style="min-height:32px;padding:4px 10px;font-size:12px">Show all brains</button>
+    </div>
     <div class="card brain-capture-card">
       <div class="brain-capture-head">
         <div>
@@ -1262,7 +1334,14 @@
       </div>
       <p class="muted" id="captureStatus" role="status" aria-live="polite" style="margin:8px 0 0;font-size:13px"></p>
       <div class="brain-gardener-sub">
-        <h4>Gardener Brief &amp; Inbox Triage</h4>
+        <div class="inbox-focus-head">
+          <h4>Gardener Brief &amp; Inbox Triage</h4>
+          <button type="button" class="btn" id="inboxFocusToggle" hidden style="min-height:32px;padding:4px 10px;font-size:12px">Keyboard triage</button>
+        </div>
+        <div id="inboxFocusBar" class="inbox-focus-bar" hidden>
+          <span><strong>Keyboard triage active:</strong> J / K move, 1-3 quick promote, D forget, Esc exit</span>
+          <button type="button" class="btn" id="inboxFocusExitBtn" style="min-height:28px;padding:2px 9px;font-size:12px">Done</button>
+        </div>
         <div id="gardenerLines" class="muted">Loading…</div>
         <div id="gardenerInboxList"></div>
       </div>
@@ -1312,7 +1391,12 @@
               <button class="btn primary" id="pageReaderEditBtn" type="button">Edit</button>
             </div>
           </div>
+          <div id="pageProposalBanner" class="page-proposal-banner" hidden></div>
           <div id="pageReaderBody" class="page-reader-body"></div>
+          <div id="pageBacklinksSection" class="backlinks-wrap" hidden>
+            <h4 style="margin:0;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">Referenced by</h4>
+            <div id="pageBacklinksList" class="backlinks-list"></div>
+          </div>
           <div class="cite-sources">
             <h4 style="margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">Sources cited on this page</h4>
             <div id="pageCitationsList"></div>
@@ -1372,6 +1456,23 @@
             <button class="btn primary" id="pageSaveBtn" type="button">Save page</button>
           </div>
         </div>
+      </div>
+    </div>
+    <div class="card constellation-card" id="brainConstellationCard" hidden>
+      <div class="constellation-toolbar">
+        <div>
+          <h3 style="margin:0;font:500 20px/1.2 var(--serif)">Brain Constellation</h3>
+          <p class="muted" style="margin:4px 0 0;font-size:13px">Explore how Living Pages, shared citations, Projects, and Shared Brains connect. Click any node to open.</p>
+        </div>
+        <div class="row" style="gap:6px">
+          <button type="button" class="btn" data-const-filter="all" id="constFilterAllBtn">All</button>
+          <button type="button" class="btn" data-const-filter="personal" id="constFilterPersonalBtn">Personal</button>
+          <button type="button" class="btn" data-const-filter="shared" id="constFilterSharedBtn">Shared</button>
+        </div>
+      </div>
+      <div class="constellation-stage" id="constellationStage">
+        <svg id="constellationSvg" class="constellation-svg" viewBox="0 0 860 440" role="img" aria-label="Brain constellation graph"></svg>
+        <div id="constellationTooltip" class="constellation-tooltip" hidden></div>
       </div>
     </div>
   </section>
@@ -2059,6 +2160,7 @@
   </div>
 </div>
 <div class="live-toast" id="liveToast" role="status" aria-live="polite" hidden></div>
+<div class="cite-popover" id="citePopover" hidden role="dialog" aria-label="Source memory"></div>
 <script>
 (() => {
   'use strict';
@@ -2309,7 +2411,7 @@
     if (noVault) showSetup();
     else if (!status.unlocked) showUnlock();
     else if (status.backup_confirmed === false) { if ($('setupOverlay').hidden) { showSetup('setupStepBackup'); showSetupBackup(); } }
-    else { hideUnlock(); connectLiveEvents(); loadTodayPulse(); loadMemories(); loadReviewPanel(); loadScopes(); if (!$('view-projects').hidden) loadProjects(projectNavigation.mode === 'detail' ? projectNavigation.slug : ''); updateConnectPill(); syncWake('launch'); }
+    else { hideUnlock(); connectLiveEvents(); loadBrainSwitcher(); loadTodayPulse(); loadMemories(); loadReviewPanel(); loadScopes(); if (!$('view-projects').hidden) loadProjects(projectNavigation.mode === 'detail' ? projectNavigation.slug : ''); updateConnectPill(); syncWake('launch'); }
   }
 
   // --- automatic sync (ADR 0044). The engine lives in the server; this page
@@ -7377,6 +7479,141 @@
   let currentLoadedPage = null;
   let pickerMemoriesCache = [];
   let knownPageScopes = ['personal', 'work'];
+  let activeBrainFilter = '';
+  let sharedBrainScopes = new Set();
+  let knownSharedBrains = [];
+  let pagesViewMode = 'reader';
+  let constellationFilter = 'all';
+  let constellationCache = null;
+  let inboxTriageItems = [];
+  let inboxTriageFocused = false;
+  let inboxTriageIdx = 0;
+
+  function renderDiffView(diff, stats) {
+    const box = document.createElement('div');
+    box.className = 'diff-box';
+    const head = document.createElement('div');
+    head.className = 'diff-head';
+    const counts = document.createElement('span');
+    const addSpan = document.createElement('span');
+    addSpan.className = 'diff-stat-add';
+    addSpan.textContent = '+' + String((stats && stats.added) || 0);
+    const sep = document.createTextNode('  ');
+    const delSpan = document.createElement('span');
+    delSpan.className = 'diff-stat-del';
+    delSpan.textContent = '-' + String((stats && stats.removed) || 0);
+    counts.append(addSpan, sep, delSpan);
+    head.appendChild(counts);
+    const label = document.createElement('span');
+    label.textContent = 'Proposed editorial diff';
+    head.appendChild(label);
+    box.appendChild(head);
+
+    const linesWrap = document.createElement('div');
+    linesWrap.className = 'diff-lines';
+    const rows = Array.isArray(diff) ? diff : [];
+    const shown = rows.slice(0, 80);
+    for (const d of shown) {
+      const row = document.createElement('div');
+      row.className = 'diff-line ' + (d.kind === 'add' ? 'add' : d.kind === 'del' ? 'del' : 'same');
+      const gut = document.createElement('span');
+      gut.className = 'diff-gutter';
+      gut.textContent = d.kind === 'add' ? '+' : d.kind === 'del' ? '-' : ' ';
+      const txt = document.createElement('span');
+      txt.textContent = d.text || ' ';
+      row.append(gut, txt);
+      linesWrap.appendChild(row);
+    }
+    if (rows.length > shown.length) {
+      const more = document.createElement('div');
+      more.className = 'diff-line same muted';
+      more.textContent = '... ' + String(rows.length - shown.length) + ' more lines';
+      linesWrap.appendChild(more);
+    }
+    box.appendChild(linesWrap);
+    return box;
+  }
+
+  function updateBrainBoundaryBanner() {
+    const banner = $('brainBoundaryBanner');
+    const txt = $('brainBoundaryText');
+    if (!banner || !txt) return;
+    if (!activeBrainFilter) {
+      banner.hidden = true;
+      return;
+    }
+    banner.hidden = false;
+    if (activeBrainFilter === '__personal__') {
+      txt.textContent = 'Workspace filter: Personal only (shared brains hidden in Reader and Constellation).';
+    } else {
+      txt.textContent = 'Shared Brain active: "' + activeBrainFilter + '". Pages and memories in this scope sync with shared members.';
+    }
+  }
+
+  function renderBrainSwitcher() {
+    const wrap = $('brainSwitcher');
+    const list = $('brainSwitcherList');
+    if (!wrap || !list) return;
+    if (!status.unlocked || HUD_MODE === 'capture') {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
+    clearChildren(list);
+    const items = [
+      { id: '', label: 'All Brains', shared: false },
+      { id: '__personal__', label: 'Personal', shared: false },
+      ...knownSharedBrains.map((b) => ({
+        id: b.local_scope,
+        label: b.local_scope + (b.revoked ? ' (revoked)' : ''),
+        shared: true,
+      })),
+    ];
+    for (const item of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = activeBrainFilter === item.id ? 'brain-switch-btn on' : 'brain-switch-btn';
+      const dot = document.createElement('span');
+      dot.className = item.shared ? 'brain-switch-dot shared' : 'brain-switch-dot';
+      const span = document.createElement('span');
+      span.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+      span.textContent = item.label;
+      btn.append(dot, span);
+      btn.addEventListener('click', () => setActiveBrainFilter(item.id));
+      list.appendChild(btn);
+    }
+    updateBrainBoundaryBanner();
+  }
+
+  function setActiveBrainFilter(nextFilter) {
+    activeBrainFilter = nextFilter || '';
+    renderBrainSwitcher();
+    if (!$('view-pages').hidden) {
+      loadLivingPages();
+      if (pagesViewMode === 'map' && constellationCache) renderConstellationGraph(constellationCache);
+    }
+    if (!$('view-memories').hidden) {
+      filterScope = activeBrainFilter === '__personal__' ? 'personal' : activeBrainFilter;
+      loadMemories();
+      loadScopes();
+    }
+  }
+
+  async function loadBrainSwitcher() {
+    if (!status.unlocked || HUD_MODE === 'capture') {
+      if ($('brainSwitcher')) $('brainSwitcher').hidden = true;
+      return;
+    }
+    try {
+      const res = await api('/api/brains');
+      knownSharedBrains = Array.isArray(res.brains) ? res.brains : [];
+      sharedBrainScopes = new Set(knownSharedBrains.map((b) => b.local_scope));
+    } catch {
+      knownSharedBrains = [];
+      sharedBrainScopes = new Set();
+    }
+    renderBrainSwitcher();
+  }
 
   function clearChildren(el) {
     while (el.firstChild) el.removeChild(el.firstChild);
@@ -7501,37 +7738,171 @@
     }
   }
 
-  function renderInlineCitedText(container, text, citeIndexMap, onJumpCite) {
-    const re = /\[m:([A-Za-z0-9_-]{2,80})\]/g;
+  function hideCitePopover() {
+    const pop = $('citePopover');
+    if (pop) pop.hidden = true;
+  }
+
+  function showCitePopover(anchorEl, id, num, mem, onJumpFooter) {
+    const pop = $('citePopover');
+    if (!pop) return;
+    clearChildren(pop);
+
+    const meta = document.createElement('div');
+    meta.className = 'cite-popover-meta';
+    const numSpan = document.createElement('strong');
+    numSpan.style.color = 'var(--accent)';
+    numSpan.textContent = 'Source [' + String(num || '?') + ']';
+    meta.appendChild(numSpan);
+    if (mem) {
+      const scopeTag = document.createElement('span');
+      scopeTag.className = 'tag';
+      scopeTag.textContent = mem.scope || 'personal';
+      const typeTag = document.createElement('span');
+      typeTag.className = 'tag';
+      typeTag.textContent = mem.type || 'semantic';
+      meta.append(scopeTag, typeTag);
+      if (mem.created_at) {
+        const dt = document.createElement('span');
+        dt.textContent = String(mem.created_at).slice(0, 10);
+        meta.appendChild(dt);
+      }
+    }
+    pop.appendChild(meta);
+
+    const body = document.createElement('div');
+    body.className = 'cite-popover-body';
+    body.textContent = mem
+      ? (mem.forgotten ? '(This source memory was forgotten.)' : mem.content)
+      : 'Source memory ' + id + ' is outside the current view.';
+    pop.appendChild(body);
+
+    const foot = document.createElement('div');
+    foot.className = 'cite-popover-foot';
+    const src = document.createElement('span');
+    src.className = 'muted';
+    src.style.fontSize = '11.5px';
+    src.textContent = mem && mem.source ? 'Origin: ' + mem.source : 'ID: ' + id.slice(0, 8);
+    const acts = document.createElement('div');
+    acts.className = 'row';
+    acts.style.gap = '6px';
+    const jumpBtn = document.createElement('button');
+    jumpBtn.type = 'button';
+    jumpBtn.className = 'btn';
+    jumpBtn.style.cssText = 'min-height:30px;padding:3px 9px;font-size:12px';
+    jumpBtn.textContent = 'Footnote';
+    jumpBtn.addEventListener('click', () => {
+      hideCitePopover();
+      if (onJumpFooter) onJumpFooter(id);
+    });
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'btn';
+    closeBtn.style.cssText = 'min-height:30px;padding:3px 9px;font-size:12px';
+    closeBtn.textContent = 'Close';
+    closeBtn.addEventListener('click', hideCitePopover);
+    acts.append(jumpBtn, closeBtn);
+    foot.append(src, acts);
+    pop.appendChild(foot);
+
+    const rect = anchorEl.getBoundingClientRect();
+    pop.hidden = false;
+    const top = Math.min(window.innerHeight - 240, Math.max(12, rect.bottom + 6));
+    const left = Math.min(window.innerWidth - 372, Math.max(12, rect.left));
+    pop.style.top = top + 'px';
+    pop.style.left = left + 'px';
+  }
+
+  function renderFormattedSegment(container, segment) {
+    const tokenRe = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
+    let last = 0;
+    let match;
+    while ((match = tokenRe.exec(segment)) !== null) {
+      if (match.index > last) {
+        container.appendChild(document.createTextNode(segment.slice(last, match.index)));
+      }
+      if (match[1] !== undefined) {
+        const code = document.createElement('code');
+        code.textContent = match[1];
+        container.appendChild(code);
+      } else if (match[2] !== undefined) {
+        const strong = document.createElement('strong');
+        strong.textContent = match[2];
+        container.appendChild(strong);
+      } else if (match[3] !== undefined) {
+        const em = document.createElement('em');
+        em.textContent = match[3];
+        container.appendChild(em);
+      }
+      last = tokenRe.lastIndex;
+    }
+    if (last < segment.length) {
+      container.appendChild(document.createTextNode(segment.slice(last)));
+    }
+  }
+
+  function renderInlineCitedText(container, text, citeIndexMap, onJumpCite, onWikilinkClick) {
+    const re = /\[m:([A-Za-z0-9_-]{2,80})\]|\[\[([^\]]+)\]\]/g;
     let lastIdx = 0;
     let match;
     while ((match = re.exec(text)) !== null) {
       if (match.index > lastIdx) {
-        container.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+        renderFormattedSegment(container, text.slice(lastIdx, match.index));
       }
-      const id = match[1];
-      const num = citeIndexMap.get(id);
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'cite-chip';
-      chip.textContent = '[' + String(num || '?') + ']';
-      chip.title = 'Jump to source #' + String(num || '?');
-      chip.addEventListener('click', () => onJumpCite(id));
-      container.appendChild(chip);
+      if (match[1] !== undefined) {
+        const id = match[1];
+        const num = citeIndexMap.get(id);
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'cite-chip';
+        chip.textContent = '[' + String(num || '?') + ']';
+        chip.title = 'Inspect source #' + String(num || '?');
+        chip.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onJumpCite(id, chip);
+        });
+        container.appendChild(chip);
+      } else if (match[2] !== undefined) {
+        const raw = match[2];
+        const pipe = raw.indexOf('|');
+        const target = (pipe >= 0 ? raw.slice(0, pipe) : raw).trim();
+        const label = (pipe >= 0 ? raw.slice(pipe + 1) : raw).trim();
+        const link = document.createElement('button');
+        link.type = 'button';
+        link.className = 'wikilink-chip';
+        link.textContent = label || target;
+        link.title = 'Open Living Page: ' + target;
+        link.addEventListener('click', () => {
+          if (onWikilinkClick) onWikilinkClick(target.toLowerCase());
+        });
+        container.appendChild(link);
+      }
       lastIdx = re.lastIndex;
     }
     if (lastIdx < text.length) {
-      container.appendChild(document.createTextNode(text.slice(lastIdx)));
+      renderFormattedSegment(container, text.slice(lastIdx));
     }
   }
 
+  function parseTableCells(line) {
+    return line
+      .replace(/^\|/, '')
+      .replace(/\|$/, '')
+      .split('|')
+      .map((cell) => cell.trim());
+  }
+
   function renderReaderView(view) {
+    hideCitePopover();
     currentLoadedPage = view;
     $('pageReaderTitle').textContent = view.title || view.key;
     const metaEl = $('pageReaderMeta');
     clearChildren(metaEl);
     appendReaderMetaChip(metaEl, view.key, 'tag');
     appendReaderMetaChip(metaEl, view.scope || 'personal', 'tag');
+    if (sharedBrainScopes.has(view.scope)) {
+      appendReaderMetaChip(metaEl, 'Shared Brain', 'pill ok');
+    }
     if (view.dirty) appendReaderMetaChip(metaEl, 'Needs refresh', 'pill draft');
     else if (view.user_edited_at) appendReaderMetaChip(metaEl, 'Edited by you', 'pill');
     else appendReaderMetaChip(metaEl, 'Up to date', 'pill ok');
@@ -7543,59 +7914,272 @@
       metaEl.appendChild(dt);
     }
 
+    const propBanner = $('pageProposalBanner');
+    clearChildren(propBanner);
+    if (view.pending_proposal) {
+      const prop = view.pending_proposal;
+      propBanner.hidden = false;
+      const head = document.createElement('div');
+      head.className = 'proposal-head';
+      const titleWrap = document.createElement('div');
+      const strong = document.createElement('strong');
+      strong.textContent = 'Pending refresh proposal';
+      const sub = document.createElement('div');
+      sub.className = 'muted';
+      sub.style.fontSize = '12.5px';
+      sub.textContent = (prop.proposed_by || 'Agent') + ': ' + (prop.summary || 'Proposed update');
+      titleWrap.append(strong, sub);
+      const btns = document.createElement('div');
+      btns.className = 'row';
+      btns.style.gap = '6px';
+      const accBtn = document.createElement('button');
+      accBtn.type = 'button';
+      accBtn.className = 'btn primary';
+      accBtn.textContent = 'Accept & Update';
+      const disBtn = document.createElement('button');
+      disBtn.type = 'button';
+      disBtn.className = 'btn';
+      disBtn.textContent = 'Dismiss';
+      accBtn.addEventListener('click', async () => {
+        accBtn.disabled = true; disBtn.disabled = true;
+        try {
+          await api('/api/pages/proposals/accept', { method: 'POST', json: { id: prop.id } });
+          showLiveToast('Updated Living Page ' + prop.key);
+          await openLivingPage(prop.key, prop.scope);
+          loadTodayPulse().catch(() => {});
+        } catch (e) {
+          showLiveToast(e.message);
+          accBtn.disabled = false; disBtn.disabled = false;
+        }
+      });
+      disBtn.addEventListener('click', async () => {
+        accBtn.disabled = true; disBtn.disabled = true;
+        try {
+          await api('/api/pages/proposals/dismiss', { method: 'POST', json: { id: prop.id } });
+          showLiveToast('Dismissed proposal for ' + prop.key);
+          await openLivingPage(view.key, view.scope);
+          loadTodayPulse().catch(() => {});
+        } catch (e) {
+          showLiveToast(e.message);
+          accBtn.disabled = false; disBtn.disabled = false;
+        }
+      });
+      btns.append(accBtn, disBtn);
+      head.append(titleWrap, btns);
+      propBanner.appendChild(head);
+      if (Array.isArray(prop.diff)) {
+        propBanner.appendChild(renderDiffView(prop.diff, prop.diff_stats));
+      }
+    } else {
+      propBanner.hidden = true;
+    }
+
     const citeIndexMap = new Map();
     const citedIds = Array.isArray(view.cited_ids) ? view.cited_ids : [];
     citedIds.forEach((id, idx) => citeIndexMap.set(id, idx + 1));
+    const citedMap = view.cited_memories && typeof view.cited_memories === 'object' ? view.cited_memories : {};
 
     const citeRowById = new Map();
-    const jumpToCite = (id) => {
+    const scrollToCiteFooter = (id) => {
       const target = citeRowById.get(id);
       if (!target) return;
       for (const el of citeRowById.values()) el.classList.remove('highlight');
       target.classList.add('highlight');
       target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     };
+    const onCiteClick = (id, anchorEl) => {
+      if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
+        showCitePopover(anchorEl, id, citeIndexMap.get(id), citedMap[id], scrollToCiteFooter);
+      } else {
+        scrollToCiteFooter(id);
+      }
+    };
+    const onWikilinkClick = (targetKey) => {
+      openLivingPage(targetKey, view.scope || 'personal');
+    };
 
     const bodyEl = $('pageReaderBody');
     clearChildren(bodyEl);
-    const lines = String(view.content || '').split('\n');
-    let currentUl = null;
-    for (const raw of lines) {
-      const line = raw.trim();
-      if (!line) { currentUl = null; continue; }
-      if (line.startsWith('## ')) {
-        currentUl = null;
-        const h = document.createElement('h4');
-        h.textContent = line.slice(3).trim();
-        bodyEl.appendChild(h);
+    const lines = String(view.content || '').replace(/\r\n/g, '\n').split('\n');
+    let currentList = null;
+    let currentListTag = '';
+    let i = 0;
+    while (i < lines.length) {
+      const raw = lines[i];
+      const trimmed = raw.trim();
+      if (!trimmed) {
+        currentList = null;
+        currentListTag = '';
+        i += 1;
         continue;
       }
-      if (line.startsWith('# ')) {
-        currentUl = null;
-        const h = document.createElement('h4');
-        h.textContent = line.slice(2).trim();
-        bodyEl.appendChild(h);
+      if (trimmed.startsWith('```')) {
+        currentList = null;
+        currentListTag = '';
+        const codeLines = [];
+        i += 1;
+        while (i < lines.length && !lines[i].trim().startsWith('```')) {
+          codeLines.push(lines[i]);
+          i += 1;
+        }
+        if (i < lines.length) i += 1;
+        const pre = document.createElement('pre');
+        const code = document.createElement('code');
+        code.textContent = codeLines.join('\n');
+        pre.appendChild(code);
+        bodyEl.appendChild(pre);
         continue;
       }
-      if (line.startsWith('- ') || line.startsWith('* ')) {
-        if (!currentUl) {
-          currentUl = document.createElement('ul');
-          bodyEl.appendChild(currentUl);
+      if (
+        trimmed.startsWith('|') &&
+        i + 1 < lines.length &&
+        /^\|?[\s:-]+\|/.test(lines[i + 1].trim())
+      ) {
+        currentList = null;
+        currentListTag = '';
+        const table = document.createElement('table');
+        const thead = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        for (const hCell of parseTableCells(trimmed)) {
+          const th = document.createElement('th');
+          renderInlineCitedText(th, hCell, citeIndexMap, onCiteClick, onWikilinkClick);
+          headRow.appendChild(th);
+        }
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+        const tbody = document.createElement('tbody');
+        i += 2;
+        while (i < lines.length && lines[i].trim().startsWith('|')) {
+          const tr = document.createElement('tr');
+          for (const bCell of parseTableCells(lines[i].trim())) {
+            const td = document.createElement('td');
+            renderInlineCitedText(td, bCell, citeIndexMap, onCiteClick, onWikilinkClick);
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+          i += 1;
+        }
+        table.appendChild(tbody);
+        bodyEl.appendChild(table);
+        continue;
+      }
+      if (trimmed.startsWith('### ')) {
+        currentList = null; currentListTag = '';
+        const h = document.createElement('h5');
+        h.textContent = trimmed.slice(4).trim();
+        bodyEl.appendChild(h);
+        i += 1;
+        continue;
+      }
+      if (trimmed.startsWith('## ')) {
+        currentList = null; currentListTag = '';
+        const h = document.createElement('h4');
+        h.textContent = trimmed.slice(3).trim();
+        bodyEl.appendChild(h);
+        i += 1;
+        continue;
+      }
+      if (trimmed.startsWith('# ')) {
+        currentList = null; currentListTag = '';
+        const h = document.createElement('h4');
+        h.textContent = trimmed.slice(2).trim();
+        bodyEl.appendChild(h);
+        i += 1;
+        continue;
+      }
+      if (trimmed.startsWith('> ')) {
+        currentList = null; currentListTag = '';
+        const bq = document.createElement('blockquote');
+        renderInlineCitedText(bq, trimmed.slice(2).trim(), citeIndexMap, onCiteClick, onWikilinkClick);
+        bodyEl.appendChild(bq);
+        i += 1;
+        continue;
+      }
+      const taskMatch = /^[-*]\s+\[( |x|X)\]\s+(.*)$/.exec(trimmed);
+      if (taskMatch) {
+        if (!currentList || currentListTag !== 'ul') {
+          currentList = document.createElement('ul');
+          currentListTag = 'ul';
+          bodyEl.appendChild(currentList);
         }
         const li = document.createElement('li');
-        renderInlineCitedText(li, line.slice(2).trim(), citeIndexMap, jumpToCite);
-        currentUl.appendChild(li);
+        li.className = 'md-task';
+        const box = document.createElement('span');
+        const checked = taskMatch[1].toLowerCase() === 'x';
+        box.className = checked ? 'md-task-box done' : 'md-task-box';
+        box.textContent = checked ? 'v' : '';
+        const span = document.createElement('span');
+        renderInlineCitedText(span, taskMatch[2], citeIndexMap, onCiteClick, onWikilinkClick);
+        li.append(box, span);
+        currentList.appendChild(li);
+        i += 1;
         continue;
       }
-      currentUl = null;
+      if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+        if (!currentList || currentListTag !== 'ul') {
+          currentList = document.createElement('ul');
+          currentListTag = 'ul';
+          bodyEl.appendChild(currentList);
+        }
+        const li = document.createElement('li');
+        renderInlineCitedText(li, trimmed.slice(2).trim(), citeIndexMap, onCiteClick, onWikilinkClick);
+        currentList.appendChild(li);
+        i += 1;
+        continue;
+      }
+      const olMatch = /^\d+\.\s+(.*)$/.exec(trimmed);
+      if (olMatch) {
+        if (!currentList || currentListTag !== 'ol') {
+          currentList = document.createElement('ol');
+          currentListTag = 'ol';
+          bodyEl.appendChild(currentList);
+        }
+        const li = document.createElement('li');
+        renderInlineCitedText(li, olMatch[1], citeIndexMap, onCiteClick, onWikilinkClick);
+        currentList.appendChild(li);
+        i += 1;
+        continue;
+      }
+      currentList = null;
+      currentListTag = '';
       const p = document.createElement('p');
-      renderInlineCitedText(p, line, citeIndexMap, jumpToCite);
+      renderInlineCitedText(p, trimmed, citeIndexMap, onCiteClick, onWikilinkClick);
       bodyEl.appendChild(p);
+      i += 1;
+    }
+
+    const backSec = $('pageBacklinksSection');
+    const backList = $('pageBacklinksList');
+    clearChildren(backList);
+    const backlinks = Array.isArray(view.backlinks) ? view.backlinks : [];
+    if (backlinks.length === 0) {
+      backSec.hidden = true;
+    } else {
+      backSec.hidden = false;
+      for (const b of backlinks) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'backlink-chip';
+        chip.textContent = (b.kind === 'project' ? 'Project: ' : '') + b.title;
+        const badge = document.createElement('span');
+        badge.className = 'muted';
+        badge.style.fontSize = '11px';
+        badge.textContent = b.reason === 'wikilink' ? 'link' : b.reason === 'shared_source' ? 'shared source' : 'mention';
+        chip.appendChild(badge);
+        chip.addEventListener('click', () => {
+          if (b.kind === 'project') {
+            showTop('projects');
+            loadProject(b.id);
+          } else {
+            openLivingPage(b.id, b.scope);
+          }
+        });
+        backList.appendChild(chip);
+      }
     }
 
     const citesEl = $('pageCitationsList');
     clearChildren(citesEl);
-    const citedMap = view.cited_memories && typeof view.cited_memories === 'object' ? view.cited_memories : {};
     if (citedIds.length === 0) {
       const none = document.createElement('p');
       none.className = 'muted';
@@ -7677,16 +8261,206 @@
     }
   }
 
+  function setPagesViewMode(mode) {
+    pagesViewMode = mode === 'map' ? 'map' : 'reader';
+    const isMap = pagesViewMode === 'map';
+    const split = document.querySelector('#view-pages .pages-split');
+    if (split) split.hidden = isMap;
+    if ($('brainConstellationCard')) $('brainConstellationCard').hidden = !isMap;
+    if ($('pagesModeListBtn')) {
+      $('pagesModeListBtn').classList.toggle('on', !isMap);
+      $('pagesModeListBtn').setAttribute('aria-pressed', String(!isMap));
+    }
+    if ($('pagesModeMapBtn')) {
+      $('pagesModeMapBtn').classList.toggle('on', isMap);
+      $('pagesModeMapBtn').setAttribute('aria-pressed', String(isMap));
+    }
+    if (isMap) loadBrainConstellation();
+  }
+
+  function renderConstellationGraph(data) {
+    const svg = $('constellationSvg');
+    const tip = $('constellationTooltip');
+    if (!svg) return;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    if (tip) tip.hidden = true;
+
+    const allNodes = Array.isArray(data && data.nodes) ? data.nodes : [];
+    const allEdges = Array.isArray(data && data.edges) ? data.edges : [];
+    const effectiveFilter = activeBrainFilter === '__personal__'
+      ? 'personal'
+      : activeBrainFilter
+        ? 'shared'
+        : constellationFilter;
+
+    const nodes = allNodes.filter((n) => {
+      if (effectiveFilter === 'personal') return !n.shared;
+      if (effectiveFilter === 'shared') {
+        return n.shared || (activeBrainFilter && n.scope === activeBrainFilter);
+      }
+      return true;
+    });
+    const visibleIds = new Set(nodes.map((n) => n.id));
+    const edges = allEdges.filter((e) => visibleIds.has(e.source) && visibleIds.has(e.target));
+
+    const ns = 'http://www.w3.org/2000/svg';
+    if (nodes.length === 0) {
+      const txt = document.createElementNS(ns, 'text');
+      txt.setAttribute('x', '430');
+      txt.setAttribute('y', '220');
+      txt.setAttribute('text-anchor', 'middle');
+      txt.setAttribute('fill', 'currentColor');
+      txt.setAttribute('opacity', '0.65');
+      txt.textContent = 'No matching Living Pages or Projects yet.';
+      svg.appendChild(txt);
+      return;
+    }
+
+    const brains = nodes.filter((n) => n.kind === 'brain');
+    const pages = nodes.filter((n) => n.kind === 'page');
+    const projects = nodes.filter((n) => n.kind === 'project');
+    const pos = new Map();
+
+    const cx = 430;
+    const cy = 220;
+    brains.forEach((n, idx) => {
+      const angle = (idx / Math.max(1, brains.length)) * Math.PI * 2 - Math.PI / 2;
+      const r = brains.length === 1 ? 0 : 74;
+      pos.set(n.id, { x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r });
+    });
+    pages.forEach((n, idx) => {
+      const angle = (idx / Math.max(1, pages.length)) * Math.PI * 2 - Math.PI / 2;
+      const rx = pages.length <= 4 ? 165 : 220;
+      const ry = pages.length <= 4 ? 115 : 138;
+      pos.set(n.id, { x: cx + Math.cos(angle) * rx, y: cy + Math.sin(angle) * ry });
+    });
+    projects.forEach((n, idx) => {
+      const angle = (idx / Math.max(1, projects.length)) * Math.PI * 2 - Math.PI / 3;
+      const rx = 345;
+      const ry = 178;
+      pos.set(n.id, { x: cx + Math.cos(angle) * rx, y: cy + Math.sin(angle) * ry });
+    });
+
+    for (const e of edges) {
+      const a = pos.get(e.source);
+      const b = pos.get(e.target);
+      if (!a || !b) continue;
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', String(a.x));
+      line.setAttribute('y1', String(a.y));
+      line.setAttribute('x2', String(b.x));
+      line.setAttribute('y2', String(b.y));
+      line.setAttribute('stroke', e.kind === 'wikilink' || e.kind === 'shared_brain' ? 'var(--accent)' : 'var(--line)');
+      line.setAttribute('stroke-width', e.kind === 'wikilink' ? '2' : '1.4');
+      if (e.kind === 'shared_source' || e.kind === 'project_link') {
+        line.setAttribute('stroke-dasharray', '4 4');
+      }
+      line.setAttribute('opacity', '0.78');
+      svg.appendChild(line);
+    }
+
+    for (const n of nodes) {
+      const p = pos.get(n.id);
+      if (!p) continue;
+      const g = document.createElementNS(ns, 'g');
+      g.setAttribute('class', 'constellation-node');
+      g.setAttribute('tabindex', '0');
+      const radius = n.kind === 'brain' ? 16 : n.kind === 'project' ? 11 : 10 + Math.min(8, n.weight || 1);
+      const circle = document.createElementNS(ns, 'circle');
+      circle.setAttribute('cx', String(p.x));
+      circle.setAttribute('cy', String(p.y));
+      circle.setAttribute('r', String(radius));
+      if (n.kind === 'brain') {
+        circle.setAttribute('fill', 'var(--accent)');
+        circle.setAttribute('stroke', 'var(--panel)');
+        circle.setAttribute('stroke-width', '2.5');
+      } else if (n.kind === 'project') {
+        circle.setAttribute('fill', 'var(--panel)');
+        circle.setAttribute('stroke', 'var(--muted)');
+        circle.setAttribute('stroke-width', '2');
+      } else {
+        circle.setAttribute('fill', n.shared ? 'color-mix(in srgb, var(--accent) 26%, var(--panel))' : 'var(--panel)');
+        circle.setAttribute('stroke', n.dirty ? '#d98a2b' : 'var(--accent)');
+        circle.setAttribute('stroke-width', '2');
+      }
+
+      const lbl = document.createElementNS(ns, 'text');
+      lbl.setAttribute('x', String(p.x));
+      lbl.setAttribute('y', String(p.y + radius + 14));
+      lbl.setAttribute('text-anchor', 'middle');
+      const short = String(n.label || n.id).length > 20
+        ? String(n.label || n.id).slice(0, 19) + '...'
+        : String(n.label || n.id);
+      lbl.textContent = short;
+
+      g.append(circle, lbl);
+      const showTip = () => {
+        if (!tip) return;
+        tip.hidden = false;
+        tip.textContent = n.kind.toUpperCase() + ': ' + n.label + ' (' + (n.scope || 'personal') + (n.shared ? ', shared' : '') + ')';
+      };
+      const hideTip = () => { if (tip) tip.hidden = true; };
+      const openNode = () => {
+        if (n.kind === 'page' && n.key) {
+          setPagesViewMode('reader');
+          openLivingPage(n.key, n.scope);
+        } else if (n.kind === 'project' && n.slug) {
+          showTop('projects');
+          loadProject(n.slug);
+        } else if (n.kind === 'brain') {
+          setActiveBrainFilter(n.scope);
+          setPagesViewMode('reader');
+        }
+      };
+      g.addEventListener('mouseenter', showTip);
+      g.addEventListener('mouseleave', hideTip);
+      g.addEventListener('focus', showTip);
+      g.addEventListener('blur', hideTip);
+      g.addEventListener('click', openNode);
+      g.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNode(); }
+      });
+      svg.appendChild(g);
+    }
+  }
+
+  async function loadBrainConstellation() {
+    const svg = $('constellationSvg');
+    if (!svg) return;
+    try {
+      const data = await api('/api/brain/constellation');
+      constellationCache = data;
+      renderConstellationGraph(data);
+    } catch {
+      constellationCache = { nodes: [], edges: [], shared_brains: [] };
+      renderConstellationGraph(constellationCache);
+    }
+  }
+
+  function renderInboxTriageHighlight() {
+    const listEl = $('gardenerInboxList');
+    if (!listEl) return;
+    const rows = listEl.querySelectorAll('.inbox-row');
+    rows.forEach((row, idx) => {
+      row.classList.toggle('focus-active', inboxTriageFocused && idx === inboxTriageIdx);
+    });
+    if ($('inboxFocusBar')) $('inboxFocusBar').hidden = !inboxTriageFocused || inboxTriageItems.length === 0;
+  }
+
   async function loadPagesView() {
+    await loadBrainSwitcher();
     await loadPageScopeOptions();
     await Promise.allSettled([loadGardener(), loadLivingPages(), loadPagesCompilerStatus()]);
+    if (pagesViewMode === 'map') await loadBrainConstellation();
   }
 
   async function loadGardener() {
     const linesEl = $('gardenerLines');
     const inboxEl = $('gardenerInboxList');
     const inboxPill = $('gardenerInboxPill');
+    const focusToggle = $('inboxFocusToggle');
     clearChildren(inboxEl);
+    inboxTriageItems = [];
     try {
       const g = await api('/api/gardener');
       linesEl.textContent = (Array.isArray(g.lines) && g.lines.length > 0) ? g.lines.join('\n') : 'Brain is tidy.';
@@ -7696,22 +8470,65 @@
         inboxPill.textContent = inboxCount === 0 ? '0 in inbox' : inboxCount + ' to triage';
         inboxPill.className = inboxCount > 0 ? 'pill draft' : 'pill ok';
       }
-      for (const item of previews) {
+      if (focusToggle) focusToggle.hidden = previews.length === 0;
+      if (previews.length === 0) inboxTriageFocused = false;
+      if (inboxTriageIdx >= previews.length) inboxTriageIdx = Math.max(0, previews.length - 1);
+
+      const baseScopes = knownPageScopes.length > 0 ? knownPageScopes : ['personal', 'work'];
+      previews.forEach((item, idx) => {
         const row = document.createElement('div');
         row.className = 'inbox-row';
-        const text = document.createElement('span');
+        const left = document.createElement('div');
+        left.style.cssText = 'flex:1;min-width:220px';
+        const text = document.createElement('div');
         text.className = 'inbox-row-text';
         text.textContent = item.preview || item.id;
+        left.appendChild(text);
+
+        const suggestions = Array.isArray(item.suggestions) ? item.suggestions : [];
+        const quickTargets = [];
+        for (const sg of suggestions) {
+          if (sg && sg.scope && !quickTargets.includes(sg.scope)) quickTargets.push(sg.scope);
+        }
+        for (const sc of baseScopes) {
+          if (quickTargets.length >= 3) break;
+          if (!quickTargets.includes(sc)) quickTargets.push(sc);
+        }
+        inboxTriageItems.push({ id: item.id, quickTargets });
+
+        if (quickTargets.length > 0) {
+          const suggestWrap = document.createElement('div');
+          suggestWrap.className = 'inbox-suggest-wrap';
+          quickTargets.forEach((sc, sIdx) => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'inbox-suggest-chip';
+            const kbd = document.createElement('kbd');
+            kbd.textContent = String(sIdx + 1);
+            const lbl = document.createElement('span');
+            lbl.textContent = sc;
+            chip.append(kbd, lbl);
+            const matchedSg = suggestions.find((x) => x.scope === sc);
+            chip.title = matchedSg && matchedSg.reason ? matchedSg.reason : 'Promote to ' + sc;
+            chip.addEventListener('click', () => promoteInboxItem(item.id, sc));
+            suggestWrap.appendChild(chip);
+          });
+          left.appendChild(suggestWrap);
+        }
+
         const actions = document.createElement('div');
         actions.className = 'inbox-row-actions';
         const sel = document.createElement('select');
         sel.setAttribute('aria-label', 'Target collection for inbox item');
-        const scopes = knownPageScopes.length > 0 ? knownPageScopes : ['personal', 'work'];
+        const scopes = [...new Set([...quickTargets, ...baseScopes])];
         for (const sc of scopes) {
           const opt = document.createElement('option');
           opt.value = sc;
           opt.textContent = sc;
           sel.appendChild(opt);
+        }
+        if (suggestions[0] && suggestions[0].scope && scopes.includes(suggestions[0].scope)) {
+          sel.value = suggestions[0].scope;
         }
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -7722,18 +8539,40 @@
           btn.textContent = 'Promoting…';
           await promoteInboxItem(item.id, sel.value);
         });
-        actions.appendChild(sel);
-        actions.appendChild(btn);
-        row.appendChild(text);
-        row.appendChild(actions);
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn danger';
+        delBtn.textContent = 'Forget';
+        delBtn.addEventListener('click', async () => {
+          delBtn.disabled = true;
+          await forgetInboxItem(item.id);
+        });
+        actions.append(sel, btn, delBtn);
+        row.append(left, actions);
+        row.addEventListener('click', () => {
+          inboxTriageIdx = idx;
+          renderInboxTriageHighlight();
+        });
         inboxEl.appendChild(row);
-      }
+      });
+      renderInboxTriageHighlight();
     } catch (e) {
       linesEl.textContent = e.message === 'locked' ? 'Unlock the vault to view Gardener brief.' : e.message;
       if (inboxPill) {
         inboxPill.textContent = 'locked';
         inboxPill.className = 'pill';
       }
+      if (focusToggle) focusToggle.hidden = true;
+    }
+  }
+
+  async function forgetInboxItem(id) {
+    try {
+      await api('/api/memories/' + encodeURIComponent(id), { method: 'DELETE' });
+      await loadPagesView();
+      refreshStatus().catch(() => {});
+    } catch (e) {
+      $('captureStatus').textContent = e.message;
     }
   }
 
@@ -7754,7 +8593,12 @@
     const qs = kind ? '?kind=' + encodeURIComponent(kind) : '';
     try {
       const res = await api('/api/pages' + qs);
-      const pages = Array.isArray(res.pages) ? res.pages : [];
+      const allPages = Array.isArray(res.pages) ? res.pages : [];
+      const pages = allPages.filter((p) => {
+        if (!activeBrainFilter) return true;
+        if (activeBrainFilter === '__personal__') return !sharedBrainScopes.has(p.scope);
+        return p.scope === activeBrainFilter;
+      });
       if (pages.length === 0) {
         const empty = document.createElement('p');
         empty.className = 'muted';
@@ -7871,6 +8715,24 @@
   });
 
   $('pagesRefreshBtn').addEventListener('click', () => loadPagesView());
+  if ($('brainSwitcherManageBtn')) $('brainSwitcherManageBtn').addEventListener('click', () => openSettingsSub('sync'));
+  if ($('brainBoundaryResetBtn')) $('brainBoundaryResetBtn').addEventListener('click', () => setActiveBrainFilter(''));
+  if ($('pagesModeListBtn')) $('pagesModeListBtn').addEventListener('click', () => setPagesViewMode('reader'));
+  if ($('pagesModeMapBtn')) $('pagesModeMapBtn').addEventListener('click', () => setPagesViewMode('map'));
+  document.querySelectorAll('[data-const-filter]').forEach((b) => b.addEventListener('click', () => {
+    constellationFilter = b.dataset.constFilter || 'all';
+    if (constellationFilter !== 'all' && activeBrainFilter) activeBrainFilter = '';
+    renderBrainSwitcher();
+    if (constellationCache) renderConstellationGraph(constellationCache);
+  }));
+  if ($('inboxFocusToggle')) $('inboxFocusToggle').addEventListener('click', () => {
+    inboxTriageFocused = !inboxTriageFocused;
+    renderInboxTriageHighlight();
+  });
+  if ($('inboxFocusExitBtn')) $('inboxFocusExitBtn').addEventListener('click', () => {
+    inboxTriageFocused = false;
+    renderInboxTriageHighlight();
+  });
   $('pagesCompileBtn').addEventListener('click', () => compileLivingPages({ all: true }));
   $('pageBuildMeBtn').addEventListener('click', () => compileLivingPages({ key: 'me', scope: 'personal' }));
   $('pageReaderRefreshBtn').addEventListener('click', () => {
@@ -8234,14 +9096,22 @@
         const sum = el('div', 'muted', prop.summary || '');
         sum.style.fontSize = '13px';
         const det = document.createElement('details');
+        if (Array.isArray(prop.diff)) det.open = true;
         const summ = document.createElement('summary');
         summ.className = 'muted';
         summ.style.cssText = 'cursor:pointer;font-size:12px';
-        summ.textContent = 'Preview proposed Markdown (' + (prop.cited_ids ? prop.cited_ids.length : 0) + ' citations)';
-        const pre = document.createElement('pre');
-        pre.className = 'proposal-preview';
-        pre.textContent = prop.content || '';
-        det.append(summ, pre);
+        summ.textContent = Array.isArray(prop.diff)
+          ? 'Review changes (+' + String((prop.diff_stats && prop.diff_stats.added) || 0) + ' / -' + String((prop.diff_stats && prop.diff_stats.removed) || 0) + ' lines, ' + (prop.cited_ids ? prop.cited_ids.length : 0) + ' citations)'
+          : 'Preview proposed Markdown (' + (prop.cited_ids ? prop.cited_ids.length : 0) + ' citations)';
+        det.appendChild(summ);
+        if (Array.isArray(prop.diff)) {
+          det.appendChild(renderDiffView(prop.diff, prop.diff_stats));
+        } else {
+          const pre = document.createElement('pre');
+          pre.className = 'proposal-preview';
+          pre.textContent = prop.content || '';
+          det.appendChild(pre);
+        }
         row.append(head, sum, det);
         propList.appendChild(row);
       }
@@ -8589,6 +9459,11 @@
     }
   });
 
+  document.addEventListener('click', (e) => {
+    const pop = $('citePopover');
+    if (pop && !pop.hidden && !pop.contains(e.target)) hideCitePopover();
+  });
+
   let gChordAt = 0;
   document.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
@@ -8603,12 +9478,46 @@
       return;
     }
     if (e.key === 'Escape') {
+      if ($('citePopover') && !$('citePopover').hidden) { hideCitePopover(); return; }
       if (!$('omnibarOverlay').hidden) { closeOmnibar(); return; }
       if (!$('quickCaptureOverlay').hidden) { closeQuickCapture(); return; }
+      if (inboxTriageFocused) { inboxTriageFocused = false; renderInboxTriageHighlight(); return; }
     }
     const target = e.target;
     const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
     if (typing || mod || e.altKey || HUD_MODE === 'capture') return;
+    if (!$('view-pages').hidden && inboxTriageFocused && inboxTriageItems.length > 0 && $('omnibarOverlay').hidden && $('quickCaptureOverlay').hidden) {
+      const kInbox = e.key.toLowerCase();
+      if (kInbox === 'j' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        inboxTriageIdx = (inboxTriageIdx + 1) % inboxTriageItems.length;
+        renderInboxTriageHighlight();
+        return;
+      }
+      if (kInbox === 'k' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        inboxTriageIdx = (inboxTriageIdx - 1 + inboxTriageItems.length) % inboxTriageItems.length;
+        renderInboxTriageHighlight();
+        return;
+      }
+      if (kInbox === '1' || kInbox === '2' || kInbox === '3' || kInbox === '4') {
+        const focusedItem = inboxTriageItems[inboxTriageIdx];
+        const targetScope = focusedItem && focusedItem.quickTargets[Number(kInbox) - 1];
+        if (focusedItem && targetScope) {
+          e.preventDefault();
+          promoteInboxItem(focusedItem.id, targetScope);
+          return;
+        }
+      }
+      if (kInbox === 'd') {
+        const focusedItem = inboxTriageItems[inboxTriageIdx];
+        if (focusedItem) {
+          e.preventDefault();
+          forgetInboxItem(focusedItem.id);
+          return;
+        }
+      }
+    }
     const k = e.key.toLowerCase();
     const now = Date.now();
     if (k === 'g') { gChordAt = now; return; }
