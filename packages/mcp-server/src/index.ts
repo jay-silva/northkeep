@@ -133,4 +133,21 @@ if (process.argv[1]?.endsWith('mcp-server/dist/index.js')) {
   });
 }
 export { NotesFile, NotesKeyMismatchError, notesFilePath } from './notes-store.js';
-export { notesOwnerRelease, notesOwnerView, runNotesHook, type NotesHookOptions } from './notes-cli.js';
+export { notesOwnerRelease, notesOwnerView, runNotesHook, type NotesHookOptions, type HookHost } from './notes-cli.js';
+export {
+  NORTHKEEP_HOOK_MARKER,
+  claudeHooksSettingsPath,
+  codexHooksFilePath,
+  cursorHooksFilePath,
+  hooksStatusAll,
+  installAllHooks,
+  installHooks,
+  runOrientHook,
+  uninstallHooks,
+  type HookInstallOpts,
+  type HookInstallResult,
+  type HookStatusResult,
+  type HookTarget,
+  type HookUninstallResult,
+  type OrientHookOptions,
+} from './hooks.js';

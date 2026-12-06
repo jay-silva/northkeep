@@ -329,3 +329,73 @@ export async function pagesCompileCmd(
     console.log(s.reason);
   }
 }
+
+export async function pagesProposalsCmd(
+  options: { scope?: string; key?: string; json?: boolean },
+  withVault: WithVault,
+): Promise<void> {
+  const proposals = await withVault((vault) =>
+    vault.listLivingPageProposals({
+      ...(options.scope ? { scope: options.scope.trim() } : {}),
+      ...(options.key ? { key: options.key.trim() } : {}),
+    }),
+  );
+  if (options.json) {
+    console.log(JSON.stringify({ proposals }, null, 2));
+    return;
+  }
+  if (proposals.length === 0) {
+    console.log('No pending Living Page refresh proposals.');
+    return;
+  }
+  for (const p of proposals) {
+    console.log(`${p.id.slice(0, 8)}  ${p.key} [${p.scope}] by ${p.proposed_by} at ${p.proposed_at.slice(0, 10)}`);
+    console.log(`  ${p.summary}`);
+  }
+}
+
+export async function pagesAcceptProposalCmd(
+  id: string,
+  options: { json?: boolean },
+  withVault: WithVault,
+  fail: (m: string) => never,
+): Promise<void> {
+  try {
+    const view = await withVault((vault) => {
+      const updated = vault.acceptLivingPageProposal(id);
+      vault.save();
+      return updated;
+    });
+    if (options.json) {
+      console.log(JSON.stringify(view, null, 2));
+      return;
+    }
+    console.log(`✓ Accepted proposal and updated ${view.key} [${view.scope}] (revision ${view.revision}).`);
+  } catch (err) {
+    if (err instanceof LivingPageError) fail(err.message);
+    throw err;
+  }
+}
+
+export async function pagesDismissProposalCmd(
+  id: string,
+  options: { json?: boolean },
+  withVault: WithVault,
+  fail: (m: string) => never,
+): Promise<void> {
+  try {
+    const res = await withVault((vault) => {
+      const out = vault.dismissLivingPageProposal(id);
+      vault.save();
+      return out;
+    });
+    if (options.json) {
+      console.log(JSON.stringify(res, null, 2));
+      return;
+    }
+    console.log(`✓ Dismissed Living Page proposal ${res.id.slice(0, 8)}.`);
+  } catch (err) {
+    if (err instanceof LivingPageError) fail(err.message);
+    throw err;
+  }
+}

@@ -1493,6 +1493,10 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   - Pre-v2 clients (`<= v0.32.0`) hitting `426 Upgrade Required` after `migrate-from-v1` cannot sync until upgraded (their `AutoSync` backs off cleanly rather than overwriting the account).
   - Personal scope epochs are deterministically derived from `vault_sync_key` for compaction and scope isolation rather than post-compromise forward secrecy against a stolen master key.
 
+- **Telepathic Agents, MCP Resources & Agent Hooks (ADR 0105):**
+  - Agent refresh proposals (`page_propose_refresh`, `gardener_queue`) require owner acceptance (`northkeep pages accept <id>`) before modifying any live Living Page, and `page_propose_refresh` is refused while `NORTHKEEP_REDACT_TIER` 1, 2, or 3 is active.
+  - `northkeep hooks` (`install` / `run`) is advisory: `runOrientHook` stays silent whenever `NORTHKEEP_REDACT_TIER` is set (`> 0`) or invalid, or when the vault is locked or absent from background unlock.
+
 ## Permanent (will not be "fixed"; see SPEC/security-model.md)
 
 - Content-level redaction cannot make free text semantically anonymous

@@ -42,7 +42,7 @@ export const HANDLE_KEYS: ReadonlySet<string> = new Set(['scope', 'project', 'sl
 export const DATE_KEYS: ReadonlySet<string> = new Set([
   'created_at', 'updated_at', 'checked_at', 'saved_at', 'recorded_at', 'opened_at', 'last_read_at',
   'oldest', 'newest', 'date', 'last_activity', 'generated_at', 'completed_at', 'forgotten_at',
-  'dirty_since', 'user_edited_at', 'last_compiled_at',
+  'dirty_since', 'user_edited_at', 'last_compiled_at', 'proposed_at',
   'due_at', 'expires_at', 'review_after',
 ]);
 
