@@ -19,6 +19,7 @@ import {
   type BrainIdentityRecord,
   type ListLivingPagesOptions,
   type ListLivingPagesResult,
+  type LivingPageProposalView,
   type LivingPageView,
   type MemoryEntry,
   type RememberInput,
@@ -26,8 +27,11 @@ import {
   type ScoredEntry,
 } from '@northkeep/core';
 import {
+  acceptMobileLivingPageProposal,
   buildMobileGardenerBrief,
+  dismissMobileLivingPageProposal,
   getMobileLivingPage,
+  listMobileLivingPageProposals,
   listMobileLivingPages,
   listMobileSharedBrains,
   promoteInboxItem,
@@ -323,6 +327,9 @@ export interface VaultSession {
   listLivingPages(opts?: ListLivingPagesOptions): ListLivingPagesResult;
   getLivingPage(key: string, scope?: string): LivingPageView;
   saveLivingPage(input: MobileSavePageInput): Promise<LivingPageView>;
+  listLivingPageProposals(): LivingPageProposalView[];
+  acceptLivingPageProposal(id: string): Promise<LivingPageView>;
+  dismissLivingPageProposal(id: string): Promise<{ id: string; dismissed: boolean }>;
   promoteInbox(id: string, targetScope: string): Promise<MemoryEntry>;
   getGardenerBrief(): MobileGardenerSummary | null;
   listSharedBrains(): BrainIdentityRecord[];
@@ -1955,6 +1962,42 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     [reloadEntries, pushAfterSave],
   );
 
+  const listLivingPageProposals = useCallback((): LivingPageProposalView[] => {
+    const vault = vaultRef.current;
+    if (!vault) return [];
+    return listMobileLivingPageProposals(vault);
+  }, []);
+
+  const acceptLivingPageProposal = useCallback(
+    async (id: string): Promise<LivingPageView> => {
+      const page = await vaultGate.run(async () => {
+        const vault = vaultRef.current;
+        if (!vault) throw new Error('Unlock the vault before accepting a Living Page update.');
+        await saveLocalDirty(true);
+        return acceptMobileLivingPageProposal(vault, id);
+      });
+      reloadEntries();
+      await pushAfterSave();
+      return page;
+    },
+    [reloadEntries, pushAfterSave],
+  );
+
+  const dismissLivingPageProposal = useCallback(
+    async (id: string): Promise<{ id: string; dismissed: boolean }> => {
+      const out = await vaultGate.run(async () => {
+        const vault = vaultRef.current;
+        if (!vault) throw new Error('Unlock the vault before dismissing a proposal.');
+        await saveLocalDirty(true);
+        return dismissMobileLivingPageProposal(vault, id);
+      });
+      reloadEntries();
+      await pushAfterSave();
+      return out;
+    },
+    [reloadEntries, pushAfterSave],
+  );
+
   const promoteInbox = useCallback(
     async (id: string, targetScope: string): Promise<MemoryEntry> => {
       const moved = await vaultGate.run(async () => {
@@ -2023,6 +2066,9 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       listLivingPages,
       getLivingPage,
       saveLivingPage,
+      listLivingPageProposals,
+      acceptLivingPageProposal,
+      dismissLivingPageProposal,
       promoteInbox,
       getGardenerBrief,
       listSharedBrains,
@@ -2069,6 +2115,9 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       listLivingPages,
       getLivingPage,
       saveLivingPage,
+      listLivingPageProposals,
+      acceptLivingPageProposal,
+      dismissLivingPageProposal,
       promoteInbox,
       getGardenerBrief,
       listSharedBrains,

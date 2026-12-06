@@ -14,6 +14,7 @@ import {
 import { Redirect } from 'expo-router';
 import type { MemoryType } from '@northkeep/core';
 import { MAX_SCALE_DENSE } from '../src/lib/type-scale';
+import { suggestMobileInboxScopes } from '../src/lib/second-brain';
 import { userFacingSyncError } from '../src/lib/sync-errors';
 import { useVaultSession } from '../src/lib/vault-session';
 import {
@@ -45,6 +46,20 @@ export default function CaptureScreen() {
       ),
     [session.entries],
   );
+
+  const candidateScopes = useMemo(() => {
+    const base: string[] = [...PROMOTE_SCOPES];
+    try {
+      for (const b of session.listSharedBrains()) {
+        if (!b.revoked && !base.includes(b.local_scope_name)) {
+          base.push(b.local_scope_name);
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    return base;
+  }, [session.entries]);
 
   if (session.status !== 'unlocked') {
     return <Redirect href={session.status === 'unlinked' ? '/onboarding' : '/unlock'} />;
@@ -194,26 +209,35 @@ export default function CaptureScreen() {
                   </Text>
                 </View>
                 <Text style={styles.bodyText}>{item.content}</Text>
-                <Text style={styles.triageLabel}>Promote to collection</Text>
+                <Text style={styles.triageLabel}>Promote to collection (top match first)</Text>
                 <View style={styles.promoteRow}>
-                  {PROMOTE_SCOPES.map((target) => (
-                    <Pressable
-                      key={target}
-                      disabled={busy}
-                      onPress={() => void onPromote(item.id, target)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Promote to ${target}`}
-                      style={({ pressed }) => [
-                        styles.promotePill,
-                        pressed && styles.promotePillPressed,
-                        busy && styles.disabled,
-                      ]}
-                    >
-                      <Text style={styles.promoteText} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
-                        {target}
-                      </Text>
-                    </Pressable>
-                  ))}
+                  {suggestMobileInboxScopes(session.entries, item.content, candidateScopes)
+                    .slice(0, 5)
+                    .map((target, idx) => {
+                      const isTop = idx === 0;
+                      return (
+                        <Pressable
+                          key={target}
+                          disabled={busy}
+                          onPress={() => void onPromote(item.id, target)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Promote to ${target}`}
+                          style={({ pressed }) => [
+                            styles.promotePill,
+                            isTop && styles.promotePillPrimary,
+                            pressed && styles.promotePillPressed,
+                            busy && styles.disabled,
+                          ]}
+                        >
+                          <Text
+                            style={[styles.promoteText, isTop && styles.promoteTextPrimary]}
+                            maxFontSizeMultiplier={MAX_SCALE_DENSE}
+                          >
+                            {target}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
                   <Pressable
                     disabled={busy}
                     onPress={() => onForget(item.id)}
@@ -298,7 +322,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   promotePillPressed: { opacity: 0.75 },
+  promotePillPrimary: {
+    borderColor: colors.accent,
+    backgroundColor: colors.accent,
+  },
   promoteText: { ...type.footnote, color: colors.text, fontWeight: weight.semibold },
+  promoteTextPrimary: { color: colors.bg },
   forgetPill: {
     minHeight: 38,
     paddingHorizontal: 13,
