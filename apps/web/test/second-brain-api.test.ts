@@ -222,8 +222,16 @@ describe('second-brain web API & Meridian UI', () => {
     expect(indexHtml).toContain('id="pageOpenModelsBtn"');
     expect(indexHtml).toContain('id="v2MigrateBtn"');
     expect(indexHtml).toContain('id="brainsList"');
+    expect(indexHtml).toContain('id="syncProtocolBadge"');
+    expect(indexHtml).toContain('<h3 class="sect">Shared Brains</h3>');
     expect(indexHtml).toContain('input[type=date]');
     expect(indexHtml).toContain('color-scheme: dark;');
+    expect(indexHtml).not.toContain('var(--border)');
+    expect(indexHtml).toContain('body:has(#view-pages:not([hidden])) main { max-width:1220px; width:100%; }');
+    expect(indexHtml).toMatch(/button\.btn:hover:not\(:disabled\)/);
+    const pagesSection = indexHtml.slice(indexHtml.indexOf('<section id="view-pages"'));
+    expect(pagesSection.indexOf('class="card brain-capture-card"')).toBeGreaterThan(-1);
+    expect(pagesSection.indexOf('class="card brain-capture-card"')).toBeLessThan(pagesSection.indexOf('class="pages-split"'));
   });
 
   it('serves GET /api/sync/status, POST /api/sync/push, and POST /api/sync/pull with protocol="v2" once migrated (no 426)', async () => {

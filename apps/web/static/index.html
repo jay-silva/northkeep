@@ -49,6 +49,9 @@
     .pill.info { background: var(--chip); color: var(--ink); }
   }
   * { box-sizing: border-box; }
+  ::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); color: var(--ink); }
+  input, textarea { caret-color: var(--accent); }
+  #sidebar, .curation-queue, .mem-pick-list, .pages-index-list { scrollbar-color: var(--line) transparent; scrollbar-width: thin; }
   body { margin: 0; background: var(--bg); color: var(--ink);
     font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
   header { display: flex; align-items: center; gap: 14px; min-height:72px; padding: 0 28px;
@@ -57,7 +60,10 @@
   header h1 { margin: 0; font: 500 25px/1 var(--serif); letter-spacing: -.01em; }
   header h1 span { color: var(--accent); }
   .grow { flex: 1; }
-  .pill { font-size: 12px; font-weight: 600; padding: 5px 11px; border-radius: 999px; background: var(--chip); color: var(--muted); }
+  .pill { font-size: 12px; font-weight: 600; padding: 5px 11px; border-radius: 999px; background: var(--chip); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .pill.pill-btn { cursor: pointer; transition: opacity .15s ease, transform .1s ease; }
+  .pill.pill-btn:hover { opacity: .86; }
+  .pill.pill-btn:active { transform: translateY(1px); }
   .pill.ok { background: #e6efe8; color: var(--ok); }
   .pill.locked { background: #f6e4dd; color: var(--danger); }
   .pill.info { background: var(--chip); color: var(--ink); }
@@ -72,7 +78,8 @@
   nav { display: flex; flex-direction: column; gap: 2px; padding: 0 10px; }
   nav button { border: 0; background: none; width: 100%; text-align: left; cursor: pointer;
     display: flex; align-items: center; gap:11px; border-radius: 10px;
-    min-height:44px; padding: 10px 14px; font: 400 15px/1.25 var(--sans); color: var(--muted); }
+    min-height:44px; padding: 10px 14px; font: 400 15px/1.25 var(--sans); color: var(--muted);
+    transition: background .15s ease, color .15s ease; }
   nav button svg { width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
   nav button:hover { background: var(--chip); color: var(--ink); }
   nav button.active { background: var(--chip); color: var(--ink); font-weight: 600;
@@ -96,8 +103,8 @@
     text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
   /* Children of a group: indented and a step quieter than a top-level item. */
   nav button.sub { padding-left: 26px; font-size: 14px; }
-  /* Only earns its keep in the wrapped narrow layout — see the media query. */
-  .nav-break { display: none; }
+  /* Separates Settings from workspace items on desktop; hidden in horizontal narrow strip. */
+  .nav-break { display: block; height: 1px; background: var(--line); margin: 10px 12px 8px; }
   /* Settings sub-items sit directly under the Settings button in the rail. */
   #settingsNav { padding: 2px 10px 0; }
   #settingsNav button { padding-left: 26px; font-size: 14px; }
@@ -189,26 +196,37 @@
   .content { white-space: pre-wrap; overflow-wrap: anywhere; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   input[type=text], input[type=password], input[type=date], select, textarea { font: inherit; color: inherit; background: var(--panel);
-    border: 1px solid var(--line); border-radius: 10px; padding: 9px 13px; }
+    border: 1px solid var(--line); border-radius: 10px; padding: 9px 13px;
+    transition: border-color .15s ease, box-shadow .15s ease, background .15s ease; }
+  input[type=text], input[type=password], input[type=date], select { min-height: 44px; }
   input[type=text] { flex: 1; min-width: 200px; }
-  ::placeholder { color: #a49c8b; }
+  input[type=text]:hover, input[type=password]:hover, input[type=date]:hover, select:hover, textarea:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+  input[type=text]:focus, input[type=password]:focus, input[type=date]:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  ::placeholder { color: var(--muted); opacity: .85; }
   button.btn { font: 500 14px/1 var(--sans); border: 1px solid var(--line); background: var(--panel); color: var(--ink);
-    border-radius: 10px; min-height:44px; padding: 9px 16px; cursor: pointer; }
+    border-radius: 10px; min-height:44px; padding: 9px 16px; cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, color .15s ease, transform .1s ease; }
+  button.btn:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--chip) 65%, var(--panel)); }
+  button.btn:active:not(:disabled) { transform: translateY(1px); }
   button.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); border-color: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
   button.btn.danger { color: var(--danger); border-color: var(--danger-line); }
-  button.btn:disabled { opacity: .5; cursor: default; }
+  button.btn.danger:hover:not(:disabled) { background: var(--danger-bg); border-color: var(--danger); }
+  button.btn:disabled { opacity: .5; cursor: default; transform: none; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
   .chips button { font-size: 12px; border: 1px solid var(--line); background: var(--panel);
-    color: var(--muted); border-radius: 999px; min-height:44px; padding: 7px 13px; cursor: pointer; }
+    color: var(--muted); border-radius: 999px; min-height:44px; padding: 7px 13px; cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, color .15s ease; }
+  .chips button:not(.on):hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--ink); }
   .chips button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
   .size-meter { position: relative; height: 8px; border-radius: 999px; background: var(--chip); margin: 10px 0 4px; }
   .size-meter > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--accent); }
   .size-meter.warn > i { background: var(--warn-ink); }
   .size-meter.over > i { background: var(--danger); }
   .size-meter > b { position: absolute; left: 75%; top: -3px; bottom: -3px; width: 2px; background: var(--muted); }
-  .size-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 10px; position: relative; }
+  .size-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 10px; position: relative; font-variant-numeric: tabular-nums; }
   .size-scale > .mark { position: absolute; left: 75%; transform: translateX(-50%); }
-  .size-num { font-size: 22px; font-weight: 600; }
+  .size-num { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .size-warn { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid var(--warn-line); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
   .size-warn.over { border-color: var(--danger-line); }
   .size-warn strong { display: block; font-size: 14px; margin-bottom: 4px; }
@@ -230,14 +248,15 @@
   .err { color: var(--danger); font-size: 13px; min-height: 18px; margin-bottom: 6px; }
   label.check { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); margin-bottom: 14px; }
   .drop { border: 2px dashed var(--line); border-radius: 16px; padding: 40px 24px; text-align: center;
-    color: var(--muted); cursor: pointer; }
+    color: var(--muted); cursor: pointer; transition: border-color .15s ease, background .15s ease, color .15s ease; }
   .drop strong { font-size: 17px; }
-  .drop.hover { border-color: var(--accent); color: var(--accent); }
+  .drop.hover { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
   progress { width: 100%; height: 10px; }
   .cand { display: flex; gap: 10px; align-items: flex-start; }
   .cand input { margin-top: 5px; }
   .conflict { border-left: 3px solid var(--warn-ink); padding-left: 10px; margin: 6px 0; font-size: 13px; }
-  .logline { border-bottom: 1px solid var(--line); padding: 9px 2px; font-size: 13px; }
+  .logline { border-bottom: 1px solid var(--line); padding: 12px 2px; font-size: 13px; }
+  .logline:last-child { border-bottom: 0; }
   .logline .prov { margin-top: 2px; }
   .tag { font: 500 11px/1 var(--mono); background: var(--chip); color: var(--muted); border-radius: 5px; padding: 2px 8px; }
   h3.sect { margin: 26px 0 12px; font: 600 12px/1 var(--sans); text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
@@ -280,7 +299,7 @@
      Selects shrink (flex: 0 1 auto) so they give room rather than forcing a wrap;
      the toolbar badge is compact (the full privacy sentence lives in its tooltip
      + every reply), and Manage endpoints is pushed to the right edge. */
-  .conv-controls select { height: 38px; padding: 0 26px 0 10px; font-size: 14px;
+  .conv-controls select { height: 38px; min-height: 38px; padding: 0 26px 0 10px; font-size: 14px;
     flex: 1 1 120px; min-width: 96px; max-width: 220px; text-overflow: ellipsis; }
   .conv-toolbar .btn { height: 38px; padding: 0 16px; white-space: nowrap; }
   #manageEp { margin-left: auto; }
@@ -382,7 +401,8 @@
   .toolask .ask-btns button:disabled { opacity: .5; cursor: default; }
   .toolask .ask-status { margin: 11px 0 0; font-size: 12.5px; color: var(--muted); }
   .epline { display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
-    border-bottom: 1px solid var(--line); padding: 9px 2px; font-size: 13px; }
+    border-bottom: 1px solid var(--line); padding: 12px 2px; font-size: 13px; }
+  .epline:last-child { border-bottom: 0; }
   /* Memory curation follows the approved Meridian review workspace. */
   .review-launch { margin: 18px 0 14px; padding: 18px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
   .review-launch h2, .review-detail h2, .review-state h2 { margin: 0; font: 500 27px/1.15 var(--serif); letter-spacing: -.015em; }
@@ -476,6 +496,10 @@
   @media not (prefers-color-scheme: dark) {
     #view-memories, #view-curation, #curationDialogOverlay { --muted: #6d675c; }
     #view-memories ::placeholder, #view-curation ::placeholder { color: #6d675c; opacity: 1; }
+  }
+  @media not (prefers-color-scheme: dark) {
+    #view-pages { --muted: #6d675c; }
+    #view-pages ::placeholder { color: #6d675c; opacity: 1; }
   }
   .curation-head { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; margin-bottom:24px; }
   .curation-head h2 { margin:0 0 5px; font:500 34px/1.08 var(--serif); letter-spacing:-.02em; }
@@ -628,6 +652,7 @@
   @media (prefers-reduced-motion:reduce) {
     .project-operation { animation:none; }
     .project-history summary::before { transition:none; }
+    button.btn, nav button, .page-item, .chips button, input, select, textarea, .pill.pill-btn { transition:none !important; }
   }
   /* ADR 0063 sync guardrails: Sync now preview, conflict view, saved versions, pull report. */
   @media not (prefers-color-scheme: dark) {
@@ -948,42 +973,83 @@
   .setup-opt strong { display:block; }
   .setup-opt p { margin:4px 0 10px; font-size:13px; }
   @media (max-width:430px) { .setup-dialog { padding:20px 18px; } }
-  /* Living Pages workspace */
-  .pages-split { display:grid; grid-template-columns:minmax(250px, 320px) minmax(0, 1fr); gap:16px; align-items:start; margin-bottom:16px; }
+  /* Second Brain & Living Pages workspace */
+  body:has(#view-pages:not([hidden])) main { max-width:1220px; width:100%; }
+  .brain-capture-card { padding:18px 20px; margin-bottom:20px; }
+  .brain-capture-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:12px; flex-wrap:wrap; }
+  .brain-capture-head h3 { margin:0 0 4px; font:500 20px/1.2 var(--serif); }
+  .brain-capture-head p { margin:0; font-size:13px; max-width:66ch; }
+  .brain-capture-bar { gap:8px; align-items:center; }
+  .brain-capture-bar input[type=text] { flex:1; min-width:220px; }
+  .brain-capture-bar select { flex:0 1 160px; }
+  .brain-capture-bar input[type=date] { width:155px; flex:none; }
+  .brain-gardener-sub { margin-top:16px; padding-top:14px; border-top:1px solid var(--line); }
+  .brain-gardener-sub h4 { margin:0 0 8px; font:600 12px/1 var(--sans); text-transform:uppercase; letter-spacing:.09em; color:var(--muted); }
+  #gardenerLines { font-size:13px; line-height:1.55; white-space:pre-line; max-width:72ch; }
+  #gardenerInboxList { margin-top:10px; }
+  .inbox-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-top:1px solid var(--line); flex-wrap:wrap; }
+  .inbox-row-text { flex:1; min-width:200px; font-size:14px; line-height:1.45; overflow-wrap:anywhere; }
+  .inbox-row-actions { display:flex; align-items:center; gap:8px; flex:none; }
+  .pages-split { display:grid; grid-template-columns:minmax(260px, 320px) minmax(0, 1fr); gap:20px; align-items:start; }
   @media (max-width:780px) { .pages-split { grid-template-columns:1fr; } }
-  .page-item { display:block; width:100%; text-align:left; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--ink); margin-bottom:8px; cursor:pointer; }
-  .page-item:hover { border-color:color-mix(in srgb, var(--accent) 55%, var(--line)); }
-  .page-item.on { border-color:var(--accent); box-shadow:inset 3px 0 0 var(--accent); background:color-mix(in srgb, var(--accent) 10%, var(--panel)); }
-  .page-item .p-title { display:block; font-weight:600; font-size:14px; }
-  .page-item .p-meta { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
-  .page-item .p-snippet { display:block; font-size:12px; color:var(--muted); margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .page-explainer-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:14px 0; }
+  .pages-index-list { max-height:640px; overflow-y:auto; }
+  .page-item { display:block; width:100%; text-align:left; padding:12px 13px; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--ink); margin-bottom:8px; cursor:pointer; transition:border-color .15s ease, background .15s ease; }
+  .page-item:last-child { margin-bottom:0; }
+  .page-item:hover { border-color:color-mix(in srgb, var(--accent) 55%, var(--line)); background:color-mix(in srgb, var(--chip) 45%, var(--panel)); }
+  .page-item.on { border-color:var(--accent); box-shadow:inset 3px 0 0 var(--accent); background:color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+  .page-item .p-title { display:block; font-weight:600; font-size:15px; line-height:1.3; }
+  .page-item .p-badges { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:6px; }
+  .page-item .p-badges .pill { font-size:11px; padding:2px 8px; }
+  .page-item .p-snippet { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:13px; color:var(--muted); line-height:1.4; margin-top:6px; }
+  #pageEmptyPane h3 { font:500 24px/1.2 var(--serif); margin:0 0 8px; }
+  .page-explainer-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:16px 0; }
   @media (max-width:680px) { .page-explainer-steps { grid-template-columns:1fr; } }
-  .page-explainer-steps div { background:var(--chip); border-radius:10px; padding:10px 12px; font-size:13px; }
+  .page-explainer-steps div { background:var(--chip); border-radius:10px; padding:12px 14px; font-size:13px; line-height:1.45; }
   .page-explainer-steps strong { display:block; margin-bottom:4px; }
-  .page-reader-body { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
-  .page-reader-body h4 { margin:14px 0 6px; font:600 12px/1.3 var(--sans); text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  #pageReaderTitle { margin:0 0 6px; font:500 27px/1.15 var(--serif); letter-spacing:-.015em; }
+  .page-reader-meta { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .page-reader-meta .pill { font-size:11px; padding:3px 9px; }
+  .page-reader-body { margin-top:14px; padding-top:14px; border-top:1px solid var(--line); max-width:68ch; }
+  .page-reader-body h4 { margin:16px 0 6px; font:600 12px/1.3 var(--sans); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
   .page-reader-body h4:first-child { margin-top:0; }
-  .page-reader-body p, .page-reader-body li { font-size:14px; line-height:1.55; margin:4px 0; }
-  .page-reader-body ul { margin:4px 0 8px; padding-left:20px; }
+  .page-reader-body p, .page-reader-body li { font-size:15px; line-height:1.58; margin:5px 0; }
+  .page-reader-body ul { margin:6px 0 10px; padding-left:20px; }
   .cite-chip { display:inline-block; margin:0 2px; padding:1px 6px; border-radius:999px; border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background:color-mix(in srgb, var(--accent) 14%, var(--panel)); color:var(--accent); font:600 11px/1.4 var(--mono); cursor:pointer; vertical-align:baseline; }
-  .cite-sources { margin-top:16px; padding-top:12px; border-top:1px solid var(--line); }
-  .cite-source { padding:8px 10px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; font-size:13px; background:var(--panel); }
+  .cite-sources { margin-top:18px; padding-top:14px; border-top:1px solid var(--line); max-width:68ch; }
+  .cite-source { padding:10px 12px; border:1px solid var(--line); border-radius:10px; margin-bottom:8px; font-size:13px; line-height:1.45; background:var(--panel); }
   .cite-source.highlight { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, var(--panel)); }
   .cite-source .c-num { font:600 12px/1 var(--mono); color:var(--accent); margin-right:6px; }
-  .mem-pick-box { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
-  .mem-pick-list { max-height:200px; overflow:auto; margin-top:8px; display:grid; gap:6px; }
-  .mem-pick-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; font-size:12px; }
-  #captureContent, #captureType, #captureDue { min-height:44px; }
+  .editor-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px 12px; margin-bottom:10px; }
+  .editor-field { display:flex; flex-direction:column; gap:5px; }
+  .editor-field > span { font:600 11px/1 var(--sans); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  .editor-field input, .editor-field select { width:100%; min-width:0; }
+  .mem-pick-box { margin-top:14px; padding-top:14px; border-top:1px solid var(--line); }
+  .mem-pick-list { max-height:220px; overflow:auto; margin-top:8px; display:grid; gap:6px; }
+  .mem-pick-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 10px; border:1px solid var(--line); border-radius:10px; font-size:13px; }
+  .mem-pick-row .btn { min-height:44px; padding:6px 12px; flex:none; }
+  /* Sync, Shared Brains & Disclosures */
+  .sync-status-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:10px; }
+  .brain-row { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line); flex-wrap:wrap; }
+  .brain-row:first-child { border-top:0; padding-top:4px; }
+  .brain-row-info { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; }
+  .brain-disclosure { margin-top:14px; border-top:1px solid var(--line); padding-top:10px; }
+  .brain-disclosure > summary, details.card.disclosure-card > summary, .import-guide > summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; color:var(--muted); }
+  .brain-disclosure[open] > summary, details.card.disclosure-card[open] > summary, .import-guide[open] > summary { color:var(--ink); }
+  .brain-subgrid { display:grid; gap:12px; margin-top:8px; }
+  .brain-subgroup { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--bg); }
+  .brain-subgroup h4 { margin:0 0 10px; font:600 12px/1 var(--sans); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  .brain-fields { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px 12px; margin-bottom:10px; }
+  .brain-sas-box { margin:10px 0 0; padding:10px 12px; border-radius:10px; border:1px solid var(--warn-line); background:var(--warn-bg); color:var(--warn-ink); font-size:13px; overflow-wrap:anywhere; }
+  .brain-sas-box:empty { display:none; }
 </style>
 </head>
 <body>
 <header>
   <h1>North<span>keep</span></h1>
-  <span id="countPill" class="pill">…</span>
+  <span id="countPill" class="pill pill-btn" role="button" tabindex="0" title="Open Memories">…</span>
   <span id="connectPill" class="pill" hidden></span>
-  <span id="syncPill" class="pill" hidden></span>
-  <span id="ollamaPill" class="pill" hidden>local AI off</span>
+  <span id="syncPill" class="pill pill-btn" role="button" tabindex="0" title="Open Sync settings" hidden></span>
+  <span id="ollamaPill" class="pill pill-btn" role="button" tabindex="0" title="Open Models settings" hidden>local AI off</span>
   <span id="envPill" class="pill locked" hidden title="An environment variable keeps this vault open; the Lock button can't revoke it.">env override</span>
   <span id="keyFilePill" class="pill info" hidden>Key file</span>
   <div class="grow"></div>
@@ -995,7 +1061,7 @@
   <button data-view="projects" class="active"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6l2 2h8v11H4zM4 7V5h7l2 2"/></svg>Projects</button>
   <button data-view="memories"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6"/></svg>Memories</button>
   <button data-view="curation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v5H5zM5 13h14v7H5zM8 6.5h8M8 16.5h5"/></svg>Review</button>
-  <button data-view="pages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h6v18H6a2 2 0 0 1-2-2V5zM12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6V3z"/></svg>Pages</button>
+  <button data-view="pages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h6v18H6a2 2 0 0 1-2-2V5zM12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6V3z"/></svg>Brain</button>
   <button id="connectToggle" class="nav-disclosure" type="button" aria-expanded="false" aria-controls="connectNavChildren"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M8 17l-1 1a4 4 0 0 1-5-5l4-4a4 4 0 0 1 5 0M16 7l1-1a4 4 0 0 1 5 5l-4 4a4 4 0 0 1-5 0"/></svg>Connect</button>
   <div id="connectNavChildren" hidden>
     <button data-view="connect" class="sub">Desktop</button>
@@ -1078,19 +1144,45 @@
   </section>
   <section id="view-pages" hidden>
     <div class="page-head">
-      <div><h2>Pages</h2><p class="muted">Wiki-style summary pages built from your Memories, with source receipts on every fact.</p></div>
+      <div><h2>Second Brain</h2><p class="muted">Capture quick notes, triage your inbox, and read receipt-backed Living Pages.</p></div>
       <div class="row">
         <button class="btn" id="pagesCompileBtn" type="button">Compile offline (local model)</button>
         <button class="btn" id="pageNewBtn" type="button">New page</button>
         <button class="btn" id="pagesRefreshBtn" type="button">Refresh</button>
       </div>
     </div>
-    <p class="muted" id="pagesCompileStatus" role="status" aria-live="polite" style="margin:0 0 12px;font-size:13px"></p>
+    <p class="muted" id="pagesCompileStatus" role="status" aria-live="polite" style="margin:-14px 0 16px;font-size:13px"></p>
+    <div class="card brain-capture-card">
+      <div class="brain-capture-head">
+        <div>
+          <h3>Quick Capture &rarr; Inbox</h3>
+          <p class="muted">Jot a quick note into <code>inbox</code>, then promote it to a collection when you want AI apps or Living Pages to use it.</p>
+        </div>
+        <span class="pill" id="gardenerInboxPill">0 in inbox</span>
+      </div>
+      <div class="row brain-capture-bar">
+        <input id="captureContent" type="text" placeholder="Capture a quick note, task, or idea…" aria-label="Quick capture note">
+        <select id="captureType" aria-label="Memory type">
+          <option value="semantic">Fact</option>
+          <option value="episodic">Event</option>
+          <option value="procedural">Habit / How-to</option>
+          <option value="identity">About me</option>
+        </select>
+        <input id="captureDue" type="date" title="Optional due date" aria-label="Optional due date">
+        <button class="btn primary" id="captureBtn" type="button">Capture</button>
+      </div>
+      <p class="muted" id="captureStatus" role="status" aria-live="polite" style="margin:8px 0 0;font-size:13px"></p>
+      <div class="brain-gardener-sub">
+        <h4>Gardener Brief &amp; Inbox Triage</h4>
+        <div id="gardenerLines" class="muted">Loading…</div>
+        <div id="gardenerInboxList"></div>
+      </div>
+    </div>
     <div class="pages-split">
       <div class="card">
-        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
-          <h3 style="margin:0">Living Pages</h3>
-          <select id="pagesKindFilter">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">
+          <h3 style="margin:0;font:500 20px/1.2 var(--serif)">Living Pages</h3>
+          <select id="pagesKindFilter" aria-label="Filter Living Pages by kind">
             <option value="">All kinds</option>
             <option value="me">Me (about you)</option>
             <option value="topic">Topic</option>
@@ -1099,12 +1191,12 @@
             <option value="property">Place / Property</option>
           </select>
         </div>
-        <div id="pagesList"></div>
+        <div id="pagesList" class="pages-index-list"></div>
       </div>
       <div>
         <div class="card" id="pageEmptyPane">
-          <h3 style="margin:0 0 6px">What are Living Pages?</h3>
-          <p class="muted" style="margin:0;font-size:14px">Think of Memories as scattered index cards, and Living Pages as clean summary pages compiled from them so you (and your connected AI apps) can see the big picture fast.</p>
+          <h3>What are Living Pages?</h3>
+          <p class="muted" style="margin:0;font-size:14px;max-width:62ch">Think of Memories as scattered index cards, and Living Pages as clean summary pages compiled from them so you (and your connected AI apps) can see the big picture fast.</p>
           <div class="page-explainer-steps">
             <div><strong>1. Auto-compiled</strong>Generated locally with Ollama or by Claude / Cursor via <code>page_update</code>.</div>
             <div><strong>2. Receipt-backed</strong>Every bullet cites real source memories, never made-up facts.</div>
@@ -1115,16 +1207,16 @@
             <button class="btn" id="pageEmptyNewBtn" type="button">Create manually</button>
             <button class="btn" id="pageBuildMeBtn" type="button">Build Me page offline (local model)</button>
           </div>
-          <p class="muted" id="pageLocalModelNote" hidden style="margin:12px 0 0;font-size:13px">
+          <p class="muted" id="pageLocalModelNote" hidden style="margin:14px 0 0;font-size:13px">
             <span id="pageLocalModelText"></span>
-            <button class="btn" id="pageOpenModelsBtn" type="button" style="padding:3px 9px;font-size:12px;margin-left:4px">Settings -&gt; Models</button>
+            <button class="btn" id="pageOpenModelsBtn" type="button" style="min-height:44px;padding:6px 12px;font-size:13px;margin-left:6px">Settings -&gt; Models</button>
           </p>
         </div>
         <div class="card" id="pageReaderPanel" hidden>
           <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
             <div>
-              <h3 id="pageReaderTitle" style="margin:0 0 4px">Page</h3>
-              <p id="pageReaderMeta" class="muted" style="margin:0;font-size:12px"></p>
+              <h3 id="pageReaderTitle">Page</h3>
+              <div id="pageReaderMeta" class="page-reader-meta muted"></div>
             </div>
             <div class="row" style="gap:8px">
               <button class="btn" id="pageReaderRefreshBtn" type="button">Refresh offline (local model)</button>
@@ -1138,65 +1230,60 @@
           </div>
         </div>
         <div class="card" id="pageEditorPanel" hidden>
-          <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
-            <h3 style="margin:0">Page Editor</h3>
+          <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">
+            <h3 style="margin:0;font:500 22px/1.2 var(--serif)">Page Editor</h3>
             <button class="btn" id="pageCancelEditBtn" type="button">Cancel</button>
           </div>
-          <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
-            <select id="pageKindSelect" title="Page category">
-              <option value="me">Me (about you)</option>
-              <option value="topic">Topic</option>
-              <option value="person">Person</option>
-              <option value="org">Organization</option>
-              <option value="property">Place / Property</option>
-            </select>
-            <div id="pageSlugWrap" hidden style="flex:1;min-width:140px">
-              <input id="pageSlugInput" type="text" placeholder="Name (e.g. Espresso)" style="width:100%">
-            </div>
-            <select id="pageScope" title="Collection scope" style="width:150px">
-              <option value="personal">personal</option>
-              <option value="work">work</option>
-            </select>
+          <div class="editor-grid">
+            <label class="editor-field">
+              <span>Category</span>
+              <select id="pageKindSelect" title="Page category">
+                <option value="me">Me (about you)</option>
+                <option value="topic">Topic</option>
+                <option value="person">Person</option>
+                <option value="org">Organization</option>
+                <option value="property">Place / Property</option>
+              </select>
+            </label>
+            <label class="editor-field" id="pageSlugWrap" hidden>
+              <span>Name</span>
+              <input id="pageSlugInput" type="text" placeholder="e.g. Espresso">
+            </label>
+            <label class="editor-field">
+              <span>Collection</span>
+              <select id="pageScope" title="Collection scope">
+                <option value="personal">personal</option>
+                <option value="work">work</option>
+              </select>
+            </label>
           </div>
-          <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
-            <input id="pageKey" type="text" placeholder="Key (e.g. me or topic:espresso)" style="flex:1;min-width:160px;font-family:var(--mono);font-size:12px">
-            <input id="pageTitle" type="text" placeholder="Display title (e.g. About Me)" style="flex:2;min-width:180px">
+          <div class="editor-grid">
+            <label class="editor-field">
+              <span>Display title</span>
+              <input id="pageTitle" type="text" placeholder="e.g. About Me">
+            </label>
+            <label class="editor-field">
+              <span>Page key</span>
+              <input id="pageKey" type="text" placeholder="e.g. me or topic:espresso" style="font-family:var(--mono);font-size:12px">
+            </label>
           </div>
-          <textarea id="pageContent" rows="8" placeholder="## Summary&#10;- Pick memories below to insert cited facts automatically&#10;" style="width:100%;font-family:var(--mono);font-size:12px"></textarea>
+          <label class="editor-field" style="margin-bottom:4px">
+            <span>Markdown content</span>
+            <textarea id="pageContent" rows="8" placeholder="## Summary&#10;- Pick memories below to insert cited facts automatically&#10;" style="width:100%;font-family:var(--mono);font-size:12px;line-height:1.55"></textarea>
+          </label>
           <div class="mem-pick-box" id="pageMemoryPicker">
             <div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
               <strong style="font-size:13px">Cite a memory (clicks insert the [m:id] receipt for you)</strong>
-              <input id="pageMemFilter" type="text" placeholder="Filter memories…" style="width:190px;font-size:12px">
+              <input id="pageMemFilter" type="text" placeholder="Filter memories…" style="width:210px;max-width:260px;font-size:13px">
             </div>
             <div class="mem-pick-list" id="pageMemPickList"></div>
           </div>
-          <div class="row" style="justify-content:space-between;align-items:center;margin-top:10px">
+          <div class="row" style="justify-content:space-between;align-items:center;margin-top:12px">
             <span class="muted" id="pageEditorStatus" role="status" aria-live="polite" style="font-size:13px"></span>
             <button class="btn primary" id="pageSaveBtn" type="button">Save page</button>
           </div>
         </div>
       </div>
-    </div>
-    <div class="card" style="margin-bottom:16px">
-      <h3>Quick Capture &rarr; Inbox</h3>
-      <p class="muted" style="margin:0 0 10px;font-size:13px">Jot a quick note into <code>inbox</code>, then Promote it into Personal or Work when you want AI apps or Living Pages to use it.</p>
-      <div class="row" style="gap:8px;flex-wrap:wrap">
-        <input id="captureContent" type="text" placeholder="Capture a quick note, task, or idea…" style="flex:1;min-width:220px">
-        <select id="captureType">
-          <option value="semantic">semantic</option>
-          <option value="episodic">episodic</option>
-          <option value="procedural">procedural</option>
-          <option value="identity">identity</option>
-        </select>
-        <input id="captureDue" type="date" title="Optional due date" style="width:150px">
-        <button class="btn primary" id="captureBtn" type="button">Capture</button>
-      </div>
-      <p class="muted" id="captureStatus" role="status" aria-live="polite" style="margin:8px 0 0;font-size:13px"></p>
-    </div>
-    <div class="card">
-      <h3>Gardener Brief &amp; Inbox Triage</h3>
-      <div id="gardenerLines" class="muted" style="font-size:13px;white-space:pre-line">Loading…</div>
-      <div id="gardenerInboxList" style="margin-top:10px"></div>
     </div>
   </section>
   <section id="view-curation" hidden>
@@ -1264,7 +1351,7 @@
         <h3 class="sect">Endpoints</h3>
         <div id="epList"></div>
         <div class="row" style="margin-top:12px">
-          <button class="btn primary" id="cwOpen">✦ Connect a model</button>
+          <button class="btn primary" id="cwOpen">Connect a model</button>
           <span class="muted" style="font-size:13px">Guided setup for Claude, OpenAI, Gemini, Grok, and more.</span>
         </div>
         <h3 class="sect">Local models</h3>
@@ -1277,8 +1364,8 @@
           <div class="err" id="localErr"></div>
         </div>
         <h3 class="sect">Advanced</h3>
-        <details class="card">
-          <summary style="cursor:pointer;font-weight:600;color:var(--muted)">Add any endpoint by hand</summary>
+        <details class="card disclosure-card">
+          <summary>Add any endpoint by hand</summary>
           <p class="muted" style="margin:8px 0 12px;font-size:13px">Point NorthKeep at any OpenAI-compatible runtime or hosted API.</p>
           <div class="row" style="margin-bottom:8px">
             <input type="text" id="epLabel" placeholder="Label (e.g. This computer: Ollama)" style="flex:0 1 240px;min-width:160px">
@@ -1312,8 +1399,8 @@
     </div>
     <input type="file" id="file" hidden>
     <input type="file" id="folder" hidden webkitdirectory>
-    <details style="margin-top:16px">
-      <summary style="cursor:pointer;font-weight:600">How to get your data out of each AI</summary>
+    <details class="import-guide" style="margin-top:12px">
+      <summary>How to get your data out of each AI</summary>
       <div class="muted" style="font-size:14px;margin-top:10px;line-height:1.6">
         <p style="margin:6px 0"><strong>ChatGPT:</strong> Settings → Data Controls → Export data. OpenAI emails you a .zip within minutes. Drop the whole .zip here.</p>
         <p style="margin:6px 0"><strong>Claude:</strong> Settings → Privacy → Export data. Anthropic emails you a .zip. Drop it here (zipped is fine).</p>
@@ -1340,18 +1427,20 @@
   </section>
   <section id="view-activity" hidden>
     <div class="page-head settings-intro"><div><h2>Activity</h2><p class="muted">See when an AI app accessed your vault.</p></div></div>
-    <div class="row" style="justify-content:space-between">
-      <p class="muted" style="flex:1">Every call an AI app has made to your vault: who asked,
+    <div class="row" style="justify-content:space-between;gap:12px">
+      <p class="muted" style="flex:1;margin:0">Every call an AI app has made to your vault: who asked,
         under which scope grant, and which memories were disclosed. Never the content itself.</p>
-      <button class="btn" id="auditCsv">Export CSV</button>
-      <button class="btn" id="auditJson">Export JSON</button>
+      <div class="row" style="gap:8px;flex:none">
+        <button class="btn" id="auditCsv">Export CSV</button>
+        <button class="btn" id="auditJson">Export JSON</button>
+      </div>
     </div>
-    <div id="logList"></div>
+    <div class="card" style="margin-top:14px">
+      <div id="logList"></div>
+    </div>
   </section>
   <section id="view-sync" hidden>
-    <div class="page-head settings-intro"><div><h2>Sync</h2><p class="muted">Keep your encrypted vault current across your machines.</p></div></div>
-    <p class="muted">Sync your encrypted vault across machines. The server only ever stores
-      ciphertext, so it can't read your memories.</p>
+    <div class="page-head settings-intro"><div><h2>Sync</h2><p class="muted">Keep your encrypted vault in sync across your devices. The server stores ciphertext only.</p></div></div>
     <h3 class="sect">Sync server</h3>
     <div class="card">
       <div class="row" style="margin-bottom:8px">
@@ -1395,54 +1484,63 @@
     </div>
     <h3 class="sect">Status</h3>
     <div class="card">
-      <p class="muted" id="syncServerLine" hidden style="margin:0 0 6px;font-size:13px"></p>
-      <p id="syncStatusLine" style="margin:0 0 10px">Loading…</p>
-      <div class="row">
+      <div class="sync-status-head">
+        <p class="muted" id="syncServerLine" hidden style="margin:0;font-size:13px"></p>
+        <span class="pill" id="syncProtocolBadge" hidden>Snapshot sync (v1)</span>
+      </div>
+      <p id="syncStatusLine" style="margin:0 0 6px;font-weight:500">Loading…</p>
+      <p id="v2StatusLine" class="muted" style="margin:0 0 12px;font-size:13px">Checking v2 status…</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <button class="btn primary" id="v2SyncBtn" type="button" hidden>Sync now</button>
         <button class="btn" id="syncPushBtn">Push</button>
         <button class="btn" id="syncPullBtn">Pull</button>
+        <button class="btn" id="v2MigrateBtn" type="button">Upgrade to Delta Sync (v2)</button>
       </div>
       <p class="muted" id="syncResult" role="status" aria-live="polite" hidden style="margin:10px 0 0;font-size:13px"></p>
-      <p class="muted" style="margin:10px 0 0;font-size:13px">NorthKeep now syncs on its own: it pushes a few
-        seconds after every change and pulls when you open or return to the app, only when <span data-place>this computer</span> has
-        nothing unsynced. The buttons stay for when you want to force it.</p>
+      <p id="v2ActionResult" class="muted" role="status" aria-live="polite" style="margin:8px 0 0;font-size:13px"></p>
+      <p id="syncAutoHint" class="muted" style="margin:10px 0 0;font-size:13px">NorthKeep syncs automatically: changes push a few seconds after you save and pull when you open or return to the app when <span data-place>this computer</span> has nothing unsynced.</p>
     </div>
-    <div class="card" style="margin-top:16px">
-      <h3>Delta Sync (v2) &amp; Shared Brains</h3>
-      <p id="v2StatusLine" class="muted" style="margin:0 0 10px;font-size:13px">Checking v2 status…</p>
-      <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">
-        <button class="btn" id="v2MigrateBtn" type="button">Upgrade to Delta Sync (v2)</button>
-        <button class="btn" id="v2SyncBtn" type="button">Sync v2 Delta</button>
-      </div>
-      <p id="v2ActionResult" class="muted" role="status" aria-live="polite" style="margin:0 0 12px;font-size:13px"></p>
-      <h4 style="margin:0 0 6px">Shared Brains</h4>
-      <div id="brainsList" style="margin-bottom:10px"></div>
-      <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
-        <input id="brainCreateScope" type="text" placeholder="Local scope (e.g. family)" style="flex:1;min-width:160px">
+    <h3 class="sect">Shared Brains</h3>
+    <div class="card">
+      <p class="muted" style="margin:0 0 12px;font-size:13px">Encrypted collections shared with people you approve via short verification code.</p>
+      <div id="brainsList" style="margin-bottom:12px"></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input id="brainCreateScope" type="text" placeholder="Collection scope name (e.g. family)" aria-label="New Shared Brain scope" style="flex:1;min-width:180px">
         <button class="btn" id="brainCreateBtn" type="button">Create Shared Brain</button>
       </div>
-      <details style="margin-top:8px">
-        <summary class="muted" style="cursor:pointer;font-size:13px">Join or approve a member</summary>
-        <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px">
-          <div class="row" style="gap:8px;flex-wrap:wrap">
-            <input id="brainJoinId" type="text" placeholder="Brain ID">
-            <input id="brainJoinPairingId" type="text" placeholder="Pairing ID">
-            <input id="brainJoinScope" type="text" placeholder="Local scope">
-            <input id="brainJoinOwnerPk" type="text" placeholder="Owner signing pk (optional)">
-            <button class="btn" id="brainJoinBtn" type="button">Respond</button>
-            <button class="btn" id="brainCompleteJoinBtn" type="button">Complete Join</button>
+      <details class="brain-disclosure">
+        <summary>Join or approve a member</summary>
+        <div class="brain-subgrid">
+          <div class="brain-subgroup">
+            <h4>Join an existing brain</h4>
+            <div class="brain-fields">
+              <label class="editor-field"><span>Brain ID</span><input id="brainJoinId" type="text" placeholder="Paste Brain ID"></label>
+              <label class="editor-field"><span>Pairing ID</span><input id="brainJoinPairingId" type="text" placeholder="Paste Pairing ID"></label>
+              <label class="editor-field"><span>Local collection name</span><input id="brainJoinScope" type="text" placeholder="e.g. family"></label>
+              <label class="editor-field"><span>Owner public key (optional)</span><input id="brainJoinOwnerPk" type="text" placeholder="Optional pinning key"></label>
+            </div>
+            <div class="row" style="gap:8px;flex-wrap:wrap">
+              <button class="btn" id="brainJoinBtn" type="button">Respond</button>
+              <button class="btn primary" id="brainCompleteJoinBtn" type="button">Complete Join</button>
+            </div>
           </div>
-          <div class="row" style="gap:8px;flex-wrap:wrap">
-            <input id="brainApproveId" type="text" placeholder="Owner Brain ID">
-            <input id="brainApprovePairingId" type="text" placeholder="Pairing ID to approve">
-            <button class="btn" id="brainApproveBtn" type="button">Approve Member</button>
+          <div class="brain-subgroup">
+            <h4>Approve a pending member</h4>
+            <div class="brain-fields">
+              <label class="editor-field"><span>Owner Brain ID</span><input id="brainApproveId" type="text" placeholder="Your Brain ID"></label>
+              <label class="editor-field"><span>Pairing ID to approve</span><input id="brainApprovePairingId" type="text" placeholder="Member Pairing ID"></label>
+            </div>
+            <div class="row">
+              <button class="btn primary" id="brainApproveBtn" type="button">Approve Member</button>
+            </div>
           </div>
-          <p id="brainSasLine" class="muted" style="margin:0;font-size:13px"></p>
         </div>
+        <p id="brainSasLine" class="brain-sas-box" role="status" aria-live="polite"></p>
       </details>
     </div>
     <p class="muted" style="font-size:13px">A second machine needs the same
       <code>device.secret</code> file and your passphrase. Copy <code>~/.northkeep/device.secret</code>
-      over, set the same sync server, then Pull.</p>
+      over, set the same sync server, then sync.</p>
   </section>
   <section id="view-connect" hidden>
     <div class="page-head"><div><h2 id="connectHeading" tabindex="-1">Desktop</h2><p class="muted">Bring your memory to the AI apps you use on <span data-place>this computer</span>.</p></div></div>
@@ -1463,7 +1561,7 @@
   </section>
   <section id="view-sharing" hidden>
     <div class="page-head"><div><h2>Cloud</h2><p class="muted">Choose which collections your connected AI apps can read.</p></div><span class="badge beta">BETA</span></div>
-    <p class="muted"><span class="badge beta" style="margin-left:0;margin-right:8px">BETA</span>Make chosen memories usable inside the cloud AI apps you already pay for
+    <p class="muted">Make chosen memories usable inside the cloud AI apps you already pay for
       (Claude, ChatGPT, and others) by copying them to NorthKeep's connector server.
       Everything is private by default. You share one scope at a time, on purpose; the one exception, a new project an AI app creates, is described below.</p>
     <div class="banner" style="margin:16px 0 22px">
@@ -1583,11 +1681,12 @@
   </section>
   <section id="view-about" hidden>
     <div class="page-head settings-intro"><div><h2>About</h2><p class="muted">Version and update information for this installation.</p></div></div>
-    <h3 class="sect" style="margin-top:0">About NorthKeep</h3>
-    <p class="muted">You're running NorthKeep <strong>v<span id="aboutVersion">…</span></strong>.</p>
-    <button class="btn primary" id="checkUpdateBtn">Check for updates</button>
-    <p id="updateResult" style="margin-top:12px;font-size:14px"></p>
-    <p class="muted" style="font-size:12px;margin-top:14px">This checks the public release page only when you click the button. Nothing about you or your vault is sent, and updates are never downloaded or installed automatically.</p>
+    <div class="card">
+      <p class="muted" style="margin:0 0 12px">You're running NorthKeep <strong>v<span id="aboutVersion">…</span></strong>.</p>
+      <div class="row"><button class="btn primary" id="checkUpdateBtn">Check for updates</button></div>
+      <p id="updateResult" style="margin:12px 0 0;font-size:14px"></p>
+      <p class="muted" style="font-size:12px;margin:12px 0 0">This checks the public release page only when you click the button. Nothing about you or your vault is sent, and updates are never downloaded or installed automatically.</p>
+    </div>
     <div class="support-row"><p><strong>Support NorthKeep</strong><span class="muted">Everything on <span data-place="your">your computer</span> is free. If NorthKeep helps you, you can leave a tip.</span></p><a class="btn-link" href="https://northkeep.ai/support" target="_blank" rel="noopener noreferrer">Open support page<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M17 14v5H5V7h5"/></svg><span class="sr-only"> (opens in your browser)</span></a></div>
   </section>
 </main>
@@ -1995,7 +2094,30 @@
       out.textContent = (e && e.message) || 'Could not check for updates.';
     } finally { btn.disabled = false; }
   });
-  function showSection(v) { if (v !== 'memories') stopLocalSearchView(); sections.forEach((s) => { $('view-' + s).hidden = s !== v; }); $('degradedBanner').hidden = status.ollama_available || v === 'projects'; }
+  const OLLAMA_BANNER_VIEWS = new Set(['import', 'curation', 'models']);
+  function currentVisibleSection() {
+    return sections.find((s) => !$('view-' + s).hidden) || 'projects';
+  }
+  function openSettingsSub(sub) {
+    currentSub = sub;
+    document.querySelectorAll('#settingsNav button').forEach((x) => x.classList.toggle('active', x.dataset.sub === sub));
+    showTop('settings');
+  }
+  function bindHeaderShortcut(id, fn) {
+    const node = $(id);
+    if (!node) return;
+    node.addEventListener('click', fn);
+    node.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fn();
+      }
+    });
+  }
+  bindHeaderShortcut('countPill', () => { if (status && status.unlocked) showTop('memories'); });
+  bindHeaderShortcut('syncPill', () => openSettingsSub('sync'));
+  bindHeaderShortcut('ollamaPill', () => openSettingsSub('models'));
+  function showSection(v) { if (v !== 'memories') stopLocalSearchView(); sections.forEach((s) => { $('view-' + s).hidden = s !== v; }); $('degradedBanner').hidden = status.ollama_available || !OLLAMA_BANNER_VIEWS.has(v); }
   function showTop(v) {
     if (v !== 'projects') invalidateProjectView();
     document.querySelectorAll('#mainNav button').forEach((x) => x.classList.toggle('active', x.dataset.view === v));
@@ -2047,7 +2169,7 @@
       : (noVault ? 'welcome' : 'locked');
     $('countPill').className = 'pill ' + (status.unlocked ? 'ok' : 'locked');
     $('ollamaPill').hidden = status.ollama_available;
-    $('degradedBanner').hidden = status.ollama_available || !$('view-projects').hidden;
+    $('degradedBanner').hidden = status.ollama_available || !OLLAMA_BANNER_VIEWS.has(currentVisibleSection());
     $('envPill').hidden = !status.env_grant;
     $('keepWatchNav').hidden = !(status.desktop && status.platform === 'darwin');
     updateSyncPill(status.sync_auto);
@@ -7124,9 +7246,17 @@
   let currentEditingPageRevision = null;
   let currentLoadedPage = null;
   let pickerMemoriesCache = [];
+  let knownPageScopes = ['personal', 'work'];
 
   function clearChildren(el) {
     while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function appendReaderMetaChip(parent, text, klass = 'tag') {
+    const span = document.createElement('span');
+    span.className = klass;
+    span.textContent = text;
+    parent.appendChild(span);
   }
 
   function showPagesPane(mode) {
@@ -7170,6 +7300,7 @@
       );
       if (!scopes.includes('personal')) scopes.unshift('personal');
       if (!scopes.includes('work')) scopes.push('work');
+      knownPageScopes = scopes.slice();
       clearChildren(sel);
       for (const sc of scopes) {
         const opt = document.createElement('option');
@@ -7267,9 +7398,20 @@
   function renderReaderView(view) {
     currentLoadedPage = view;
     $('pageReaderTitle').textContent = view.title || view.key;
-    const statusLabel = view.dirty ? 'Needs refresh' : view.user_edited_at ? 'Edited by you' : 'Up to date';
-    $('pageReaderMeta').textContent = view.key + ' | collection: ' + view.scope + ' | ' + statusLabel +
-      (view.updated_at ? ' | updated ' + String(view.updated_at).slice(0, 10) : '');
+    const metaEl = $('pageReaderMeta');
+    clearChildren(metaEl);
+    appendReaderMetaChip(metaEl, view.key, 'tag');
+    appendReaderMetaChip(metaEl, view.scope || 'personal', 'tag');
+    if (view.dirty) appendReaderMetaChip(metaEl, 'Needs refresh', 'pill draft');
+    else if (view.user_edited_at) appendReaderMetaChip(metaEl, 'Edited by you', 'pill');
+    else appendReaderMetaChip(metaEl, 'Up to date', 'pill ok');
+    if (view.updated_at) {
+      const dt = document.createElement('span');
+      dt.className = 'muted';
+      dt.style.fontSize = '12px';
+      dt.textContent = 'Updated ' + String(view.updated_at).slice(0, 10);
+      metaEl.appendChild(dt);
+    }
 
     const citeIndexMap = new Map();
     const citedIds = Array.isArray(view.cited_ids) ? view.cited_ids : [];
@@ -7406,26 +7548,36 @@
   }
 
   async function loadPagesView() {
-    await Promise.allSettled([loadGardener(), loadLivingPages(), loadPageScopeOptions(), loadPagesCompilerStatus()]);
+    await loadPageScopeOptions();
+    await Promise.allSettled([loadGardener(), loadLivingPages(), loadPagesCompilerStatus()]);
   }
 
   async function loadGardener() {
     const linesEl = $('gardenerLines');
     const inboxEl = $('gardenerInboxList');
+    const inboxPill = $('gardenerInboxPill');
     clearChildren(inboxEl);
     try {
       const g = await api('/api/gardener');
       linesEl.textContent = (Array.isArray(g.lines) && g.lines.length > 0) ? g.lines.join('\n') : 'Brain is tidy.';
       const previews = g.inbox && Array.isArray(g.inbox.previews) ? g.inbox.previews : [];
+      const inboxCount = (g.inbox && typeof g.inbox.count === 'number') ? g.inbox.count : previews.length;
+      if (inboxPill) {
+        inboxPill.textContent = inboxCount === 0 ? '0 in inbox' : inboxCount + ' to triage';
+        inboxPill.className = inboxCount > 0 ? 'pill draft' : 'pill ok';
+      }
       for (const item of previews) {
         const row = document.createElement('div');
-        row.className = 'row';
-        row.style.cssText = 'gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px solid var(--border)';
+        row.className = 'inbox-row';
         const text = document.createElement('span');
-        text.style.cssText = 'flex:1;font-size:13px';
+        text.className = 'inbox-row-text';
         text.textContent = item.preview || item.id;
+        const actions = document.createElement('div');
+        actions.className = 'inbox-row-actions';
         const sel = document.createElement('select');
-        for (const sc of ['personal', 'work']) {
+        sel.setAttribute('aria-label', 'Target collection for inbox item');
+        const scopes = knownPageScopes.length > 0 ? knownPageScopes : ['personal', 'work'];
+        for (const sc of scopes) {
           const opt = document.createElement('option');
           opt.value = sc;
           opt.textContent = sc;
@@ -7435,14 +7587,23 @@
         btn.type = 'button';
         btn.className = 'btn';
         btn.textContent = 'Promote';
-        btn.addEventListener('click', () => promoteInboxItem(item.id, sel.value));
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          btn.textContent = 'Promoting…';
+          await promoteInboxItem(item.id, sel.value);
+        });
+        actions.appendChild(sel);
+        actions.appendChild(btn);
         row.appendChild(text);
-        row.appendChild(sel);
-        row.appendChild(btn);
+        row.appendChild(actions);
         inboxEl.appendChild(row);
       }
     } catch (e) {
       linesEl.textContent = e.message === 'locked' ? 'Unlock the vault to view Gardener brief.' : e.message;
+      if (inboxPill) {
+        inboxPill.textContent = 'locked';
+        inboxPill.className = 'pill';
+      }
     }
   }
 
@@ -7484,12 +7645,25 @@
         const titleEl = document.createElement('span');
         titleEl.className = 'p-title';
         titleEl.textContent = p.title;
-        const metaEl = document.createElement('span');
-        metaEl.className = 'p-meta';
-        const tag = p.dirty ? ' | needs refresh' : p.user_edited_at ? ' | edited by you' : '';
-        metaEl.textContent = p.key + ' (' + p.scope + ')' + tag;
+        const badgesEl = document.createElement('span');
+        badgesEl.className = 'p-badges';
+        const scopeTag = document.createElement('span');
+        scopeTag.className = 'tag';
+        scopeTag.textContent = p.scope || 'personal';
+        badgesEl.appendChild(scopeTag);
+        if (p.dirty) {
+          const st = document.createElement('span');
+          st.className = 'pill draft';
+          st.textContent = 'Needs refresh';
+          badgesEl.appendChild(st);
+        } else if (p.user_edited_at) {
+          const st = document.createElement('span');
+          st.className = 'pill';
+          st.textContent = 'Edited';
+          badgesEl.appendChild(st);
+        }
         btn.appendChild(titleEl);
-        btn.appendChild(metaEl);
+        btn.appendChild(badgesEl);
         if (p.summary_line) {
           const snipEl = document.createElement('span');
           snipEl.className = 'p-snippet';
@@ -7581,12 +7755,7 @@
       $('pagesCompileStatus').textContent = promptText;
     }
   });
-  $('pageOpenModelsBtn').addEventListener('click', () => {
-    const settingsBtn = document.querySelector('#mainNav button[data-view="settings"]');
-    if (settingsBtn) settingsBtn.click();
-    const modelsBtn = document.querySelector('#settingsNav button[data-sub="models"]');
-    if (modelsBtn) modelsBtn.click();
-  });
+  $('pageOpenModelsBtn').addEventListener('click', () => openSettingsSub('models'));
   $('pagesKindFilter').addEventListener('change', () => loadLivingPages());
 
   $('pageSaveBtn').addEventListener('click', async () => {
@@ -7608,6 +7777,12 @@
     }
   });
 
+  $('captureContent').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      $('captureBtn').click();
+    }
+  });
   $('captureBtn').addEventListener('click', async () => {
     const content = $('captureContent').value.trim();
     const type = $('captureType').value;
@@ -7634,38 +7809,69 @@
 
   async function loadV2AndBrainsStatus() {
     const line = $('v2StatusLine');
+    const protoBadge = $('syncProtocolBadge');
+    const autoHint = $('syncAutoHint');
     const brainsEl = $('brainsList');
     clearChildren(brainsEl);
     try {
       const st = await api('/api/sync/v2/status');
       if (st.locked) {
         line.textContent = 'Unlock the vault to inspect Delta Sync (v2) status.';
+        if (protoBadge) protoBadge.hidden = true;
         return;
+      }
+      if (protoBadge) {
+        protoBadge.hidden = !st.configured;
+        if (st.migrated) {
+          protoBadge.textContent = 'Delta Sync v2';
+          protoBadge.className = 'pill ok';
+        } else {
+          protoBadge.textContent = 'Snapshot sync (v1)';
+          protoBadge.className = 'pill';
+        }
+      }
+      if (autoHint) {
+        autoHint.textContent = st.migrated
+          ? 'Automatic delta sync is active: changes push a few seconds after you save and merge automatically across your devices.'
+          : 'NorthKeep syncs automatically: changes push a few seconds after you save and pull when you open or return to the app when ' + devicePlace() + ' has nothing unsynced.';
       }
       line.textContent = st.migrated
         ? 'Delta Sync v2 active (cursor ' + st.cursor + ', device ' + (st.device_id || 'default') + ').'
-        : 'Still on v1 snapshot sync. Click Upgrade to switch to Delta Sync (v2).';
+        : 'Still on v1 snapshot sync. Upgrade below when ready to switch to Delta Sync (v2).';
+      $('v2MigrateBtn').hidden = Boolean(st.migrated);
       $('v2MigrateBtn').disabled = Boolean(st.migrated || !st.configured);
+      $('v2SyncBtn').hidden = !st.migrated;
       $('v2SyncBtn').disabled = Boolean(!st.migrated || !st.configured);
       const brainsRes = await api('/api/brains');
       const brains = Array.isArray(brainsRes.brains) ? brainsRes.brains : [];
       if (brains.length === 0) {
         const empty = document.createElement('p');
         empty.className = 'muted';
-        empty.style.fontSize = '13px';
+        empty.style.cssText = 'font-size:13px;margin:0 0 4px';
         empty.textContent = 'No shared brains configured yet.';
         brainsEl.appendChild(empty);
       } else {
         for (const b of brains) {
           const row = document.createElement('div');
-          row.className = 'row';
-          row.style.cssText = 'justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--border);gap:8px';
-          const lbl = document.createElement('span');
-          lbl.style.fontSize = '13px';
-          lbl.textContent = b.local_scope + ' (' + b.role + ', epoch ' + b.epoch + (b.revoked ? ', REVOKED' : '') + ') [' + String(b.brain_id).slice(0, 10) + '…]';
+          row.className = 'brain-row';
+          const info = document.createElement('div');
+          info.className = 'brain-row-info';
+          const scopeName = document.createElement('strong');
+          scopeName.textContent = b.local_scope;
+          const roleTag = document.createElement('span');
+          roleTag.className = 'tag';
+          roleTag.textContent = b.role + ' | epoch ' + b.epoch;
+          info.appendChild(scopeName);
+          info.appendChild(roleTag);
+          if (b.revoked) {
+            const rev = document.createElement('span');
+            rev.className = 'pill locked';
+            rev.textContent = 'Revoked';
+            info.appendChild(rev);
+          }
           const btns = document.createElement('div');
           btns.className = 'row';
-          btns.style.gap = '6px';
+          btns.style.gap = '8px';
           const syncBtn = document.createElement('button');
           syncBtn.type = 'button';
           syncBtn.className = 'btn';
@@ -7691,7 +7897,7 @@
             });
             btns.appendChild(invBtn);
           }
-          row.appendChild(lbl);
+          row.appendChild(info);
           row.appendChild(btns);
           brainsEl.appendChild(row);
         }
@@ -7719,8 +7925,9 @@
     $('v2SyncBtn').disabled = true;
     try {
       const r = await api('/api/sync/v2/sync', { method: 'POST', json: {} });
-      $('v2ActionResult').textContent = 'v2 sync complete: seq ' + r.latestSeq + ', pulled ' + r.pulledCount + ', pushed ' + r.pushedCount + '.';
-      await loadV2AndBrainsStatus();
+      $('v2ActionResult').textContent = 'v2 sync complete: cursor ' + r.latestSeq + ', pulled ' + r.pulledCount + ', pushed ' + r.pushedCount + '.';
+      await loadSyncStatus();
+      refreshStatus().catch(() => {});
     } catch (e) {
       $('v2ActionResult').textContent = e.message;
     } finally {
