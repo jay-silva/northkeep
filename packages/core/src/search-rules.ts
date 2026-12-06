@@ -20,4 +20,8 @@ export {
   isProjectPaperwork,
   isLivingPageDoc,
   isLiveLivingPageDoc,
+  isLivingPageProposal,
+  parseLivingPageProposalMeta,
+  LIVING_PAGE_PROPOSAL_SUMMARY_MAX,
+  type LivingPageProposalMeta,
 } from '@northkeep/domain';

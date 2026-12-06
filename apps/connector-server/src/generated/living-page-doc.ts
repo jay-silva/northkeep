@@ -28,6 +28,7 @@ export const LIVING_PAGE_MAX_CHARS = PROJECT_DOC_MAX_CHARS;
 export const LIVING_PAGE_SUMMARY_MAX_CHARS = 1000;
 export const PAGE_TITLE_MAX = 80;
 export const PAGE_ENTITY_KIND_MAX = 40;
+export const LIVING_PAGE_PROPOSAL_SUMMARY_MAX = 300;
 export const ME_BULLET_MAX = 200;
 
 export const BRAIN_BRIEF_MAX_CHARS = 8192;
@@ -82,6 +83,19 @@ export interface LivingPageMeta {
   user_edited_at: string | null;
   cited_ids: string[];
   compiler: string | null;
+}
+
+export interface LivingPageProposalMeta {
+  version: 1;
+  key: string;
+  scope: string;
+  title: string;
+  entity_kind: string | null;
+  base_revision: string | null;
+  summary: string;
+  cited_ids: string[];
+  proposed_by: string;
+  proposed_at: string;
 }
 
 export type LivingPageDoc = ProjectDoc;
@@ -177,6 +191,70 @@ export function parseLivingPageMeta(raw: unknown): LivingPageMeta | null {
 
 export function isLivingPageMeta(raw: unknown): boolean {
   return parseLivingPageMeta(raw) !== null;
+}
+
+/** Validate and normalize a pending LivingPageProposalMeta record (`metadata.page_proposal`). */
+export function parseLivingPageProposalMeta(raw: unknown): LivingPageProposalMeta | null {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  if (rec.version !== 1) return null;
+  if (typeof rec.key !== 'string') return null;
+  const parsedKey = parseLivingPageKey(rec.key);
+  if (!parsedKey) return null;
+  if (typeof rec.scope !== 'string') return null;
+  const scope = rec.scope.trim();
+  if (!scope || parseProjectSlug(scope) !== null) return null;
+  if (typeof rec.title !== 'string') return null;
+  const title = tamePageTitle(rec.title);
+  if (!title) return null;
+  const baseRevision = rec.base_revision === null || rec.base_revision === undefined
+    ? null
+    : optionalTamedString(rec.base_revision, 80);
+  if (rec.base_revision !== null && rec.base_revision !== undefined && !baseRevision) return null;
+  if (typeof rec.summary !== 'string') return null;
+  const summary = tameOneLine(rec.summary, LIVING_PAGE_PROPOSAL_SUMMARY_MAX);
+  if (!summary) return null;
+  const proposedAt = optionalTimestamp(rec.proposed_at);
+  if (!proposedAt) return null;
+  const proposedBy = optionalTamedString(rec.proposed_by, COMPILER_MAX) ?? 'agent';
+
+  const cited: string[] = [];
+  if (rec.cited_ids !== undefined) {
+    if (!Array.isArray(rec.cited_ids)) return null;
+    const seen = new Set<string>();
+    for (const id of rec.cited_ids) {
+      if (typeof id !== 'string') return null;
+      const trimmed = id.trim();
+      if (!/^[A-Za-z0-9_-]{2,80}$/.test(trimmed) || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      cited.push(trimmed);
+      if (cited.length >= CITED_IDS_MAX) break;
+    }
+  }
+
+  return {
+    version: 1,
+    key: parsedKey.key,
+    scope,
+    title,
+    entity_kind: optionalTamedString(rec.entity_kind, PAGE_ENTITY_KIND_MAX),
+    base_revision: baseRevision,
+    summary,
+    cited_ids: cited,
+    proposed_by: proposedBy,
+    proposed_at: proposedAt,
+  };
+}
+
+/** True when a vault memory or cloud row is a pending Living Page refresh proposal. */
+export function isLivingPageProposal(row: {
+  type: string;
+  metadata?: Record<string, unknown> | null;
+  page_proposal?: unknown;
+}): boolean {
+  if (row.type !== 'working') return false;
+  if (row.page_proposal !== undefined) return parseLivingPageProposalMeta(row.page_proposal) !== null;
+  return parseLivingPageProposalMeta(row.metadata?.page_proposal) !== null;
 }
 
 /** True when a vault memory or cloud row is a Living Page document (live or historical snapshot). */
