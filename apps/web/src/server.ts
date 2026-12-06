@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaultVaultPath, onVaultSave, setPlatform } from '@northkeep/core';
+import { defaultVaultPath, northkeepHome, onVaultSave, setPlatform } from '@northkeep/core';
 import { nodePlatform } from '@northkeep/platform-node';
 import { handleApi } from './api.js';
 import { keepWatch } from './keep-watch.js';
@@ -39,13 +39,79 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<Runn
   setPlatform(nodePlatform());
   const vaultPath = options.vaultPath ?? defaultVaultPath();
   const session = new UiSession(vaultPath);
+  const sseClients = new Set<http.ServerResponse>();
+  const broadcastEvent = (kind: 'vault' | 'call_log' | 'sync', detail?: string): void => {
+    if (sseClients.size === 0) return;
+    const payload = `data: ${JSON.stringify({ kind, ts: new Date().toISOString(), ...(detail ? { detail } : {}) })}\n\n`;
+    for (const client of sseClients) {
+      if (client.writableEnded || client.destroyed) {
+        sseClients.delete(client);
+        continue;
+      }
+      try {
+        client.write(payload);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  };
+
   // ADR 0044: every save in this process (GUI routes, review apply,
   // import) schedules a debounced push through the session's engine.
   const unsubscribeSaveHook = onVaultSave((savedPath) => {
     session.autoSync.notifyWrite(savedPath);
     session.connectorAutoPush.notifyWrite(savedPath);
+    broadcastEvent('vault', 'local-save');
   });
-  const staticDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'static');
+
+  const watchers: fs.FSWatcher[] = [];
+  let vaultWatchTimer: ReturnType<typeof setTimeout> | null = null;
+  let logWatchTimer: ReturnType<typeof setTimeout> | null = null;
+  const vaultBase = path.basename(vaultPath);
+  const vaultDir = path.dirname(vaultPath);
+  const homeDir = northkeepHome();
+
+  const watchDir = (dir: string, targetFile: string, onTrigger: () => void): void => {
+    try {
+      if (!fs.existsSync(dir)) return;
+      const w = fs.watch(dir, (_eventType, filename) => {
+        if (!filename || String(filename) === targetFile) {
+          onTrigger();
+        }
+      });
+      w.on('error', () => {});
+      watchers.push(w);
+    } catch {
+      // Unwatchable directories never fail server startup.
+    }
+  };
+
+  watchDir(vaultDir, vaultBase, () => {
+    if (vaultWatchTimer) clearTimeout(vaultWatchTimer);
+    vaultWatchTimer = setTimeout(() => broadcastEvent('vault', 'external'), 300).unref();
+  });
+  watchDir(homeDir, 'call-log.jsonl', () => {
+    if (logWatchTimer) clearTimeout(logWatchTimer);
+    logWatchTimer = setTimeout(() => broadcastEvent('call_log', 'mcp'), 300).unref();
+  });
+
+  const heartbeatTimer = setInterval(() => {
+    for (const client of sseClients) {
+      if (client.writableEnded || client.destroyed) {
+        sseClients.delete(client);
+        continue;
+      }
+      try {
+        client.write(': ping\n\n');
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  }, 25_000).unref();
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const staticDir = fs.existsSync(path.join(here, 'static', 'index.html'))
+    ? path.join(here, 'static')
+    : path.resolve(here, '..', 'static');
   const indexHtml = fs.readFileSync(path.join(staticDir, 'index.html'));
 
   const server = http.createServer((req, res) => {
@@ -83,6 +149,19 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<Runn
         res.statusCode = 401;
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({ error: 'Missing or invalid session token.' }));
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/api/events') {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Connection', 'keep-alive');
+        res.flushHeaders?.();
+        res.write(': connected\n\n');
+        sseClients.add(res);
+        req.on('close', () => {
+          sseClients.delete(res);
+        });
         return;
       }
       const body = await readBody(req);
@@ -141,6 +220,24 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<Runn
       session.autoSync.stop();
       session.connectorAutoPush.stop();
       unsubscribeSaveHook();
+      clearInterval(heartbeatTimer);
+      if (vaultWatchTimer) clearTimeout(vaultWatchTimer);
+      if (logWatchTimer) clearTimeout(logWatchTimer);
+      for (const w of watchers.splice(0)) {
+        try {
+          w.close();
+        } catch {
+          /* ignore */
+        }
+      }
+      for (const client of sseClients) {
+        try {
+          client.end();
+        } catch {
+          /* ignore */
+        }
+      }
+      sseClients.clear();
       await new Promise<void>((resolve) => {
         session.lock();
         server.close(() => resolve());

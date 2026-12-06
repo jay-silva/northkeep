@@ -10,20 +10,24 @@ import {
   deriveVaultSyncKey,
   formatGardenerBriefLines,
   isLivingPageDoc,
+  isLivingPageProposal,
   isMemoryType,
   isProjectPaperwork,
   isProjectScope,
+  listProjectViews,
   LivingPageError,
   loadDeviceSecret,
   memzero,
   MEMORY_TYPES,
   parseLivingPageKey,
+  tameOneLine,
   type LivingPageKind,
   type LivingPageSectionUpdate,
   type LivingPageView,
   type MemoryEntry,
   type MemoryType,
 } from '@northkeep/core';
+import { readCallLog, type CallLogEntry } from '@northkeep/mcp-server';
 import { createOllamaClient, EXTRACT_MODEL, ollamaState } from '@northkeep/librarian';
 import {
   approveBrainMemberClient,
@@ -132,6 +136,38 @@ function parseOptionalIsoDate(raw: unknown, field: string): string | null | unde
     throw new SecondBrainRequestError(400, `${field} must be a valid ISO timestamp.`);
   }
   return new Date(parsed).toISOString();
+}
+
+function describePulseTool(row: CallLogEntry): string {
+  const scope = typeof row.params?.scope === 'string'
+    ? row.params.scope
+    : Array.isArray(row.disclosed_scopes) && row.disclosed_scopes[0]
+      ? row.disclosed_scopes[0]
+      : '';
+  const target = scope ? ` (${scope})` : '';
+  if (row.denied) return `Blocked ${row.tool}${target}`;
+  if (!row.ok) return `Failed ${row.tool}${target}`;
+  switch (row.tool) {
+    case 'brain_context': return `Oriented session${target}`;
+    case 'brain_brief': return 'Read brain brief';
+    case 'brain_capture': return 'Captured note to Inbox';
+    case 'gardener_queue': return 'Checked Gardener refresh queue';
+    case 'page_propose_refresh': return `Proposed Living Page refresh${target}`;
+    case 'page_update': return `Updated Living Page${target}`;
+    case 'page_get': return `Read Living Page${target}`;
+    case 'page_list': return `Listed Living Pages${target}`;
+    case 'project_wrap': return `Wrapped up project${target}`;
+    case 'project_checkpoint': return `Saved project checkpoint${target}`;
+    case 'project_resume': return `Resumed project${target}`;
+    case 'project_create': return `Created project${target}`;
+    case 'project_update': return `Updated project${target}`;
+    case 'memory_remember': return `Saved memory${target}`;
+    case 'memory_retrieve': return `Searched memories${target}`;
+    case 'memory_edit': return `Edited memory${target}`;
+    case 'memory_forget': return `Forgot memory${target}`;
+    case 'orient_hook': return `Hook oriented session${target}`;
+    default: return `${row.tool.replace(/_/g, ' ')}${target}`;
+  }
 }
 
 interface CompileTargetSnapshot {
@@ -331,7 +367,7 @@ export async function handleSecondBrainApi(
       const collectMemories = (scope: string) =>
         vault
           .list({ scope })
-          .filter((e: MemoryEntry) => !isProjectPaperwork(e) && !isLivingPageDoc(e))
+          .filter((e: MemoryEntry) => !isProjectPaperwork(e) && !isLivingPageDoc(e) && !isLivingPageProposal(e))
           .map((e: MemoryEntry) => {
             const conf = (e.metadata?.confirmed as { by?: unknown } | undefined)?.by === 'user';
             return { id: e.id, type: e.type, content: e.content, created_at: e.created_at, confirmed: conf };
@@ -491,6 +527,42 @@ export async function handleSecondBrainApi(
       await session.withVault((vault) => ({
         brief: vault.buildBrainBriefData(),
       })),
+    );
+  }
+
+  if (method === 'GET' && route === '/api/pages/proposals') {
+    const scope = query.get('scope')?.trim() || undefined;
+    const key = query.get('key')?.trim() || undefined;
+    return ok(
+      await session.withVault((vault) => ({
+        proposals: vault.listLivingPageProposals({ scope, key }),
+      })),
+    );
+  }
+
+  if (method === 'POST' && route === '/api/pages/proposals/accept') {
+    const req = parseJsonBody<{ id?: string }>(body);
+    const id = typeof req.id === 'string' ? req.id.trim() : '';
+    if (!id) return bad(400, 'id is required.');
+    return ok(
+      await session.withVault((vault) => {
+        const page = vault.acceptLivingPageProposal(id);
+        vault.save();
+        return { accepted: true, page };
+      }),
+    );
+  }
+
+  if (method === 'POST' && route === '/api/pages/proposals/dismiss') {
+    const req = parseJsonBody<{ id?: string }>(body);
+    const id = typeof req.id === 'string' ? req.id.trim() : '';
+    if (!id) return bad(400, 'id is required.');
+    return ok(
+      await session.withVault((vault) => {
+        const out = vault.dismissLivingPageProposal(id);
+        vault.save();
+        return out;
+      }),
     );
   }
 
@@ -830,6 +902,212 @@ export async function handleSecondBrainApi(
       }
       throw err;
     }
+  }
+
+  if (method === 'GET' && route === '/api/pulse') {
+    let rawCalls: CallLogEntry[] = [];
+    try {
+      rawCalls = readCallLog(250);
+    } catch {
+      rawCalls = [];
+    }
+    const cutoffMs = Date.now() - 86_400_000;
+    const completed = rawCalls.filter((r) => r.phase !== 'pending');
+    const recent24 = completed.filter((r) => {
+      const ts = Date.parse(r.ts);
+      return Number.isFinite(ts) && ts >= cutoffMs;
+    });
+    const WRITE_TOOLS = new Set([
+      'brain_capture',
+      'memory_remember',
+      'memory_edit',
+      'memory_forget',
+      'memory_resolve',
+      'memory_tidy_apply',
+      'memory_tidy_undo',
+      'project_create',
+      'project_update',
+      'project_checkpoint',
+      'project_wrap',
+      'page_update',
+      'page_propose_refresh',
+    ]);
+    const hostsSet = new Set<string>();
+    let writes24 = 0;
+    let masked24 = 0;
+    let denied24 = 0;
+    for (const r of recent24) {
+      if (r.host && r.host !== 'unknown') hostsSet.add(r.host);
+      if (r.ok && WRITE_TOOLS.has(r.tool)) writes24 += 1;
+      if ((r.redaction_tier ?? 0) > 0) masked24 += 1;
+      if (r.denied) denied24 += 1;
+    }
+    const feed = completed
+      .slice(-20)
+      .reverse()
+      .map((r) => ({
+        ts: r.ts,
+        tool: r.tool,
+        host: r.host || r.provider || 'mcp',
+        scope:
+          typeof r.params?.scope === 'string'
+            ? r.params.scope
+            : Array.isArray(r.disclosed_scopes) && r.disclosed_scopes[0]
+              ? r.disclosed_scopes[0]
+              : null,
+        ok: r.ok,
+        denied: Boolean(r.denied),
+        redaction_tier: r.redaction_tier ?? 0,
+        result_id: r.result_id ?? null,
+        result_count: r.result_count ?? null,
+        summary: describePulseTool(r),
+      }));
+
+    const privacyShield = {
+      vault_encrypted: true,
+      calls_24h: recent24.length,
+      writes_24h: writes24,
+      masked_calls_24h: masked24,
+      denied_calls_24h: denied24,
+      hosts_24h: [...hostsSet].sort(),
+    };
+
+    if (!session.isUnlocked()) {
+      return ok({
+        unlocked: false,
+        privacy_shield: privacyShield,
+        feed,
+        gardener: null,
+        proposals: [],
+        dirty_pages_count: 0,
+        active_projects: [],
+        recent_memories: [],
+      });
+    }
+
+    const vaultData = await session.withVault((vault) => {
+      const gardener = buildGardenerReport(vault, {
+        withinDays: 14,
+        staleDays: 14,
+        includeInbox: true,
+        includeInboxPreviews: true,
+      });
+      const proposals = vault.listLivingPageProposals();
+      const dirtyPagesCount = vault.listLivingPages({ staleOnly: true, limit: 200 }).total;
+      const activeProjects = listProjectViews(vault)
+        .filter((p) => !p.conflict)
+        .sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''))
+        .slice(0, 5)
+        .map((p) => ({
+          project: p.project,
+          title: p.title,
+          status: p.status,
+          updated_at: p.updated_at,
+          last_writer_host: p.last_writer_host,
+        }));
+      const recentMemories = vault
+        .list({ includeSuperseded: false, includeForgotten: false })
+        .filter((m) => !isProjectPaperwork(m) && !isLivingPageDoc(m) && !isLivingPageProposal(m))
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        .slice(0, 6)
+        .map((m) => ({
+          id: m.id,
+          type: m.type,
+          scope: m.scope,
+          content: tameOneLine(m.content, 220),
+          source: m.source,
+          created_at: m.created_at,
+        }));
+      return {
+        gardener,
+        proposals,
+        dirty_pages_count: dirtyPagesCount,
+        active_projects: activeProjects,
+        recent_memories: recentMemories,
+      };
+    });
+
+    return ok({
+      unlocked: true,
+      privacy_shield: privacyShield,
+      feed,
+      ...vaultData,
+    });
+  }
+
+  if (method === 'GET' && route === '/api/omnibar') {
+    const q = (query.get('q') ?? '').trim().slice(0, 200);
+    const ql = q.toLowerCase();
+    return ok(
+      await session.withVault((vault) => {
+        const allProjects = listProjectViews(vault).filter((p) => !p.conflict);
+        const projects = (ql
+          ? allProjects.filter(
+              (p) =>
+                p.project.toLowerCase().includes(ql) ||
+                (p.title ?? '').toLowerCase().includes(ql) ||
+                (p.status ?? '').toLowerCase().includes(ql),
+            )
+          : allProjects
+        )
+          .slice(0, 6)
+          .map((p) => ({
+            project: p.project,
+            title: p.title,
+            scope: p.scope,
+            status: p.status,
+            updated_at: p.updated_at,
+          }));
+
+        const allPages = vault.listLivingPages({ limit: 200 }).pages;
+        const pages = (ql
+          ? allPages.filter(
+              (p) =>
+                p.key.toLowerCase().includes(ql) ||
+                p.title.toLowerCase().includes(ql) ||
+                p.scope.toLowerCase().includes(ql) ||
+                p.summary_line.toLowerCase().includes(ql),
+            )
+          : allPages
+        ).slice(0, 6);
+
+        const allProposals = vault.listLivingPageProposals();
+        const proposals = (ql
+          ? allProposals.filter(
+              (p) =>
+                p.key.toLowerCase().includes(ql) ||
+                p.title.toLowerCase().includes(ql) ||
+                p.summary.toLowerCase().includes(ql),
+            )
+          : allProposals
+        ).slice(0, 4);
+
+        const memories = ql
+          ? vault.retrieve(q, { limit: 6, skipProjectPaperwork: true }).map((s) => ({
+              id: s.entry.id,
+              type: s.entry.type,
+              scope: s.entry.scope,
+              content: tameOneLine(s.entry.content, 200),
+              created_at: s.entry.created_at,
+              relevance: Number(s.score.toFixed(3)),
+            }))
+          : vault
+              .list({ includeSuperseded: false, includeForgotten: false })
+              .filter((m) => !isProjectPaperwork(m) && !isLivingPageDoc(m) && !isLivingPageProposal(m))
+              .sort((a, b) => b.created_at.localeCompare(a.created_at))
+              .slice(0, 5)
+              .map((m) => ({
+                id: m.id,
+                type: m.type,
+                scope: m.scope,
+                content: tameOneLine(m.content, 200),
+                created_at: m.created_at,
+                relevance: 1,
+              }));
+
+        return { query: q, projects, pages, proposals, memories };
+      }),
+    );
   }
 
   return null;
