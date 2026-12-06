@@ -22,10 +22,12 @@ import {
   parseLivingPageKey,
   tameOneLine,
   type LivingPageKind,
+  type LivingPageProposalView,
   type LivingPageSectionUpdate,
   type LivingPageView,
   type MemoryEntry,
   type MemoryType,
+  type Vault,
 } from '@northkeep/core';
 import { readCallLog, type CallLogEntry } from '@northkeep/mcp-server';
 import { createOllamaClient, EXTRACT_MODEL, ollamaState } from '@northkeep/librarian';
@@ -47,6 +49,13 @@ import {
   type V2ClientOptions,
 } from '@northkeep/sync';
 import { LockedError, type UiSession } from './session.js';
+import {
+  buildBrainConstellation,
+  computeLineDiff,
+  computePageBacklinks,
+  suggestInboxDestinations,
+  summarizeDiff,
+} from './editorialBrain.js';
 
 export interface SecondBrainApiResponse {
   status: number;
@@ -248,6 +257,23 @@ function parseCompiledSections(
   return { ...(title ? { title } : {}), ...(entityKind !== undefined ? { entityKind } : {}), sections };
 }
 
+function attachProposalDiff(vault: Vault, prop: LivingPageProposalView) {
+  let currentContent = '';
+  try {
+    currentContent = vault.getLivingPage({ key: prop.key, scope: prop.scope }).content;
+  } catch (err) {
+    if (!(err instanceof LivingPageError) || err.code !== 'not_found') throw err;
+  }
+  const diff = computeLineDiff(currentContent, prop.content);
+  const diff_stats = summarizeDiff(diff);
+  return {
+    ...prop,
+    is_new_page: currentContent.length === 0,
+    diff,
+    diff_stats,
+  };
+}
+
 export async function handleSecondBrainApi(
   session: UiSession,
   method: string,
@@ -290,7 +316,7 @@ export async function handleSecondBrainApi(
         );
         const cited_memories: Record<
           string,
-          { id: string; content: string; type: string; scope: string; created_at: string; forgotten: boolean }
+          { id: string; content: string; type: string; scope: string; source: string; created_at: string; forgotten: boolean }
         > = {};
         for (const id of view.cited_ids) {
           const entry = byId.get(id);
@@ -300,12 +326,16 @@ export async function handleSecondBrainApi(
               content: entry.content,
               type: entry.type,
               scope: entry.scope,
+              source: entry.source,
               created_at: entry.created_at,
               forgotten: entry.forgotten_at !== null,
             };
           }
         }
-        return { ...view, cited_memories };
+        const backlinks = computePageBacklinks(vault, view.key, view.scope);
+        const rawProp = vault.listLivingPageProposals({ key: view.key, scope: view.scope })[0] ?? null;
+        const pending_proposal = rawProp ? attachProposalDiff(vault, rawProp) : null;
+        return { ...view, cited_memories, backlinks, pending_proposal };
       }),
     );
   }
@@ -535,7 +565,7 @@ export async function handleSecondBrainApi(
     const key = query.get('key')?.trim() || undefined;
     return ok(
       await session.withVault((vault) => ({
-        proposals: vault.listLivingPageProposals({ scope, key }),
+        proposals: vault.listLivingPageProposals({ scope, key }).map((p) => attachProposalDiff(vault, p)),
       })),
     );
   }
@@ -580,8 +610,17 @@ export async function handleSecondBrainApi(
           includeInbox,
           includeInboxPreviews: true,
         });
+        const previews = report.inbox.previews ?? [];
+        const suggestionsById = suggestInboxDestinations(vault, previews);
         return {
           ...report,
+          inbox: {
+            ...report.inbox,
+            previews: previews.map((item) => ({
+              ...item,
+              suggestions: suggestionsById[item.id] ?? [],
+            })),
+          },
           lines: formatGardenerBriefLines(report),
         };
       }),
@@ -992,7 +1031,7 @@ export async function handleSecondBrainApi(
         includeInbox: true,
         includeInboxPreviews: true,
       });
-      const proposals = vault.listLivingPageProposals();
+      const proposals = vault.listLivingPageProposals().map((p) => attachProposalDiff(vault, p));
       const dirtyPagesCount = vault.listLivingPages({ staleOnly: true, limit: 200 }).total;
       const activeProjects = listProjectViews(vault)
         .filter((p) => !p.conflict)
@@ -1108,6 +1147,10 @@ export async function handleSecondBrainApi(
         return { query: q, projects, pages, proposals, memories };
       }),
     );
+  }
+
+  if (method === 'GET' && route === '/api/brain/constellation') {
+    return ok(await session.withVault((vault) => buildBrainConstellation(vault)));
   }
 
   return null;
