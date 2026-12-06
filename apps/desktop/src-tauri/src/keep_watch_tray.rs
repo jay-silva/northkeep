@@ -11,7 +11,7 @@ use std::time::Duration;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 // 44x44 RGBA, black on clear, used as a template image so macOS tints it.
 const ICON_OFF: &[u8] = include_bytes!("../icons/tray-keepwatch-off.rgba");
@@ -122,42 +122,88 @@ fn open_settings(app: &AppHandle) {
     }
 }
 
-/// Builds the menu when the server says Keep Watch is supported here, then
-/// refreshes it every 15 seconds and after each action.
+fn open_today(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.set_focus();
+        let _ = w.eval("document.querySelector('#mainNav button[data-view=today]')?.click();");
+    }
+}
+
+fn hud_capture_url(base_url: &str) -> Option<String> {
+    Local::from_url(base_url)?;
+    Some(format!("{base_url}&hud=capture"))
+}
+
+fn open_quick_capture(app: &AppHandle, base_url: &str) {
+    if let Some(w) = app.get_webview_window("quick-capture") {
+        let _ = w.show();
+        let _ = w.center();
+        let _ = w.set_focus();
+        let _ = w.eval("document.getElementById('qcText')?.focus();");
+        return;
+    }
+    let Some(hud_url) = hud_capture_url(base_url) else { return };
+    if let Ok(parsed) = hud_url.parse() {
+        let _ = WebviewWindowBuilder::new(app, "quick-capture", WebviewUrl::External(parsed))
+            .title("Quick Capture")
+            .inner_size(560.0, 260.0)
+            .resizable(false)
+            .always_on_top(true)
+            .center()
+            .build();
+    }
+}
+
+/// Builds the menu bar tray on macOS with Quick Capture HUD, Today navigation,
+/// and Keep Watch controls when supported.
 pub fn install(app: &AppHandle, url: &str) -> tauri::Result<()> {
     let Some(local) = Local::from_url(url) else { return Ok(()) };
     let local = Arc::new(local);
-    match local.status() {
-        Some(s) if s["supported"].as_bool() == Some(true) => {}
-        _ => return Ok(()),
-    }
+    let base_url = Arc::new(url.to_string());
+    let kw_supported = matches!(local.status(), Some(s) if s["supported"].as_bool() == Some(true));
+
+    let quick_capture = MenuItem::with_id(app, "nk-capture", "Quick Capture…", true, None::<&str>)?;
+    let today = MenuItem::with_id(app, "nk-today", "Today / Agent Pulse", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "kw-open", "Open NorthKeep", true, None::<&str>)?;
     let status = MenuItem::with_id(app, "kw-status", "Keep Watch is off", false, None::<&str>)?;
     let toggle = CheckMenuItem::with_id(app, "kw-toggle", "Run with the lid closed", true, false, None::<&str>)?;
     let extend = MenuItem::with_id(app, "kw-extend", "Add 1 hour", false, None::<&str>)?;
     let settings = MenuItem::with_id(app, "kw-settings", "Keep Watch settings…", true, None::<&str>)?;
-    let open = MenuItem::with_id(app, "kw-open", "Open NorthKeep", true, None::<&str>)?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &status,
-            &PredefinedMenuItem::separator(app)?,
-            &toggle,
-            &extend,
-            &PredefinedMenuItem::separator(app)?,
-            &settings,
-            &open,
-        ],
-    )?;
+
+    let menu = if kw_supported {
+        Menu::with_items(
+            app,
+            &[
+                &quick_capture,
+                &today,
+                &open,
+                &PredefinedMenuItem::separator(app)?,
+                &status,
+                &PredefinedMenuItem::separator(app)?,
+                &toggle,
+                &extend,
+                &PredefinedMenuItem::separator(app)?,
+                &settings,
+            ],
+        )?
+    } else {
+        Menu::with_items(app, &[&quick_capture, &today, &open])?
+    };
+
     let action_local = local.clone();
+    let action_url = base_url.clone();
     let tray = TrayIconBuilder::with_id("keep-watch")
         .icon(icon(ICON_OFF))
         .icon_as_template(true)
-        .tooltip("NorthKeep Keep Watch")
+        .tooltip("NorthKeep")
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(move |app, event| {
             let local = action_local.clone();
             match event.id().as_ref() {
+                "nk-capture" => open_quick_capture(app, &action_url),
+                "nk-today" => open_today(app),
                 "kw-toggle" => {
                     let app = app.clone();
                     std::thread::spawn(move || {
@@ -199,11 +245,13 @@ pub fn install(app: &AppHandle, url: &str) -> tauri::Result<()> {
         })
         .build(app)?;
     app.manage(Items { tray, status, toggle, extend });
-    let app = app.clone();
-    std::thread::spawn(move || loop {
-        refresh(&app, &local);
-        std::thread::sleep(Duration::from_secs(15));
-    });
+    if kw_supported {
+        let app = app.clone();
+        std::thread::spawn(move || loop {
+            refresh(&app, &local);
+            std::thread::sleep(Duration::from_secs(15));
+        });
+    }
     Ok(())
 }
 
@@ -215,7 +263,7 @@ fn refresh(app: &AppHandle, local: &Local) {
 
 #[cfg(test)]
 mod tests {
-    use super::{chrono_free_parse, Local};
+    use super::{chrono_free_parse, hud_capture_url, Local};
 
     #[test]
     fn reads_the_announced_url() {
@@ -223,6 +271,15 @@ mod tests {
         assert_eq!(l.port, 47811);
         assert_eq!(l.token, "abc123");
         assert!(Local::from_url("http://example.com:1/?token=x").is_none());
+    }
+
+    #[test]
+    fn builds_loopback_hud_capture_url() {
+        assert_eq!(
+            hud_capture_url("http://127.0.0.1:47811/?token=abc123").as_deref(),
+            Some("http://127.0.0.1:47811/?token=abc123&hud=capture")
+        );
+        assert!(hud_capture_url("https://example.com/?token=abc").is_none());
     }
 
     #[test]
