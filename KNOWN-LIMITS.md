@@ -364,10 +364,14 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   stores opaque bytes + a version number and never gets a key. That data does
   live on managed infrastructure (Neon Postgres): encrypted, but hosted. Want
   full custody? The server is self-hostable.
-- **A second machine needs your `device.secret` file, copied over by hand.**
-  It's the account root: sync derives your identity from it. NorthKeep never
-  transports it for you (that would defeat the two-secret model), and losing it
-  still loses the vault. Guard it like a recovery key.
+- **A second machine needs your `device.secret` file (or offline QR on mobile).**
+  It's the account root: sync derives your identity from it. A second computer
+  needs `~/.northkeep/device.secret` copied over by hand; linking a phone uses
+  the offline passphrase-gated QR code in **Settings -> Sync -> Link mobile
+  device** (auto-hides after 90 seconds, or manual paste on iOS). NorthKeep
+  never transports `device.secret` over any server (that would defeat the
+  two-secret model), and losing it still loses the vault. Guard it like a
+  recovery key.
 - **Conflicts are whole-vault, last-writer-wins.** If two machines edit before
   syncing, pulling replaces your local vault with the server's version; your
   prior local state is kept as `vault.nkv.bak`, not merged entry-by-entry.

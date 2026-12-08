@@ -177,6 +177,7 @@ import { handleTidyApi } from './tidyApi.js';
 import { handleProjectsApi } from './projectsApi.js';
 import { handleLocalSearchApi, type LocalSearchStatus } from './local-search.js';
 import { handleKeepWatchApi } from './keep-watch.js';
+import { encodeDeviceLinkQr } from './qr.js';
 import { createSearchWarmer, type SearchWarmer } from './search-warm.js';
 
 // One process-wide embedding memo for Memories search. session.withVault opens
@@ -945,6 +946,31 @@ async function dispatch(
     // A server change is an explicit user action: lift any 402/403 pause.
     session.autoSync.resume();
     return ok({ server_url: config.serverUrl, account_id: accountId });
+  }
+
+  // ADR 0024: offline device-linking QR code. Requires an existing, unlocked
+  // vault AND fresh passphrase verification (does not change unlock state).
+  // Returns only the module grid + short display TTL; never emits raw secrets.
+  if (method === 'POST' && route === '/api/sync/link-device') {
+    if (!fs.existsSync(session.vaultPath)) return bad(400, 'Create a vault first.');
+    if (!session.isUnlocked()) {
+      return bad(423, 'Unlock your vault before linking a mobile device.');
+    }
+    const { passphrase } = parseJson<{ passphrase?: unknown }>(body);
+    if (typeof passphrase !== 'string' || passphrase.length === 0) {
+      return bad(400, 'Enter your vault passphrase to show the link code.');
+    }
+    const matched = await session.verifyPassphrase(passphrase);
+    if (!matched) {
+      return bad(401, 'Passphrase did not match.');
+    }
+    const deviceSecret = deviceSecretOrError();
+    try {
+      const qr = encodeDeviceLinkQr(deviceSecret);
+      return ok({ size: qr.size, modules: qr.modules, expires_in_ms: 90_000 });
+    } finally {
+      memzero(deviceSecret);
+    }
   }
 
   if (method === 'POST' && route === '/api/sync/push') {

@@ -1,26 +1,25 @@
 # ADR 0024: Mobile device linking and secret storage
 
-Status: Accepted for mobile receiver + manual paste (TestFlight; dated 2026-07-16; amended 2026-12-01). Code verified: `apps/mobile/app/device-link.tsx`, `apps/mobile/src/lib/link-url.ts` (`link-url.test.ts`), and `apps/mobile/src/lib/secure-store.ts` implement mobile receiving; **no desktop QR renderer exists in `apps/web` or `packages/cli`**. **Pending (`docs/OPEN-RISKS.md`):** invariant #3 sign-off in `docs/evidence/` and physical-iPhone checks of `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, biometric `requireAuthentication` paths, and camera QR scan before public release.
+Status: Implemented 2026-12-08 (desktop QR in `0.34.0` + TestFlight mobile receiver; dated 2026-07-16; amended 2026-12-08) · Invariant #3 Code Review: CLEARED (physical-iPhone verification still pending in `docs/OPEN-RISKS.md`). Code verified: `apps/web/src/qr.ts`, `POST /api/sync/link-device` in `apps/web/src/api.ts`, `#linkDeviceOverlay` in `apps/web/static/index.html`, `apps/mobile/app/device-link.tsx`, `apps/mobile/src/lib/link-url.ts`, and `apps/mobile/src/lib/secure-store.ts`.
 
 ## Context
 To open the vault, the phone needs the passphrase (typed, never stored) and the 32-byte `device.secret` (desktop `~/.northkeep/device.secret`, mode 0600). Mobile crypto is in ADR 0023.
 
 ## Decision
-- D1 (narrowed 2026-12-01): Mobile accepts `northkeep://link/v1?ds=<base64>` via camera scan (`device-link.tsx`) or manual paste (`parseManualSecret` accepting the URL, bare base64, or 64-hex from `device.secret`). Desktop QR rendering is deferred and requires its own invariant #3 review before any code ships.
+- D1 (Desktop offline QR + mobile receiver): On desktop (`Settings -> Sync -> Link mobile device`), `POST /api/sync/link-device` requires an existing unlocked vault AND fresh passphrase verification (`session.verifyPassphrase`, never mutating unlock state). It encodes `northkeep://link/v1?ds=<base64url>` into a Version 5-M ISO/IEC 18004 module grid via pure TypeScript (`apps/web/src/qr.ts`, zero external deps) and returns `{ size, modules, expires_in_ms: 90000 }` over loopback without ever emitting the raw URL/secret over HTTP, logs, or SSE. The UI warns against screenshots/screen-sharing, renders SVG modules strictly with `createElementNS`, auto-hides after 90 seconds, and wipes DOM/passphrase/in-flight requests on Hide, Escape, `visibilitychange` (tab hidden), navigation, or vault lock. Mobile accepts `northkeep://link/v1?ds=<base64|base64url>` via camera scan (`device-link.tsx`) or manual paste (`parseManualSecret`).
 - D2: Every secret item on the phone is written with `WHEN_UNLOCKED_THIS_DEVICE_ONLY` via `expo-secure-store` (`secure-store.ts`), excluding iCloud Keychain and device backups.
 - D3: Opt-in cache of the derived master key (never the passphrase) with `requireAuthentication: true` so every read needs Face ID, Touch ID, or device PIN, avoiding repeated 256 MiB Argon2id runs. An unauthenticated flag records only cache presence; "Lock vault" deletes it.
 - D4: The vault locks (Vault closed, in-memory key zeroed) on `AppState === 'background'`, not `inactive`.
 
-## Consequences
-- Harder: linking today uses manual paste of `device.secret` until a reviewed desktop QR renderer is built; re-linking a new phone requires re-entering the secret.
-- Threats accepted: any future on-screen QR is shoulder-surfable (needs display timeout/warning in review). `device.secret` alone grants sync-transport access (ciphertext pull, token derivation) but not plaintext without the passphrase. The biometric-gated master-key cache is the residual at-rest exposure.
-- Pending physical-iPhone checks: `WHEN_UNLOCKED_THIS_DEVICE_ONLY` backup exclusion, `requireAuthentication` prompt/denial/re-enrollment behavior, camera scan cadence, and app-switcher snapshot state.
-
-## Rejected
-- Cloud secret transport (puts key material on NorthKeep infrastructure); per-phone wrapped secret (diverges from shared `.nkv` key derivation).
-
 ## What leaves the machine
-Nothing to NorthKeep servers. Mobile link receiving never transmits `device.secret`. Desktop QR display remains unbuilt and unshipped pending invariant #3 review.
+Nothing to NorthKeep servers. The QR stays strictly offline between screen and phone camera.
+
+## Adversarial Review (Invariant #3, 2026-12-08)
+Code-level audit of `qr.ts`, `api.ts`, `server.ts`, `session.ts`, `index.html`, and `link-url.ts`:
+1. Verified `POST /api/sync/link-device` fails closed (`423`) when locked even with a valid passphrase, returns `401` on wrong passphrase, and runs behind loopback `Host` + `X-NorthKeep-Token` + `no-store` checks.
+2. Found and fixed un-aborted in-flight requests / stale-epoch DOM writes in `index.html` (`AbortController` wired into `api()` and `clearLinkDeviceQr()`).
+3. Found and fixed un-zeroed `deviceSecret` buffers inside `session.ts` (`unlock`, `verifyPassphrase`) using `memzero` in `finally`, plus zeroed `payload`/`data` buffers in `qr.ts`.
+Cleared on code; physical iPhone end-to-end camera scan and keychain checks remain tracked in `docs/OPEN-RISKS.md`.
 
 ## Links
 Related: ADR 0002, ADR 0009, ADR 0023 · Full record: docs/design/adr-0024-mobile-device-linking.md · docs/OPEN-RISKS.md

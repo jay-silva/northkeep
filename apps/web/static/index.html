@@ -659,6 +659,10 @@
     #guardDialogOverlay { --muted: #6d675c; }
   }
   .sync-dialog, .pull-dialog { width:min(640px, calc(100vw - 32px)); }
+  .link-qr-wrap { display:flex; flex-direction:column; align-items:center; gap:12px; margin:14px 0; }
+  .link-qr-box { background:#ffffff; padding:16px; border-radius:12px; border:1px solid var(--line); line-height:0; box-shadow:0 2px 10px rgba(0,0,0,.06); }
+  .link-qr-box svg { width:240px; height:240px; display:block; shape-rendering:crispEdges; }
+  .link-qr-countdown { font-size:13px; color:var(--muted); margin:0; }
   .guard-dialog > h2 { overflow-wrap:anywhere; }
   .dialog p.lead { margin:4px 0 16px; }
   .plan-group { border-top:1px solid var(--line); padding:14px 0 8px; }
@@ -1690,6 +1694,13 @@
       <p id="v2ActionResult" class="muted" role="status" aria-live="polite" style="margin:8px 0 0;font-size:13px"></p>
       <p id="syncAutoHint" class="muted" style="margin:10px 0 0;font-size:13px">NorthKeep syncs automatically: changes push a few seconds after you save and pull when you open or return to the app when <span data-place>this computer</span> has nothing unsynced.</p>
     </div>
+    <h3 class="sect">Link a phone</h3>
+    <div class="card" id="syncLinkPhoneCard">
+      <p style="margin:0 0 10px">Show an offline QR code for your phone to scan so it can open and sync this vault. The code stays on this screen and never touches any server.</p>
+      <div class="row">
+        <button class="btn" id="syncLinkPhoneBtn" type="button">Link mobile device</button>
+      </div>
+    </div>
     <h3 class="sect">Shared Brains</h3>
     <div class="card">
       <p class="muted" style="margin:0 0 12px;font-size:13px">Encrypted collections shared with people you approve via short verification code.</p>
@@ -1728,8 +1739,8 @@
         <p id="brainSasLine" class="brain-sas-box" role="status" aria-live="polite"></p>
       </details>
     </div>
-    <p class="muted" style="font-size:13px">A second machine needs the same
-      <code>device.secret</code> file and your passphrase. Copy <code>~/.northkeep/device.secret</code>
+    <p class="muted" style="font-size:13px">To link a phone, use <strong>Link mobile device</strong> above. A second computer needs the same
+      <code>device.secret</code> file and your passphrase: copy <code>~/.northkeep/device.secret</code>
       over, set the same sync server, then sync.</p>
   </section>
   <section id="view-connect" hidden>
@@ -1980,6 +1991,37 @@
     <button class="btn primary" id="unlockBtn" style="width:100%">Unlock</button>
   </div>
 </div>
+<div class="overlay" id="linkDeviceOverlay" hidden>
+  <div class="dialog" style="width:min(460px, calc(100vw - 32px))" role="dialog" aria-modal="true" aria-labelledby="linkDeviceTitle">
+    <h2 id="linkDeviceTitle">Link mobile device</h2>
+    <div id="linkDeviceAuthStep">
+      <div class="banner" style="margin:0 0 12px">
+        <strong>Keep your screen private.</strong> Anyone who photographs this code gets your device secret. Never take a screenshot or show it during a screen share.
+      </div>
+      <p style="margin:0 0 10px">Enter your vault passphrase to display the offline link QR code for 90 seconds.</p>
+      <label class="sr-only" for="linkDevicePassphrase">Vault passphrase</label>
+      <input type="password" id="linkDevicePassphrase" placeholder="Vault passphrase" autocomplete="current-password">
+      <div class="err" id="linkDeviceErr" role="alert"></div>
+      <div class="row" style="justify-content:flex-end">
+        <button class="btn" id="linkDeviceCancelBtn" type="button">Cancel</button>
+        <button class="btn primary" id="linkDeviceShowBtn" type="button">Show QR code</button>
+      </div>
+    </div>
+    <div id="linkDeviceQrStep" hidden>
+      <div class="banner" style="margin:0 0 12px">
+        <strong>Keep your screen private.</strong> Anyone who photographs this code gets your device secret.
+      </div>
+      <div class="link-qr-wrap">
+        <div class="link-qr-box" id="linkDeviceQrBox" aria-label="Device link QR code"></div>
+        <p class="link-qr-countdown" id="linkDeviceCountdown" role="status" aria-live="polite"></p>
+      </div>
+      <p style="margin:0 0 14px;font-size:13px">On your phone, open NorthKeep, choose Link to an existing vault, and scan this code. Then enter your passphrase on your phone to unlock.</p>
+      <div class="row" style="justify-content:flex-end">
+        <button class="btn primary" id="linkDeviceHideBtn" type="button">Hide code</button>
+      </div>
+    </div>
+  </div>
+</div>
 <!-- First-run setup: welcome, passphrase, connect an AI app, try it, back up
      the device key, then optional extras. Dynamic text via el()/textContent. -->
 <div class="overlay" id="setupOverlay" hidden>
@@ -2195,6 +2237,7 @@
       method: opts.method || 'GET',
       headers: { 'X-NorthKeep-Token': TOKEN, ...(opts.json ? { 'Content-Type': 'application/json' } : {}) },
       body: opts.json ? JSON.stringify(opts.json) : (opts.body ?? undefined),
+      ...(opts.signal ? { signal: opts.signal } : {}),
     });
     const data = await res.json().catch(() => ({}));
     if (res.status === 423) { showUnlock(); throw new Error('locked'); }
@@ -2352,7 +2395,7 @@
   bindHeaderShortcut('countPill', () => { if (status && status.unlocked) showTop('memories'); });
   bindHeaderShortcut('syncPill', () => openSettingsSub('sync'));
   bindHeaderShortcut('ollamaPill', () => openSettingsSub('models'));
-  function showSection(v) { if (v !== 'memories') stopLocalSearchView(); sections.forEach((s) => { $('view-' + s).hidden = s !== v; }); $('degradedBanner').hidden = status.ollama_available || !OLLAMA_BANNER_VIEWS.has(v); }
+  function showSection(v) { if (v !== 'memories') stopLocalSearchView(); if (v !== 'sync') clearLinkDeviceQr(true); sections.forEach((s) => { $('view-' + s).hidden = s !== v; }); $('degradedBanner').hidden = status.ollama_available || !OLLAMA_BANNER_VIEWS.has(v); }
   function showTop(v) {
     if (v !== 'projects') invalidateProjectView();
     document.querySelectorAll('#mainNav button').forEach((x) => x.classList.toggle('active', x.dataset.view === v));
@@ -2496,7 +2539,12 @@
   }
   function markPresent() { if (awaySince !== null && !document.hidden) awaySince = null; }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) markAway(); else markBack();
+    if (document.hidden) {
+      clearLinkDeviceQr(true);
+      markAway();
+    } else {
+      markBack();
+    }
   });
   window.addEventListener('blur', markAway);
   window.addEventListener('focus', markBack);
@@ -2559,6 +2607,7 @@
   }
   function showUnlock() {
     if (!$('setupOverlay').hidden) return;
+    clearLinkDeviceQr(true);
     clearCurationSensitive(); clearTidySensitive(); clearMemorySensitive(); clearDetailedReviewSensitive(); clearProjectsSensitive();
     $('unlockOverlay').hidden = false;
     focusDialogField($('unlockOverlay'), $('passphrase'));
@@ -2898,6 +2947,7 @@
     }
   }
   $('lockBtn').addEventListener('click', async () => {
+    clearLinkDeviceQr(true);
     const store = status.key_store;
     const backend = store && store.backend ? store.backend : (status.keychain_available ? 'macos-keychain' : 'none');
     let prompt = 'Also remove the key from your Keychain?\nOK = full lock (passphrase needed everywhere)\nCancel = lock this window only';
@@ -6493,6 +6543,145 @@
       syncBusy(false);
       await loadSyncStatus();
     }
+  });
+
+  // --- link mobile device (ADR 0024). Offline QR rendered only after fresh
+  // passphrase verification and scrubbed on hide, timeout, tab hide, or lock.
+  let linkDeviceTimer = null;
+  let linkDeviceReturnFocus = null;
+  let linkDeviceEpoch = 0;
+  let linkDeviceAbort = null;
+  function stopLinkDeviceTimer() {
+    if (linkDeviceTimer !== null) { clearInterval(linkDeviceTimer); linkDeviceTimer = null; }
+  }
+  function clearLinkDeviceQr(closeOverlay = true, reasonMessage = '') {
+    linkDeviceEpoch += 1;
+    if (linkDeviceAbort) { linkDeviceAbort.abort(); linkDeviceAbort = null; }
+    stopLinkDeviceTimer();
+    const box = $('linkDeviceQrBox');
+    if (box) box.replaceChildren();
+    const countdown = $('linkDeviceCountdown');
+    if (countdown) countdown.textContent = '';
+    const passInput = $('linkDevicePassphrase');
+    if (passInput) passInput.value = '';
+    const authStep = $('linkDeviceAuthStep');
+    const qrStep = $('linkDeviceQrStep');
+    if (authStep) authStep.hidden = false;
+    if (qrStep) qrStep.hidden = true;
+    const err = $('linkDeviceErr');
+    if (err) err.textContent = reasonMessage || '';
+    const showBtn = $('linkDeviceShowBtn');
+    if (showBtn) showBtn.disabled = false;
+    if (closeOverlay) {
+      const overlay = $('linkDeviceOverlay');
+      if (overlay) overlay.hidden = true;
+      const target = linkDeviceReturnFocus;
+      linkDeviceReturnFocus = null;
+      if (target && target.isConnected) target.focus();
+    }
+  }
+  function renderQrSvg(container, size, modules) {
+    const quiet = 4;
+    const total = size + quiet * 2;
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + total + ' ' + total);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Offline NorthKeep mobile link QR code');
+    const bg = document.createElementNS(ns, 'rect');
+    bg.setAttribute('width', String(total));
+    bg.setAttribute('height', String(total));
+    bg.setAttribute('fill', '#ffffff');
+    svg.appendChild(bg);
+    let d = '';
+    for (let r = 0; r < size; r += 1) {
+      for (let c = 0; c < size; c += 1) {
+        if (modules.charCodeAt(r * size + c) === 49) {
+          d += 'M' + (c + quiet) + ' ' + (r + quiet) + 'h1v1h-1z';
+        }
+      }
+    }
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('fill', '#000000');
+    svg.appendChild(path);
+    container.replaceChildren(svg);
+  }
+  function openLinkDeviceModal() {
+    linkDeviceReturnFocus = document.activeElement;
+    clearLinkDeviceQr(false, '');
+    $('linkDeviceOverlay').hidden = false;
+    focusDialogField($('linkDeviceOverlay'), $('linkDevicePassphrase'));
+  }
+  async function submitLinkDevice() {
+    const passInput = $('linkDevicePassphrase');
+    const passphrase = passInput.value;
+    const err = $('linkDeviceErr');
+    err.textContent = '';
+    if (!passphrase) { err.textContent = 'Enter your vault passphrase.'; passInput.focus(); return; }
+    $('linkDeviceShowBtn').disabled = true;
+    const epoch = linkDeviceEpoch;
+    const controller = new AbortController();
+    linkDeviceAbort = controller;
+    try {
+      const res = await api('/api/sync/link-device', { method: 'POST', json: { passphrase }, signal: controller.signal });
+      if (epoch !== linkDeviceEpoch || $('linkDeviceOverlay').hidden) return;
+      passInput.value = '';
+      if (!Number.isInteger(res.size) || typeof res.modules !== 'string' || res.modules.length !== res.size * res.size) {
+        throw new Error('Could not build the link QR code.');
+      }
+      renderQrSvg($('linkDeviceQrBox'), res.size, res.modules);
+      $('linkDeviceAuthStep').hidden = true;
+      $('linkDeviceQrStep').hidden = false;
+      const ttlMs = typeof res.expires_in_ms === 'number' && res.expires_in_ms > 0 ? res.expires_in_ms : 90000;
+      const deadline = Date.now() + ttlMs;
+      const updateCountdown = () => {
+        const leftSec = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        if (leftSec <= 0) {
+          clearLinkDeviceQr(false, 'Code hidden after 90 seconds. Enter your passphrase again to generate a fresh code.');
+          focusDialogField($('linkDeviceOverlay'), $('linkDevicePassphrase'));
+          return;
+        }
+        $('linkDeviceCountdown').textContent = 'Hides automatically in ' + leftSec + 's.';
+      };
+      stopLinkDeviceTimer();
+      updateCountdown();
+      linkDeviceTimer = setInterval(updateCountdown, 1000);
+      $('linkDeviceHideBtn').focus();
+    } catch (e) {
+      if (epoch !== linkDeviceEpoch) return;
+      if (e && e.name === 'AbortError') return;
+      passInput.value = '';
+      if ($('linkDeviceOverlay').hidden) return;
+      if (e.message !== 'locked') {
+        err.textContent = e.message;
+        passInput.focus();
+      }
+    } finally {
+      if (epoch === linkDeviceEpoch) {
+        linkDeviceAbort = null;
+        $('linkDeviceShowBtn').disabled = false;
+      }
+    }
+  }
+  $('syncLinkPhoneBtn').addEventListener('click', openLinkDeviceModal);
+  $('linkDeviceCancelBtn').addEventListener('click', () => clearLinkDeviceQr(true));
+  $('linkDeviceHideBtn').addEventListener('click', () => clearLinkDeviceQr(true));
+  $('linkDeviceShowBtn').addEventListener('click', () => { void submitLinkDevice(); });
+  $('linkDevicePassphrase').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); void submitLinkDevice(); }
+  });
+  $('linkDeviceOverlay').addEventListener('click', (e) => {
+    if (e.target === $('linkDeviceOverlay')) clearLinkDeviceQr(true);
+  });
+  $('linkDeviceOverlay').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); clearLinkDeviceQr(true); return; }
+    if (e.key !== 'Tab') return;
+    const focusable = Array.from($('linkDeviceOverlay').querySelectorAll('button:not([disabled]),input:not([disabled])')).filter((n) => !n.hidden && n.getClientRects().length > 0);
+    if (!focusable.length) return;
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
 
   // --- subscription (M5b). The card shows only when the server bills; a free /

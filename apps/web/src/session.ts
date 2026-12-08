@@ -5,6 +5,7 @@ import {
   deriveNotesKey,
   deriveSearchKeySecure,
   loadDeviceSecret,
+  memzero,
   withFileLock,
 } from '@northkeep/core';
 import { resolveMasterKey } from '@northkeep/mcp-server';
@@ -106,14 +107,18 @@ export class UiSession {
   /** Derives, verifies against the vault, and holds the key. Throws VaultAuthError on a bad passphrase. */
   async unlock(passphrase: string): Promise<void> {
     const header = Vault.readHeader(this.vaultPath);
-    const key = deriveMasterKey(passphrase, loadDeviceSecret(), header.salt, header.kdf);
+    const deviceSecret = loadDeviceSecret();
+    let key: Buffer | null = null;
     try {
+      key = deriveMasterKey(passphrase, deviceSecret, header.salt, header.kdf);
       await withFileLock(this.vaultPath, () => {
-        Vault.openWithKey(this.vaultPath, Buffer.from(key)).close();
+        Vault.openWithKey(this.vaultPath, Buffer.from(key!)).close();
       });
     } catch (err) {
-      key.fill(0); // bad passphrase — don't leave the derived key for GC
+      if (key) memzero(key); // bad passphrase — don't leave the derived key for GC
       throw err;
+    } finally {
+      memzero(deviceSecret);
     }
     this.explicitlyLocked = false;
     this.heldKey = key;
@@ -131,16 +136,19 @@ export class UiSession {
    */
   async verifyPassphrase(passphrase: string): Promise<boolean> {
     const header = Vault.readHeader(this.vaultPath);
-    const key = deriveMasterKey(passphrase, loadDeviceSecret(), header.salt, header.kdf);
+    const deviceSecret = loadDeviceSecret();
+    let key: Buffer | null = null;
     try {
+      key = deriveMasterKey(passphrase, deviceSecret, header.salt, header.kdf);
       await withFileLock(this.vaultPath, () => {
-        Vault.openWithKey(this.vaultPath, Buffer.from(key)).close();
+        Vault.openWithKey(this.vaultPath, Buffer.from(key!)).close();
       });
       return true;
     } catch {
       return false;
     } finally {
-      key.fill(0);
+      memzero(deviceSecret);
+      if (key) memzero(key);
     }
   }
 
