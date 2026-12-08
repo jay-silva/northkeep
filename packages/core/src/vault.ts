@@ -64,7 +64,8 @@ import {
   type WriteActorOptions,
   type WriterStamp,
 } from './project-handoff.js';
-import { MilestoneError, assertAgentWriteKeepsPasses } from './project-milestones.js';
+import { MilestoneError, assertAgentWriteKeepsPasses, type PassedMilestone } from './project-milestones.js';
+import { confirmPassInDocument } from './project-milestones-owner.js';
 import { emptyProjectDoc, formatLogArchive, getProjectSection, parseProjectDoc, parseProjectSlug, projectScope, serializeProjectDoc } from './project-doc.js';
 import { projectStatusTooLongMessage, sharedEntryTooLargeMessage } from './agent-write-limits.js';
 import { assertNotNewProjectWorkingMemory } from './project-working-memory.js';
@@ -377,6 +378,7 @@ export interface CloudAnswerTakeIn {
 
 /** An unmapped Cloud answer is dropped after this many pulls. */
 export const UNMAPPED_PULLS_VOID = 3;
+export const MCP_MILESTONE_CONFIRM_META_KEY = 'allow_mcp_milestone_confirm';
 
 export interface ResolveAnswerResult {
   record: QuestionRecord;
@@ -5258,6 +5260,72 @@ export class Vault {
   markSidecarFoldDone(): void {
     this.assertOpen();
     this.setMeta('sidecar_fold_done', '1');
+  }
+
+  /**
+   * ADR 0106: opt-in vault setting (off by default) allowing connected local
+   * MCP hosts granted a project scope to confirm its current or agent-passed
+   * milestone as `(you)`. Only the owner (app UI or interactive CLI) flips it.
+   */
+  allowMcpMilestoneConfirm(): boolean {
+    this.assertOpen();
+    return this.getMetaOptional(MCP_MILESTONE_CONFIRM_META_KEY) === '1';
+  }
+
+  /** Toggle ADR 0106's local MCP milestone confirmation setting; caller saves. */
+  setAllowMcpMilestoneConfirm(enabled: boolean): void {
+    this.assertOpen();
+    this.setMeta(MCP_MILESTONE_CONFIRM_META_KEY, enabled ? '1' : '0');
+    this.bumpMutationCounter();
+  }
+
+  /**
+   * Confirm a project milestone from a local MCP session (ADR 0106).
+   * Enforces opt-in gate, scope grant, revision CAS, and confirmPassInDocument.
+   */
+  confirmProjectMilestoneViaMcp(
+    request: {
+      project: string;
+      id: string;
+      expected_revision: string;
+      writer?: ProjectWriter;
+      source?: string;
+    },
+    allowedScopes?: string[],
+  ): { passed: PassedMilestone; current: ProjectView } {
+    this.assertOpen();
+    let scope: string;
+    try {
+      scope = projectScope(request.project);
+    } catch {
+      throw new ProjectHandoffError('invalid_request', 'Project slug is invalid.');
+    }
+    if (allowedScopes !== undefined && !allowedScopes.includes(scope)) {
+      throw new ProjectHandoffError('scope_denied', 'Project scope is outside this connection grant.');
+    }
+    if (!this.allowMcpMilestoneConfirm()) {
+      throw new ProjectHandoffError(
+        'scope_denied',
+        'MCP milestone confirmation is off for this vault. Turn on "Allow local AI apps to confirm milestones via MCP" in NorthKeep (Connect -> Desktop) or run "northkeep projects mcp-confirm on" to enable it.',
+      );
+    }
+    const view = getProjectView(this, request.project, allowedScopes);
+    if (view.revision !== request.expected_revision) {
+      throw new ProjectHandoffError('stale_project', 'Project changed after it was read.', view);
+    }
+    const { content, passed } = confirmPassInDocument(view.content, request.id, new Date().toISOString());
+    const current = this.replaceProjectContent(
+      {
+        project: request.project,
+        expected_revision: view.revision,
+        content,
+        source: request.source ?? 'mcp:milestone-confirm',
+        ...(request.writer !== undefined ? { writer: request.writer } : {}),
+      },
+      { actor: 'owner' },
+      allowedScopes,
+    );
+    return { passed, current };
   }
 
   // --- Schema 1.0 Op-Log Sync, LWW Registers & Shared Brains (ADR 0103) ---

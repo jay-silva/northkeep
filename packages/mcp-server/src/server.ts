@@ -604,11 +604,22 @@ async function run(
       ok: false,
       denied,
       error: tool.startsWith('project_')
-        ? (error instanceof ProjectHandoffError || error instanceof ProjectNoteError ? error.code : denied ? 'scope_denied' : 'project_error')
+        ? (error instanceof ProjectHandoffError || error instanceof ProjectNoteError
+            ? error.code
+            : error instanceof MilestoneError
+              ? 'milestone_refused'
+              : denied
+                ? 'scope_denied'
+                : 'project_error')
         : (tool.startsWith('page_') || tool === 'brain_brief' || tool === 'brain_context' || tool === 'gardener_queue')
           ? (error instanceof LivingPageError ? error.code : denied ? 'scope_denied' : 'page_error')
           : message.slice(0, 200),
     });
+    if (error instanceof MilestoneError && tool === 'project_milestone_confirm') {
+      const masked = await maskReturnPayload({ error: { code: 'milestone_refused', message: error.message } }, 'project', tier, returnPseudonyms);
+      if (masked.failed) return err(`milestone_refused: ${TIER2_FAILED_MESSAGE}`);
+      return { ...ok(masked.payload), isError: true };
+    }
     if (error instanceof LivingPageError) {
       const payload = {
         error: {
@@ -2037,6 +2048,56 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
   };
   registerHandoff('project_checkpoint', 'checkpoint');
   registerHandoff('project_wrap', 'wrap');
+
+  server.registerTool(
+    'project_milestone_confirm',
+    {
+      title: 'Confirm project milestone',
+      description:
+        'Confirm (approve) a project milestone as passed, stamping it confirmed by the user (same effect as clicking Confirm or Mark passed in the NorthKeep app). ' +
+        'Off by default: requires the owner to enable "Allow local AI apps to confirm milestones via MCP" in NorthKeep (Connect -> Desktop) or run "northkeep projects mcp-confirm on". ' +
+        'Only call this when the user explicitly asks you to approve or confirm the milestone, or under explicit user instructions. Logged with your app name in Activity.',
+      inputSchema: {
+        project: projectSlugSchema.describe('Project slug, e.g. "northkeep"'),
+        milestone_id: z.string().regex(/^M[1-9][0-9]{0,2}$/, 'a milestone id such as M1').describe('The milestone id to confirm, such as M1'),
+        expected_revision: idSchema.describe('Current project revision returned by project_get or project_resume'),
+      },
+    },
+    async ({ project, milestone_id, expected_revision }) => {
+      let scope = '';
+      try {
+        scope = projectScope(project);
+      } catch {
+        scope = `project:${String(project ?? '').slice(0, 40)}`;
+      }
+      return run(ctx, 'project_milestone_confirm', { scope, id: milestone_id }, vaultPath, { kind: 'write', mask: 'project', notesFor: project }, (vault, granted) => {
+        refuseProjectWriteUnderMasking();
+        const validScope = projectScope(project);
+        assertProjectGranted(validScope, granted);
+        const res = vault.confirmProjectMilestoneViaMcp(
+          {
+            project,
+            id: milestone_id,
+            expected_revision,
+            writer: writerFor(ctx),
+            source: saveSource(ctx),
+          },
+          granted,
+        );
+        vault.save();
+        return {
+          payload: {
+            passed: res.passed,
+            project: res.current.project,
+            revision: res.current.revision,
+            milestones: res.current.milestones,
+          },
+          result_id: res.current.revision,
+          disclosed_scopes: [validScope],
+        };
+      });
+    },
+  );
 
   server.registerTool(
     'project_note',

@@ -1748,6 +1748,15 @@
     <h3 class="sect">Session contract</h3>
     <p class="muted" style="font-size:13px;margin:0 0 12px">Installs a short standing instruction so a cold agent reads a named project at session start and writes status plus a log entry at session end. Advisory, not enforced. Does not reach Claude Desktop plain chat or ChatGPT chat.</p>
     <div id="contractCard"></div>
+    <h3 class="sect">Milestone approvals</h3>
+    <div class="card" id="mcpMilestoneConfirmCard">
+      <label class="switch-row" for="mcpMilestoneConfirmSwitch">
+        <span><strong>Allow local AI apps to confirm milestones via MCP</strong><small id="mcpMilestoneConfirmLine" role="status" aria-live="polite">Off by default. Turn on to let connected local AI apps approve milestones when you ask.</small></span>
+        <input type="checkbox" role="switch" id="mcpMilestoneConfirmSwitch">
+      </label>
+      <p class="muted" style="margin:6px 0 0;font-size:13px">When on, connected local apps can call <code>project_milestone_confirm</code> to stamp a milestone confirmed by you (same effect as clicking Confirm in Projects). Every call is logged with the app name in Activity. Cloud Connect never has this tool.</p>
+      <div class="err" id="mcpMilestoneConfirmErr" role="alert"></div>
+    </div>
   </section>
   <section id="view-sharing" hidden>
     <div class="page-head"><div><h2>Cloud</h2><p class="muted">Choose which collections your connected AI apps can read.</p></div><span class="badge beta">BETA</span></div>
@@ -2401,6 +2410,7 @@
     updateSyncPill(status.sync_auto);
     $('lockBtn').hidden = !status.unlocked;
     applyKeyStore(status.key_store, status.keychain_available);
+    syncMcpMilestoneConfirmToggle();
     // No vault on disk → first-run wizard. Vault but locked → unlock dialog.
     if (HUD_MODE === 'capture') {
       openQuickCapture();
@@ -6564,7 +6574,45 @@
       box.appendChild(connectCard(t, scopesInVault, notes[t.id]));
     }
     setConnectPill(data.targets); // keep the header pill in sync after connect/disconnect
+    syncMcpMilestoneConfirmToggle();
     loadContract();
+  }
+
+  function syncMcpMilestoneConfirmToggle() {
+    const sw = $('mcpMilestoneConfirmSwitch');
+    const line = $('mcpMilestoneConfirmLine');
+    const err = $('mcpMilestoneConfirmErr');
+    if (!sw || !line) return;
+    if (err) err.textContent = '';
+    const on = Boolean(status && status.allow_mcp_milestone_confirm);
+    sw.checked = on;
+    sw.disabled = !(status && status.unlocked);
+    line.textContent = !(status && status.unlocked)
+      ? 'Unlock your vault to change this setting.'
+      : on
+        ? 'On: connected local AI apps with project scope access can call project_milestone_confirm to approve milestones.'
+        : 'Off by default. Turn on to let connected local AI apps approve milestones when you ask.';
+  }
+
+  if ($('mcpMilestoneConfirmSwitch')) {
+    $('mcpMilestoneConfirmSwitch').addEventListener('change', async () => {
+      const sw = $('mcpMilestoneConfirmSwitch');
+      const err = $('mcpMilestoneConfirmErr');
+      const wanted = sw.checked;
+      sw.disabled = true;
+      if (err) err.textContent = '';
+      try {
+        const res = await api('/api/settings/mcp-milestone-confirm', { method: 'POST', json: { enabled: wanted } });
+        status.allow_mcp_milestone_confirm = Boolean(res.allow_mcp_milestone_confirm);
+        syncMcpMilestoneConfirmToggle();
+      } catch (e) {
+        status.allow_mcp_milestone_confirm = !wanted;
+        sw.checked = !wanted;
+        if (err && e.message !== 'locked') err.textContent = e.message;
+      } finally {
+        sw.disabled = !(status && status.unlocked);
+      }
+    });
   }
 
   async function loadContract(notice = '') {

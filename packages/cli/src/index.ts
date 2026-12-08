@@ -111,7 +111,7 @@ import {
   reviewShow,
 } from './reviewCmd.js';
 import { runLauncher } from './launcher.js';
-import { projectsMilestonesCmd, projectsPassCmd } from './milestonesCmd.js';
+import { projectsMcpConfirmCmd, projectsMilestonesCmd, projectsPassCmd } from './milestonesCmd.js';
 import {
   pagesAcceptProposalCmd,
   pagesCompileCmd,
@@ -943,6 +943,25 @@ projects
     try {
       const { saved } = await trackSaves(vaultPath, () =>
         projectsPassCmd(slug, id, { withVault: once, fail, isTTY: () => process.stdin.isTTY === true, ask: promptLine }),
+      );
+      await autoPushAfterWrite({ vaultPath, masterKey: opened()?.keyForPush ?? null, saved });
+    } finally {
+      opened()?.dispose();
+      opened()?.keyForPush?.fill(0);
+    }
+  });
+
+projects
+  .command('mcp-confirm')
+  .description('Allow or disallow connected local AI apps from confirming milestones via MCP (on, off, or status)')
+  .argument('<mode>', 'on, off, or status')
+  .action(async (mode: string) => {
+    const { deps, opened } = mirrorDeps();
+    const vaultPath = vaultPathOpt();
+    const once: WithVault = async (fn) => (await deps.vaultRunner())(fn);
+    try {
+      const { saved } = await trackSaves(vaultPath, () =>
+        projectsMcpConfirmCmd(mode, { withVault: once, fail, isTTY: () => process.stdin.isTTY === true, ask: promptLine }),
       );
       await autoPushAfterWrite({ vaultPath, masterKey: opened()?.keyForPush ?? null, saved });
     } finally {

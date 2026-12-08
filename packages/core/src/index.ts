@@ -35,6 +35,7 @@ export {
   Vault,
   PROJECT_COMPACT_DEFAULT_KEEP,
   PROJECT_COMPACT_MAX_KEEP,
+  MCP_MILESTONE_CONFIRM_META_KEY,
   onVaultSave,
   type AutoCompaction,
   type ProjectCompaction,

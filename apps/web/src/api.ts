@@ -473,6 +473,7 @@ async function dispatch(
     let counts: Record<string, number> = {};
     let total = 0;
     let memoryTotal = 0;
+    let allowMcpMilestoneConfirm = false;
     if (unlocked) {
       await session.withVault((vault) => {
         for (const entry of vault.list()) {
@@ -480,6 +481,7 @@ async function dispatch(
           total += 1;
           if (!entry.scope.startsWith('project:')) memoryTotal += 1;
         }
+        allowMcpMilestoneConfirm = vault.allowMcpMilestoneConfirm();
       });
     }
     const ollama = await createOllamaClient().available().catch(() => false);
@@ -489,6 +491,7 @@ async function dispatch(
       total,
       memory_total: memoryTotal,
       counts,
+      allow_mcp_milestone_confirm: allowMcpMilestoneConfirm,
       // First-run detection (M7d): no vault on disk → the page shows the
       // setup wizard instead of the unlock dialog.
       vault_exists: fs.existsSync(session.vaultPath),
@@ -1459,6 +1462,18 @@ async function dispatch(
     session.connectorAutoPush.resume();
     if (input.enabled) await session.connectorAutoPush.wake();
     return ok(session.connectorAutoPush.status());
+  }
+
+  // ADR 0106: opt-in vault setting for local MCP milestone confirmation (`(you)`).
+  if (method === 'POST' && route === '/api/settings/mcp-milestone-confirm') {
+    const input = parseJson<{ enabled?: unknown }>(body);
+    if (typeof input.enabled !== 'boolean') return bad(400, 'enabled must be true or false.');
+    const enabled = input.enabled;
+    await session.withVault((vault) => {
+      vault.setAllowMcpMilestoneConfirm(enabled);
+      vault.save();
+    });
+    return ok({ allow_mcp_milestone_confirm: enabled });
   }
 
   // --- Model endpoint management (Settings -> Models & Cloud Review). API

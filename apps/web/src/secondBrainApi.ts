@@ -166,6 +166,7 @@ function describePulseTool(row: CallLogEntry): string {
     case 'page_get': return `Read Living Page${target}`;
     case 'page_list': return `Listed Living Pages${target}`;
     case 'project_wrap': return `Wrapped up project${target}`;
+    case 'project_milestone_confirm': return `Confirmed milestone${target}`;
     case 'project_checkpoint': return `Saved project checkpoint${target}`;
     case 'project_resume': return `Resumed project${target}`;
     case 'project_create': return `Created project${target}`;
@@ -968,6 +969,7 @@ export async function handleSecondBrainApi(
       'project_update',
       'project_checkpoint',
       'project_wrap',
+      'project_milestone_confirm',
       'page_update',
       'page_propose_refresh',
     ]);
