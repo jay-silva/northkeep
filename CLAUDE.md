@@ -133,15 +133,14 @@ catches this, and it is the most common way this repo has been wrong.
 - A release bumps `version` in apps/desktop/src-tauri/tauri.conf.json,
   `APP_VERSION` in apps/web/src/api.ts, `version` in
   packages/cli/package.json, and `buildNumber` in
-  apps/mobile/app.config.ts (bump its `version` too; 6bebcf3 left it at
-  0.23.0).
+  apps/mobile/app.config.ts (bump its `version` too).
 - Mac signing and notarization: scripts/desktop-bundle/README.md. The Apple
   credentials are environment variables on Jay's machine; none are in the repo.
 - Schema changes are a new sequential step in `migrate()` in
   packages/core/src/vault.ts; an older build refuses a newer vault. An MCP
   server keeps the code it started with, and orphaned old servers once broke
-  writes in three apps at once (packages/mcp-server/src/server.ts, around
-  line 1276). Keep its exit-on-close and out-of-date exit working.
+  writes in three apps at once (packages/mcp-server/src/server.ts). Keep its
+  exit-on-close and out-of-date exit working.
 - Stack (decided, do not relitigate): TypeScript, Node 20+ (CI and the
   desktop sidecar use 24), pnpm workspace, better-sqlite3, sodium-native,
   @modelcontextprotocol/sdk, Ollama for local models with graceful
