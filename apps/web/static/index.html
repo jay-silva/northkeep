@@ -2607,8 +2607,7 @@
   }
   function showUnlock() {
     if (!$('setupOverlay').hidden) return;
-    clearLinkDeviceQr(true);
-    clearCurationSensitive(); clearTidySensitive(); clearMemorySensitive(); clearDetailedReviewSensitive(); clearProjectsSensitive();
+    clearCurationSensitive(); clearTidySensitive(); clearMemorySensitive(); clearDetailedReviewSensitive(); clearProjectsSensitive(); clearLinkDeviceQr(true);
     $('unlockOverlay').hidden = false;
     focusDialogField($('unlockOverlay'), $('passphrase'));
   }
