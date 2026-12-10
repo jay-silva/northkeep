@@ -100,6 +100,7 @@
 <p>The <strong>Sync + Cloud Connect</strong> subscription ($10/month) adds the two hosted pieces:</p>
 <ul>
   <li><strong>Delta Sync (v2)</strong> syncs encrypted operations across your devices and merges concurrent edits per entry. Our server holds ciphertext it cannot read. If you created a vault in 0.33.0 or earlier, see <a href="#upgrade-v2">Upgrading an existing vault to Delta Sync (v2)</a>.</li>
+  <li><strong>Link your iPhone with the offline QR code:</strong> on your Mac, unlock NorthKeep and open <strong>Settings -> Sync</strong>, click <strong>Link mobile device</strong>, and confirm your vault passphrase. Point your iPhone camera (on <strong>Link to an existing vault</strong>) at the QR code before it auto-hides after 90 seconds, then enter your passphrase on your phone to unlock and pull your vault. Nothing crosses any NorthKeep server during linking; a second computer still copies <code>~/.northkeep/device.secret</code> by hand.</li>
   <li><strong>Cloud Connect (Beta)</strong> shares chosen scopes to Claude and ChatGPT wherever you use them, including your phone. Open <strong>Connect</strong>, then <strong>Cloud</strong>, share a scope (you confirm exactly what leaves), then pair your app with the URL and one-time code shown. One exception to confirming: a new project that a paired app creates arrives on your devices already shared, so that app can keep it updated; unsharing revokes it.</li>
 </ul>
 <p class="tip">Design partners: your subscription is on us during the pilot. Just tell Jay when you reach this step.</p>
@@ -107,16 +108,16 @@
 
 <div class="step" id="upgrade-v2">
 <h2>Upgrading an existing vault to Delta Sync (v2)</h2>
-<p>NorthKeep 0.33.0 replaces whole-vault snapshot overwrites with <strong>Delta Sync (v2)</strong>, merging edits between your Mac and iPhone per entry and enabling Shared Brains. Upgrading takes a minute and keeps your same passphrase and <code>device.secret</code>.</p>
+<p>Delta Sync (v2) launched in 0.33.0 and replaces whole-vault snapshot overwrites with per-entry concurrent merge between your Mac and iPhone, plus Shared Brains. Upgrading takes a minute and keeps your same passphrase and <code>device.secret</code>.</p>
 <ol>
   <li><strong>Back up first:</strong> copy your <code>vault.nkv</code> and <code>device.secret</code> files somewhere safe. NorthKeep also saves an automatic <code>vault.nkv.pre-oplog.bak</code> copy before switching.</li>
-  <li><strong>Update every synced device to 0.33.0 first:</strong> fully quit NorthKeep and every connected local AI app (Claude Desktop, Claude Code, Codex, Cursor), install Mac 0.33.0 in Applications, and install the 0.33.0 TestFlight build on iPhone. Builds <code>0.32.0</code> and older stop syncing once an account upgrades to v2.</li>
+  <li><strong>Update every synced device to 0.34.0 first:</strong> fully quit NorthKeep and every connected local AI app (Claude Desktop, Claude Code, Codex, Cursor), install Mac 0.34.0 in Applications, and install the 0.34.0 TestFlight build on iPhone. Builds <code>0.32.0</code> and older stop syncing once an account upgrades to v2.</li>
   <li><strong>Run one v1 sync:</strong> unlock your Mac vault and click Sync so it holds the latest server state.</li>
   <li><strong>Upgrade on one device:</strong> on Mac, open <strong>Settings</strong>, then <strong>Sync</strong>, then <strong>Delta Sync (v2) &amp; Shared Brains</strong>, and click <strong>Upgrade to Delta Sync (v2)</strong> (or on iPhone, <strong>Settings</strong>, then <strong>Sync</strong>, then <strong>Upgrade to Delta Sync (v2)</strong>).</li>
   <li><strong>Wake your other devices:</strong> open NorthKeep on your iPhone (or second Mac), unlock, and tap <strong>Sync now</strong>. It upgrades automatically and shows <code>Sync protocol: Delta Sync (v2)</code>.</li>
-  <li><strong>Reinstall the session contract (Mac):</strong> under <strong>Connect</strong>, then <strong>Desktop</strong>, click Install so connected apps see the new Living Pages tools (<code>brain_brief</code>, <code>page_list</code>, <code>page_get</code>, <code>page_update</code>).</li>
+  <li><strong>Reinstall the session contract (Mac):</strong> under <strong>Connect</strong>, then <strong>Desktop</strong>, click Install so connected apps see the latest Living Pages and proposal tools (<code>brain_brief</code>, <code>page_list</code>, <code>page_get</code>, <code>page_update</code>, <code>page_propose_update</code>).</li>
 </ol>
-<p class="tip">New vault in 0.33.0? It starts on the v2 schema already. After enabling Sync, click <strong>Upgrade to Delta Sync (v2)</strong> to activate Delta Sync on your account. Adding a fresh second device downloads and decrypts the v2 snapshot automatically.</p>
+<p class="tip">New vault in 0.34.0? It starts on the v2 schema already. After enabling Sync, click <strong>Upgrade to Delta Sync (v2)</strong> to activate Delta Sync on your account, and review incoming Living Page proposals right on your <strong>Today</strong> screen. Adding a fresh second device downloads and decrypts the v2 snapshot automatically.</p>
 </div>
 
 <div class="step">
@@ -147,7 +148,7 @@
   <li>Install the session contract from <strong>Connect</strong>, then <strong>Desktop</strong>, so agents know to read that project at the start of a session and write status when they finish.</li>
   <li>End a session in one agent. Start cold in another. The second agent should already know the status, next actions, and log.</li>
 </ol>
-<p class="tip">The contract is advisory. A session that ends abruptly keeps only what it saved with a checkpoint.</p>
+<p class="tip">By default, confirming milestones stays manual inside NorthKeep. If you want local AI apps on this Mac to confirm milestones when you ask in chat, turn on <strong>Allow local AI apps to confirm milestones via MCP</strong> under <strong>Connect -> Desktop -> Milestone approvals</strong> (off by default, logged in Activity, never available on Cloud Connect). The contract itself is advisory; a session that ends abruptly keeps only what it saved with a checkpoint.</p>
 </div>
 
 <div class="step">

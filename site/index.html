@@ -281,10 +281,12 @@
       <div class="card">
         <span class="kicker">Projects</span>
         <h3>Pick up the work in whichever app you open next</h3>
-        <p>Each project keeps its status, next actions, decisions and log in your
+        <p>Each project keeps its status, milestones, next actions, decisions and log in your
           vault. Claude Code, Codex and Cursor (per project) resume it when a session starts,
           checkpoint along the way, and wrap it when the work is done, so the next
-          app starts from the latest save instead of from scratch.</p>
+          app starts from the latest save instead of from scratch. Confirming milestones
+          stays manual by default, or you can opt in under <strong>Connect -> Desktop -> Milestone approvals</strong>
+          so local AI apps can approve milestones when you ask.</p>
         <p><strong>Apps that talk to each other.</strong> On one Mac, the apps on a
           project can leave each other notes, claim a piece of work so no other
           app starts it, answer a note, and wait a few seconds for the reply.
@@ -293,7 +295,8 @@
         <p><a href="#projects">How Projects work</a></p>
         <p class="note">Honest boundary: a short standing instruction asks each app
           to resume and save. It is advisory, so a session that ends abruptly keeps only what
-          it saved with a checkpoint.</p>
+          it saved with a checkpoint. Milestone approvals via MCP stay off by default, log
+          every call with the app name in Activity, and are never exposed on Cloud Connect.</p>
       </div>
     </div>
   </div>
@@ -368,9 +371,10 @@
       <div class="feat wide"><h3><span class="dot"></span>On-device redaction</h3><p>Keys with a known issuer prefix, card numbers, SSNs, emails, phone numbers and similar identifiers are always masked before a cloud memory review leaves your machine, and names too at Tier 2 and up. A key with no recognizable prefix or a password is not caught.</p></div>
       <div class="feat"><h3><span class="dot"></span>Per-app scopes</h3><p>Grant one app your work memory only, another nothing sensitive. Enforced at the vault, not on trust.</p></div>
       <div class="feat"><h3><span class="dot"></span>Bring your history</h3><p>Import your ChatGPT or Claude export. Extraction runs entirely on your machine, and you review every memory before it's kept.</p></div>
-      <div class="feat"><h3><span class="dot"></span>Living Pages &amp; Quick Capture</h3><p>Compile structured markdown pages grounded in cited vault memories (<code>brain_brief</code>) so AI apps orient fast, plus Quick Capture inbox and Gardener triage. Draft via Claude or Cursor, or compile offline via Ollama.</p></div>
       <div class="feat"><h3><span class="dot"></span>Any model</h3><p>Run memory review on a local model via Ollama, or with your own key on Claude Sonnet 5.5, Opus 5.5 or Fable 5.1, or on an OpenAI-compatible endpoint. Near-duplicate checks still need Ollama with nomic-embed-text on this Mac. You pay the provider directly.</p></div>
-      <div class="feat"><h3><span class="dot"></span>Encrypted Delta Sync (v2)</h3><p>Sync small encrypted operations across Mac and iPhone instead of overwriting the whole file, with per-entry concurrent merge and optional Shared Brains. The server only ever holds ciphertext it cannot decrypt.</p></div>
+      <div class="feat wide"><h3><span class="dot"></span>Agent Pulse &amp; Privacy Shield</h3><p>Your <strong>Today</strong> home screen shows a live feed of what connected AI apps read and wrote, one-click undo for recent agent memories, and inline diffs to accept or dismiss Living Page proposals. Jump anywhere with <code>Cmd+K</code> or capture thoughts from anywhere with <code>Cmd+Shift+K</code>. Undoing a memory removes it from your local vault; it cannot recall what an app already read during its session.</p></div>
+      <div class="feat"><h3><span class="dot"></span>Encrypted Delta Sync (v2) &amp; Offline Phone QR</h3><p>Sync small encrypted operations across Mac and iPhone with per-entry concurrent merge and optional Shared Brains (clearly marked in the Brain switcher). Link a new iPhone in seconds with an offline, passphrase-gated QR code in <strong>Settings -> Sync</strong> (90-second auto-hide, never sent to any server).</p></div>
+      <div class="feat"><h3><span class="dot"></span>Living Pages, Wikilinks &amp; Brain Map</h3><p>Compile structured markdown pages grounded in cited memories (<code>brain_brief</code>) with clickable <code>[N]</code> source popovers, <code>[[wikilinks]]</code> with backlinks, a Brain Constellation map, and keyboard Inbox Zero triage. Connected agents propose page edits via <code>page_propose_update</code> without touching your protected Summary until you approve.</p></div>
       <div class="feat wide"><h3><span class="dot"></span>Cloud Connect (Beta)</h3><p>Share the scopes you choose to the AI apps you already use, so Claude and ChatGPT remember you on your phone too. Stored encrypted at rest with no key kept in that database; decrypted only for the moment it takes to answer your app. Opt-in per scope (a new project an app you connected creates arrives shared), reversible.</p></div>
       <div class="feat full"><h3><span class="dot"></span>Keep Watch (Mac)</h3><p>Close your MacBook’s lid and a long agent job keeps running. Turn it on from Settings or the menu bar for up to 12 hours, and confirm with your Mac password each time. It turns itself off when the time is up, when you unplug the charger (unless you allow battery), at 25% battery, if the Mac runs hot, or when you quit NorthKeep. A small helper signed by NorthKeep can only turn it off, and Settings can remove it.</p></div>
     </div>
