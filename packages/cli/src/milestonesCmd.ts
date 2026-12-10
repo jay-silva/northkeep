@@ -121,3 +121,50 @@ export async function projectsPassCmd(slug: string, id: string, deps: PassDeps):
   if (saved.error !== undefined) deps.fail(saved.error);
   out(`✓ Confirmed ${id} ${seen.title} passed on ${saved.on}. Project ${slug} is now at revision ${saved.revision.slice(0, 8)}.`);
 }
+
+export interface McpConfirmToggleDeps {
+  withVault: WithVault;
+  fail: (m: string) => never;
+  isTTY: () => boolean;
+  ask: (question: string) => Promise<string>;
+  out?: (line: string) => void;
+}
+
+/**
+ * `northkeep projects mcp-confirm <on|off|status>` (ADR 0106): toggle the
+ * opt-in vault setting letting local MCP apps confirm milestones as `(you)`.
+ * Turning on requires typing yes in an interactive terminal.
+ */
+export async function projectsMcpConfirmCmd(
+  mode: string,
+  deps: McpConfirmToggleDeps,
+): Promise<void> {
+  const out = deps.out ?? ((line: string) => console.log(line));
+  const norm = mode.trim().toLowerCase();
+  if (norm !== 'on' && norm !== 'off' && norm !== 'status') {
+    deps.fail('Use "northkeep projects mcp-confirm on", "off", or "status".');
+  }
+  if (norm === 'status') {
+    const enabled = await deps.withVault((vault) => vault.allowMcpMilestoneConfirm());
+    out(enabled
+      ? 'MCP milestone confirmation is ON (local AI apps can confirm milestones via project_milestone_confirm).'
+      : 'MCP milestone confirmation is OFF (default).');
+    return;
+  }
+  if (norm === 'on') {
+    if (!deps.isTTY()) {
+      deps.fail('Turning on MCP milestone confirmation asks you to type yes, so it runs only in a terminal you are typing in. Nothing was changed.');
+    }
+    out('Allow connected local AI apps to confirm milestones via project_milestone_confirm?');
+    out('  Every call stamps (you) and logs the host name in Activity.');
+    const answer = await deps.ask('Type yes to enable: ');
+    if (answer.trim() !== 'yes') deps.fail('Not enabled. Nothing was changed.');
+  }
+  await deps.withVault((vault) => {
+    vault.setAllowMcpMilestoneConfirm(norm === 'on');
+    vault.save();
+  });
+  out(norm === 'on'
+    ? '✓ Enabled MCP milestone confirmation for this vault.'
+    : '✓ Disabled MCP milestone confirmation for this vault.');
+}

@@ -177,6 +177,7 @@ import { handleTidyApi } from './tidyApi.js';
 import { handleProjectsApi } from './projectsApi.js';
 import { handleLocalSearchApi, type LocalSearchStatus } from './local-search.js';
 import { handleKeepWatchApi } from './keep-watch.js';
+import { encodeDeviceLinkQr } from './qr.js';
 import { createSearchWarmer, type SearchWarmer } from './search-warm.js';
 
 // One process-wide embedding memo for Memories search. session.withVault opens
@@ -224,7 +225,7 @@ const MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
 // to match apps/desktop/src-tauri/tauri.conf.json on every release, or the
 // check will misreport. Kept as a constant (not read from a package.json) to
 // avoid bundle-path fragility.
-const APP_VERSION = '0.33.0';
+const APP_VERSION = '0.34.0';
 const RELEASES_LATEST_API = 'https://api.github.com/repos/jay-silva/northkeep/releases/latest';
 const RELEASES_PAGE = 'https://github.com/jay-silva/northkeep/releases/latest';
 
@@ -473,6 +474,7 @@ async function dispatch(
     let counts: Record<string, number> = {};
     let total = 0;
     let memoryTotal = 0;
+    let allowMcpMilestoneConfirm = false;
     if (unlocked) {
       await session.withVault((vault) => {
         for (const entry of vault.list()) {
@@ -480,6 +482,7 @@ async function dispatch(
           total += 1;
           if (!entry.scope.startsWith('project:')) memoryTotal += 1;
         }
+        allowMcpMilestoneConfirm = vault.allowMcpMilestoneConfirm();
       });
     }
     const ollama = await createOllamaClient().available().catch(() => false);
@@ -489,6 +492,7 @@ async function dispatch(
       total,
       memory_total: memoryTotal,
       counts,
+      allow_mcp_milestone_confirm: allowMcpMilestoneConfirm,
       // First-run detection (M7d): no vault on disk → the page shows the
       // setup wizard instead of the unlock dialog.
       vault_exists: fs.existsSync(session.vaultPath),
@@ -942,6 +946,31 @@ async function dispatch(
     // A server change is an explicit user action: lift any 402/403 pause.
     session.autoSync.resume();
     return ok({ server_url: config.serverUrl, account_id: accountId });
+  }
+
+  // ADR 0024: offline device-linking QR code. Requires an existing, unlocked
+  // vault AND fresh passphrase verification (does not change unlock state).
+  // Returns only the module grid + short display TTL; never emits raw secrets.
+  if (method === 'POST' && route === '/api/sync/link-device') {
+    if (!fs.existsSync(session.vaultPath)) return bad(400, 'Create a vault first.');
+    if (!session.isUnlocked()) {
+      return bad(423, 'Unlock your vault before linking a mobile device.');
+    }
+    const { passphrase } = parseJson<{ passphrase?: unknown }>(body);
+    if (typeof passphrase !== 'string' || passphrase.length === 0) {
+      return bad(400, 'Enter your vault passphrase to show the link code.');
+    }
+    const matched = await session.verifyPassphrase(passphrase);
+    if (!matched) {
+      return bad(401, 'Passphrase did not match.');
+    }
+    const deviceSecret = deviceSecretOrError();
+    try {
+      const qr = encodeDeviceLinkQr(deviceSecret);
+      return ok({ size: qr.size, modules: qr.modules, expires_in_ms: 90_000 });
+    } finally {
+      memzero(deviceSecret);
+    }
   }
 
   if (method === 'POST' && route === '/api/sync/push') {
@@ -1459,6 +1488,18 @@ async function dispatch(
     session.connectorAutoPush.resume();
     if (input.enabled) await session.connectorAutoPush.wake();
     return ok(session.connectorAutoPush.status());
+  }
+
+  // ADR 0106: opt-in vault setting for local MCP milestone confirmation (`(you)`).
+  if (method === 'POST' && route === '/api/settings/mcp-milestone-confirm') {
+    const input = parseJson<{ enabled?: unknown }>(body);
+    if (typeof input.enabled !== 'boolean') return bad(400, 'enabled must be true or false.');
+    const enabled = input.enabled;
+    await session.withVault((vault) => {
+      vault.setAllowMcpMilestoneConfirm(enabled);
+      vault.save();
+    });
+    return ok({ allow_mcp_milestone_confirm: enabled });
   }
 
   // --- Model endpoint management (Settings -> Models & Cloud Review). API

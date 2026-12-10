@@ -183,14 +183,14 @@ An AI app can list memories a page at a time, ask you about them, and set aside,
 
 These claims hold only on devices running a K1 or later build. Vault sync replaces the whole file, so a second Mac on an older build can still write without these checks, and its changes arrive here.
 
-- Through NorthKeep's own tools, on your Mac or through the Cloud connector, an AI app cannot record a milestone as confirmed by you, and cannot change or remove a milestone that has passed. A cloud change that would touch a passed milestone waits for your decision, and NorthKeep applies it only if you choose to. NorthKeep's milestone views (the Mac app, the phone, and `northkeep projects milestones`) show that record.
+- Through NorthKeep's own tools, on your Mac or through the Cloud connector, an AI app cannot change or remove a milestone that has passed, and by default it cannot record a milestone as confirmed by you. If you explicitly turn on **Allow local AI apps to confirm milestones via MCP** in NorthKeep (`Connect -> Desktop`) or run `northkeep projects mcp-confirm on` in a terminal, any connected local AI app granted that project scope can call `project_milestone_confirm` to stamp a milestone `(you)` (logged with its host name in `call-log.jsonl` and Activity). Cloud Connect never exposes `project_milestone_confirm`: a cloud change that would add or alter a `(you)` pass waits for your decision on down-sync. NorthKeep's milestone views (the Mac app, the phone, and `northkeep projects milestones`) show that record.
 - Elsewhere in a project's text, an AI app can still write words that claim a milestone passed or was confirmed. NorthKeep refuses the common shapes of a forged milestone line, but it cannot catch every phrasing, so trust the milestone views, not the prose.
 - An AI app that can run commands on your Mac, as Claude Code can, is not limited by this. While your vault is unlocked, a program on your Mac can change milestones through the NorthKeep command line, by importing a project, by starting the NorthKeep app server and calling it, or with your passphrase. `northkeep projects pass` checks only that it runs in a terminal, and a program can fake one with a pseudo-terminal tool such as `script` or `expect`: for example `echo yes | script -qec "northkeep projects pass rental M1" /dev/null` confirms M1 with no person typing. The check stops a plain pipe and nothing more.
 - Whether an AI app shows NorthKeep's standing instructions to its model is up to that app. Verified: Claude Code 2.1.296 (command line, 2026-10-14, with no NorthKeep contract installed: in 3 of 3 fresh sessions it proposed milestones and waited for agreement before creating the project). claude.ai through Cloud Connect (2026-10-14, one session run by Jay): it proposed milestones and waited for agreement before creating the project, and NorthKeep refused its attempt to mark a pass and to forget the project document. The hosted `project_create` description also asks for an agreed plan, so this does not show whether claude.ai passes the standing instructions themselves to its model. Not verified: Claude Desktop, Cursor, Codex, ChatGPT.
 - **The Cloud connector checks the version it holds; your Mac checks yours.** The hosted project tools run a copy of the same milestone rules, kept byte-identical to the Mac's by a test, and the hosted `memory_forget` refuses a project document. The connector checks a write against its own newest copy of the project, which can be older than the one on your Mac. Down-sync therefore runs the same rule again against your current version before anything applies, which also covers rows queued before the K4 connector was deployed. A cloud version that would add, change or remove a pass, or add a stamped line anywhere, is held as a conflict with its own reason ("changes which milestones have passed"). A new cloud project carrying a pass is held too, and is not marked Shared on arrival.
 - **A cloud forget of a project document queued before K4 can still arrive.** It applies only if you approve it in the sync review, like every cloud forget. `northkeep share sync` and the app's Sync now review name the passed milestones each such forget would remove.
 - **Take theirs is your decision, and it can bring a pass with it.** Taking the cloud version writes it as your own change, including any `(you)` stamp the cloud text carries. Before you choose, `northkeep share conflicts --show`, `northkeep share sync` and the desktop conflict view list each pass it would add, change or remove, and say when it would also mark the project Shared; after `northkeep share resolve --take-theirs` the command lists them again. If your project has more than one current version on this Mac, no list is shown, and take theirs is refused until you fix that. If your project changes while a sync is writing, the held version can show the reason "moved" for that sync; the next sync shows the milestone reason.
-- **An AI app's report is its own word.** A pass stamped `(agent)` means an AI app said the test passed: either you told it so, or it or an agent it directed ran the test, which NorthKeep's instructions allow only where instructions you wrote do. NorthKeep checks neither: it cannot tell whether you said so, whether the run happened, or whether an evidence path in the Log exists or shows a pass. That Log line is ordinary text, so an AI app can change or remove it later. NorthKeep stamps `(you)` only through `northkeep projects pass` and the Mac app; your own raw edit of the document can also write one.
+- **An AI app's report is its own word.** A pass stamped `(agent)` means an AI app said the test passed: either you told it so, or it or an agent it directed ran the test, which NorthKeep's instructions allow only where instructions you wrote do. NorthKeep checks neither: it cannot tell whether you said so, whether the run happened, or whether an evidence path in the Log exists or shows a pass. That Log line is ordinary text, so an AI app can change or remove it later. NorthKeep stamps `(you)` through `northkeep projects pass`, the Mac app, your own raw edit of the document, or `project_milestone_confirm` when you opted in to local MCP approvals.
 - **A broken Milestones section stays broken until you fix it.** An AI app cannot change a section that does not follow the format, and nothing repairs it automatically. Fix it yourself with Repair milestones on the Mac app's project page, or with a raw edit.
 
 ## Project provenance and open sessions (ADR 0052), current
@@ -364,10 +364,14 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   stores opaque bytes + a version number and never gets a key. That data does
   live on managed infrastructure (Neon Postgres): encrypted, but hosted. Want
   full custody? The server is self-hostable.
-- **A second machine needs your `device.secret` file, copied over by hand.**
-  It's the account root: sync derives your identity from it. NorthKeep never
-  transports it for you (that would defeat the two-secret model), and losing it
-  still loses the vault. Guard it like a recovery key.
+- **A second machine needs your `device.secret` file (or offline QR on mobile).**
+  It's the account root: sync derives your identity from it. A second computer
+  needs `~/.northkeep/device.secret` copied over by hand; linking a phone uses
+  the offline passphrase-gated QR code in **Settings -> Sync -> Link mobile
+  device** (auto-hides after 90 seconds, or manual paste on iOS). NorthKeep
+  never transports `device.secret` over any server (that would defeat the
+  two-secret model), and losing it still loses the vault. Guard it like a
+  recovery key.
 - **Conflicts are whole-vault, last-writer-wins.** If two machines edit before
   syncing, pulling replaces your local vault with the server's version; your
   prior local state is kept as `vault.nkv.bak`, not merged entry-by-entry.
@@ -1492,6 +1496,10 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   - The sync server still learns metadata: opaque `target_id` / `scope_id` hashes, active member `token_hash` values, `epoch` numbers, `server_seq` cursors, ciphertext byte sizes, timestamps, and the owner billing link for Shared Brains.
   - Pre-v2 clients (`<= v0.32.0`) hitting `426 Upgrade Required` after `migrate-from-v1` cannot sync until upgraded (their `AutoSync` backs off cleanly rather than overwriting the account).
   - Personal scope epochs are deterministically derived from `vault_sync_key` for compaction and scope isolation rather than post-compromise forward secrecy against a stolen master key.
+
+- **Telepathic Agents, MCP Resources & Agent Hooks (ADR 0105):**
+  - Agent refresh proposals (`page_propose_refresh`, `gardener_queue`) require owner acceptance (`northkeep pages accept <id>`) before modifying any live Living Page, and `page_propose_refresh` is refused while `NORTHKEEP_REDACT_TIER` 1, 2, or 3 is active.
+  - `northkeep hooks` (`install` / `run`) is advisory: `runOrientHook` stays silent whenever `NORTHKEEP_REDACT_TIER` is set (`> 0`) or invalid, or when the vault is locked or absent from background unlock.
 
 ## Permanent (will not be "fixed"; see SPEC/security-model.md)
 

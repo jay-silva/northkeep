@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -39,6 +39,8 @@ export default function PagesScreen() {
   const [content, setContent] = useState('');
   const [revision, setRevision] = useState<string | null>(null);
   const [citedCount, setCitedCount] = useState(0);
+  const [citedIds, setCitedIds] = useState<string[]>([]);
+  const [expandedCiteId, setExpandedCiteId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [hasSelection, setHasSelection] = useState(params.mode === 'new');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -55,6 +57,8 @@ export default function PagesScreen() {
       setContent(view.content);
       setRevision(view.revision);
       setCitedCount(view.cited_ids.length);
+      setCitedIds(view.cited_ids);
+      setExpandedCiteId(null);
       setDirty(view.dirty);
       setHasSelection(true);
       setMode(targetMode);
@@ -72,6 +76,8 @@ export default function PagesScreen() {
     setContent('');
     setRevision(null);
     setCitedCount(0);
+    setCitedIds([]);
+    setExpandedCiteId(null);
     setDirty(false);
     setHasSelection(true);
     setMode('edit');
@@ -102,6 +108,116 @@ export default function PagesScreen() {
       openPage(params.key, targetScope, 'read');
     }
   }, [session.status, session.entries.length, params.key, params.scope, params.mode]);
+
+  const citeIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    citedIds.forEach((id, idx) => map.set(id, idx + 1));
+    return map;
+  }, [citedIds]);
+
+  const entryById = useMemo(
+    () => new Map(session.entries.map((e) => [e.id, e])),
+    [session.entries],
+  );
+
+  const matchingProposal = useMemo(() => {
+    if (!hasSelection || !selectedKey) return null;
+    return (
+      session
+        .listLivingPageProposals()
+        .find((p) => p.key === selectedKey && p.scope === selectedScope) ?? null
+    );
+  }, [hasSelection, selectedKey, selectedScope, session.entries]);
+
+  const onAcceptMatchingProposal = async () => {
+    if (!matchingProposal) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await session.acceptLivingPageProposal(matchingProposal.id);
+      openPage(matchingProposal.key, matchingProposal.scope, 'read');
+      refresh();
+      setStatusMsg(`Accepted update for ${matchingProposal.key}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const onDismissMatchingProposal = async () => {
+    if (!matchingProposal) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await session.dismissLivingPageProposal(matchingProposal.id);
+      refresh();
+      setStatusMsg(`Dismissed update for ${matchingProposal.key}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const renderInlineContent = (rawLine: string) => {
+    const citeRe = /\[m:([A-Za-z0-9_-]{2,80})\]/g;
+    const nodes: React.ReactNode[] = [];
+    let last = 0;
+    let match: RegExpExecArray | null;
+    while ((match = citeRe.exec(rawLine)) !== null) {
+      if (match.index > last) {
+        nodes.push(rawLine.slice(last, match.index));
+      }
+      const id = match[1]!;
+      const num = citeIndexMap.get(id) ?? '?';
+      nodes.push(
+        <Text
+          key={`${id}-${match.index}`}
+          style={styles.inlineCiteChip}
+          onPress={() => setExpandedCiteId((prev) => (prev === id ? null : id))}
+        >
+          {` [${num}] `}
+        </Text>,
+      );
+      last = citeRe.lastIndex;
+    }
+    if (last < rawLine.length) {
+      nodes.push(rawLine.slice(last));
+    }
+    return nodes;
+  };
+
+  const renderMarkdownBlocks = (markdown: string) => {
+    const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+    return lines.map((raw, idx) => {
+      const trimmed = raw.trim();
+      if (!trimmed) return <View key={`sp-${idx}`} style={styles.mdSpacer} />;
+      if (trimmed.startsWith('### ') || trimmed.startsWith('## ') || trimmed.startsWith('# ')) {
+        const headingText = trimmed.replace(/^#{1,3}\s+/, '');
+        return (
+          <Text key={`h-${idx}`} style={styles.mdHeading}>
+            {headingText}
+          </Text>
+        );
+      }
+      if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+        return (
+          <View key={`li-${idx}`} style={styles.mdBulletRow}>
+            <Text style={styles.mdBulletDot}>•</Text>
+            <Text style={[styles.readBody, styles.mdBulletText]} selectable>
+              {renderInlineContent(trimmed.slice(2).trim())}
+            </Text>
+          </View>
+        );
+      }
+      return (
+        <Text key={`p-${idx}`} style={styles.mdParagraph} selectable>
+          {renderInlineContent(trimmed)}
+        </Text>
+      );
+    });
+  };
 
   if (session.status !== 'unlocked') {
     return <Redirect href={session.status === 'unlinked' ? '/onboarding' : '/unlock'} />;
@@ -293,10 +409,68 @@ export default function PagesScreen() {
                       </View>
                     ) : null}
                   </View>
+                  {matchingProposal ? (
+                    <View style={styles.proposalBanner}>
+                      <Text style={styles.proposalBannerTitle}>Pending update available</Text>
+                      <Text style={styles.mutedText}>{matchingProposal.summary}</Text>
+                      <View style={styles.proposalBannerBtns}>
+                        <Pressable
+                          disabled={saving}
+                          onPress={() => void onAcceptMatchingProposal()}
+                          style={styles.acceptPill}
+                        >
+                          <Text style={styles.acceptText} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
+                            Accept update
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          disabled={saving}
+                          onPress={() => void onDismissMatchingProposal()}
+                          style={styles.dismissPill}
+                        >
+                          <Text style={styles.dismissText} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
+                            Dismiss
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : null}
                   <View style={styles.readDivider} />
-                  <Text style={styles.readBody} selectable>
-                    {content.trim().length > 0 ? content : 'This page has no body content yet.'}
-                  </Text>
+                  {content.trim().length > 0 ? (
+                    <View>{renderMarkdownBlocks(content)}</View>
+                  ) : (
+                    <Text style={styles.mutedText}>This page has no body content yet.</Text>
+                  )}
+                  {expandedCiteId ? (
+                    <View style={styles.receiptBox}>
+                      <View style={styles.receiptHeadRow}>
+                        <Text style={styles.receiptLabel}>
+                          Source [{citeIndexMap.get(expandedCiteId) ?? '?'}]
+                        </Text>
+                        <Pressable onPress={() => setExpandedCiteId(null)}>
+                          <Text style={styles.newBtnText}>Close</Text>
+                        </Pressable>
+                      </View>
+                      {(() => {
+                        const mem = entryById.get(expandedCiteId);
+                        if (!mem) {
+                          return (
+                            <Text style={styles.mutedText}>
+                              Memory {expandedCiteId.slice(0, 8)} (sync to inspect).
+                            </Text>
+                          );
+                        }
+                        return (
+                          <>
+                            <Text style={styles.bodyText}>{mem.content}</Text>
+                            <Text style={styles.pageRowMeta}>
+                              {mem.scope} · {mem.type} · {mem.created_at.slice(0, 10)}
+                            </Text>
+                          </>
+                        );
+                      })()}
+                    </View>
+                  ) : null}
                 </View>
               </SectionCard>
             ) : (
@@ -474,6 +648,62 @@ const styles = StyleSheet.create({
     marginVertical: 14,
   },
   readBody: { ...type.body, color: colors.text, lineHeight: 23 },
+  mdSpacer: { height: 6 },
+  mdHeading: {
+    ...type.caption,
+    color: colors.muted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.7,
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  mdParagraph: { ...type.body, color: colors.text, lineHeight: 23, marginBottom: 6 },
+  mdBulletRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginBottom: 6 },
+  mdBulletDot: { ...type.body, color: colors.accent, lineHeight: 23 },
+  mdBulletText: { flex: 1 },
+  inlineCiteChip: { color: colors.accent, fontWeight: weight.semibold },
+  receiptBox: {
+    marginTop: 14,
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    backgroundColor: colors.surfaceInset,
+    gap: 6,
+  },
+  receiptHeadRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  receiptLabel: { ...type.caption, color: colors.accent, fontWeight: weight.semibold },
+  proposalBanner: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    backgroundColor: colors.surfaceInset,
+    gap: 6,
+  },
+  proposalBannerTitle: { ...type.subhead, color: colors.text, fontWeight: weight.semibold },
+  proposalBannerBtns: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  acceptPill: {
+    minHeight: 34,
+    paddingHorizontal: 13,
+    borderRadius: 999,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  acceptText: { ...type.footnote, color: colors.bg, fontWeight: weight.semibold },
+  dismissPill: {
+    minHeight: 34,
+    paddingHorizontal: 13,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dismissText: { ...type.footnote, color: colors.text, fontWeight: weight.medium },
   formPad: { padding: 14 },
   inputLabel: {
     ...type.caption,

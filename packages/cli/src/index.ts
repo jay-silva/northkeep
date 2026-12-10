@@ -111,8 +111,21 @@ import {
   reviewShow,
 } from './reviewCmd.js';
 import { runLauncher } from './launcher.js';
-import { projectsMilestonesCmd, projectsPassCmd } from './milestonesCmd.js';
-import { pagesCompileCmd, pagesListCmd } from './pagesCmd.js';
+import { projectsMcpConfirmCmd, projectsMilestonesCmd, projectsPassCmd } from './milestonesCmd.js';
+import {
+  pagesAcceptProposalCmd,
+  pagesCompileCmd,
+  pagesDismissProposalCmd,
+  pagesListCmd,
+  pagesProposalsCmd,
+} from './pagesCmd.js';
+import {
+  hooksInstallCmd,
+  hooksRunCmd,
+  hooksStatusCmd,
+  hooksUninstallCmd,
+  orientCmd,
+} from './hooksCmd.js';
 import { captureCmd } from './captureCmd.js';
 import { gardenerCmd } from './gardenerCmd.js';
 import {
@@ -938,6 +951,25 @@ projects
     }
   });
 
+projects
+  .command('mcp-confirm')
+  .description('Allow or disallow connected local AI apps from confirming milestones via MCP (on, off, or status)')
+  .argument('<mode>', 'on, off, or status')
+  .action(async (mode: string) => {
+    const { deps, opened } = mirrorDeps();
+    const vaultPath = vaultPathOpt();
+    const once: WithVault = async (fn) => (await deps.vaultRunner())(fn);
+    try {
+      const { saved } = await trackSaves(vaultPath, () =>
+        projectsMcpConfirmCmd(mode, { withVault: once, fail, isTTY: () => process.stdin.isTTY === true, ask: promptLine }),
+      );
+      await autoPushAfterWrite({ vaultPath, masterKey: opened()?.keyForPush ?? null, saved });
+    } finally {
+      opened()?.dispose();
+      opened()?.keyForPush?.fill(0);
+    }
+  });
+
 /** launchd needs the real script, not the npm bin symlink. */
 function cliEntryPath(): string {
   const entry = process.argv[1] ?? '';
@@ -1051,6 +1083,45 @@ pages
   .option('--json', 'print the raw result as JSON')
   .action(async (page: string | undefined, options: { scope?: string; all?: boolean; model?: string; json?: boolean }) => {
     await pagesCompileCmd(page, options, withVault, fail);
+  });
+
+pages
+  .command('proposals')
+  .description('List pending Living Page refresh proposals staged by connected AI agents')
+  .option('--scope <scope>', 'filter to one collection scope')
+  .option('--key <key>', 'filter to one Living Page key')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (options: { scope?: string; key?: string; json?: boolean }) => {
+    await pagesProposalsCmd(options, withVault);
+  });
+
+pages
+  .command('accept <proposal-id>')
+  .description('Accept and apply a pending Living Page refresh proposal')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (proposalId: string, options: { json?: boolean }) => {
+    await pagesAcceptProposalCmd(proposalId, options, withVault, fail);
+  });
+
+pages
+  .command('dismiss <proposal-id>')
+  .description('Dismiss a pending Living Page refresh proposal without changing the live page')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (proposalId: string, options: { json?: boolean }) => {
+    await pagesDismissProposalCmd(proposalId, options, withVault, fail);
+  });
+
+program
+  .command('orient')
+  .description('Show repo-aware project context, Living Pages, and Gardener highlights')
+  .option('--repo <dir>', 'repository directory for project matching (default: current directory)')
+  .option('--project <slug>', 'explicit project slug')
+  .option('--intent <text>', 'session goal to match against Living Pages')
+  .option('--budget <tokens>', 'approximate token budget (400-8000, default: 2400)')
+  .option('--inbox', 'include unreviewed inbox previews')
+  .option('--json', 'print the raw result as JSON')
+  .action(async (options: { repo?: string; project?: string; intent?: string; budget?: string; inbox?: boolean; json?: boolean }) => {
+    await orientCmd(options, withVault, fail);
   });
 
 program
@@ -1327,6 +1398,40 @@ contractGroup
   .description('Show whether the session contract is installed, stale (an earlier release), edited by you, absent, or blocked')
   .option('--project <dir>', 'also check a Cursor project rule')
   .action((options: { project?: string }) => contractStatusCmd(options));
+
+const hooksGroup = program
+  .command('hooks')
+  .description('Install advisory SessionStart orientation and Stop handoff hooks for Claude Code, Codex, and Cursor');
+
+hooksGroup
+  .command('install')
+  .description('Install NorthKeep session hooks (claude, codex, all, or cursor --project <dir>)')
+  .argument('<target>', 'claude | codex | cursor | all')
+  .option('--project <dir>', 'project directory (required for cursor)')
+  .action((target: string, options: { project?: string }) => hooksInstallCmd(target, options, fail));
+
+hooksGroup
+  .command('uninstall')
+  .description('Remove NorthKeep session hooks while preserving user hooks')
+  .argument('<target>', 'claude | codex | cursor')
+  .option('--project <dir>', 'project directory (required for cursor)')
+  .action((target: string, options: { project?: string }) => hooksUninstallCmd(target, options, fail));
+
+hooksGroup
+  .command('status', { isDefault: true })
+  .description('Show whether NorthKeep hooks are installed for Claude Code, Codex, or Cursor')
+  .option('--project <dir>', 'also check Cursor project hooks')
+  .option('--json', 'print status as JSON')
+  .action((options: { project?: string; json?: boolean }) => hooksStatusCmd(options));
+
+hooksGroup
+  .command('run')
+  .description('Internal entrypoint invoked by Claude Code, Codex, and Cursor hooks')
+  .requiredOption('--host <host>', 'claude-code | codex | cursor')
+  .option('--cwd <dir>', 'override working directory')
+  .action(async (options: { host: string; cwd?: string }) => {
+    await hooksRunCmd({ ...options, vaultPath: vaultPathOpt() }, await readStdin(), fail);
+  });
 
 contractGroup
   .command('print')

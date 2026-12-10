@@ -5,13 +5,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KDF_INTERACTIVE, Vault, generateDeviceSecret } from '@northkeep/core';
 import { UPGRADE_REQUIRED_MESSAGE, classifySyncError } from '../src/lib/sync-errors.js';
 import {
+  acceptMobileLivingPageProposal,
   buildMobileGardenerBrief,
   captureToInbox,
+  dismissMobileLivingPageProposal,
   getMobileLivingPage,
+  listMobileLivingPageProposals,
   listMobileLivingPages,
   listMobileSharedBrains,
   promoteInboxItem,
   saveMobileLivingPage,
+  suggestMobileInboxScopes,
 } from '../src/lib/second-brain.js';
 
 function expectSteeringClean(text: string) {
@@ -87,5 +91,61 @@ describe('mobile second-brain helpers', () => {
     expect(fetched.title).toBe('About Me');
 
     expect(listMobileSharedBrains(vault)).toEqual([]);
+  });
+
+  it('lists, accepts, and dismisses Living Page proposals and ranks inbox triage scopes', () => {
+    const baseMem = captureToInbox(vault, { content: 'Compliance filing deadline next Friday', type: 'semantic' });
+    promoteInboxItem(vault, baseMem.id, 'work');
+
+    const page = saveMobileLivingPage(vault, {
+      key: 'topic:compliance',
+      scope: 'work',
+      title: 'Compliance',
+      content: `## Summary\n- Deadline tracked [m:${baseMem.id}]\n`,
+      expectedRevision: null,
+    });
+
+    const newMem = captureToInbox(vault, { content: 'Compliance team review call moved to Thursday', type: 'episodic' });
+    promoteInboxItem(vault, newMem.id, 'work');
+
+    vault.proposeLivingPageRefresh({
+      key: 'topic:compliance',
+      scope: 'work',
+      title: 'Compliance',
+      content: `## Summary\n- Deadline tracked [m:${baseMem.id}]\n\n## Recent Updates\n- Team review call Thursday [m:${newMem.id}]\n`,
+      summary: 'Add Thursday review call note',
+      expectedRevision: page.revision,
+      proposedBy: 'claude-desktop',
+    });
+
+    const listedProposals = listMobileLivingPageProposals(vault);
+    expect(listedProposals).toHaveLength(1);
+
+    const accepted = acceptMobileLivingPageProposal(vault, listedProposals[0]!.id);
+    expect(accepted.content).toContain('Team review call Thursday');
+    expect(listMobileLivingPageProposals(vault)).toHaveLength(0);
+
+    vault.proposeLivingPageRefresh({
+      key: 'topic:compliance',
+      scope: 'work',
+      title: 'Compliance',
+      content: `## Summary\n- Deadline tracked [m:${baseMem.id}]\n\n## Recent Updates\n- Team review call Thursday [m:${newMem.id}]\n- Temporary draft [m:${baseMem.id}]\n`,
+      summary: 'Temporary draft',
+      expectedRevision: accepted.revision,
+      proposedBy: 'claude-desktop',
+    });
+    const secondProposal = listMobileLivingPageProposals(vault)[0]!;
+    expect(dismissMobileLivingPageProposal(vault, secondProposal.id)).toEqual({
+      id: secondProposal.id,
+      dismissed: true,
+    });
+    expect(listMobileLivingPageProposals(vault)).toHaveLength(0);
+
+    const ranked = suggestMobileInboxScopes(
+      vault.list({ includeSuperseded: false, includeForgotten: false }),
+      'Prepare compliance filing slides before Friday review',
+      ['personal', 'work', 'home', 'learning'],
+    );
+    expect(ranked[0]).toBe('work');
   });
 });

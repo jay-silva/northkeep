@@ -4,7 +4,7 @@
  * and the hosted connector.
  */
 import { confirmationLevel, isOldAgentNote, isProjectPaperwork, saveNormalForm } from './search-rules.js';
-import { isLivingPageDoc } from './living-page-doc.js';
+import { isLivingPageDoc, isLivingPageProposal } from './living-page-doc.js';
 import { flatLine } from './text-safe.js';
 
 export const TIDY_CONSOLIDATION_METADATA_KEY = 'northkeep:consolidation';
@@ -168,7 +168,7 @@ export function tidyRowsProblem(
   keep: { id: string; type: string; scope: string; content: string; archive?: boolean; metadata?: Record<string, unknown> | null } | null,
 ): string | null {
   const all = keep === null ? changed : [keep, ...changed];
-  if (all.some((row) => isProjectPaperwork(row) || isLivingPageDoc(row))) {
+  if (all.some((row) => isProjectPaperwork(row) || isLivingPageDoc(row) || isLivingPageProposal(row))) {
     return 'project documents, Living Pages, their archives and memories already set aside are not tidied';
   }
   if (all.some((row) => row.metadata != null && Object.hasOwn(row.metadata, TIDY_CONSOLIDATION_METADATA_KEY))) {
@@ -234,6 +234,7 @@ export function tidyRows(rows: readonly TidyMemoryInput[], shared: ReadonlySet<s
     (e) =>
       !isProjectPaperwork(e) &&
       !isLivingPageDoc(e) &&
+      !isLivingPageProposal(e) &&
       !(e.metadata != null && Object.hasOwn(e.metadata, TIDY_CONSOLIDATION_METADATA_KEY)),
   );
   const newest = new Map<string, TidyMemoryInput>();

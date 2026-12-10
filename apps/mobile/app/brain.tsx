@@ -76,6 +76,43 @@ export default function BrainScreen() {
     }
   }, [session.status, session.entries]);
 
+  const proposals = useMemo(() => {
+    if (session.status !== 'unlocked') return [];
+    try {
+      return session.listLivingPageProposals();
+    } catch {
+      return [];
+    }
+  }, [session.status, session.entries]);
+
+  async function onAcceptProposal(id: string, key: string) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await session.acceptLivingPageProposal(id);
+      setNotice(`Updated Living Page ${key}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onDismissProposal(id: string, key: string) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await session.dismissLivingPageProposal(id);
+      setNotice(`Dismissed update for ${key}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (session.status === 'locked') return <Redirect href="/unlock" />;
   if (session.status === 'unlinked') return <Redirect href="/onboarding" />;
 
@@ -209,6 +246,67 @@ export default function BrainScreen() {
             </Text>
           </View>
         </SectionCard>
+
+        {proposals.length > 0 ? (
+          <>
+            <FieldLabel>Pending page updates ({proposals.length})</FieldLabel>
+            <SectionCard>
+              {proposals.map((prop, idx) => {
+                const isLast = idx === proposals.length - 1;
+                return (
+                  <View
+                    key={prop.id}
+                    style={[styles.proposalCardRow, !isLast && styles.proposalDivider]}
+                  >
+                    <View style={styles.proposalHeadRow}>
+                      <View style={styles.pageTextCol}>
+                        <Text style={styles.pageTitle} numberOfLines={1}>
+                          {prop.title || prop.key}
+                        </Text>
+                        <Text style={styles.pageMeta} numberOfLines={1}>
+                          {prop.key} · {prop.scope} · by {prop.proposed_by}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.mutedText}>{prop.summary}</Text>
+                    <View style={styles.proposalBtnRow}>
+                      <Pressable
+                        disabled={busy}
+                        onPress={() => void onAcceptProposal(prop.id, prop.key)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Accept update for ${prop.title}`}
+                        style={({ pressed }) => [
+                          styles.acceptPill,
+                          pressed && styles.rowPressed,
+                          busy && styles.disabledBtn,
+                        ]}
+                      >
+                        <Text style={styles.acceptText} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
+                          Accept update
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        disabled={busy}
+                        onPress={() => void onDismissProposal(prop.id, prop.key)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Dismiss update for ${prop.title}`}
+                        style={({ pressed }) => [
+                          styles.dismissPill,
+                          pressed && styles.rowPressed,
+                          busy && styles.disabledBtn,
+                        ]}
+                      >
+                        <Text style={styles.dismissText} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
+                          Dismiss
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })}
+            </SectionCard>
+          </>
+        ) : null}
 
         <View style={styles.sectionHeaderRow}>
           <FieldLabel>Living Pages</FieldLabel>
@@ -364,4 +462,29 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   dirtyText: { ...type.caption, color: colors.warnText },
+  proposalCardRow: { padding: 14, gap: 8 },
+  proposalDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  proposalHeadRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  proposalBtnRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  acceptPill: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  acceptText: { ...type.footnote, color: colors.bg, fontWeight: weight.semibold },
+  dismissPill: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceInset,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dismissText: { ...type.footnote, color: colors.text, fontWeight: weight.medium },
+  disabledBtn: { opacity: 0.5 },
 });

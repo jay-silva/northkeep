@@ -9,8 +9,10 @@ import {
   parseLivingPageDoc,
   parseLivingPageKey,
   parseLivingPageMeta,
+  parseLivingPageProposalMeta,
   type LivingPageKind,
   type LivingPageMeta,
+  type LivingPageProposalMeta,
   type LivingPageSectionUpdate,
 } from './living-page-doc.js';
 import type { MemoryEntry } from './types.js';
@@ -125,9 +127,47 @@ export interface UpdateLivingPageInput {
   now?: Date;
 }
 
+export interface LivingPageProposalView {
+  id: string;
+  key: string;
+  scope: string;
+  title: string;
+  entity_kind: string | null;
+  base_revision: string | null;
+  content: string;
+  summary: string;
+  cited_ids: string[];
+  proposed_by: string;
+  proposed_at: string;
+}
+
+export interface ProposeLivingPageRefreshInput {
+  key: string;
+  scope?: string;
+  title: string;
+  content: string;
+  summary: string;
+  entityKind?: string | null;
+  expectedRevision: string | null;
+  proposedBy?: string;
+  source?: string;
+  now?: Date;
+}
+
+export interface ListLivingPageProposalsOptions {
+  scope?: string;
+  key?: string;
+  allowedScopes?: string[];
+}
+
 export function extractLivingPageMeta(entry: Pick<MemoryEntry, 'type' | 'metadata'>): LivingPageMeta | null {
   if (entry.type !== 'working') return null;
   return parseLivingPageMeta(entry.metadata?.page);
+}
+
+export function extractLivingPageProposalMeta(entry: Pick<MemoryEntry, 'type' | 'metadata'>): LivingPageProposalMeta | null {
+  if (entry.type !== 'working') return null;
+  return parseLivingPageProposalMeta(entry.metadata?.page_proposal);
 }
 
 export function toLivingPageSummary(entry: MemoryEntry, meta: LivingPageMeta): LivingPageSummary {

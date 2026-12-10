@@ -4,7 +4,7 @@
  * save-hold checks, and excerpts. Shared across core and the hosted connector.
  */
 import { isProjectLogArchive, parseProjectSlug } from './project-doc.js';
-import { isLivingPageDoc } from './living-page-doc.js';
+import { isLivingPageDoc, isLivingPageProposal } from './living-page-doc.js';
 
 /**
  * Words too common to count as a keyword match on their own (D5). A query
@@ -200,12 +200,12 @@ export function isProjectPaperwork(row: {
  * A word found only in a scope or type name counts half, so filing a memory
  * under a word never counts for more than saying it.
  */
-export function rankSharedEntries<T extends { type: string; scope: string; content: string; confirmed?: boolean; archive?: boolean; chat?: unknown; page?: unknown; metadata?: Record<string, unknown> | null }>(
+export function rankSharedEntries<T extends { type: string; scope: string; content: string; confirmed?: boolean; archive?: boolean; chat?: unknown; page?: unknown; page_proposal?: unknown; metadata?: Record<string, unknown> | null }>(
   entries: readonly T[],
   query: string,
   limit: number,
 ): T[] {
-  const rows = entries.filter((entry) => !isProjectPaperwork(entry) && !isLivingPageDoc(entry))
+  const rows = entries.filter((entry) => !isProjectPaperwork(entry) && !isLivingPageDoc(entry) && !isLivingPageProposal(entry))
     .map((entry) => ({ entry, text: searchTerms(entry.content), names: searchTerms(`${entry.scope} ${entry.type}`) }));
   if (!/[a-z0-9]{2,}/i.test(query)) return rows.slice(0, limit).map((row) => row.entry);
   const terms = searchTerms(query);
