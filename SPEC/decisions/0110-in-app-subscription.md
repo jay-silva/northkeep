@@ -3,7 +3,7 @@
 Status: Accepted 2026-12-14 (Jay: "One, yes."), not built into a release · Review: CLEARED WITH WOUNDS 2026-12-14, no open defect; a real Apple test purchase is still to be made
 
 ## Context
-Hosted sync and Cloud Connect cost $10 a month, sold on the web through Stripe (ADR 0010). Apple guideline 3.1.3(b) lets an iPhone app honor a subscription bought elsewhere only if the app sells it too. Jay, 2026-12-14: "Yes, design in-app subscriptions the way that we charge on the iPhone". The seller is Jay's personal Apple account for launch. All his apps move to the company shortly after.
+Hosted sync and Cloud Connect cost $10 a month, sold on the web through Stripe (ADR 0010). Apple guideline 3.1.3(b) lets an iPhone app honor a subscription bought elsewhere only if the app sells it too. Jay, 2026-12-14: "Yes, design in-app subscriptions the way that we charge on the iPhone". The seller is Jay's personal Apple account for launch.
 
 ## Decision
 - D1: One monthly subscription in the iPhone app, the same service as the web one. Either one unlocks sync and Cloud Connect on every device that shares the vault.
