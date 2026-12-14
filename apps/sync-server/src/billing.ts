@@ -411,6 +411,8 @@ export function createStripeGateway(
         ...(customerId ? { customer: customerId } : {}),
         success_url: successUrl,
         cancel_url: cancelUrl,
+        // Just over the shortest Stripe allows, so an open page cannot outlive a closed account for long (ADR 0107).
+        expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
         custom_text: { submit: { message: RENEWAL_NOTICE } },
       }).catch((err: unknown) => {
         if (isMissing(err, 'customer')) throw new CustomerMissingError();

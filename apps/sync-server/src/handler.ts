@@ -54,6 +54,8 @@ export interface SyncOptions {
    * (self-host / open), and only the allowlist gates (ADR 0009/0010).
    */
   subscriptionActive?: (tokenHash: string) => Promise<boolean>;
+  /** True when the account deleted its hosted data (ADR 0107). */
+  isClosed?: (tokenHash: string) => Promise<boolean>;
   /** Largest vault this server stores, in bytes (ADR 0078 D2). */
   capBytes?: number;
 }
