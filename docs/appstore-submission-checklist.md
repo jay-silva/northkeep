@@ -30,6 +30,21 @@
 4. **Export compliance.** `app.config.ts` says to confirm the open-source basis with
    export counsel before a public release.
 
+## Subscription settings to enter (proposed, none entered yet)
+
+| Setting | Value |
+|---|---|
+| Type | Auto-renewable, one month |
+| Product id | `com.silvapeak.northkeep.monthly` (cannot be changed or reused later) |
+| US price | $10.00 if Apple offers it, otherwise $9.99 |
+| Billing grace period | 16 days |
+| Family Sharing | Off (cannot be turned off once on) |
+| Free trial | None |
+| Apple's server messages | Version 2, to `/api/apple/notifications` on the sync server, for both production and sandbox |
+
+The sync server then needs `APPLE_APP_ID`, `APPLE_BUNDLE_ID` and `APPLE_PRODUCT_ID`, all three
+or none. Try one sandbox purchase from TestFlight before submitting.
+
 ## Mac
 
 The Mac app stays a notarized download. Connect writes other apps' settings files (for
