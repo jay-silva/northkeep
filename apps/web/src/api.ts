@@ -77,6 +77,7 @@ import {
   connectorLastPushedAt,
   type DownSyncPlan,
   type PushSharedResult,
+  connectorMcpUrl,
   setConnectorServer,
   startPairing,
   unshareScope,
@@ -1171,7 +1172,7 @@ async function dispatch(
       auto_push: session.connectorAutoPush.status(),
       // The URL the user pastes into Claude/ChatGPT to add the connector (the MCP
       // mount is /mcp on the connector server — apps/connector-server).
-      mcp_url: config ? mcpUrl(config.server) : null,
+      mcp_url: config ? connectorMcpUrl(config.server) : null,
     });
   }
 
@@ -1184,7 +1185,7 @@ async function dispatch(
     } catch (err) {
       throw new ShareRequestError(err instanceof Error ? err.message : 'Invalid connector server URL.');
     }
-    return ok({ server: config.server, mcp_url: mcpUrl(config.server) });
+    return ok({ server: config.server, mcp_url: connectorMcpUrl(config.server) });
   }
 
   // Mark a scope Shared and push its live entries. The GUI shows the loud
@@ -1275,7 +1276,7 @@ async function dispatch(
     // This device now has an account on that server, which is what lets a later
     // sync fold from an empty shared list (ADR 0050 Decision 5).
     markConnectorPaired();
-    return ok({ code, mcp_url: mcpUrl(config.server), expires_in_seconds: 600 });
+    return ok({ code, mcp_url: connectorMcpUrl(config.server), expires_in_seconds: 600 });
   }
 
   // Sync now (ADR 0063 D3). Preview by default: what the connected apps
@@ -2504,11 +2505,6 @@ class BadJsonError extends Error {}
 class DeviceSecretError extends Error {}
 class SyncRequestError extends Error {}
 class ShareRequestError extends Error {}
-
-/** The URL the user pastes into an AI app to add the connector: server + /mcp. */
-function mcpUrl(server: string): string {
-  return server.replace(/\/$/, '') + '/mcp';
-}
 
 /** The slug holdMessage wants, from the scope the fold reports. */
 function heldSlug(scope: string): string {
