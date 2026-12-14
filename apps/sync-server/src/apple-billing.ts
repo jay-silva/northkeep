@@ -199,7 +199,8 @@ export class AppleBilling {
     return {
       paid: all.some((s) => s.paid),
       mayBill: all.some((s) => s.mayBill),
-      endsAt: all[0]?.endsAt ?? null,
+      // The date goes with the answer about renewing, so nobody is told a later day than the charge.
+      endsAt: (charging?.paid ? charging : all[0])?.endsAt ?? null,
       renews: (charging ?? all[0])?.renews ?? null,
       refunded: all[0]?.refunded ?? false,
     };

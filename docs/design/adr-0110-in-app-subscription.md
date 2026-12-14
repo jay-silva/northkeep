@@ -66,7 +66,7 @@ While one seller may still collect, the phone shows no Subscribe button, the pur
 
 A web checkout page opened earlier can still be paid, until it expires about 30 minutes after it was made, and two devices can buy in the same moment. Both are then stored. The phone and the Mac say plainly that two subscriptions are billing and how to cancel each. Nothing is refunded automatically.
 
-Mac apps and command lines already installed know only the web seller, so the server answers in the form they expect. The status route gives them `active` or `past_due` and Apple's date. Manage billing opens Stripe's page whenever the web subscription has not ended, so those versions never lose the way to cancel it. When only Apple may still bill, it returns a plain page on our server, with no account information, saying that Apple bills this subscription and where to manage it on the iPhone. Everyone else gets what they get today. New versions say it themselves.
+Mac apps and command lines already installed know only the web seller, so the server answers in the form they expect. The status route gives them `active` or `past_due` and Apple's date. Manage billing opens Stripe's page whenever the web subscription has not ended, so those versions never lose the way to cancel it. When only Apple may still bill, it returns a plain page on our server, with no account information, saying that Apple bills this subscription and where to manage it on the iPhone. Everyone else gets what they get today. New versions say it themselves, except that `northkeep sync status` stops at the unpaid answer first and points to `sync billing` in two steps.
 
 ## 6. Test purchases
 

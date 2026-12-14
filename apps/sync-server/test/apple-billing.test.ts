@@ -304,7 +304,7 @@ describe('moving to another vault', () => {
     await notify('DID_CHANGE_RENEWAL_STATUS', tx, { autoRenewStatus: 1 });
     await send(ANA, other, true);
     await notify('DID_CHANGE_RENEWAL_STATUS', other, { autoRenewStatus: 0 });
-    expect((await call(ANA, 'GET', '/api/subscription')).body.apple).toMatchObject({ paid: true, renews: true });
+    expect((await call(ANA, 'GET', '/api/subscription')).body.apple).toMatchObject({ paid: true, renews: true, ends_at: tx.expiresDate });
     await notify('DID_CHANGE_RENEWAL_STATUS', { ...tx, signedDate: now + 1 }, { autoRenewStatus: 0 });
     expect((await call(ANA, 'GET', '/api/subscription')).body.apple).toMatchObject({ paid: true, renews: false });
   });
