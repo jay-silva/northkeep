@@ -1,6 +1,6 @@
 import { thisDevicePhrase } from '@northkeep/core';
 import { timeoutSignal } from './abort.js';
-import { deriveConnectorToken, deriveSyncCreds, tokenHash } from './creds.js';
+import { deriveConnectorToken, deriveSyncCreds, hostedRecordMark } from './creds.js';
 
 /**
  * Deleting hosted data (ADR 0107), shared by the phone and the Mac. Closes the
@@ -57,7 +57,7 @@ export interface HostedRecord {
 
 /** A record made under another identity says nothing about this one, so it starts again empty. */
 export function recordFor(record: HostedRecord, deviceSecret: Buffer): HostedRecord {
-  const account = tokenHash(`hosted-record ${deriveSyncCreds(deviceSecret).token}`).slice(0, 16);
+  const account = hostedRecordMark(deviceSecret);
   if (record.account === account) return record;
   if (record.account === undefined && record.closed.length === 0) return { ...record, account };
   return { moved_from: [], closed: [], account };
