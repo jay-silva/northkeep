@@ -86,7 +86,9 @@ import {
   ConnectorOversizeError,
   type OversizeSharedEntry,
   UpgradeRequiredError,
+  HostedDataDeletedError,
 } from '@northkeep/sync';
+import { handleHostedApi } from './hostedApi.js';
 import { handleSecondBrainApi, SecondBrainRequestError } from './secondBrainApi.js';
 import {
   PASTE_PROMPT,
@@ -412,6 +414,7 @@ export async function handleApi(
       return bad(402, 'A $10/month subscription is required to sync on this server.');
     if (err instanceof UpgradeRequiredError)
       return { status: 426, body: { error: err.message, code: 'upgrade_required' } };
+    if (err instanceof HostedDataDeletedError) return { status: 403, body: { error: err.message, code: 'deleted' } };
     if (err instanceof SecondBrainRequestError) return bad(err.status, err.message);
     if (err instanceof LivingPageError) {
       if (err.code === 'not_found') return bad(404, err.message);
@@ -471,6 +474,8 @@ async function dispatch(
   if (keepWatch !== null) return keepWatch;
   const secondBrain = await handleSecondBrainApi(session, method, route, query, body);
   if (secondBrain !== null) return secondBrain;
+  const hosted = await handleHostedApi(session, method, route, body);
+  if (hosted !== null) return hosted;
   if (method === 'GET' && route === '/api/status') {
     const unlocked = session.isUnlocked();
     let counts: Record<string, number> = {};

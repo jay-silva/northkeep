@@ -20,10 +20,12 @@ const SECRET_HEX = '4e'.repeat(32);
 
 let beforeRequest: (url: string, method: string) => Promise<void> = async () => {};
 let blockUploads = false;
+let deleted = false;
 
 vi.mock('expo/fetch', () => ({
   fetch: async (url: string, init?: RequestInit) => {
     await beforeRequest(url, init?.method ?? 'GET');
+    if (deleted) return new Response('{"error":"gone","deleted":true}', { status: 403 });
     if (blockUploads && url.endsWith('/api/blob/uploads')) {
       return new Response('{"error":"Not found."}', { status: 404 });
     }
@@ -76,6 +78,7 @@ beforeEach(async () => {
   serverUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   beforeRequest = async () => {};
   blockUploads = false;
+  deleted = false;
 });
 
 afterEach(async () => {
@@ -128,5 +131,12 @@ describe('phone sync over 4 MB (ADR 0078)', () => {
     blockUploads = true;
     await expect(push(vaultBytes(5 * MiB), 0)).rejects.toThrow(/only takes vaults up to 4 MB/);
     expect(await row()).toBeNull();
+  });
+
+  it('says the data was deleted on every request, so a phone that finds out late stops plainly', async () => {
+    deleted = true;
+    await expect(pull()).rejects.toThrow(/hosted data was deleted/);
+    await expect(push(vaultBytes(MiB), 0)).rejects.toThrow(/hosted data was deleted/);
+    await expect(push(vaultBytes(5 * MiB), 0)).rejects.toThrow(/hosted data was deleted/);
   });
 });
