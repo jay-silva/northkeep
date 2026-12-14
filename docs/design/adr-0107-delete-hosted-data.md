@@ -55,7 +55,7 @@ An account is due when `closed_at` is more than one hour old and `purged_at` is 
 
 Each service looks for due accounts at the start of any request, signed in or not, at most once a minute per server process, and when a status request names a due one. Our health check calls both services every 15 minutes, so no timer, secret or route is added.
 
-A look takes accounts that held data first, then the oldest, up to 50, and stops after 10 seconds. An account whose erase failed is tried again after the others, so one that keeps failing cannot hold up the line; the row counts its failures. A stranger closing made-up tokens can only fill the back of that line.
+A look takes accounts that held data first, then the oldest, up to 50, and stops after 10 seconds. An account whose erase failed goes behind the other accounts that held data, and ahead of those that did not, so one that keeps failing cannot hold up the line. The row counts a try before it starts, so a process that dies counts too. A stranger closing made-up tokens can only fill the back of that line.
 
 One transaction per account: lock the closed row and skip it if another process holds it, delete, set `purged_at`. If it fails, nothing is deleted and the next look tries again.
 
@@ -81,7 +81,7 @@ Cloud Connect, for the account: delete its rows in every table that names an acc
 
 The app closes Cloud Connect first, because it holds content our running server can read, then hosted sync. It always closes NorthKeep's own two services, whatever address is saved now, because the person may have used them before and changed the address. If the saved address is another server, it closes that too. From this release the app also remembers every address it is moved away from, and closes those.
 
-NorthKeep's own two come first. The other addresses are asked only after both have confirmed the close, so the token that reaches them no longer opens anything at NorthKeep. One that no longer answers is shown by name, with "Try again" and "Remove from this list". Both apps carry NorthKeep's two addresses in the code that does the closing.
+NorthKeep's own two come first. After both have confirmed, the app lists any other server it remembers, by name, each with "Delete there too" and "Remove from this list". It sends nothing to one until the person taps it. By then the token opens no vault and no shared content at NorthKeep. It does still open the subscription page (section 3), so someone who had taken over an old server's address could reach that page while a subscription is live. The screen says to tap only a server the person still trusts. Both apps carry NorthKeep's two addresses in the code that does the closing.
 
 Each result is shown by name. If one fails, the app says which, and offers to try again.
 
