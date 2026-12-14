@@ -11,7 +11,7 @@ import type { SodiumApi } from './sodium-api.js';
  * suite (test/byte-exact.test.ts) constructs it with wasm/OpenSSL stand-ins
  * (libsodium-wrappers-sumo + node:crypto.argon2Sync) and asserts every output
  * is byte-identical to nodeCryptoProvider(). native.ts wires the real device
- * backends (react-native-libsodium + react-native-quick-crypto) into the SAME
+ * backends (react-native-libsodium) into the SAME
  * code. Changing any primitive here is a key-handling change: invariant #3
  * adversarial review required (ADR 0023).
  *

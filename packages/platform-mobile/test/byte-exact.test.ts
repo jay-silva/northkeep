@@ -25,7 +25,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as nodeCrypto from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { mobileCryptoReady } from '../src/native.js';
 import _sumo from 'libsodium-wrappers-sumo';
 import initSqlJs, { type Database as SqlJsDatabase, type SqlJsStatic } from 'sql.js';
 import {
@@ -57,6 +58,9 @@ import { createMobileCryptoProvider } from '../src/crypto.js';
 import { encodeDeviceSecretHex, parseDeviceSecretHex } from '../src/device-secret-format.js';
 import type { SodiumApi } from '../src/sodium-api.js';
 import { isNamedParamsObject, toExpoBindParams } from '../src/sqlite-params.js';
+
+// The phone binding cannot load in Node; the same libsodium in WebAssembly stands in.
+vi.mock('react-native-libsodium', async () => ({ default: (await import('libsodium-wrappers-sumo')).default }));
 
 /** node:crypto stands in for react-native-quick-crypto. argon2Sync landed in
  * Node 24.7 (OpenSSL 3.2's Argon2); the cast bridges @types/node versions that
@@ -166,10 +170,36 @@ describe('Argon2id KDF (sodium crypto_pwhash contract)', { timeout: 60_000 }, ()
     }
   }, 60_000);
 
+  it('runs the key check at startup, before the platform is ready', async () => {
+    await expect(mobileCryptoReady()).resolves.toBeUndefined();
+    const wrong = vi.spyOn(_sumo, 'crypto_pwhash').mockImplementation(() => new Uint8Array(32) as never);
+    try {
+      await expect(mobileCryptoReady()).rejects.toThrow(/key check failed/);
+    } finally {
+      wrong.mockRestore();
+    }
+  });
+
+  it('clears its copy of the passphrase and refuses a memory limit the binding would wrap', () => {
+    let seen: Uint8Array | undefined;
+    const device = createSodiumArgon2id({
+      crypto_pwhash: (_n, password) => {
+        seen = password;
+        expect(Buffer.from(password).toString()).toBe('pw');
+        return new Uint8Array(32);
+      },
+    });
+    const params = { message: Buffer.from('pw'), nonce: salt, parallelism: 1, tagLength: 32, memory: 64, passes: 2 };
+    device(params);
+    expect(Array.from(seen!)).toEqual([0, 0]);
+    expect(params.message.toString()).toBe('pw');
+    expect(() => device({ ...params, memory: 2 ** 21 })).toThrow(/too large/);
+  });
+
   it('refuses to start when the device derives a different key', () => {
     const device = createSodiumArgon2id(_sumo);
     expect(() => assertArgon2idMatches(device)).not.toThrow();
-    expect(() => assertArgon2idMatches((p) => device({ ...p, passes: p.passes + 1 }))).toThrow(/cannot derive vault keys/);
+    expect(() => assertArgon2idMatches((p) => device({ ...p, passes: p.passes + 1 }))).toThrow(/key check failed/);
   });
 
   it('wasm libsodium crypto_pwhash matches sodium-native (INTERACTIVE)', () => {

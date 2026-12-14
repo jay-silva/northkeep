@@ -4,7 +4,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { initMobilePlatform } from '../src/platform';
 import { VaultSessionProvider, useVaultSession } from '../src/lib/vault-session';
-import { WarningBanner, colors } from '../src/ui';
+import { colors } from '../src/ui';
 import { BottomNav } from '../src/BottomNav';
 import { REVIEW_TITLE } from '../src/lib/review-view';
 import { wipeConverseSecrets } from '../src/lib/secure-store';
@@ -86,18 +86,33 @@ export default function RootLayout() {
     );
   }
 
+  if (init.error) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', padding: 28, gap: 14, backgroundColor: colors.bg }}>
+        <StatusBar style="light" />
+        <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 24, fontWeight: '700' }}>
+          This version of NorthKeep cannot open your vault
+        </Text>
+        <Text style={{ color: colors.text, fontSize: 17, lineHeight: 25 }}>
+          Your vault is still on this phone and has not been changed. Do not delete the app, because
+          that deletes the vault with it.
+        </Text>
+        <Text style={{ color: colors.text, fontSize: 17, lineHeight: 25 }}>
+          Close NorthKeep and open it again. If this comes back, update the app, or write to
+          support@northkeep.ai.
+        </Text>
+        <Text selectable style={{ color: colors.muted, fontSize: 13 }}>
+          {init.error}
+        </Text>
+      </View>
+    );
+  }
+
   return (
     <VaultSessionProvider>
       <LockOnBackground>
         <StatusBar style="light" />
         <View style={{ flex: 1, backgroundColor: colors.bg }}>
-          <WarningBanner
-            message={
-              init.error
-                ? `NorthKeep cannot open vaults on this build: ${init.error}`
-                : null
-            }
-          />
           <View style={{ flex: 1 }}>
             <Stack
               screenOptions={{

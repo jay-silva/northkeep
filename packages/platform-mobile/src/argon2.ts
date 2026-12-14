@@ -108,15 +108,22 @@ export function createSodiumArgon2id(sodium: SodiumPwhash): Argon2idFn {
   return (params) => {
     // libsodium has no parallelism argument; it is always 1.
     if (params.parallelism !== 1) throw new Error('Argon2id parallelism must be 1.');
-    return sodium.crypto_pwhash(
-      params.tagLength,
-      // Plain copies: the native binding rejects the Metro Buffer subclass.
-      new Uint8Array(params.message),
-      new Uint8Array(params.nonce),
-      params.passes,
-      params.memory * 1024,
-      ALG_ARGON2ID13,
-    );
+    const memLimit = params.memory * 1024;
+    // The binding reads this as a C int and would wrap silently.
+    if (memLimit > 0x7fffffff) throw new Error('Argon2id memory limit is too large.');
+    const message = new Uint8Array(params.message);
+    try {
+      return sodium.crypto_pwhash(
+        params.tagLength,
+        message,
+        new Uint8Array(params.nonce),
+        params.passes,
+        memLimit,
+        ALG_ARGON2ID13,
+      );
+    } finally {
+      message.fill(0);
+    }
   };
 }
 
@@ -128,7 +135,7 @@ const CHECK_KEY = '5588a0a41ac0c14dcd4cde15a55b615fd39f4080154883bb09251fd0b4e00
 export function assertArgon2idMatches(argon2id: Argon2idFn): void {
   const out = pwhashViaArgon2id(argon2id, CHECK_PASSPHRASE, CHECK_SALT, 2, 64 * 1024);
   const hex = Array.from(out, (b) => b.toString(16).padStart(2, '0')).join('');
-  if (hex !== CHECK_KEY) throw new Error('This build cannot derive vault keys correctly. Reinstall or update NorthKeep.');
+  if (hex !== CHECK_KEY) throw new Error('The vault key check failed at startup.');
 }
 
 /** Argon2id via @noble/hashes (pure JS): an independent implementation the tests compare against. */

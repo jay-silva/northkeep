@@ -13,10 +13,18 @@ The native binding reads the memory limit as a C `int`. The largest value a vaul
 | Vault, made by the Mac's library | Before | After |
 |---|---|---|
 | Light cost (64 MiB, 2 passes) | about 25 s | not timed |
-| Real cost (256 MiB, 3 passes) | not timed | under 2 s |
+| Real cost (256 MiB, 3 passes) | not timed | about 0.3 s for the key, under 2 s for the whole unlock |
 
 Not measured: a real iPhone. The simulator runs on the Mac's processor. The app needs 256 MiB of memory for a moment either way.
 
 ## Tests
 
-`packages/platform-mobile/test/byte-exact.test.ts` compares the new mapping, the JavaScript version and sodium-native at both costs and at an uneven memory limit, and checks that a wrong key stops startup. Node cannot load the phone binding, so those tests run the same libsodium compiled to WebAssembly. The simulator run above is what exercises the binding itself.
+`packages/platform-mobile/test/byte-exact.test.ts` compares the new mapping, the JavaScript version and sodium-native at both costs and at an uneven memory limit, and checks that startup itself rejects a wrong key. Node cannot load the phone binding, so those tests run the same libsodium compiled to WebAssembly. The simulator run above is what exercises the binding itself.
+
+## If the startup check fails
+
+The app shows one full screen and opens nothing: the vault is still there, do not delete the app, reopen or update it, or write to support. Deleting the app deletes the vault, so the message must never suggest reinstalling.
+
+## Review
+
+First review: CLEARED WITH WOUNDS. 102 keys from the real binding matched the Mac's library, vaults opened in both directions, and the real iPhone library slice agreed at five settings. It found that the startup error told people to reinstall, which deletes the vault; that one copy of the passphrase was not cleared; and that no test noticed if the startup check was removed. All three are fixed here. Speed and memory on a real iPhone are still unverified.

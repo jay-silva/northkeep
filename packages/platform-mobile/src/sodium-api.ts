@@ -14,8 +14,7 @@
  * desktop vaults. The AEAD instead runs through @noble/ciphers (pure JS, binary
  * AAD, byte-identical to libsodium — proven in test/byte-exact.test.ts against
  * both libsodium-wrappers-sumo and platform-node's sodium-native). Argon2id
- * likewise goes through Argon2idFn (argon2.ts), since the RN binding has no
- * crypto_pwhash.
+ * goes through Argon2idFn (argon2.ts), backed by this binding (ADR 0108).
  */
 export interface SodiumApi {
   /** BLAKE2b with explicit output length; key omitted/null = unkeyed. */
