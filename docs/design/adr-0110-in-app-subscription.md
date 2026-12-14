@@ -63,7 +63,7 @@ The deletion screen says that Apple keeps billing until the person cancels, and 
 
 ## 9. Before it can be sold
 
-Jay: the developer account converted to Silva Peak Labs LLC, the paid apps terms, bank and tax details in that name, and the small business program. Me, with his yes for each: the product and its price, and the address for Apple's messages. Then the listing, the review notes and the privacy answers, which must say purchases are linked to the account.
+Jay: the paid apps terms, bank and tax details, and the small business program, all on his personal developer account. He moves the account to Silva Peak Labs LLC after launch. Me, with his yes for each: the product and its price, and the address for Apple's messages. Then the listing, the review notes and the privacy answers, which must say purchases are linked to the account.
 
 The web price is $10. If Apple offers $10.00 in the US we use it, otherwise $9.99.
 
