@@ -86,6 +86,7 @@ An AI app can list memories a page at a time, ask you about them, and set aside,
 - **A memory replaced by a combined text that a forget then removes stays hidden until you undo that cleanup in Review.**
 - **Undo cannot always restore everything.** A memory edited, forgotten or changed by a later cleanup since is left as it is, and the app says so. An app cannot undo into a collection you moved the memory to; the Undo button can.
 - **A change you undo may be proposed again.**
+- **A memory set aside is out of search and out of the list an AI app browses, not locked away.** An app that has its id can still read it, and the Memories page and exports show it. On Mac 0.34.0 and earlier the browse list still shows it, as one of the newest.
 - **The list keeps the newest 1,000 changes.** An older one can no longer be undone there. The phone does not show the list.
 - **Project documents, their archives and other paperwork are never offered or changed**, and one step never mixes two collections.
 - **With NorthKeep's strongest masking on, cleanup is refused**, because the app would act on text it was not shown.
