@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { northkeepHome, type Vault } from '@northkeep/core';
+import { rememberServerMove } from './hosted-record.js';
 
 /**
  * Connector config sidecar (`~/.northkeep/connector.json`, 0600 like
@@ -231,6 +232,18 @@ export function assertConnectorUrl(rawUrl: string): URL {
   );
 }
 
+const OLD_HOSTED_CONNECTOR = 'https://northkeep-connector-server.vercel.app';
+
+/**
+ * The address a person pastes into an AI app. NorthKeep's hosted connector has
+ * two names for one service, so a device that saved the old one shows the new
+ * one. Display only: the saved server still decides where this device sends.
+ */
+export function connectorMcpUrl(server: string): string {
+  const base = server.replace(/\/$/, '');
+  return `${base === OLD_HOSTED_CONNECTOR ? 'https://mcp.northkeep.ai' : base}/mcp`;
+}
+
 /**
  * Set (or change) the connector server. A pre-0038 sidecar's sharedScopes key
  * is preserved verbatim until foldSidecarScopesIntoVault runs — rewriting it
@@ -259,6 +272,7 @@ export function setConnectorServer(serverUrl: string): ConnectorConfig {
   const target = connectorConfigPath();
   fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
   fs.writeFileSync(target, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  if (typeof raw.server === 'string') rememberServerMove({ service: 'cloud', url: raw.server }, server);
   const config: ConnectorConfig = { server };
   if (typeof next.paired_at === 'string') config.paired_at = next.paired_at;
   return config;

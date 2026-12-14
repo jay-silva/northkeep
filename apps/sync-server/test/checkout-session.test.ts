@@ -36,6 +36,9 @@ describe('createStripeGateway checkout session', () => {
     expect(result).toEqual({ url: 'https://checkout.test/session' });
     expect(created).toHaveLength(1);
     expect(created[0]!.mode).toBe('subscription');
+    const minutes = (Number(created[0]!.expires_at) - Date.now() / 1000) / 60;
+    expect(minutes).toBeGreaterThan(30);
+    expect(minutes).toBeLessThan(32);
     expect(created[0]!.custom_text).toEqual({
       submit: {
         message:

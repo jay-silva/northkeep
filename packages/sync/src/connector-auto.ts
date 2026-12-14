@@ -4,8 +4,9 @@ import { isAutoSyncVault, syncState } from './client.js';
 import { loadSyncConfig } from './config.js';
 import { ConnectorStalePushError, ConnectorTombstoneError, fetchEntitlement, getConnectorManifest } from './connector-client.js';
 import { deriveSyncCreds } from './creds.js';
+import { HostedDataDeletedError, hostedDataDeletedMessage } from './hosted-account.js';
 import { connectorAutoPushEnabled, connectorLastPushedAt, connectorPushFingerprint, loadConnectorConfig } from './connector-config.js';
-import { connectorHoldsSnapshot, pushSnapshot, snapshotSharedScopes, vaultServerHash, type SharedSnapshot } from './connector-push.js';
+import { connectorHoldsSnapshot, pushSnapshot, snapshotSharedScopes, vaultStampFor, type SharedSnapshot } from './connector-push.js';
 
 /**
  * ConnectorAutoPush (ADR 0063 D5). Keeps Cloud Connect's copy of the shared
@@ -34,6 +35,7 @@ export type ConnectorAutoPushReason =
   | 'pull_refused'
   | 'tombstone_off'
   | 'subscription'
+  | 'deleted'
   | 'reencrypt'
   | 'tombstone'
   | 'stale_push'
@@ -73,6 +75,7 @@ export function connectorAutoPushMessage(reason: ConnectorAutoPushReason): strin
     case 'pull_refused': return 'A pull from your other devices is waiting for your review, so Cloud Connect waits too.';
     case 'tombstone_off': return 'Cloud Connect is not refusing pushes to unshared scopes, so automatic push is off. You can still push by hand.';
     case 'subscription': return 'Cloud Connect needs an active subscription, so automatic updates are paused.';
+    case 'deleted': return hostedDataDeletedMessage();
     case 'reencrypt': return 'Cloud Connect cannot read this account\'s shared data. Run "northkeep share push" to re-encrypt it.';
     case 'tombstone': return 'Cloud Connect refused a scope you unshared elsewhere. Re-share it deliberately if you want it back.';
     case 'stale_push':
@@ -85,7 +88,7 @@ export function connectorAutoPushMessage(reason: ConnectorAutoPushReason): strin
 }
 
 /** Reasons that hold until the user acts (a manual push, the switch, a server change). */
-const STICKY: ReadonlySet<ConnectorAutoPushReason> = new Set(['subscription', 'reencrypt', 'tombstone', 'stale_push']);
+const STICKY: ReadonlySet<ConnectorAutoPushReason> = new Set(['subscription', 'deleted', 'reencrypt', 'tombstone', 'stale_push']);
 
 export interface ConnectorAutoPushOptions {
   vaultPath: string;
@@ -284,7 +287,7 @@ export class ConnectorAutoPush {
           this.set('pending', 'ahead');
           return;
         }
-        vaultStamp = { server: vaultServerHash(sync.serverUrl), version: s.remoteVersion };
+        vaultStamp = vaultStampFor(sync.serverUrl, s.protocol, s.remoteVersion);
       }
       const entitlement = await (this.opts.entitlement ?? bestEffortEntitlement)(deviceSecret);
       const manifest = await getConnectorManifest({ server: connector.server, deviceSecret, ...(entitlement ? { entitlement } : {}) });
@@ -321,6 +324,7 @@ export class ConnectorAutoPush {
     } catch (err) {
       if (err instanceof ConnectorStalePushError) return this.pause('stale_push');
       if (err instanceof ConnectorTombstoneError) return this.pause('tombstone', err.message);
+      if (err instanceof HostedDataDeletedError) return this.pause('deleted');
       const message = err instanceof Error ? err.message : String(err);
       if (/HTTP 402/.test(message)) return this.pause('subscription');
       if (/\(409\)/.test(message)) return this.pause('reencrypt');

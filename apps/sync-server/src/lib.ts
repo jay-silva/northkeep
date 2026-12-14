@@ -15,6 +15,8 @@ export {
   entitlementSecretFromEnv,
   type EntitlementClaims,
 } from './entitlement.js';
+export { ClosedAccounts, OLD_PROBE_TOKEN, type ClosedStatus } from './closed-accounts.js';
+export { AppleBilling, AppleSignatureError, APPLE_SCHEMA, appleBillingFromEnv, type AppleStatus } from './apple-billing.js';
 export {
   AlreadySubscribedError,
   CustomerMissingError,

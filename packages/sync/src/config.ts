@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { northkeepHome } from '@northkeep/core';
+import { rememberServerMove } from './hosted-record.js';
 
 /**
  * Sync config sidecar (`~/.northkeep/sync.json`). Holds only WHERE the vault
@@ -133,5 +134,6 @@ export function setSyncServer(serverUrl: string, accountId: string): SyncConfig 
     ...(existing && existing.accountId === accountId && existing.protocol ? { protocol: existing.protocol } : {}),
   };
   saveSyncConfig(config);
+  if (existing) rememberServerMove({ service: 'sync', url: existing.serverUrl }, config.serverUrl);
   return config;
 }

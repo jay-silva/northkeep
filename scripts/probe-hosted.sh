@@ -13,15 +13,16 @@
 # responds" would have passed the whole time. Each check below needs the real
 # request code to run, and the DB-touching ones need Neon to answer too.
 #
-# The probe token is a throwaway string that is long enough to pass the
+# The probe token is random for each run, so nobody can close the account it
+# would name (ADR 0107). It is long enough to pass the
 # "malformed token" check and is not on any allowlist, so it never reads or
-# writes anything. No credentials are needed and none are used. Four requests
+# writes anything. No credentials are needed and none are used. Six requests
 # per run is far under the per-account window (120 per 5 minutes).
 set -uo pipefail
 
 SYNC_URL="${SYNC_URL:-https://northkeep-sync-server.vercel.app}"
 CONNECTOR_URL="${CONNECTOR_URL:-https://northkeep-connector-server.vercel.app}"
-PROBE_TOKEN="probe-token-not-a-real-account-0000"
+PROBE_TOKEN="probe-$(openssl rand -hex 24)"
 CURL=(curl --silent --show-error --max-time 25 --retry 2 --retry-connrefused)
 
 failures=0
@@ -68,6 +69,16 @@ echo "==> connector server: $CONNECTOR_URL"
 check "POST /mcp (unknown bearer)" 401 '' \
   -X POST -H 'content-type: application/json' -H "Authorization: Bearer $PROBE_TOKEN" \
   --data '{"jsonrpc":"2.0","id":1,"method":"ping"}' "$CONNECTOR_URL/mcp"
+
+# The address people paste into AI apps. Same deployment as CONNECTOR_URL, and
+# it must name itself in the sign-in metadata or AI apps refuse to connect.
+PASTE_URL="${PASTE_URL:-https://mcp.northkeep.ai}"
+echo "==> address shown to people: $PASTE_URL"
+check "GET sign-in metadata" 200 "\"resource\":\"$PASTE_URL/mcp\"" \
+  "$PASTE_URL/.well-known/oauth-protected-resource"
+check "POST /mcp (unknown bearer)" 401 '' \
+  -X POST -H 'content-type: application/json' -H "Authorization: Bearer $PROBE_TOKEN" \
+  --data '{"jsonrpc":"2.0","id":1,"method":"ping"}' "$PASTE_URL/mcp"
 
 if (( failures > 0 )); then
   echo "PROBE FAILED: $failures check(s) failed."

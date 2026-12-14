@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HostedDataDeletedError } from '@northkeep/sync';
 import {
   NETWORK_FAILURE_MESSAGE,
   PRIVATE_BETA_MESSAGE,
@@ -95,6 +96,12 @@ describe('classifySyncError: subscription-required (HTTP 402)', () => {
 });
 
 describe('classifySyncError: other kinds', () => {
+  it('says a deleted account was deleted, not that the server is private', () => {
+    const friendly = classifySyncError(new HostedDataDeletedError());
+    expect(friendly.kind).toBe('deleted');
+    expect(friendly.message).toContain('Your hosted data was deleted');
+  });
+
   it('maps HTTP 403 to the private-beta state', () => {
     for (const msg of [
       'Sync server returned HTTP 403 on push.',

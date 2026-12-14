@@ -78,6 +78,7 @@ vi.mock('expo/fetch', () => ({
 }));
 
 vi.mock('@northkeep/sync', () => ({
+  throwIfDeleted: async () => {},
   MAX_BLOB_BYTES: 50 * 1024 * 1024,
   SINGLE_REQUEST_MAX: 4 * 1024 * 1024,
   deriveSyncCreds: () => ({ token: 'test-token' }),

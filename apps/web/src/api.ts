@@ -77,6 +77,7 @@ import {
   connectorLastPushedAt,
   type DownSyncPlan,
   type PushSharedResult,
+  connectorMcpUrl,
   setConnectorServer,
   startPairing,
   unshareScope,
@@ -86,7 +87,9 @@ import {
   ConnectorOversizeError,
   type OversizeSharedEntry,
   UpgradeRequiredError,
+  HostedDataDeletedError,
 } from '@northkeep/sync';
+import { handleHostedApi } from './hostedApi.js';
 import { handleSecondBrainApi, SecondBrainRequestError } from './secondBrainApi.js';
 import {
   PASTE_PROMPT,
@@ -227,7 +230,7 @@ const MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
 // to match apps/desktop/src-tauri/tauri.conf.json on every release, or the
 // check will misreport. Kept as a constant (not read from a package.json) to
 // avoid bundle-path fragility.
-const APP_VERSION = '0.34.0';
+const APP_VERSION = '0.34.1';
 const RELEASES_LATEST_API = 'https://api.github.com/repos/jay-silva/northkeep/releases/latest';
 const RELEASES_PAGE = 'https://github.com/jay-silva/northkeep/releases/latest';
 
@@ -412,6 +415,7 @@ export async function handleApi(
       return bad(402, 'A $10/month subscription is required to sync on this server.');
     if (err instanceof UpgradeRequiredError)
       return { status: 426, body: { error: err.message, code: 'upgrade_required' } };
+    if (err instanceof HostedDataDeletedError) return { status: 403, body: { error: err.message, code: 'deleted' } };
     if (err instanceof SecondBrainRequestError) return bad(err.status, err.message);
     if (err instanceof LivingPageError) {
       if (err.code === 'not_found') return bad(404, err.message);
@@ -471,6 +475,8 @@ async function dispatch(
   if (keepWatch !== null) return keepWatch;
   const secondBrain = await handleSecondBrainApi(session, method, route, query, body);
   if (secondBrain !== null) return secondBrain;
+  const hosted = await handleHostedApi(session, method, route, body);
+  if (hosted !== null) return hosted;
   if (method === 'GET' && route === '/api/status') {
     const unlocked = session.isUnlocked();
     let counts: Record<string, number> = {};
@@ -1171,7 +1177,7 @@ async function dispatch(
       auto_push: session.connectorAutoPush.status(),
       // The URL the user pastes into Claude/ChatGPT to add the connector (the MCP
       // mount is /mcp on the connector server — apps/connector-server).
-      mcp_url: config ? mcpUrl(config.server) : null,
+      mcp_url: config ? connectorMcpUrl(config.server) : null,
     });
   }
 
@@ -1184,7 +1190,7 @@ async function dispatch(
     } catch (err) {
       throw new ShareRequestError(err instanceof Error ? err.message : 'Invalid connector server URL.');
     }
-    return ok({ server: config.server, mcp_url: mcpUrl(config.server) });
+    return ok({ server: config.server, mcp_url: connectorMcpUrl(config.server) });
   }
 
   // Mark a scope Shared and push its live entries. The GUI shows the loud
@@ -1275,7 +1281,7 @@ async function dispatch(
     // This device now has an account on that server, which is what lets a later
     // sync fold from an empty shared list (ADR 0050 Decision 5).
     markConnectorPaired();
-    return ok({ code, mcp_url: mcpUrl(config.server), expires_in_seconds: 600 });
+    return ok({ code, mcp_url: connectorMcpUrl(config.server), expires_in_seconds: 600 });
   }
 
   // Sync now (ADR 0063 D3). Preview by default: what the connected apps
@@ -2504,11 +2510,6 @@ class BadJsonError extends Error {}
 class DeviceSecretError extends Error {}
 class SyncRequestError extends Error {}
 class ShareRequestError extends Error {}
-
-/** The URL the user pastes into an AI app to add the connector: server + /mcp. */
-function mcpUrl(server: string): string {
-  return server.replace(/\/$/, '') + '/mcp';
-}
 
 /** The slug holdMessage wants, from the scope the fold reports. */
 function heldSlug(scope: string): string {

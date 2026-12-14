@@ -8,6 +8,7 @@ export {
   type StoredOAuthToken,
   type ConnectorAuditEntry,
 } from './storage.js';
+export { ClosedAccounts } from './closed-accounts.js';
 export { NeonConnectorStorage, SCHEMA_SQL, SCHEMA_STATEMENTS } from './neon-storage.js';
 export {
   ConnectorCryptoError,

@@ -129,6 +129,8 @@ export class ConnectorOAuthProvider implements OAuthServerProvider {
     cimd?: CimdLookup,
     /** The pepper being retired during a rotation; unwraps fall back to it. */
     private previousKekPepper: Uint8Array | null = null,
+    /** True when the account deleted its hosted data (ADR 0107). */
+    private isClosed: (accountHash: string) => Promise<boolean> = async () => false,
   ) {
     this.acceptedResources = new Set(
       (acceptedResourceUrls && acceptedResourceUrls.length > 0 ? acceptedResourceUrls : [mcpResourceUrl]).map((url) =>
@@ -229,7 +231,7 @@ export class ConnectorOAuthProvider implements OAuthServerProvider {
     authorizationCode: string,
   ): Promise<string> {
     const rec = await this.storage.getCode(sha256hex(authorizationCode));
-    if (!rec || rec.clientId !== client.client_id) {
+    if (!rec || rec.clientId !== client.client_id || (await this.isClosed(rec.accountHash))) {
       throw new InvalidGrantError('Invalid or expired authorization code');
     }
     return rec.pkceChallenge;
@@ -245,7 +247,7 @@ export class ConnectorOAuthProvider implements OAuthServerProvider {
   ): Promise<OAuthTokens> {
     // Atomic single-use consume — a replayed code finds nothing here.
     const rec = await this.storage.consumeCode(sha256hex(authorizationCode));
-    if (!rec || rec.clientId !== client.client_id) {
+    if (!rec || rec.clientId !== client.client_id || (await this.isClosed(rec.accountHash))) {
       throw new InvalidGrantError('Invalid or expired authorization code');
     }
     // RFC 8707: if the token request names a resource, it must be the audience
@@ -283,7 +285,7 @@ export class ConnectorOAuthProvider implements OAuthServerProvider {
     // never both succeed — the loser gets invalid_grant. This replaces the
     // pre-existing get-then-delete flow (a real OAuth 2.1 rotation race).
     const rec = await this.storage.consumeToken(sha256hex(refreshToken));
-    if (!rec || rec.clientId !== client.client_id) {
+    if (!rec || rec.clientId !== client.client_id || (await this.isClosed(rec.accountHash))) {
       throw new InvalidGrantError('Invalid or expired refresh token');
     }
     if (resource && this.canonicalResource(resource.href) !== rec.audience.replace(/\/+$/, '')) {
@@ -343,7 +345,7 @@ export class ConnectorOAuthProvider implements OAuthServerProvider {
   // ---- token verification (bearer middleware) ---------------------------
   async verifyAccessToken(token: string): Promise<AuthInfo> {
     const rec = await this.storage.getToken(sha256hex(token));
-    if (!rec || rec.kind !== 'access') {
+    if (!rec || rec.kind !== 'access' || (await this.isClosed(rec.accountHash))) {
       throw new InvalidTokenError('Unknown or revoked access token');
     }
     // The SDK middleware enforces expiry + scopes but NOT audience. Enforce the

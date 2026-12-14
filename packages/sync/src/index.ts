@@ -58,6 +58,7 @@ export {
 export {
   assertConnectorUrl,
   connectorConfigPath,
+  connectorMcpUrl,
   connectorPairedAt,
   connectorPaired,
   connectorLastPushedAt,
@@ -179,4 +180,7 @@ export {
   type PushBlockedReason,
   type SharedSnapshot,
 } from './connector-push.js';
+export * from './hosted-account.js';
+export * from './hosted-deletion.js';
+export { hostedRecordPath, loadHostedRecord, rememberServerMove, saveHostedRecord } from './hosted-record.js';
 export * from './v2/index.js';

@@ -8,6 +8,7 @@ import {
   UpgradeRequiredError,
   deriveSyncCreds,
   describeVaultSize,
+  throwIfDeleted,
   vaultSizeReport,
 } from '@northkeep/sync';
 import { createDeadline, type DeadlineScope } from './deadline';
@@ -188,6 +189,7 @@ export async function fetchRemoteStatus(options: {
     if (res.status === 404) return null;
     if (res.status === 402) throw new SubscriptionRequiredError();
     if (res.status === 426) throw new UpgradeRequiredError('This account has migrated to v2 delta sync. Update NorthKeep to sync.');
+    await deadline.race(throwIfDeleted(res));
     if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on status.`);
     const body = (await deadline.race(res.json())) as { version?: unknown; sha256?: unknown };
     const version = typeof body.version === 'number' && Number.isInteger(body.version) ? body.version : 0;
@@ -251,6 +253,7 @@ async function fetchStatusBody(serverUrl: string, token: string): Promise<Record
     if (res.status === 404) return null;
     if (res.status === 402) throw new SubscriptionRequiredError();
     if (res.status === 426) throw new UpgradeRequiredError('This account has migrated to v2 delta sync. Update NorthKeep to sync.');
+    await deadline.race(throwIfDeleted(res));
     if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on status.`);
     return (await deadline.race(res.json())) as Record<string, unknown>;
   } finally {
@@ -274,6 +277,7 @@ async function fetchSingleBlob(serverUrl: string, token: string): Promise<Verifi
     if (res.status === 409) return 'in-parts';
     if (res.status === 402) throw new SubscriptionRequiredError();
     if (res.status === 426) throw new UpgradeRequiredError('This account has migrated to v2 delta sync. Update NorthKeep to sync.');
+    await deadline.race(throwIfDeleted(res));
     if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on pull.`);
 
     // Raced, not just armed: this is the download itself, and it is the await
@@ -661,6 +665,7 @@ export async function uploadPreparedMobile(options: {
     }
     if (res.status === 402) throw new SubscriptionRequiredError();
     if (res.status === 426) throw new UpgradeRequiredError('This account has migrated to v2 delta sync. Update NorthKeep to sync.');
+    await deadline.race(throwIfDeleted(res));
     if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on push.`);
     const okBody = (await deadline.race(res.json())) as { version: number };
     return { ok: true, conflict: false, version: okBody.version, sha256: uploadedSha, generation };

@@ -63,7 +63,7 @@ Each item runs in one transaction on the Mac: checks, writes, one change row. Th
 
 ## 5. What an apply writes on the Mac
 
-- Set aside: for each row, the existing archive step (a new row with the archive mark, `by: "chat"`, and the old row points to it). Search on the device and the connector skips it; `memory_list`, reading by id, the Memories page and exports still have it.
+- Set aside: for each row, the existing archive step (a new row with the archive mark, `by: "chat"`, and the old row points to it). Search on the device and the connector skips it, and since 2026-12-14 so does `memory_list` without an id: the new row is dated now, so a first real cleanup put 62 old notes at the top of the list. Reading by id, the Memories page and exports still have it.
 - Keep one: `markReplaced(retired, keep)` for each.
 - Combine: one new memory (scope and type of the sources, source the app, unconfirmed, confidence 0.9), then `markReplaced(source, new)` for each.
 

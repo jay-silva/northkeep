@@ -41,7 +41,7 @@ export function pgliteAsNeon(db: PGlite, opts: { numbersAsStrings?: boolean } = 
     } as PendingQuery;
   };
   const sql = ((strings: TemplateStringsArray | string, ...values: unknown[]) => {
-    if (typeof strings === 'string') return pending(strings, []);
+    if (typeof strings === 'string') return pending(strings, (values[0] as unknown[] | undefined) ?? []);
     let text = strings[0] ?? '';
     const params: unknown[] = [];
     for (let i = 0; i < values.length; i++) {

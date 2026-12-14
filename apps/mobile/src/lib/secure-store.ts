@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import { parseHostedRecord, rememberMove, type HostedRecord, type HostedServer } from '@northkeep/sync';
 import { parseSyncBaseline, serializeSyncBaseline, type SyncBaseline } from './sync-flow';
 import { DEFAULT_CONNECTOR_SERVER_URL } from './connect-flow';
 
@@ -36,6 +37,7 @@ const SYNC_LAST_GENERATION_KEY = 'nk.sync_last_generation';
 const CONNECTOR_SERVER_KEY = 'nk.connector_server_url';
 const CONNECTOR_SHARED_SCOPES_KEY = 'nk.connector_shared_scopes';
 const CONNECTOR_PAIRED_AT_KEY = 'nk.connector_paired_at';
+const HOSTED_RECORD_KEY = 'nk.hosted_record';
 const JOURNAL_CARD_DISMISSED_KEY = 'nk.journal_card_dismissed';
 
 const BASE_OPTIONS: SecureStore.SecureStoreOptions = {
@@ -99,6 +101,7 @@ export async function clearCachedMasterKey(): Promise<void> {
 // --- sync sidecar (mobile analog of ~/.northkeep/sync.json; never a secret) ---
 
 export async function saveSyncServerUrl(url: string): Promise<void> {
+  await rememberServerMove('sync', SYNC_SERVER_KEY, url);
   await SecureStore.setItemAsync(SYNC_SERVER_KEY, url, BASE_OPTIONS);
 }
 
@@ -271,6 +274,7 @@ export async function saveConnectorServerUrl(url: string): Promise<void> {
   // with, so re-saving the default must not clear the marker.
   const current = (await SecureStore.getItemAsync(CONNECTOR_SERVER_KEY, BASE_OPTIONS)) ?? DEFAULT_CONNECTOR_SERVER_URL;
   if (current !== url) await clearConnectorPairedAt();
+  await rememberServerMove('cloud', CONNECTOR_SERVER_KEY, url);
   await SecureStore.setItemAsync(CONNECTOR_SERVER_KEY, url, BASE_OPTIONS);
 }
 
@@ -325,6 +329,41 @@ export async function loadLegacyConnectorSharedScopes(): Promise<LegacySharedSco
 /** Delete the legacy list after fold-in, so a stale copy can never resurrect a share the user has since revoked. */
 export async function clearLegacyConnectorSharedScopes(): Promise<void> {
   await SecureStore.deleteItemAsync(CONNECTOR_SHARED_SCOPES_KEY, BASE_OPTIONS);
+}
+
+// --- deleting hosted data (ADR 0107): addresses and times, never a secret ---
+
+export async function loadHostedRecord(): Promise<HostedRecord> {
+  return parseHostedRecord(await SecureStore.getItemAsync(HOSTED_RECORD_KEY, BASE_OPTIONS));
+}
+
+export async function saveHostedRecord(record: HostedRecord): Promise<void> {
+  await SecureStore.setItemAsync(HOSTED_RECORD_KEY, JSON.stringify(record), BASE_OPTIONS);
+}
+
+async function rememberServerMove(service: HostedServer['service'], key: string, to: string): Promise<void> {
+  const from = await SecureStore.getItemAsync(key, BASE_OPTIONS);
+  if (from === null) return;
+  const before = await loadHostedRecord();
+  const after = rememberMove(before, { service, url: from }, to);
+  if (after !== before) await saveHostedRecord(after);
+}
+
+/** Turns a service off. The hosted record keeps its address. */
+export async function clearServerSettings(services: readonly HostedServer['service'][]): Promise<void> {
+  const sync = [
+    SYNC_SERVER_KEY,
+    SYNC_BASELINE_KEY,
+    SYNC_VERSION_KEY,
+    SYNC_LAST_SHA_KEY,
+    SYNC_LAST_GENERATION_KEY,
+    SYNC_SYNCED_AT_KEY,
+    SYNC_LOCAL_DIRTY_KEY,
+  ];
+  const cloud = [CONNECTOR_SERVER_KEY, CONNECTOR_PAIRED_AT_KEY];
+  for (const service of services) {
+    for (const key of service === 'sync' ? sync : cloud) await SecureStore.deleteItemAsync(key);
+  }
 }
 
 // --- journal setup card (Memories tab, Phase B WS3): a plain dismissed flag ---
@@ -392,5 +431,6 @@ export async function wipeAllSecrets(): Promise<void> {
   await SecureStore.deleteItemAsync(CONNECTOR_SERVER_KEY);
   await SecureStore.deleteItemAsync(CONNECTOR_SHARED_SCOPES_KEY);
   await SecureStore.deleteItemAsync(CONNECTOR_PAIRED_AT_KEY);
+  await SecureStore.deleteItemAsync(HOSTED_RECORD_KEY);
   await SecureStore.deleteItemAsync(JOURNAL_CARD_DISMISSED_KEY);
 }

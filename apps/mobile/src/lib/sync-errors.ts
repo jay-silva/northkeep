@@ -22,6 +22,7 @@ export type SyncErrorKind =
   | 'subscription-required'
   | 'upgrade-required'
   | 'not-enabled'
+  | 'deleted'
   | 'network'
   | 'redirect-refused'
   | 'other';
@@ -32,12 +33,12 @@ export interface UserFacingSyncError {
   message: string;
 }
 
-/** Neutral subscription copy: states the requirement, sells nothing, links nowhere. */
+/** States the requirement. The subscription screen does the selling (ADR 0110). */
 export const SUBSCRIPTION_REQUIRED_MESSAGE = 'Sync requires a NorthKeep subscription.';
 
 /** Activation guidance shown with the message above. No link, no price, no purchase verb. */
 export const SUBSCRIPTION_ACTIVATION_HINT =
-  'Already subscribed? Sync activates automatically once your subscription is active. Pull to refresh to re-check.';
+  'Already subscribed? Sync activates automatically once your subscription is active. Pull to refresh to check again.';
 
 /** HTTP 403 from the sync server: the account is not on the private-beta allowlist. */
 export const PRIVATE_BETA_MESSAGE =
@@ -65,19 +66,20 @@ export const REDIRECT_REFUSED_MESSAGE =
 /**
  * Dignified sync-paywall copy (Wave 2). Shown on the subscription-required and
  * private-beta outcomes so the moment has a next step instead of a dead end.
- * Steering-clean by construction: states the fact that sync is paid and managed
- * outside the app, explains WHY there is no in-app control, and reaffirms local
- * safety. No price, no link, no website, no "subscribe"/"buy" verb, ever. These
- * live here (RN-free) so the sync-errors steering test covers them verbatim.
+ * No price, no link and no website: the price is only ever shown as the App
+ * Store reports it, on the subscription screen. These live here (RN-free) so
+ * the sync-errors test covers them verbatim.
  */
+
+export const SYNC_OFF_DELETED = 'Sync is off, because you deleted your hosted data.';
 
 /** Acknowledge the user's position: safe locally, nothing lost. */
 export const SYNC_LOCAL_SAFE_REASSURANCE =
   'Your vault is already safe on this phone. Sync is the one paid piece, and nothing you saved is lost.';
 
-/** Neutral explanation for the absence of any in-app control. */
+/** This server only takes accounts its owner has added. */
 export const SYNC_MANAGED_OUTSIDE_APP =
-  'Sync is managed from your NorthKeep account, not inside the app, so it cannot be turned on from here.';
+  'This server only takes accounts its owner has turned on, so it cannot be turned on from here.';
 
 /** The real next step both outcomes offer: send the account id to support. */
 export const SYNC_SUPPORT_NEXT_STEP =
@@ -95,7 +97,7 @@ export const SYNC_TURN_ON_LATER =
  * there, keeping the copy honest.
  */
 export const SYNC_SUBSCRIPTION_RECHECK =
-  'Already subscribed? Sync activates automatically once your subscription is active. Tap "Turn on sync" again to re-check.';
+  'Already subscribed? Sync activates automatically once your subscription is active. Tap "Turn on sync" again to check.';
 
 function messageOf(err: unknown): string {
   if (err instanceof Error) return err.message;
@@ -173,6 +175,8 @@ export function classifySyncError(err: unknown): UserFacingSyncError {
   ) {
     return { kind: 'upgrade-required', message: UPGRADE_REQUIRED_MESSAGE };
   }
+  // Its own message says what happened, and names this phone.
+  if (err instanceof Error && err.name === 'HostedDataDeletedError') return { kind: 'deleted', message: msg };
   if (/\bHTTP 403\b/.test(msg)) {
     return { kind: 'not-enabled', message: PRIVATE_BETA_MESSAGE };
   }

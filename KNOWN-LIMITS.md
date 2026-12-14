@@ -86,6 +86,7 @@ An AI app can list memories a page at a time, ask you about them, and set aside,
 - **A memory replaced by a combined text that a forget then removes stays hidden until you undo that cleanup in Review.**
 - **Undo cannot always restore everything.** A memory edited, forgotten or changed by a later cleanup since is left as it is, and the app says so. An app cannot undo into a collection you moved the memory to; the Undo button can.
 - **A change you undo may be proposed again.**
+- **A memory set aside is out of search and out of the list an AI app browses, not locked away.** An app that has its id can still read it, and the Memories page and exports show it. On Mac 0.34.0 and earlier the browse list still shows it, as one of the newest.
 - **The list keeps the newest 1,000 changes.** An older one can no longer be undone there. The phone does not show the list.
 - **Project documents, their archives and other paperwork are never offered or changed**, and one step never mixes two collections.
 - **With NorthKeep's strongest masking on, cleanup is refused**, because the app would act on text it was not shown.
@@ -574,7 +575,8 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   one event, until Stripe retries it. A billing record deleted while Stripe
   still holds the subscription open comes back at Stripe's next update about it,
   so a deletion holds only once the subscription has ended.
-  Tested against a stand-in for Stripe, not the real service.
+  Checked on 2026-12-14 against Stripe's test mode with made-up accounts; the
+  past due, unpaid and paused cases were only tested against a stand-in.
 - **One subscription per account.** Starting a checkout while your subscription
   is live or has a failed payment is refused (HTTP 409); fix the card, change
   or cancel in the billing portal instead. A subscription whose first payment
@@ -1202,6 +1204,13 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   recreated and started counting again. Sent from a device with no vault
   sync it clears the record, so pushes that name no version are accepted
   again until a device with vault sync pushes.
+- **On Mac 0.33.0 and 0.34.0, Cloud Connect could stop updating after the
+  move to Delta Sync.** Delta Sync counts versions from 1 again, so the
+  connector took every later push for an older copy and refused it. Cloud apps
+  kept reading the copy from before the move. Mac 0.34.1 counts the two
+  separately and sends the current copy at its first sync. While one Mac runs
+  it and another still runs an older one, the connector cannot order their
+  pushes against each other; each still pushes only when it is in sync.
 - **Cloud Connect follows the newest vault version, not the newest
   content.** When the phone's last-writer-wins recovery, or an older vault
   file you restored, becomes the newest copy on your sync server, a Mac that

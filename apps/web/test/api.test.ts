@@ -611,6 +611,17 @@ describe('POST /api/share/sync and /api/share/pair (ADR 0050 Decision 5)', () =>
     const after = await call('POST', '/api/share/sync');
     expect(after.status).toBe(200);
   });
+
+  it('shows the current address on a Mac saved under the old hosted name, and stays paired', async () => {
+    setConnectorServer('https://northkeep-connector-server.vercel.app');
+    markConnectorPaired();
+    const status = await call('GET', '/api/share/status');
+    expect(status.body).toMatchObject({
+      server: 'https://northkeep-connector-server.vercel.app',
+      paired: true,
+      mcp_url: 'https://mcp.northkeep.ai/mcp',
+    });
+  });
 });
 
 describe('GET /api/contract reports whether each app is on this Mac', () => {

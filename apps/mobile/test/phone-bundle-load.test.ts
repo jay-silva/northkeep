@@ -101,4 +101,47 @@ describe('NorthKeep packages load on the phone', () => {
     platform = 'darwin';
     expect(sync.connectorAutoPushMessage('behind')).toMatch(/^This Mac is behind/);
   });
+
+  it('runs Delete my hosted data from start to finish', async () => {
+    const { blake2b } = await import('@noble/hashes/blake2.js');
+    loadLikeThePhone();
+    const core = await import('@northkeep/core');
+    const sync = await import('@northkeep/sync');
+    core.setPlatform({
+      crypto: { generichash: (message: Buffer, key?: Buffer) => Buffer.from(blake2b(message, { key, dkLen: 32 })) },
+    } as unknown as Parameters<typeof core.setPlatform>[0]);
+    const asked: string[] = [];
+    const closedHosts = new Set<string>();
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      asked.push(`${init?.method ?? 'GET'} ${new URL(url).pathname}`);
+      if (init?.method === 'DELETE') closedHosts.add(new URL(url).host);
+      const closed = closedHosts.has(new URL(url).host) ? '2026-12-14T12:00:00.000Z' : null;
+      return Response.json({
+        state: closed ? 'closing' : 'open', closed_at: closed, deleted_at: null, brains_owned: 0,
+        waiting: { entries: 0, page_edits: 0, answers: 0, replaces: 0 },
+      });
+    });
+    let record: Awaited<ReturnType<Parameters<typeof sync.prepareDeletion>[0]['loadRecord']>> = { moved_from: [], closed: [] };
+    const off: string[] = [];
+    const ports: Parameters<typeof sync.prepareDeletion>[0] = {
+      device: 'phone',
+      deviceSecret: async () => Buffer.alloc(32, 7),
+      saved: async () => ({ cloud: sync.NORTHKEEP_SERVERS[0]!.url, sync: sync.NORTHKEEP_SERVERS[1]!.url }),
+      loadRecord: async () => record,
+      saveRecord: async (next) => { record = next; },
+      takeIn: async () => 'done',
+      behind: async () => false,
+      turnOff: async (services) => { off.push(...services); return true; },
+    };
+    try {
+      const { waiting } = await sync.prepareDeletion(ports);
+      expect((await sync.runDeletion(ports, waiting)).done).toBe(true);
+      expect((await sync.deletionProgress(ports)).done).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(asked.filter((a) => a.startsWith('DELETE'))).toEqual(['DELETE /client/account', 'DELETE /api/account']);
+    expect(off).toEqual(expect.arrayContaining(['cloud', 'sync']));
+    expect(record.account).toMatch(/^[0-9a-f]{16}$/);
+  });
 });

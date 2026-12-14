@@ -1751,6 +1751,17 @@
     <p class="muted" style="font-size:13px">To link a phone, use <strong>Link mobile device</strong> above. A second computer needs the same
       <code>device.secret</code> file and your passphrase: copy <code>~/.northkeep/device.secret</code>
       over, set the same sync server, then sync.</p>
+    <h3 class="sect">Hosted data</h3>
+    <div class="card" id="hostedCard">
+      <p id="hostedLine" style="margin:0 0 10px">Erase what NorthKeep's servers hold for this vault: the synced copy, what you share, and your AI apps' sign-ins. The vault on <span data-place>this computer</span> stays.</p>
+      <div id="hostedList" aria-live="polite"></div>
+      <div class="row">
+        <button class="btn danger" id="hostedDeleteBtn" type="button" style="min-height:44px">Delete my hosted data</button>
+        <button class="btn" id="hostedBillingBtn" type="button" style="min-height:44px" hidden>Manage billing</button>
+      </div>
+      <div class="err" id="hostedErr" role="alert"></div>
+      <div id="hostedOthers"></div>
+    </div>
   </section>
   <section id="view-connect" hidden>
     <div class="page-head"><div><h2 id="connectHeading" tabindex="-1">Desktop</h2><p class="muted">Bring your memory to the AI apps you use on <span data-place>this computer</span>.</p></div></div>
@@ -6375,13 +6386,14 @@
 
   async function loadSyncStatus() {
     loadV2AndBrainsStatus().catch(() => {});
+    await loadHosted();
     const line = $('syncStatusLine'), serverLine = $('syncServerLine');
     try {
       const s = await api('/api/sync/status');
       renderSyncSize(s.size);
       if (!s.configured) {
         serverLine.hidden = true;
-        line.textContent = 'No sync server set yet. Enter one above to start.';
+        line.textContent = hostedDeleted ? 'Sync is off, because you deleted your hosted data.' : 'No sync server set yet. Enter one above to start.';
         $('syncPushBtn').disabled = true;
         $('syncPullBtn').disabled = true;
         return;
@@ -6726,6 +6738,10 @@
         line.textContent = 'This server requires a $10/month subscription to sync.';
         subBtn.hidden = false; mgBtn.hidden = true;
       }
+      if (s.twoSellers) line.textContent = 'Two subscriptions are billing you for this vault. Cancel this one in Manage billing, or the Apple one on your iPhone in Settings, under your name, then Subscriptions. You only need one. If you already cancelled one, it stops when its paid month ends.';
+      if (s.appleProblem) line.textContent = s.appleProblem === 'refunded'
+        ? 'Apple refunded your last payment, so this vault is not syncing. Check on your iPhone in Settings, under your name, then Subscriptions.'
+        : 'Apple could not collect your last payment. Update your payment method on your iPhone in Settings, under your name.';
     } catch (e) {
       if (e.message !== 'locked') card.hidden = true;
     }
@@ -6762,6 +6778,87 @@
       if (e.message !== 'locked') $('syncBillingLine').textContent = e.message;
     } finally { $('syncManageBtn').disabled = false; }
   });
+
+  // --- deleting hosted data (ADR 0107). The server supplies the sentences, so the Mac and the phone say the same thing.
+  let hostedDeleted = false, hostedLabel = 'Delete my hosted data';
+  async function loadHosted() {
+    const list = $('hostedList'), others = $('hostedOthers');
+    let p;
+    try { p = await api('/api/hosted/progress'); } catch { return; }
+    hostedDeleted = p.done;
+    if (p.done) $('hostedLine').textContent = 'You deleted your hosted data. Syncing and sharing are off. Your vault is still on ' + devicePlace() + '.';
+    $('hostedDeleteBtn').hidden = p.done;
+    hostedLabel = p.closed.length ? 'Finish deleting' : 'Delete my hosted data';
+    $('hostedDeleteBtn').textContent = hostedLabel;
+    $('hostedBillingBtn').hidden = !p.may_bill;
+    list.replaceChildren(...p.closed.map((c) => {
+      const row = el('p'); row.style.margin = '0 0 8px';
+      row.append(el('strong', '', c.name), document.createElement('br'), c.line + (c.answered ? '' : '. It could not be asked just now.'));
+      return row;
+    }));
+    others.replaceChildren();
+    if (!p.remembered.length) return;
+    const head = el('h4', '', 'Other servers you used'); head.style.margin = '16px 0 6px';
+    others.append(head, el('p', 'muted', 'These may still hold your data. Only choose a server you still trust, because asking it sends it this vault\u2019s sign-in.'));
+    for (const s of p.remembered) {
+      const row = el('div', 'row'); row.style.margin = '0 0 8px';
+      const del = el('button', 'btn danger', 'Delete there too'), rm = el('button', 'btn', 'Remove from this list');
+      for (const b of [del, rm]) { b.type = 'button'; b.style.minHeight = '44px'; b.setAttribute('aria-label', b.textContent + ': ' + s.name); }
+      del.addEventListener('click', () => askHosted('Delete from ' + s.name + '?', [['This cannot be undone.']], 'Delete', del, () => hostedOther(s, 'delete', 0, del)));
+      rm.addEventListener('click', () => hostedOther(s, 'remove', 0, rm));
+      const name = el('span', '', s.name); name.style.flex = '1 1 200px';
+      row.append(name, del, rm); others.appendChild(row);
+    }
+  }
+  // Groups are [line] or [title, lines]. Cancel holds the focus, so Enter never deletes.
+  function askHosted(title, groups, label, returnTo, go) {
+    openGuardDialog(title, 'sync-dialog', (body) => {
+      body.replaceChildren();
+      for (const [head, lines] of groups) {
+        if (!lines) { body.appendChild(el('p', 'lead', head)); continue; }
+        const group = el('div', 'plan-group'); group.appendChild(el('h3', undefined, head));
+        for (const text of lines) group.appendChild(planItem(text));
+        body.appendChild(group);
+      }
+      const row = el('div', 'row'); row.style.marginTop = '16px';
+      const cancel = el('button', 'btn', 'Cancel'), yes = el('button', 'btn danger', label);
+      for (const b of [cancel, yes]) { b.type = 'button'; b.style.minHeight = '44px'; }
+      cancel.setAttribute('data-autofocus', '');
+      cancel.addEventListener('click', closeGuardDialog);
+      yes.addEventListener('click', () => { closeGuardDialog(); go(); });
+      row.append(cancel, yes); body.appendChild(row);
+    }, returnTo);
+    $('guardDialog').scrollTop = 0; // Focusing Cancel scrolled past what goes.
+  }
+  async function hostedBusy(button, label, run) {
+    const err = $('hostedErr'), was = button.textContent;
+    err.textContent = ''; button.disabled = true; button.textContent = label;
+    try { await run(); } catch (e) { if (e.message !== 'locked') err.textContent = e.message; } finally { button.disabled = false; button.textContent = button === $('hostedDeleteBtn') ? hostedLabel : was; }
+  }
+  const hostedDelete = (waiting) => hostedBusy($('hostedDeleteBtn'), 'Deleting…', async () => {
+    const r = await api('/api/hosted/delete', { method: 'POST', json: { waiting } });
+    await Promise.all([loadSyncStatus(), refreshStatus()]);
+    $('hostedErr').textContent = r.results.filter((x) => x.outcome === 'failed').map((x) => x.name + ': ' + x.line).join(' ');
+    const more = r.results.find((x) => x.outcome === 'waiting');
+    if (more) askHosted('More is waiting now', [[more.line]], 'Delete anyway', $('hostedDeleteBtn'), () => hostedDelete('any'));
+  });
+  const hostedOther = (s, action, waiting, button) => hostedBusy(button, 'Working…', async () => {
+    const r = await api('/api/hosted/other', { method: 'POST', json: { service: s.service, url: s.url, action, waiting } });
+    await loadHosted();
+    if (r.outcome === 'failed') $('hostedErr').textContent = r.name + ': ' + r.line;
+    if (r.outcome === 'waiting') askHosted('More is waiting now', [[r.line]], 'Delete anyway', $('hostedDeleteBtn'), () => hostedOther(s, action, 'any', button));
+  });
+  $('hostedDeleteBtn').addEventListener('click', () => hostedBusy($('hostedDeleteBtn'), 'Checking what would be deleted…', async () => {
+    const { notice, waiting } = await api('/api/hosted/prepare', { method: 'POST' });
+    askHosted('Delete your hosted data?', [
+      ['What goes', notice.goes], ['What stays', notice.stays], ['Before you go on', notice.warnings], ['Where it is deleted', notice.closes],
+    ], 'Delete my hosted data', $('hostedDeleteBtn'), () => hostedDelete(waiting));
+  }));
+  $('hostedBillingBtn').addEventListener('click', () => hostedBusy($('hostedBillingBtn'), 'Opening…', async () => {
+    const r = await api('/api/hosted/billing', { method: 'POST' });
+    if (typeof r.url === 'string' && /^https:\/\//i.test(r.url)) openExternal(r.url);
+    else $('hostedErr').textContent = 'The server returned an unexpected link, so it was not opened.';
+  }));
 
   // --- Connect (M8, ADR 0013). Register the bundled MCP server with the Claude
   // apps. All server-supplied text is rendered via el()/textContent — never

@@ -23,6 +23,15 @@ import {
 } from '@northkeep/sync';
 import { getPassphrase } from './prompt.js';
 
+const TWO_SELLERS =
+  'Two subscriptions are billing you for this vault. Cancel the web one with: northkeep sync billing. Cancel the Apple one on your iPhone in Settings, under your name, then Subscriptions. If you already cancelled one, it stops when its paid month ends.';
+const APPLE_PROBLEM = {
+  refunded:
+    'Apple refunded your last payment, so this vault is not syncing. Check on your iPhone in Settings, under your name, then Subscriptions.',
+  payment:
+    'Apple could not collect your last payment. Update your payment method on your iPhone in Settings, under your name.',
+};
+
 const SUBSCRIBE_HINT =
   'This sync server requires a $10/month subscription. Run "northkeep sync subscribe" to start one.';
 
@@ -216,6 +225,8 @@ export async function syncStatusCmd(vaultPath: string, fail: (m: string) => neve
         ? ` (renews ${new Date(sub.currentPeriodEnd * 1000).toISOString().slice(0, 10)})`
         : '';
       console.log(`Subscription: ✓ ${sub.status}${until}. Manage it: northkeep sync billing`);
+    } else if (sub.appleProblem) {
+      console.log(APPLE_PROBLEM[sub.appleProblem]);
     } else if (sub.status && sub.status !== 'none') {
       console.log(`Subscription: ${sub.status} (inactive). Run: northkeep sync subscribe`);
     } else if (sub.billing) {
@@ -223,6 +234,7 @@ export async function syncStatusCmd(vaultPath: string, fail: (m: string) => neve
       // this only matters if a push/pull is refused; still, surface the option.
       console.log('Subscription: none. This server bills $10/month. Run: northkeep sync subscribe');
     }
+    if (sub.twoSellers) console.log(TWO_SELLERS);
   } catch {
     // Older servers (pre-billing) may not expose /api/subscription; stay quiet.
   }
