@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SUBSCRIPTION_PRODUCT_ID,
   deliver,
+  deletedMessage,
   loadSubscription,
   restore,
   resultMessage,
@@ -134,6 +135,18 @@ describe('a purchase that does not pay (review of ADR 0110)', () => {
     expect(await text(true, true)).toContain('Two subscriptions are billing you');
     expect(await text(false, true)).toMatch(/^Your Apple subscription ends on .*2027\. Your other subscription keeps this vault syncing\./);
     expect(await text(false, false)).toContain('There is a problem with the payment for your other one.');
+  });
+});
+
+describe('after the hosted data is deleted', () => {
+  it('tells a paying person to cancel, and never that the subscription is fine', async () => {
+    const text = async (apple: object, web?: object) => deletedMessage(await view(status(apple, web)));
+    const paid = { paid: true, may_bill: true };
+    expect(await text({ ...paid, renews: true })).toContain('Cancel it with Apple, or you will keep being charged.');
+    expect(await text({ ...paid, renews: false })).toContain('It will not renew.');
+    expect(await text({}, paid)).toContain('Cancel it in NorthKeep on your Mac.');
+    expect(await text(paid, paid)).toContain('Cancel the Apple one below and the other in NorthKeep on your Mac.');
+    expect(await text({})).toBe('You deleted the hosted data for this vault, so there is nothing to subscribe to.');
   });
 });
 

@@ -5,6 +5,7 @@ import { appStore } from '../src/lib/app-store';
 import { hostedDone } from '@northkeep/sync';
 import { loadHostedRecord, loadSyncServerUrl } from '../src/lib/secure-store';
 import {
+  deletedMessage,
   loadSubscription,
   restore,
   resultMessage,
@@ -122,9 +123,7 @@ export default function Subscription() {
       ) : (
         <>
           <Text style={styles.status}>
-            {deleted && view.kind === 'for-sale'
-              ? 'You deleted the hosted data for this vault, so there is nothing to subscribe to.'
-              : viewMessage(view)}
+            {deleted ? deletedMessage(view) : viewMessage(view)}
           </Text>
           {view.kind === 'for-sale' && view.price !== null && store && !deleted ? (
             <Button

@@ -71,6 +71,8 @@ export const REDIRECT_REFUSED_MESSAGE =
  * the sync-errors test covers them verbatim.
  */
 
+export const SYNC_OFF_DELETED = 'Sync is off, because you deleted your hosted data.';
+
 /** Acknowledge the user's position: safe locally, nothing lost. */
 export const SYNC_LOCAL_SAFE_REASSURANCE =
   'Your vault is already safe on this phone. Sync is the one paid piece, and nothing you saved is lost.';

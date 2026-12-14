@@ -57,6 +57,7 @@ import {
   unshareScope,
   UpgradeRequiredError,
   HostedDataDeletedError,
+  hostedDone,
   sameServer,
   v2GetStatus,
   type AcceptedLine,
@@ -128,7 +129,7 @@ import {
   syncVaultV2Mobile,
   upgradeVaultToV2OnPhoneMobile,
 } from './sync-v2';
-import { classifySyncError } from './sync-errors';
+import { SYNC_OFF_DELETED, classifySyncError } from './sync-errors';
 import {
   NEEDS_PULL_MESSAGE,
   conflictDisplacedOwnUpload,
@@ -362,6 +363,10 @@ export function useVaultSession(): VaultSession {
   const ctx = useContext(SessionContext);
   if (!ctx) throw new Error('useVaultSession must be used inside <VaultSessionProvider>.');
   return ctx;
+}
+
+async function syncOffError(): Promise<Error> {
+  return new Error(hostedDone(await loadHostedRecord()) ? SYNC_OFF_DELETED : 'No sync server configured. Set one in Settings.');
 }
 
 export function VaultSessionProvider({ children }: { children: React.ReactNode }) {
@@ -728,7 +733,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     const secretHex = await loadDeviceSecretHex();
     const serverUrl = await loadSyncServerUrl();
     if (!secretHex) throw new Error('This phone is not linked.');
-    if (!serverUrl) throw new Error('No sync server configured. Set one in Settings.');
+    if (!serverUrl) throw await syncOffError();
     if (isVaultOnV2(vaultRef.current)) {
       const latestSeq = await vaultGate.run(async () => {
         const vault = vaultRef.current;
@@ -824,6 +829,8 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
    */
   const hasUnpushedChanges = useCallback(async (): Promise<boolean> => {
     if (vaultRef.current && isVaultOnV2(vaultRef.current)) return false;
+    // With sync off there is no server copy to warn about.
+    if ((await loadSyncServerUrl()) === null) return false;
     return hasUnpushedBytes({
       localDirty: await loadLocalDirty(),
       lastSyncSha: await loadLastSyncSha(),
@@ -1389,7 +1396,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       const secretHex = await loadDeviceSecretHex();
       const serverUrl = await loadSyncServerUrl();
       if (!secretHex) throw new Error('This phone is not linked.');
-      if (!serverUrl) throw new Error('No sync server configured. Set one in Settings.');
+      if (!serverUrl) throw await syncOffError();
 
       setSyncState((s) => reduceSync(s, { type: 'start' }));
       try {

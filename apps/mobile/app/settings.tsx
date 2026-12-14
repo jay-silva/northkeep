@@ -1,19 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { getPlatform } from '@northkeep/core';
-import { assertSyncUrl } from '@northkeep/sync';
+import { assertSyncUrl, hostedDone } from '@northkeep/sync';
 import { importVaultFile } from '../src/lib/import-vault';
 import { vaultPath } from '../src/lib/paths';
 import {
   loadDeviceSecretHex,
+  loadHostedRecord,
   loadLastSyncVersion,
   loadSyncServerUrl,
   saveSyncServerUrl,
 } from '../src/lib/secure-store';
 import { syncAgeLabel } from '../src/lib/sync-flow';
-import { userFacingSyncError } from '../src/lib/sync-errors';
+import { SYNC_OFF_DELETED, userFacingSyncError } from '../src/lib/sync-errors';
 import { MAX_SCALE_DENSE } from '../src/lib/type-scale';
 import { useVaultSession, syncAllowlistHash } from '../src/lib/vault-session';
 import * as Clipboard from 'expo-clipboard';
@@ -37,6 +38,7 @@ export default function Settings() {
   const session = useVaultSession();
   const [serverUrl, setServerUrl] = useState('');
   const [savedUrl, setSavedUrl] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState(false);
   const [lastVersion, setLastVersion] = useState(0);
   const [vaultPresent, setVaultPresent] = useState<boolean | null>(null);
   const [syncId, setSyncId] = useState<string | null>(null);
@@ -46,9 +48,11 @@ export default function Settings() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
+  // On focus, not once: deleting hosted data turns sync off from another screen.
+  useFocusEffect(useCallback(() => {
     void (async () => {
       const url = await loadSyncServerUrl();
+      setDeleted(hostedDone(await loadHostedRecord()));
       setSavedUrl(url);
       setServerUrl(url ?? '');
       setLastVersion(await loadLastSyncVersion());
@@ -60,7 +64,7 @@ export default function Settings() {
         setVaultPresent(null);
       }
     })();
-  }, []);
+  }, []));
 
   async function onSaveServer() {
     setError(null);
@@ -239,7 +243,9 @@ export default function Settings() {
             </Text>
           </View>
 
-          {savedUrl === null ? (
+          {savedUrl === null && deleted ? <Text style={styles.lastSyncText}>{SYNC_OFF_DELETED}</Text> : null}
+
+          {savedUrl === null && !deleted ? (
             <Button
               title="Enable sync"
               onPress={() => router.push('/sync-setup')}

@@ -161,6 +161,24 @@ export function pick(results: ActionResult[]): ActionResult | null {
 const day = (ms: number): string =>
   new Date(ms).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
 
+/** What the screen says once the hosted data is deleted: nothing here needs paying for (ADR 0107). */
+export function deletedMessage(view: SubscriptionView): string {
+  const gone = 'You deleted the hosted data for this vault, so';
+  switch (view.kind) {
+    case 'unavailable':
+    case 'for-sale':
+      return `${gone} there is nothing to subscribe to.`;
+    case 'web':
+      return `${gone} your subscription no longer pays for anything here. Cancel it in NorthKeep on your Mac.`;
+    case 'both':
+      return `${gone} your subscriptions no longer pay for anything here. Cancel the Apple one below and the other in NorthKeep on your Mac.`;
+    case 'apple':
+      return view.apple.renews === false
+        ? `${gone} your subscription no longer pays for anything here. It will not renew.`
+        : `${gone} your subscription no longer pays for anything here. Cancel it with Apple, or you will keep being charged.`;
+  }
+}
+
 export function viewMessage(view: SubscriptionView): string {
   switch (view.kind) {
     case 'unavailable':
