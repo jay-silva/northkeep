@@ -146,6 +146,7 @@ describe('after the hosted data is deleted', () => {
     expect(await text({ ...paid, renews: false })).toContain('It will not renew.');
     expect(await text({}, paid)).toContain('Cancel it in NorthKeep on your Mac.');
     expect(await text(paid, paid)).toContain('Cancel the Apple one below and the other in NorthKeep on your Mac.');
+    expect(await text({ ...paid, renews: false }, paid)).toContain('The Apple one will not renew. Cancel the other in NorthKeep on your Mac.');
     expect(await text({})).toBe('You deleted the hosted data for this vault, so there is nothing to subscribe to.');
   });
 });

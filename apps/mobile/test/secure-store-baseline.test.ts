@@ -35,6 +35,7 @@ const {
   saveConnectorServerUrl,
   saveSyncServerUrl,
   loadSyncServerUrl,
+  loadConnectorServerInUse,
   loadConnectorServerUrl,
   loadHostedRecord,
   saveHostedRecord,
@@ -179,6 +180,17 @@ describe('deleting hosted data (ADR 0107)', () => {
       { service: 'sync', url: 'https://mine.example' },
       { service: 'cloud', url: 'https://cloud.example' },
     ]);
+  });
+
+  it('counts the default Cloud Connect as in use once this phone paired or shared there', async () => {
+    expect(await loadConnectorServerInUse(false)).toBeNull();
+    expect(await loadConnectorServerInUse(true)).toBe(DEFAULT_CONNECTOR_SERVER_URL);
+    await saveConnectorPairedAt();
+    expect(await loadConnectorServerInUse(false)).toBe(DEFAULT_CONNECTOR_SERVER_URL);
+    await clearServerSettings(['cloud']);
+    expect(await loadConnectorServerInUse(false)).toBeNull();
+    await saveConnectorServerUrl('https://cloud.example');
+    expect(await loadConnectorServerInUse(false)).toBe('https://cloud.example');
   });
 
   it('turning off clears every server setting and keeps the record; a wipe clears both', async () => {

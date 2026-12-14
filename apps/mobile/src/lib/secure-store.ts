@@ -294,6 +294,17 @@ export async function loadConnectorServerUrl(): Promise<string | null> {
 }
 
 /**
+ * The Cloud Connect this phone uses, or null when it uses none. An unset
+ * address means NorthKeep's, so only a pairing or a shared collection tells
+ * "uses the default" from "never used it".
+ */
+export async function loadConnectorServerInUse(sharesSomething: boolean): Promise<string | null> {
+  const saved = await loadConnectorServerUrl();
+  if (saved !== null) return saved;
+  return sharesSomething || (await loadConnectorPairedAt()) !== null ? DEFAULT_CONNECTOR_SERVER_URL : null;
+}
+
+/**
  * MIGRATION ONLY (ADR 0038): the pre-0038 shared-scope list, if this install
  * ever wrote one. Absent (already-migrated 0.19.0, or never shared) is
  * distinct from corrupt: the caller pins fold-done on absent so a restored
