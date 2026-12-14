@@ -41,8 +41,8 @@ import { Button, ErrorNote, FieldLabel, colors, type } from '../src/ui';
  * the first push. All outcome logic lives in the pure, tested
  * src/lib/sync-setup-flow.ts; this screen only renders the outcome.
  *
- * App Store steering (WS4): the subscription-required outcome states the fact
- * neutrally. No link, no price, no website, no purchase instruction, ever.
+ * When a subscription is needed it leads to the subscription screen (ADR 0110),
+ * the only place that shows a price, and only the App Store's own.
  *
  * NEEDS ON-DEVICE VALIDATION: the full first push against the production
  * server (402 for non-allowlisted beta accounts is the expected live path).
@@ -86,9 +86,7 @@ export default function SyncSetup() {
       );
       setServerUrl(normalized);
       setOutcome(result);
-      // Both blocked outcomes offer the same dignified next step (copy the
-      // account id / email support), so derive it for either one.
-      if (result.kind === 'private-beta' || result.kind === 'subscription-required') {
+      if (result.kind === 'private-beta') {
         setAccountId(await loadFullAccountId());
       }
     } finally {
@@ -155,16 +153,21 @@ export default function SyncSetup() {
         ) : null}
 
         {outcome?.kind === 'subscription-required' ? (
-          <SyncBlockedCard
-            headline={outcome.message}
-            hint={SYNC_SUBSCRIPTION_RECHECK}
-            accountId={accountId}
-            onDone={onDone}
-          />
+          <View style={styles.outcomeCard}>
+            <Text style={styles.outcomeTitle}>{outcome.message}</Text>
+            <Text style={styles.outcomeDetail}>{SYNC_LOCAL_SAFE_REASSURANCE}</Text>
+            <Button
+              title="See the subscription"
+              onPress={() => router.push('/subscription')}
+              style={styles.stackedButton}
+            />
+            <Text style={styles.outcomeDetail}>{SYNC_SUBSCRIPTION_RECHECK}</Text>
+            <Button title="Not now" kind="secondary" onPress={onDone} style={styles.stackedButton} />
+          </View>
         ) : null}
 
         {outcome?.kind === 'private-beta' ? (
-          <SyncBlockedCard headline={outcome.message} hint={null} accountId={accountId} onDone={onDone} />
+          <SyncBlockedCard headline={outcome.message} accountId={accountId} onDone={onDone} />
         ) : null}
 
         {outcome?.kind === 'failed' ? (
@@ -191,22 +194,15 @@ export default function SyncSetup() {
 }
 
 /**
- * The dignified dead-end card for both blocked outcomes (subscription-required
- * and private-beta). It gives the moment a next step without violating App Store
- * steering: it acknowledges the user is already safe locally, explains in
- * neutral terms why sync cannot be turned on in the app (managed from the
- * NorthKeep account), and offers two real actions -- copy the account id, and
- * email support -- neither of which is a purchase. All sentence copy comes from
- * the RN-free constants the steering test covers; nothing sensitive leaves here.
+ * For a server that only takes accounts on its list. Says the vault is safe on
+ * this phone, why sync cannot be turned on here, and how to ask for it.
  */
 function SyncBlockedCard({
   headline,
-  hint,
   accountId,
   onDone,
 }: {
   headline: string;
-  hint: string | null;
   accountId: string | null;
   onDone: () => void;
 }) {
@@ -240,7 +236,6 @@ function SyncBlockedCard({
   return (
     <View style={styles.outcomeCard}>
       <Text style={styles.outcomeTitle}>{headline}</Text>
-      {hint ? <Text style={styles.outcomeDetail}>{hint}</Text> : null}
 
       <Text style={styles.outcomeDetail}>{SYNC_LOCAL_SAFE_REASSURANCE}</Text>
       <Text style={styles.outcomeDetail}>{SYNC_MANAGED_OUTSIDE_APP}</Text>
