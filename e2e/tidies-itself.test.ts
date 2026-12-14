@@ -136,6 +136,11 @@ describe('ADR 0093 acceptance: an app walks the user through a cleanup in chat',
     const applied = await call(app, '1c. Apply.', 'memory_tidy_apply', { items: [{ kind: 'set_aside', ids: [one, two], reason: 'old decision archives' }], said: 'Yes, set both archives aside.' });
     expect(applied.results[0].applied).toBe(true);
     expect(await search('1d. Search after.', 'ferry dock')).toEqual(['The ferry dock opens at six in the morning']);
+    const browsed = await call(app, '1d. Browse after.', 'memory_list', { scope: 'project:harbor' });
+    expect(browsed.memories.map((m: Row) => m.id)).toEqual([fact]);
+    const aside = liveIn(exportVault()).find((m) => m.content.startsWith('Decisions archive, part two'))!;
+    const byId = await call(app, '1d. Read one by id.', 'memory_list', { id: aside.id });
+    expect(byId.memories.map((m: Row) => m.content)).toEqual([aside.content]);
     const undone = await call(app, '1e. Undo in chat.', 'memory_tidy_undo', { changes: [applied.results[0].change], said: 'Put them back.' });
     expect(undone.results[0].restored.sort()).toEqual([one, two].sort());
     expect((await search('1f. Search after undo.', 'ferry dock')).sort()).toEqual(before.sort());
