@@ -292,6 +292,17 @@ describe('moving to another vault', () => {
     expect((await send(CAL, tx, true)).body).toMatchObject({ state: 'moved' });
   });
 
+  it('still says it renews when one of two on a vault was cancelled', async () => {
+    const other = month('9', now + 5 * DAY, { appAccountToken: await purchaseId(BEN) });
+    await send(BEN, other);
+    await notify('DID_CHANGE_RENEWAL_STATUS', tx, { autoRenewStatus: 1 });
+    await send(ANA, other, true);
+    await notify('DID_CHANGE_RENEWAL_STATUS', other, { autoRenewStatus: 0 });
+    expect((await call(ANA, 'GET', '/api/subscription')).body.apple).toMatchObject({ paid: true, renews: true, ends_at: tx.expiresDate });
+    await notify('DID_CHANGE_RENEWAL_STATUS', { ...tx, signedDate: now + 1 }, { autoRenewStatus: 0 });
+    expect((await call(ANA, 'GET', '/api/subscription')).body.apple).toMatchObject({ paid: true, renews: false });
+  });
+
   it('lets one of two moves at once win', async () => {
     const states = (await Promise.all([send(BEN, tx, true), send(CAL, tx, true)])).map((r) => r.body.state).sort();
     expect(states).toEqual(['moved', 'moved-recently']);

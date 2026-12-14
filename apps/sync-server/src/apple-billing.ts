@@ -194,11 +194,14 @@ export class AppleBilling {
     const all = rows.map((r) => describe(r, now));
     // A real subscription speaks for the account before a test one, and a paid one before any.
     all.sort((a, b) => rank(b) - rank(a) || (b.endsAt ?? 0) - (a.endsAt ?? 0));
+    // Two Apple Accounts can each pay for one vault. One that still charges must never be hidden by one that was cancelled.
+    const charging = all.find((s) => s.mayBill && s.renews !== false);
     return {
       paid: all.some((s) => s.paid),
       mayBill: all.some((s) => s.mayBill),
-      endsAt: all[0]?.endsAt ?? null,
-      renews: all[0]?.renews ?? null,
+      // The date goes with the answer about renewing, so nobody is told a later day than the charge.
+      endsAt: (charging?.paid ? charging : all[0])?.endsAt ?? null,
+      renews: (charging ?? all[0])?.renews ?? null,
       refunded: all[0]?.refunded ?? false,
     };
   }

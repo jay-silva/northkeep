@@ -66,7 +66,7 @@ While one seller may still collect, the phone shows no Subscribe button, the pur
 
 A web checkout page opened earlier can still be paid, until it expires about 30 minutes after it was made, and two devices can buy in the same moment. Both are then stored. The phone and the Mac say plainly that two subscriptions are billing and how to cancel each. Nothing is refunded automatically.
 
-Mac apps and command lines already installed know only the web seller, so the server answers in the form they expect. The status route gives them `active` or `past_due` and Apple's date. Manage billing opens Stripe's page whenever the web subscription has not ended, so those versions never lose the way to cancel it. When only Apple may still bill, it returns a plain page on our server, with no account information, saying that Apple bills this subscription and where to manage it on the iPhone. Everyone else gets what they get today. New versions say it themselves.
+Mac apps and command lines already installed know only the web seller, so the server answers in the form they expect. The status route gives them `active` or `past_due` and Apple's date. Manage billing opens Stripe's page whenever the web subscription has not ended, so those versions never lose the way to cancel it. When only Apple may still bill, it returns a plain page on our server, with no account information, saying that Apple bills this subscription and where to manage it on the iPhone. Everyone else gets what they get today. New versions say it themselves, except that `northkeep sync status` stops at the unpaid answer first and points to `sync billing` in two steps.
 
 ## 6. Test purchases
 
@@ -92,7 +92,7 @@ The web price is $10. If Apple offers $10.00 in the US we use it, otherwise $9.9
 - A refund or cancellation is Apple's to give. We only see the result.
 - If Apple's messages fail for a week and the phone is never opened, a renewed person loses sync until they open the app.
 - Someone holding a copy of another person's signed transaction could move that subscription once every 7 days. It exists on the devices of that Apple Account and in transit to us, and we do not store or log it. The buyer's vault can take it back at once, on the subscription screen. A person who had moved it to a new vault waits 7 days. The holder can repeat this.
-- Vaults on one Apple Account can share Cloud Connect by moving the subscription around, or by buying the next month from another vault. Only one of them syncs. Each vault that loses the subscription keeps Cloud Connect for at most 7 days and an hour. There is no fixed limit on how many overlap: review reached five, with a lapse and a new purchase in the middle. The loss is revenue only.
+- Vaults on one Apple Account can share Cloud Connect by moving the subscription around, or by buying the next month from another vault. Only one of them syncs at a time. Each vault that loses the subscription keeps Cloud Connect for at most 7 days and an hour. There is no fixed limit on how many overlap: review reached five, with a lapse and a new purchase in the middle. The loss is revenue only.
 
 ## 11. Tests
 
