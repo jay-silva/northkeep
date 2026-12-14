@@ -83,4 +83,26 @@ describe('billing routes over HTTP', () => {
     expect((await post('FORGED')).status).toBe(400);
     expect((await post('good')).status).toBe(500);
   });
+
+  it('a free account sees no billing unless it already has a subscription; anyone else is told they are not subscribed', async () => {
+    const prev = process.env.NORTHKEEP_SYNC_ALLOWED_TOKEN_HASHES;
+    const ask = async (url: string) => fetch(`${url}/api/subscription`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    const stop = () => new Promise<void>((resolve) => server.close(() => resolve()));
+    try {
+      process.env.NORTHKEEP_SYNC_ALLOWED_TOKEN_HASHES = HASH;
+      expect((await ask(await start(new InMemoryStorage()))).status).toBe(404);
+      await stop();
+      const paying = await ask(await start(await withRow('active')));
+      expect(paying.status).toBe(200);
+      expect(await paying.json()).toMatchObject({ active: true });
+      await stop();
+      process.env.NORTHKEEP_SYNC_ALLOWED_TOKEN_HASHES = 'a'.repeat(64);
+      const other = await ask(await start(new InMemoryStorage()));
+      expect(other.status).toBe(200);
+      expect(await other.json()).toMatchObject({ active: false, status: null });
+    } finally {
+      if (prev === undefined) delete process.env.NORTHKEEP_SYNC_ALLOWED_TOKEN_HASHES;
+      else process.env.NORTHKEEP_SYNC_ALLOWED_TOKEN_HASHES = prev;
+    }
+  });
 });

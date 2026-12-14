@@ -14,7 +14,7 @@ import {
  * uses: no price, no purchase link, no website, no "subscribe" verb, no em dash.
  */
 
-/** A realistic-shaped account id (deriveSyncCreds emits a hex-ish token). */
+/** A realistic-shaped account id: sha256 hex, the value the sync server's access list stores. */
 const FAKE_ACCOUNT_ID = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
 /** Things that must never appear in support-mail copy. */

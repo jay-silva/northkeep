@@ -29,6 +29,7 @@ import {
 import {
   checkoutUrl,
   confirmPull,
+  deriveConnectorToken,
   deriveSyncCreds,
   isV2MigratedVault,
   LocalChangedError,
@@ -46,6 +47,7 @@ import {
   syncAge,
   syncPersonalV2Cycle,
   syncState,
+  tokenHash,
   v2GetStatus,
   vaultSizeReport,
   // Hosted connector / sharing (ADR 0019). These CALL the already-exported
@@ -936,7 +938,7 @@ async function dispatch(
     if (!server_url?.trim()) return bad(400, 'server_url is required.');
     if (fs.existsSync(session.vaultPath) && !backupConfirmed(session.vaultPath)) return bad(409, SYNC_NEEDS_BACKUP_MESSAGE);
     const deviceSecret = deviceSecretOrError();
-    const { accountId } = deriveSyncCreds(deviceSecret);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
     let config;
     try {
       config = setSyncServer(server_url, accountId); // throws on non-https/non-loopback
@@ -945,7 +947,8 @@ async function dispatch(
     }
     // A server change is an explicit user action: lift any 402/403 pause.
     session.autoSync.resume();
-    return ok({ server_url: config.serverUrl, account_id: accountId });
+    // The shown id is the hash the server's free-access list matches; accountId never matches it.
+    return ok({ server_url: config.serverUrl, account_id: tokenHash(token) });
   }
 
   // ADR 0024: offline device-linking QR code. Requires an existing, unlocked
@@ -1084,9 +1087,14 @@ async function dispatch(
   if (method === 'GET' && route === '/api/sync/subscription') {
     const deviceSecret = deviceSecretOrError();
     if (!loadSyncConfig()) return ok({ configured: false });
+    // What a person sends support for free access: sync and Cloud Connect match different hashes.
+    const access_ids = {
+      sync: tokenHash(deriveSyncCreds(deviceSecret).token),
+      cloud: tokenHash(deriveConnectorToken(deviceSecret)),
+    };
     try {
       const sub = await subscriptionStatus({ deviceSecret });
-      return ok({ configured: true, ...sub });
+      return ok({ configured: true, ...sub, access_ids });
     } catch {
       // Older/self-hosted servers may not expose the endpoint → billing off.
       return ok({ configured: true, billing: false, active: false, status: 'none', currentPeriodEnd: null });
