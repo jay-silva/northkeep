@@ -4,7 +4,7 @@ import { mobileSqliteDriver } from './sqlite.js';
 import { mobileVaultStorage } from './storage.js';
 
 /**
- * The mobile platform: react-native-libsodium + react-native-quick-crypto
+ * The mobile platform: react-native-libsodium
  * crypto, expo-sqlite driver, expo-file-system atomic storage, bundled as one
  * Platform — the exact mirror of platform-node's nodePlatform(). The apps/
  * mobile entry point calls setPlatform(mobilePlatform()) once at startup
@@ -12,9 +12,8 @@ import { mobileVaultStorage } from './storage.js';
  *
  * Constructing the crypto provider asserts the linked libsodium's AEAD
  * constants still match the literals core inlines (sodium-api.ts), the mobile
- * analog of platform-node's assertLibsodiumConstants. The crypto_pwhash cost
- * constants cannot be asserted here (no pwhash in the RN binding); they stay
- * pinned by core's literals and the byte-exact test suite.
+ * analog of platform-node's assertLibsodiumConstants. mobileCryptoReady also
+ * derives a known key before anything opens a vault (ADR 0108).
  */
 export function mobilePlatform(): Platform {
   return {

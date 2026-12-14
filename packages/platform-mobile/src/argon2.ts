@@ -2,13 +2,9 @@ import { argon2id as nobleArgon2id } from '@noble/hashes/argon2.js';
 import { SALT_BYTES } from '@northkeep/core';
 
 /**
- * Argon2id for the mobile CryptoProvider. The RN libsodium binding does not
- * expose crypto_pwhash, so the KDF runs through react-native-quick-crypto's
- * argon2Sync (which tracks the node:crypto API added in Node 24). This module
- * is the PURE translation layer between sodium's crypto_pwhash semantics and
- * that generic Argon2id call — it is what the Node byte-exactness tests prove:
- * the same wrapper, driven by node:crypto.argon2Sync, must produce output
- * byte-identical to sodium-native's crypto_pwhash(ALG_ARGON2ID13).
+ * Argon2id for the mobile CryptoProvider: the pure layer between crypto_pwhash
+ * semantics and a generic Argon2id call. The byte-exactness tests prove every
+ * backend here equals sodium-native's crypto_pwhash(ALG_ARGON2ID13).
  */
 
 /** RFC 9106-style parameters, matching node:crypto / quick-crypto argon2Sync. */
@@ -92,15 +88,57 @@ export function createNodeCryptoArgon2id(mod: NodeStyleArgon2Module): Argon2idFn
   return (params) => mod.argon2Sync('argon2id', params);
 }
 
-/**
- * Argon2id via @noble/hashes (pure JS) — the DEVICE backend. react-native-quick-
- * crypto ships a native Argon2 but its Nitro HybridObject fails to register in
- * the pnpm/CocoaPods build (createHybridObject('Argon2') throws
- * "unordered_map::at"), so the KDF runs in pure JS instead. Proven byte-
- * identical to libsodium crypto_pwhash(ALG_ARGON2ID13) in test/byte-exact.test.ts.
- * NOTE: pure-JS Argon2id at 256 MiB is slow on a phone; a native Argon2 is a
- * performance follow-up (ADR 0023), but correctness is not affected.
- */
+/** The crypto_pwhash surface of react-native-libsodium, shared with libsodium-wrappers. */
+export interface SodiumPwhash {
+  crypto_pwhash(
+    keyLength: number,
+    password: Uint8Array,
+    salt: Uint8Array,
+    opsLimit: number,
+    memLimit: number,
+    algorithm: number,
+  ): Uint8Array;
+}
+
+/** libsodium's crypto_pwhash_ALG_ARGON2ID13. Literal: part of the vault format, never the library default. */
+const ALG_ARGON2ID13 = 2;
+
+/** Native Argon2id through react-native-libsodium: the device backend (ADR 0108). */
+export function createSodiumArgon2id(sodium: SodiumPwhash): Argon2idFn {
+  return (params) => {
+    // libsodium has no parallelism argument; it is always 1.
+    if (params.parallelism !== 1) throw new Error('Argon2id parallelism must be 1.');
+    const memLimit = params.memory * 1024;
+    // The binding reads this as a C int and would wrap silently.
+    if (memLimit > 0x7fffffff) throw new Error('Argon2id memory limit is too large.');
+    const message = new Uint8Array(params.message);
+    try {
+      return sodium.crypto_pwhash(
+        params.tagLength,
+        message,
+        new Uint8Array(params.nonce),
+        params.passes,
+        memLimit,
+        ALG_ARGON2ID13,
+      );
+    } finally {
+      message.fill(0);
+    }
+  };
+}
+
+const CHECK_PASSPHRASE = new Uint8Array([110, 107]);
+const CHECK_SALT = new Uint8Array(16).fill(7);
+const CHECK_KEY = '5588a0a41ac0c14dcd4cde15a55b615fd39f4080154883bb09251fd0b4e00c38';
+
+/** A wrong key would create a vault no other device can open, so refuse to start (ADR 0108). */
+export function assertArgon2idMatches(argon2id: Argon2idFn): void {
+  const out = pwhashViaArgon2id(argon2id, CHECK_PASSPHRASE, CHECK_SALT, 2, 64 * 1024);
+  const hex = Array.from(out, (b) => b.toString(16).padStart(2, '0')).join('');
+  if (hex !== CHECK_KEY) throw new Error('The vault key check failed at startup.');
+}
+
+/** Argon2id via @noble/hashes (pure JS): an independent implementation the tests compare against. */
 export function createNobleArgon2id(): Argon2idFn {
   return (params) =>
     nobleArgon2id(params.message, params.nonce, {

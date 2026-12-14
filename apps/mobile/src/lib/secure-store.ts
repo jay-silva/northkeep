@@ -57,6 +57,8 @@ export async function loadDeviceSecretHex(): Promise<string | null> {
 // --- biometric-gated master-key cache (optional, opt-in) ---
 
 export async function cacheMasterKeyHex(hex: string): Promise<void> {
+  // A key iOS invalidated can still occupy the slot and fail an overwrite.
+  await SecureStore.deleteItemAsync(CACHED_MASTER_KEY);
   await SecureStore.setItemAsync(CACHED_MASTER_KEY, hex, {
     ...BASE_OPTIONS,
     requireAuthentication: true,
@@ -66,17 +68,23 @@ export async function cacheMasterKeyHex(hex: string): Promise<void> {
   await SecureStore.setItemAsync(BIOMETRIC_FLAG_KEY, '1', BASE_OPTIONS);
 }
 
-/** Triggers the OS biometric prompt. Returns null if absent or if auth is refused. */
-export async function readCachedMasterKeyHex(): Promise<string | null> {
+export type CachedMasterKeyRead =
+  | { status: 'ok'; hex: string }
+  /** The person canceled, or Face ID did not match. The key is still there. */
+  | { status: 'refused' }
+  /** iOS dropped the key, as it does whenever the enrolled faces or fingers change. */
+  | { status: 'gone' };
+
+/** Triggers the OS biometric prompt. */
+export async function readCachedMasterKeyHex(): Promise<CachedMasterKeyRead> {
   try {
-    return await SecureStore.getItemAsync(CACHED_MASTER_KEY, {
+    const hex = await SecureStore.getItemAsync(CACHED_MASTER_KEY, {
       ...BASE_OPTIONS,
       requireAuthentication: true,
     });
+    return hex ? { status: 'ok', hex } : { status: 'gone' };
   } catch {
-    // Auth canceled/failed, or keychain item invalidated (e.g. biometrics
-    // re-enrolled). The passphrase path is always available.
-    return null;
+    return { status: 'refused' };
   }
 }
 

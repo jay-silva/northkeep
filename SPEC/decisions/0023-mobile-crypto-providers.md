@@ -6,7 +6,7 @@ Status: Accepted for TestFlight (Node-proven; dated 2026-07-16; amended 2026-12-
 ADR 0018 put crypto, SQLite and storage behind interfaces in `@northkeep/core`, with `@northkeep/platform-node` as reference. This ADR is `@northkeep/platform-mobile` (React Native / Expo). Every byte format is fixed by desktop `.nkv`; React Native cannot execute in Node, so correctness is verified by matching `platform-node` and proving byte parity in Node with stand-ins.
 
 ## Decision
-- D1: Device libraries: `react-native-libsodium` (BLAKE2b, random), `@noble/ciphers` XChaCha20-Poly1305 in `src/crypto.ts` (accepts binary AAD), `react-native-quick-crypto` `argon2Sync` (Argon2id), `expo-sqlite`, `expo-file-system`, `expo-secure-store` (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`). Declared under `northkeepDevicePeers`, not `peerDependencies`.
+- D1: Device libraries: `react-native-libsodium` (BLAKE2b, random), `@noble/ciphers` XChaCha20-Poly1305 in `src/crypto.ts` (accepts binary AAD), `react-native-quick-crypto` `argon2Sync` (Argon2id; replaced by ADR 0108), `expo-sqlite`, `expo-file-system`, `expo-secure-store` (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`). Declared under `northkeepDevicePeers`, not `peerDependencies`.
 - D2: `argon2ParamsFromSodium` (`src/argon2.ts`) maps sodium `crypto_pwhash` to Argon2id: `t_cost = opslimit`, `m_cost = floor(memlimit / 1024)` KiB, parallelism 1, version 0x13, 32-byte tag, 16-byte salt.
 - D3: `apps/mobile` registers a global `Buffer` polyfill in the Metro entry; Hermes has none.
 - D4: `packages/platform-mobile/test/byte-exact.test.ts` proves byte parity against `sodium-native` + `better-sqlite3` using `libsodium-wrappers-sumo`, `node:crypto` `argon2Sync`, `@noble/ciphers`, `@noble/hashes`, and `sql.js` (34/34 tests pass on Node v24.22.1; on Node 20 CI, quick-crypto mapping tests skip with a warning while wasm fallback still proves KDF parity).
@@ -17,7 +17,7 @@ ADR 0018 put crypto, SQLite and storage behind interfaces in `@northkeep/core`, 
 - Limits, hardening/durability: no `sodium_malloc` guarded memory; `secureZero` is `fill(0)`. `expo-file-system` has no fsync/atomic overwrite-rename, so `apps/mobile` must recover `.tmp` / `.bak` on open.
 
 ## Rejected
-- `crypto_pwhash` from RN libsodium (not exposed); real `peerDependencies` (pulls RN tree into desktop install).
+- `crypto_pwhash` from RN libsodium (wrongly thought not exposed; ADR 0108 uses it); real `peerDependencies` (pulls RN tree into desktop install).
 
 ## What leaves the machine
 Nothing; local crypto and storage adapters only.
