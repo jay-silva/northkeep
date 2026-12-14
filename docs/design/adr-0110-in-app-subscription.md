@@ -40,7 +40,7 @@ Paid means either of these:
 
 `subscriptionActive` becomes "Stripe says paid, or Apple does". Sync, Cloud Connect proofs and the status route all read that one function.
 
-`POST /api/apple/notifications` takes Apple's messages. Gate: Apple's signature, checked before any read or write. It updates a subscription that exists. For an unknown one it looks up the purchase id, and stores the subscription only when that names an account. Otherwise it answers 200, and the phone sends the transaction later. One thing is stored even then: a refunded or revoked month, with no account, so an older copy of it can never count as paid. A storage failure answers 500. Apple then tries again five times over about a week.
+`POST /api/apple/notifications` takes Apple's messages. Gate: Apple's signature, checked before any read or write. It updates a subscription that exists. For an unknown one it looks up the purchase id, and stores the subscription only when that names an account. Otherwise it answers 200, and the phone sends the transaction later. One thing is stored even then: a refunded or revoked month, with no account, so an older copy of it can never count as paid. A purchase whose months are all refunded never creates a subscription. A storage failure answers 500. Apple then tries again five times over about a week.
 
 All three routes answer 404 unless the server is configured for Apple billing. Part of the settings present stops the server at start. Self-hosted servers have none.
 
@@ -66,7 +66,7 @@ While one seller may still collect, the phone shows no Subscribe button, the pur
 
 A web checkout page opened earlier can still be paid, until it expires after 30 minutes (ADR 0107), and two devices can buy in the same moment. Both are then stored. The phone and the Mac say plainly that two subscriptions are billing and how to cancel each. Nothing is refunded automatically.
 
-Mac apps and command lines already installed know only the web seller, so the server answers in the form they expect. The status route gives them `active` or `past_due` and Apple's date. Manage billing opens Stripe's page whenever a Stripe subscription is live, so those versions never lose the way to cancel it. Otherwise it returns a plain page on our server, with no account information, saying that Apple bills this subscription and where to manage it on the iPhone. New versions say it themselves.
+Mac apps and command lines already installed know only the web seller, so the server answers in the form they expect. The status route gives them `active` or `past_due` and Apple's date. Manage billing opens Stripe's page whenever the web subscription has not ended, so those versions never lose the way to cancel it. When only Apple may still bill, it returns a plain page on our server, with no account information, saying that Apple bills this subscription and where to manage it on the iPhone. Everyone else gets what they get today. New versions say it themselves.
 
 ## 6. Test purchases
 
