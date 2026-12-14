@@ -13,8 +13,7 @@ import {
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { memzero } from '@northkeep/core';
-import { assertSyncUrl, deriveSyncCreds } from '@northkeep/sync';
+import { assertSyncUrl } from '@northkeep/sync';
 import { loadDeviceSecretHex, loadSyncServerUrl, saveSyncServerUrl } from '../src/lib/secure-store';
 import {
   DEFAULT_SYNC_SERVER_URL,
@@ -32,7 +31,7 @@ import {
   SUPPORT_EMAIL,
   buildSupportMailto,
 } from '../src/lib/sync-support-mail';
-import { useVaultSession } from '../src/lib/vault-session';
+import { syncAllowlistHash, useVaultSession } from '../src/lib/vault-session';
 import { Button, ErrorNote, FieldLabel, colors, type } from '../src/ui';
 
 /**
@@ -284,17 +283,11 @@ function SyncBlockedCard({
   );
 }
 
-/** Full derived account id for the private-beta support path (not a secret). */
+/** The id support needs to turn sync on: the hash the server's access list matches, same as Settings > Sync id. */
 async function loadFullAccountId(): Promise<string | null> {
   try {
     const hex = await loadDeviceSecretHex();
-    if (!hex) return null;
-    const secret = Buffer.from(hex, 'hex');
-    try {
-      return deriveSyncCreds(secret).accountId;
-    } finally {
-      memzero(secret);
-    }
+    return hex ? syncAllowlistHash(hex) : null;
   } catch {
     return null;
   }

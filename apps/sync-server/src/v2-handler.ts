@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { SyncOptions, SyncRequest, SyncResponse } from './handler.js';
 import { DEFAULT_CAP_BYTES, PART_BYTES, maxParts } from './parts.js';
+import { resolveStorageName } from './storage-name.js';
 import type { Storage } from './storage.js';
 import type { V2OpInput } from './v2-types.js';
 
@@ -91,6 +92,10 @@ export async function handleV2Route(
     return json(200, { pairing });
   }
 
+  // Clients send their plain account id; rows live under a per-token name (ADR 0109).
+  const storageName = async (sentId: string, isGenesis = false): Promise<string> =>
+    resolveStorageName(tokenHash, sentId, await storage.getV2StorageName(tokenHash), isGenesis);
+
   // Check whether target is a Shared Brain so owner billing applies (ADR 0103 §8.3).
   const gateTarget = async (targetId?: string): Promise<SyncResponse | null> => {
     let billingTokenHash = tokenHash;
@@ -106,7 +111,13 @@ export async function handleV2Route(
   };
 
   const brainPathMatch = /^\/api\/v2\/brains\/([0-9a-f]{64})(?:\/|$)/.exec(pathname);
-  const queryTargetId = searchParams.get('target_id') ?? undefined;
+  // Only these two routes take target_id from the query. Anywhere else it must not pick who pays.
+  const readsQueryTarget = req.method === 'GET' && (pathname === '/api/v2/ops' || pathname === '/api/v2/status');
+  const sentQueryId = (readsQueryTarget && searchParams.get('target_id')) || undefined;
+  if (sentQueryId !== undefined && !/^[0-9a-f]{64}$/.test(sentQueryId)) {
+    return json(400, { error: 'Missing valid target_id.' });
+  }
+  const queryTargetId = sentQueryId === undefined ? undefined : await storageName(sentQueryId);
   const deferGateToRoute =
     (req.method === 'POST' &&
       (pathname === '/api/v2/ops' ||
@@ -143,7 +154,7 @@ export async function handleV2Route(
       return json(400, { error: 'Invalid migrate-from-v1 parameters.' });
     }
     const res = await storage.migrateFromV1(tokenHash, {
-      accountId,
+      accountId: await storageName(accountId, true),
       snapshotId,
       expectedV1Version: expectedV1,
       snapshotSha256: sha,
@@ -152,24 +163,25 @@ export async function handleV2Route(
       snapshotBlob: inlineBlob,
     });
     if (!res.ok) return json(res.code, { error: res.message, ...(res.currentVersion !== undefined ? { current_v1_version: res.currentVersion } : {}) });
-    return json(200, { status: res.status });
+    return json(200, { status: { ...res.status, account_id: accountId } });
   }
 
   if (pathname === '/api/v2/status' && req.method === 'GET') {
     const res = await storage.getV2Status(tokenHash, queryTargetId);
     if (!res.ok) return json(res.code, { error: res.code === 403 ? 'Forbidden.' : 'Not migrated to v2.' });
-    return json(200, { ...res.status, is_brain: res.isBrain, min_active_epoch: res.minActiveEpoch });
+    return json(200, { ...res.status, account_id: sentQueryId ?? res.status.account_id, is_brain: res.isBrain, min_active_epoch: res.minActiveEpoch });
   }
 
   if (pathname === '/api/v2/ops' && req.method === 'POST') {
     const body = parseJsonBody(req.body);
     if (!body) return json(400, { error: 'Invalid JSON body.' });
-    const targetId = typeof body.target_id === 'string' ? body.target_id : '';
+    const sentId = typeof body.target_id === 'string' ? body.target_id : '';
     const clientCursor = Number(body.client_cursor);
     const opsRaw = body.ops;
-    if (!/^[0-9a-f]{64}$/.test(targetId) || !Number.isInteger(clientCursor) || clientCursor < 0 || !Array.isArray(opsRaw)) {
+    if (!/^[0-9a-f]{64}$/.test(sentId) || !Number.isInteger(clientCursor) || clientCursor < 0 || !Array.isArray(opsRaw)) {
       return json(400, { error: 'Invalid push ops payload.' });
     }
+    const targetId = await storageName(sentId);
     const opGate = await gateTarget(targetId);
     if (opGate) return opGate;
     const ops: V2OpInput[] = [];
@@ -209,7 +221,7 @@ export async function handleV2Route(
   }
 
   if (pathname === '/api/v2/ops' && req.method === 'GET') {
-    if (!queryTargetId || !/^[0-9a-f]{64}$/.test(queryTargetId)) {
+    if (!queryTargetId || !sentQueryId) {
       return json(400, { error: 'Missing valid target_id.' });
     }
     const since = Number.parseInt(searchParams.get('since') ?? '0', 10);
@@ -226,21 +238,22 @@ export async function handleV2Route(
     return json(200, {
       latest_seq: res.latest_seq,
       compacted_before_seq: res.compacted_before_seq,
-      ops: res.ops,
+      ops: res.ops.map((o) => ({ ...o, target_id: sentQueryId })),
     });
   }
 
   if (pathname === '/api/v2/snapshots/uploads' && req.method === 'POST') {
     const body = parseJsonBody(req.body);
     if (!body) return json(400, { error: 'Invalid JSON body.' });
-    const targetId = typeof body.target_id === 'string' ? body.target_id : '';
+    const sentId = typeof body.target_id === 'string' ? body.target_id : '';
     const snapshotSeq = Number(body.snapshot_seq ?? 0);
     const epoch = Number(body.epoch ?? 1);
     const isGenesis = body.is_genesis === true;
     const snapshotId = typeof body.snapshot_id === 'string' && body.snapshot_id ? body.snapshot_id : randomBytes(16).toString('hex');
-    if (!/^[0-9a-f]{64}$/.test(targetId) || !Number.isInteger(snapshotSeq) || snapshotSeq < 0 || !Number.isInteger(epoch) || epoch < 1) {
+    if (!/^[0-9a-f]{64}$/.test(sentId) || !Number.isInteger(snapshotSeq) || snapshotSeq < 0 || !Number.isInteger(epoch) || epoch < 1) {
       return json(400, { error: 'Invalid snapshot upload parameters.' });
     }
+    const targetId = await storageName(sentId, isGenesis);
     const uploadGate = await gateTarget(targetId);
     if (uploadGate) return uploadGate;
     const res = await storage.createV2SnapshotUpload(tokenHash, {
@@ -250,7 +263,7 @@ export async function handleV2Route(
       epoch,
       isGenesis,
     });
-    if (!res.ok) return json(res.code, { error: 'Forbidden.' });
+    if (!res.ok) return json(res.code, { error: res.code === 409 ? 'Snapshot id is already in use.' : 'Forbidden.' });
     return json(200, { snapshot_id: snapshotId, part_bytes: PART_BYTES, max_parts: partLimit, cap_bytes: capBytes });
   }
 
@@ -259,7 +272,7 @@ export async function handleV2Route(
     const body = parseJsonBody(req.body, 16 * 1024 * 1024);
     if (!body) return json(400, { error: 'Invalid JSON body.' });
     const snapshotId = snapCommitMatch[1]!;
-    const targetId = typeof body.target_id === 'string' ? body.target_id : '';
+    const sentId = typeof body.target_id === 'string' ? body.target_id : '';
     const snapshotSeq = Number(body.snapshot_seq ?? 0);
     const epoch = Number(body.epoch ?? 1);
     const isGenesis = body.is_genesis === true;
@@ -267,9 +280,10 @@ export async function handleV2Route(
     const sizeBytes = Number(body.size_bytes ?? 0);
     const parts = Number(body.parts ?? 0);
     const blob = typeof body.blob_b64 === 'string' ? Buffer.from(body.blob_b64, 'base64') : undefined;
-    if (!/^[0-9a-f]{64}$/.test(targetId) || !/^[0-9a-f]{64}$/.test(sha256)) {
+    if (!/^[0-9a-f]{64}$/.test(sentId) || !/^[0-9a-f]{64}$/.test(sha256)) {
       return json(400, { error: 'Invalid snapshot commit payload.' });
     }
+    const targetId = await storageName(sentId, isGenesis);
     const commitGate = await gateTarget(targetId);
     if (commitGate) return commitGate;
     const res = await storage.commitV2Snapshot(tokenHash, {
