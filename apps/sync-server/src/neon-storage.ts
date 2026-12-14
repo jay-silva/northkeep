@@ -527,6 +527,14 @@ export class NeonStorage implements Storage {
     return v2.length > 0;
   }
 
+  async getV2StorageName(tokenHash: string): Promise<string | null> {
+    await this.ensureSchema();
+    const rows = (await this.sql`
+      SELECT account_id FROM sync_v2_accounts WHERE token_hash = ${tokenHash}
+    `) as unknown as Array<{ account_id: string }>;
+    return rows[0]?.account_id ?? null;
+  }
+
   async migrateFromV1(
     tokenHash: string,
     params: {
@@ -552,22 +560,10 @@ export class NeonStorage implements Storage {
     const rows = (await this.sql`
       WITH existing_v2 AS (
         SELECT token_hash FROM sync_v2_accounts WHERE token_hash = ${tokenHash} OR account_id = ${params.accountId}
-      ), v1_claim AS (
-        INSERT INTO sync_blobs (token_hash, blob_b64, version, ciphertext_sha256, size_bytes, migrated_to_v2, updated_at)
-        SELECT ${tokenHash}, '', 0, '', 0, true, now()
-        WHERE ${params.expectedV1Version}::int = 0
-          AND NOT EXISTS (SELECT 1 FROM existing_v2)
-        ON CONFLICT (token_hash) DO NOTHING
-        RETURNING version
-      ), v1_update AS (
-        UPDATE sync_blobs
-        SET migrated_to_v2 = true, updated_at = now()
-        WHERE token_hash = ${tokenHash}
-          AND ${params.expectedV1Version}::int > 0
-          AND version = ${params.expectedV1Version}::int
-          AND migrated_to_v2 = false
-          AND NOT EXISTS (SELECT 1 FROM existing_v2)
-        RETURNING version
+      ), snap_taken AS (
+        SELECT snapshot_id FROM sync_v2_snapshots
+        WHERE snapshot_id = ${params.snapshotId}
+          AND (uploader_token_hash <> ${tokenHash} OR target_id <> ${params.accountId})
       ), snap_ready AS (
         SELECT snapshot_id FROM sync_v2_snapshots
         WHERE ${inlineB64}::text IS NULL
@@ -578,6 +574,25 @@ export class NeonStorage implements Storage {
         UNION ALL
         SELECT ${params.snapshotId}::text AS snapshot_id
         WHERE ${inlineB64}::text IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM snap_taken)
+      ), v1_claim AS (
+        INSERT INTO sync_blobs (token_hash, blob_b64, version, ciphertext_sha256, size_bytes, migrated_to_v2, updated_at)
+        SELECT ${tokenHash}, '', 0, '', 0, true, now()
+        WHERE ${params.expectedV1Version}::int = 0
+          AND NOT EXISTS (SELECT 1 FROM existing_v2)
+          AND EXISTS (SELECT 1 FROM snap_ready)
+        ON CONFLICT (token_hash) DO NOTHING
+        RETURNING version
+      ), v1_update AS (
+        UPDATE sync_blobs
+        SET migrated_to_v2 = true, updated_at = now()
+        WHERE token_hash = ${tokenHash}
+          AND ${params.expectedV1Version}::int > 0
+          AND version = ${params.expectedV1Version}::int
+          AND migrated_to_v2 = false
+          AND NOT EXISTS (SELECT 1 FROM existing_v2)
+          AND EXISTS (SELECT 1 FROM snap_ready)
+        RETURNING version
       ), v1_ok AS (
         SELECT version FROM v1_claim
         UNION ALL
@@ -607,11 +622,13 @@ export class NeonStorage implements Storage {
         (SELECT account_id FROM acct_ins) AS migrated_id,
         (SELECT COUNT(*)::int FROM existing_v2) AS already_v2,
         (SELECT COUNT(*)::int FROM snap_ready) AS had_snap,
+        (SELECT COUNT(*)::int FROM snap_taken) AS taken,
         (SELECT version FROM sync_blobs WHERE token_hash = ${tokenHash}) AS cur_v1
     `) as unknown as Array<{
       migrated_id: string | null;
       already_v2: number;
       had_snap: number;
+      taken: number;
       cur_v1: number | null;
     }>;
     const r = rows[0];
@@ -637,7 +654,12 @@ export class NeonStorage implements Storage {
       ok: false,
       code: 409,
       currentVersion: r?.cur_v1 !== null && r?.cur_v1 !== undefined ? Number(r.cur_v1) : 0,
-      message: (r?.already_v2 ?? 0) > 0 ? 'Already migrated to v2.' : 'v1 version changed before migration.',
+      message:
+        (r?.already_v2 ?? 0) > 0
+          ? 'Already migrated to v2.'
+          : (r?.taken ?? 0) > 0
+            ? 'Snapshot id is already in use.'
+            : 'v1 version changed before migration.',
     };
   }
 
@@ -662,6 +684,7 @@ export class NeonStorage implements Storage {
       SELECT 'brain'::text AS kind, b.compacted_before_seq, b.latest_seq, COALESCE(b.latest_snapshot_id, ''), b.min_active_epoch
       FROM shared_brains b JOIN shared_brain_members m ON m.brain_id = b.brain_id
       WHERE b.brain_id = ${targetId} AND m.member_token_hash = ${callerTokenHash}
+        AND NOT EXISTS (SELECT 1 FROM sync_v2_accounts x WHERE x.account_id = b.brain_id)
       LIMIT 1
     `) as unknown as Array<{
       kind: 'account' | 'brain';
@@ -822,7 +845,11 @@ export class NeonStorage implements Storage {
 
     const b64 = params.parts > 0 ? '' : blobBytes.toString('base64');
     const rows = (await this.sql`
-      WITH upd_acct AS (
+      WITH snap_taken AS (
+        SELECT snapshot_id FROM sync_v2_snapshots
+        WHERE snapshot_id = ${params.snapshotId}
+          AND (uploader_token_hash <> ${callerTokenHash} OR target_id <> ${params.targetId})
+      ), upd_acct AS (
         UPDATE sync_v2_accounts
         SET compacted_before_seq = ${params.snapshotSeq}::bigint,
             latest_snapshot_id = ${params.snapshotId},
@@ -832,6 +859,7 @@ export class NeonStorage implements Storage {
           AND ${params.isGenesis} = false
           AND compacted_before_seq < ${params.snapshotSeq}::bigint
           AND ${params.snapshotSeq}::bigint <= latest_seq
+          AND NOT EXISTS (SELECT 1 FROM snap_taken)
         RETURNING compacted_before_seq
       ), upd_brain AS (
         UPDATE shared_brains b
@@ -845,9 +873,12 @@ export class NeonStorage implements Storage {
           AND ${params.isGenesis} = false
           AND b.compacted_before_seq < ${params.snapshotSeq}::bigint
           AND ${params.snapshotSeq}::bigint <= b.latest_seq
+          AND NOT EXISTS (SELECT 1 FROM snap_taken)
+          AND NOT EXISTS (SELECT 1 FROM sync_v2_accounts x WHERE x.account_id = b.brain_id)
         RETURNING b.compacted_before_seq
       ), pre_acct AS (
         SELECT 1 AS ok WHERE ${params.isGenesis} = true AND NOT EXISTS (SELECT 1 FROM sync_v2_accounts WHERE account_id = ${params.targetId})
+          AND NOT EXISTS (SELECT 1 FROM snap_taken)
       ), commit_ok AS (
         SELECT 1 AS ok FROM upd_acct
         UNION ALL SELECT 1 AS ok FROM upd_brain
@@ -882,10 +913,16 @@ export class NeonStorage implements Storage {
       )
       SELECT
         (SELECT snapshot_id FROM snap_done) AS committed_id,
+        (SELECT COUNT(*)::int FROM snap_taken) AS taken,
         COALESCE((SELECT compacted_before_seq FROM upd_acct LIMIT 1), (SELECT compacted_before_seq FROM upd_brain LIMIT 1), 0) AS cb_seq
-    `) as unknown as Array<{ committed_id: string | null; cb_seq: string | number }>;
+    `) as unknown as Array<{ committed_id: string | null; taken: number; cb_seq: string | number }>;
     if (!rows[0]?.committed_id) {
-      return { ok: false, code: 409, message: 'Snapshot seq out of compaction window.' };
+      return {
+        ok: false,
+        code: 409,
+        message:
+          (rows[0]?.taken ?? 0) > 0 ? 'Snapshot id is already in use.' : 'Snapshot seq out of compaction window.',
+      };
     }
     return { ok: true, compacted_before_seq: Number(rows[0].cb_seq) };
   }
@@ -981,6 +1018,7 @@ export class NeonStorage implements Storage {
         SELECT 'brain'::text AS kind, b.brain_id AS id, b.compacted_before_seq, COALESCE(b.latest_snapshot_id, ''), b.min_active_epoch
         FROM shared_brains b JOIN shared_brain_members m ON m.brain_id = b.brain_id
         WHERE b.brain_id = ${params.targetId} AND m.member_token_hash = ${callerTokenHash}
+          AND NOT EXISTS (SELECT 1 FROM sync_v2_accounts x WHERE x.account_id = b.brain_id)
       ), parsed AS (
         SELECT * FROM jsonb_to_recordset(${opsJson}::jsonb)
           AS x(idx int, op_id text, scope_id text, epoch int, device_id text, device_seq bigint, envelope_json text)
@@ -1135,7 +1173,8 @@ export class NeonStorage implements Storage {
     const rows = (await this.sql`
       WITH ins_brain AS (
         INSERT INTO shared_brains (brain_id, scope_id, owner_token_hash, owner_signing_pk, min_active_epoch)
-        VALUES (${params.brainId}, ${params.scopeId}, ${ownerTokenHash}, ${params.ownerSigningPk}, 1)
+        SELECT ${params.brainId}, ${params.scopeId}, ${ownerTokenHash}, ${params.ownerSigningPk}, 1
+        WHERE NOT EXISTS (SELECT 1 FROM sync_v2_accounts WHERE account_id = ${params.brainId})
         ON CONFLICT (brain_id) DO NOTHING
         RETURNING brain_id
       ), ins_member AS (
@@ -1392,7 +1431,8 @@ export class NeonStorage implements Storage {
   async getSharedBrainOwnerTokenHash(brainId: string): Promise<string | null> {
     await this.ensureSchema();
     const rows = (await this.sql`
-      SELECT owner_token_hash FROM shared_brains WHERE brain_id = ${brainId}
+      SELECT b.owner_token_hash FROM shared_brains b
+      WHERE b.brain_id = ${brainId} AND NOT EXISTS (SELECT 1 FROM sync_v2_accounts x WHERE x.account_id = b.brain_id)
     `) as unknown as Array<{ owner_token_hash: string }>;
     return rows[0]?.owner_token_hash ?? null;
   }
@@ -1400,7 +1440,7 @@ export class NeonStorage implements Storage {
   async getV2SnapshotOwnerTokenHash(snapshotId: string): Promise<string | null> {
     await this.ensureSchema();
     const rows = (await this.sql`
-      SELECT COALESCE(sb.owner_token_hash, a.token_hash) AS owner_hash
+      SELECT COALESCE(a.token_hash, sb.owner_token_hash) AS owner_hash
       FROM sync_v2_snapshots s
       LEFT JOIN shared_brains sb ON sb.brain_id = s.target_id
       LEFT JOIN sync_v2_accounts a ON a.account_id = s.target_id

@@ -129,6 +129,8 @@ export interface Storage {
 
   // --- v2 op-log & Shared Brains (ADR 0103) ---
   isMigratedToV2(tokenHash: string): Promise<boolean>;
+  /** The caller's own v2 storage name, or null before the upgrade. */
+  getV2StorageName(tokenHash: string): Promise<string | null>;
   migrateFromV1(
     tokenHash: string,
     params: {
@@ -458,6 +460,10 @@ export class InMemoryStorage implements Storage {
     return this.migratedTokens.has(tokenHash);
   }
 
+  async getV2StorageName(tokenHash: string): Promise<string | null> {
+    return this.v2AccountsByToken.get(tokenHash)?.accountId ?? null;
+  }
+
   async migrateFromV1(
     tokenHash: string,
     params: {
@@ -486,6 +492,9 @@ export class InMemoryStorage implements Storage {
     }
     const snap = this.v2Snapshots.get(params.snapshotId);
     if (params.snapshotBlob) {
+      if (snap && (snap.uploaderTokenHash !== tokenHash || snap.meta.target_id !== params.accountId)) {
+        return { ok: false, code: 409, message: 'Snapshot id is already in use.' };
+      }
       if (createHash('sha256').update(params.snapshotBlob).digest('hex') !== params.snapshotSha256) {
         return { ok: false, code: 400, message: 'Genesis snapshot sha256 mismatch.' };
       }
@@ -666,6 +675,10 @@ export class InMemoryStorage implements Storage {
     const targetExists = this.targetExists(params.targetId);
     if (targetExists && !this.authorizeTarget(callerTokenHash, params.targetId)) {
       return { ok: false, code: 403, message: 'Forbidden target_id.' };
+    }
+    const taken = this.v2Snapshots.get(params.snapshotId);
+    if (taken && (taken.uploaderTokenHash !== callerTokenHash || taken.meta.target_id !== params.targetId)) {
+      return { ok: false, code: 409, message: 'Snapshot id is already in use.' };
     }
     let blobBytes: Buffer;
     if (params.blob !== undefined) {
@@ -878,7 +891,7 @@ export class InMemoryStorage implements Storage {
       initialControlEnvelopeJson?: string;
     },
   ): Promise<{ ok: true; brain: SharedBrainMeta } | { ok: false; code: 409; message: string }> {
-    if (this.brains.has(params.brainId)) return { ok: false, code: 409, message: 'Brain already exists.' };
+    if (this.targetExists(params.brainId)) return { ok: false, code: 409, message: 'Brain already exists.' };
     const brain: SharedBrainMeta = {
       brain_id: params.brainId,
       scope_id: params.scopeId,
@@ -1084,6 +1097,7 @@ export class InMemoryStorage implements Storage {
   }
 
   async getSharedBrainOwnerTokenHash(brainId: string): Promise<string | null> {
+    if (this.v2AccountsById.has(brainId)) return null;
     return this.brains.get(brainId)?.owner_token_hash ?? null;
   }
 
@@ -1091,8 +1105,8 @@ export class InMemoryStorage implements Storage {
     const snap = this.v2Snapshots.get(snapshotId);
     if (!snap) return null;
     return (
-      this.brains.get(snap.meta.target_id)?.owner_token_hash ??
       this.v2AccountsById.get(snap.meta.target_id)?.tokenHash ??
+      this.brains.get(snap.meta.target_id)?.owner_token_hash ??
       snap.uploaderTokenHash
     );
   }
