@@ -1,3 +1,4 @@
+import { CLOSED_SCHEMA } from './closed-accounts.js';
 import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
 import {
@@ -187,6 +188,8 @@ ON scope_tombstones (account_hash, scope)`,
   created_at   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (account_hash, answer_id)
 )`,
+  // ADR 0107.
+  CLOSED_SCHEMA,
 ];
 
 /** Human-readable schema (for self-hosters running psql by hand). */
