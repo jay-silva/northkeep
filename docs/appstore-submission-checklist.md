@@ -22,13 +22,10 @@
 
 ## Decisions and gaps before a public release
 
-1. **Payment basis.** ADR 0026 D2 relies on guideline 3.1.3(b). Apple's current text
-   allows that only when the same items are also sold as in-app purchases. Either rely
-   on 3.1.3(f) (free companion to a paid web service, with no purchase wording), or add
-   an in-app purchase. ADR 0026 needs amending either way.
-2. **Deleting hosted data.** Guideline 5.1.1(v) asks for account deletion in the app
-   when the app can create an account. Turning on sync stores a vault on our server, and
-   the sync server has no delete route.
+1. **Payment basis.** Decided: the subscription is also sold inside the app (ADR 0110).
+   Still needed: the paid apps agreement, bank and tax details, the product and price, the
+   address for Apple's messages, and one real test purchase from TestFlight.
+2. **Deleting hosted data.** Built: Settings > Delete my hosted data (ADR 0107).
 3. **License exception.** `LICENSE-APPSTORE-EXCEPTION` is a draft pending counsel.
 4. **Export compliance.** `app.config.ts` says to confirm the open-source basis with
    export counsel before a public release.

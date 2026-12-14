@@ -6,7 +6,7 @@
 - **Name** [30]: NorthKeep
 - **Subtitle** [30]: Private memory for AI apps
 - **Category:** Productivity. Secondary: Utilities.
-- **Copyright:** 2026 Silva Peak Labs, LLC
+- **Copyright:** 2026 Silva Peak Labs, LLC (the store shows Jay's own name as the seller until the account is converted)
 - **Support URL:** https://northkeep.ai/support
 - **Privacy policy URL:** https://northkeep.ai/privacy
 - **Keywords** [100]: memory,notes,encrypted,vault,projects,assistant,offline,second brain,journal,knowledge,mcp
@@ -32,7 +32,10 @@ SHARE ONLY WHAT YOU CHOOSE
 Cloud Connect is optional. Pick the collections you want to share, and the AI apps you connect can read those and save to them. Everything else stays private, and you can stop sharing at any time.
 
 SYNC WITH YOUR MAC
-Sync is optional. It stores an encrypted copy that we cannot read, so your iPhone and the NorthKeep Mac app can hold the same vault. Sync and Cloud Connect need an account that has been enabled for them.
+Sync is optional. It stores an encrypted copy that we cannot read, so your iPhone and the NorthKeep Mac app can hold the same vault.
+
+NORTHKEEP SUBSCRIPTION
+Everything on your phone works without paying. One monthly subscription adds Sync and Cloud Connect for one vault, on every device linked to it. Payment is charged to your Apple Account. It renews every month unless you cancel at least 24 hours before the period ends. Manage or cancel it in your Apple Account settings. Terms: https://northkeep.ai/terms. Privacy: https://northkeep.ai/privacy.
 
 NO ADS, NO TRACKING, NO ANALYTICS
 NorthKeep is open source, so anyone can check how it works.
