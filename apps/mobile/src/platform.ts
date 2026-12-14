@@ -15,7 +15,7 @@ import { mobilePlatformReady } from '@northkeep/platform-mobile';
  *
  * NEEDS ON-DEVICE VALIDATION (invariant #3 / ADR 0023 remains Proposed): the RN
  * bindings behind mobilePlatformReady() (react-native-libsodium sodium.ready,
- * react-native-quick-crypto Argon2id, expo-sqlite, expo-file-system,
+ * react-native-libsodium Argon2id, expo-sqlite, expo-file-system,
  * expo-secure-store) have NEVER executed off-device. This wiring is
  * typecheck-correct against the declared API only; the byte-exact proof covers
  * the pure adapter logic, not the native bindings or the startup timing.

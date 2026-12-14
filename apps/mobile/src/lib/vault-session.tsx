@@ -210,7 +210,7 @@ export interface VaultSession {
   exitDemo(): Promise<void>;
   unlockWithPassphrase(passphrase: string, opts?: { enableBiometricCache?: boolean }): Promise<void>;
   /** Returns false if there is no cached key or the biometric prompt was refused. */
-  unlockWithBiometrics(): Promise<boolean>;
+  unlockWithBiometrics(): Promise<'unlocked' | 'refused' | 'gone'>;
   /** clearBiometricCache: the explicit "Lock vault" action also deletes the cached key. */
   lock(opts?: { clearBiometricCache?: boolean }): Promise<void>;
   /** Pull from sync and reload; requires unlocked (the key verifies the download). */
@@ -577,11 +577,15 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     [openWithSessionKey, recordV2SyncedBaselineUnlocked],
   );
 
-  const unlockWithBiometrics = useCallback(async (): Promise<boolean> => {
-    const hex = await readCachedMasterKeyHex(); // OS biometric prompt happens here
-    if (!hex) return false;
-    openWithSessionKey(Buffer.from(hex, 'hex'));
-    return true;
+  const unlockWithBiometrics = useCallback(async (): Promise<'unlocked' | 'refused' | 'gone'> => {
+    const cached = await readCachedMasterKeyHex(); // OS biometric prompt happens here
+    if (cached.status === 'gone') {
+      await clearCachedMasterKey();
+      setBiometricCacheEnabled(false);
+    }
+    if (cached.status !== 'ok') return cached.status;
+    openWithSessionKey(Buffer.from(cached.hex, 'hex'));
+    return 'unlocked';
   }, [openWithSessionKey]);
 
   const lock = useCallback(
