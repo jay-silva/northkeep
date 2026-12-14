@@ -121,6 +121,12 @@ describe('mcpUrlFor / defaults', () => {
     expect(mcpUrlFor('https://x.example/')).toBe('https://x.example/mcp');
   });
 
+  it('shows the current address when the phone is on the old hosted name', () => {
+    expect(mcpUrlFor('https://northkeep-connector-server.vercel.app')).toBe('https://mcp.northkeep.ai/mcp');
+    expect(mcpUrlFor('https://northkeep-connector-server.vercel.app/')).toBe('https://mcp.northkeep.ai/mcp');
+    expect(mcpUrlFor('https://mcp.northkeep.ai')).toBe('https://mcp.northkeep.ai/mcp');
+  });
+
   it('production default is https and the pairing TTL matches the server', () => {
     expect(DEFAULT_CONNECTOR_SERVER_URL).toBe('https://northkeep-connector-server.vercel.app');
     expect(PAIRING_CODE_TTL_SECONDS).toBe(600);

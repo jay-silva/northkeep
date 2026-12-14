@@ -26,6 +26,7 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import {
+  connectorMcpUrl,
   ConnectorStalePushError,
   holdMessage,
   LAPSED_UNSHARE_HINT,
@@ -137,9 +138,9 @@ export function allowlistHashFromToken(token: string): string {
   return bytesToHex(sha256(utf8ToBytes(token)));
 }
 
-/** The URL the user pastes into an AI app to add the connector: server + /mcp (desktop mcpUrl). */
+/** The URL the user pastes into an AI app to add the connector, the same one the desktop shows. */
 export function mcpUrlFor(server: string): string {
-  return server.replace(/\/$/, '') + '/mcp';
+  return connectorMcpUrl(server);
 }
 
 /** "m:ss" countdown text for the pairing-code expiry. Clamps at 0:00. */
