@@ -159,8 +159,8 @@ describe('what the person reads', () => {
 
   it('counts what would be lost and says how to keep it', () => {
     const some = { entries: 0, page_edits: 1, answers: 0, replaces: 0 };
-    expect(text({ waiting: some })).toMatch(/^1 page edit your AI apps saved has not reached this .* and will be erased\. To keep them, open NorthKeep on your computer first/);
-    expect(text({ waiting: some }, { device: 'computer' })).toContain('choose Sync now, and review them first');
+    expect(text({ waiting: some })).toMatch(/^1 page edit your AI apps saved has not reached this .* and will be erased\. To keep it, open NorthKeep on your computer first/);
+    expect(text({ waiting: some }, { device: 'computer' })).toContain('choose Sync now, and review it first');
     expect(text({ waiting: { ...some, entries: 2 } }, { tookIn: 'lapsed' })).toContain('2 memories and 1 page edit your AI apps saved have not reached');
     expect(text({})).not.toContain('your AI apps saved');
   });

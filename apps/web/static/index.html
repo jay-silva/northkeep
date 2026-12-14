@@ -6776,7 +6776,7 @@
   });
 
   // --- deleting hosted data (ADR 0107). The server supplies the sentences, so the Mac and the phone say the same thing.
-  let hostedDeleted = false;
+  let hostedDeleted = false, hostedLabel = 'Delete my hosted data';
   async function loadHosted() {
     const list = $('hostedList'), others = $('hostedOthers');
     let p;
@@ -6784,6 +6784,8 @@
     hostedDeleted = p.done;
     if (p.done) $('hostedLine').textContent = 'You deleted your hosted data. Syncing and sharing are off. Your vault is still on ' + devicePlace() + '.';
     $('hostedDeleteBtn').hidden = p.done;
+    hostedLabel = p.closed.length ? 'Finish deleting' : 'Delete my hosted data';
+    $('hostedDeleteBtn').textContent = hostedLabel;
     $('hostedBillingBtn').hidden = !p.may_bill;
     list.replaceChildren(...p.closed.map((c) => {
       const row = el('p'); row.style.margin = '0 0 8px';
@@ -6810,7 +6812,7 @@
       body.replaceChildren();
       for (const [head, lines] of groups) {
         if (!lines) { body.appendChild(el('p', 'lead', head)); continue; }
-        const group = planGroup(head, lines.length);
+        const group = el('div', 'plan-group'); group.appendChild(el('h3', undefined, head));
         for (const text of lines) group.appendChild(planItem(text));
         body.appendChild(group);
       }
@@ -6822,11 +6824,12 @@
       yes.addEventListener('click', () => { closeGuardDialog(); go(); });
       row.append(cancel, yes); body.appendChild(row);
     }, returnTo);
+    $('guardDialog').scrollTop = 0; // Focusing Cancel scrolled past what goes.
   }
   async function hostedBusy(button, label, run) {
     const err = $('hostedErr'), was = button.textContent;
     err.textContent = ''; button.disabled = true; button.textContent = label;
-    try { await run(); } catch (e) { if (e.message !== 'locked') err.textContent = e.message; } finally { button.disabled = false; button.textContent = was; }
+    try { await run(); } catch (e) { if (e.message !== 'locked') err.textContent = e.message; } finally { button.disabled = false; button.textContent = button === $('hostedDeleteBtn') ? hostedLabel : was; }
   }
   const hostedDelete = (waiting) => hostedBusy($('hostedDeleteBtn'), 'Deleting…', async () => {
     const r = await api('/api/hosted/delete', { method: 'POST', json: { waiting } });
