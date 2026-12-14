@@ -63,7 +63,8 @@ export class ClosedAccounts {
   /** A repeat keeps the first time. */
   async close(tokenHash: string): Promise<void> {
     await this.ensureSchema();
-    const held = ACCOUNT_COLUMNS.map(([t, c]) => `EXISTS (SELECT 1 FROM ${t} WHERE ${c} = $1)`).join(' OR ');
+    // Anyone can ask for a purchase id, so one alone must not put a made-up account ahead of real ones.
+    const held = ACCOUNT_COLUMNS.filter(([t]) => t !== 'apple_purchase_ids').map(([t, c]) => `EXISTS (SELECT 1 FROM ${t} WHERE ${c} = $1)`).join(' OR ');
     await this.sql(
       `INSERT INTO closed_accounts (token_hash, held_data) SELECT $1, ${held} ON CONFLICT (token_hash) DO NOTHING`,
       [tokenHash],
@@ -157,6 +158,8 @@ export class ClosedAccounts {
   /**
    * Billing rows outlive the erase while a seller may still collect, so the
    * person can see the subscription and cancel it. They go once it has ended.
+   * The purchase id stays, a random id beside the kept hash: a purchase approved
+   * later, or a renewal restarted in Apple's settings, must still be shown.
    */
   private async dropEndedBilling(): Promise<void> {
     await this.sql`
@@ -188,11 +191,6 @@ export class ClosedAccounts {
       )
       UPDATE apple_transactions t SET purchase_id = NULL FROM done, clock
       WHERE t.original_transaction_id = done.id AND t.revoked_at IS NOT NULL AND t.expires_at > clock.ms
-    `;
-    await this.sql`
-      DELETE FROM apple_purchase_ids p USING closed_accounts c
-      WHERE c.token_hash = p.token_hash AND c.purged_at IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM apple_subscriptions s WHERE s.token_hash = p.token_hash)
     `;
   }
 }

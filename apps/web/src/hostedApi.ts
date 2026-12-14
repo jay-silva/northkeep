@@ -36,7 +36,6 @@ import type { UiSession } from './session.js';
 /** "Delete my hosted data" on the Mac (ADR 0107). Everything that contacts a server starts with a click, except asking how an erase is going. */
 
 const NORTHKEEP_SYNC = NORTHKEEP_SERVERS.find((s) => s.service === 'sync')!.url;
-const NORTHKEEP_CLOUD = NORTHKEEP_SERVERS.find((s) => s.service === 'cloud')!.url;
 
 export async function handleHostedApi(session: UiSession, method: string, route: string, body: Buffer): Promise<ApiResponse | null> {
   if (!route.startsWith('/api/hosted/')) return null;
@@ -95,13 +94,15 @@ function portsFor(session: UiSession): DeletionPorts {
     takeIn: async () => {
       const deviceSecret = loadDeviceSecret();
       const sync = loadSyncConfig();
+      const cloud = loadConnectorConfig();
+      if (!cloud) return 'done';
       try {
         const entitlement = sync
           ? await fetchEntitlement({ syncServer: sync.serverUrl, syncToken: deriveSyncCreds(deviceSecret).token }).catch(() => null)
           : null;
         await session.withVault((vault) =>
           applyDownSync({
-            server: loadConnectorConfig()?.server ?? NORTHKEEP_CLOUD,
+            server: cloud.server,
             deviceSecret,
             vault,
             additiveOnly: true,
@@ -133,9 +134,10 @@ function portsFor(session: UiSession): DeletionPorts {
         return null;
       }
     },
-    turnOff: async () => {
-      // Locked only when finishing a deletion that was cut short; the marks then stay until the next one.
-      if (session.isUnlocked()) {
+    turnOff: async (services) => {
+      if (services.includes('cloud')) {
+        // The marks are in the vault. The page asks again once it is unlocked.
+        if (!session.isUnlocked()) return false;
         await session.withVault((vault) => {
           foldSidecarScopesIntoVault(vault);
           const shared = vault.sharedScopes();
@@ -143,10 +145,11 @@ function portsFor(session: UiSession): DeletionPorts {
           if (shared.length > 0) vault.save();
         });
       }
-      fs.rmSync(syncConfigPath(), { force: true });
-      fs.rmSync(connectorConfigPath(), { force: true });
+      if (services.includes('sync')) fs.rmSync(syncConfigPath(), { force: true });
+      if (services.includes('cloud')) fs.rmSync(connectorConfigPath(), { force: true });
       session.autoSync.resume();
       session.connectorAutoPush.resume();
+      return true;
     },
   };
 }

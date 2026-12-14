@@ -341,9 +341,9 @@ async function rememberServerMove(service: HostedServer['service'], key: string,
   if (after !== before) await saveHostedRecord(after);
 }
 
-/** Turns sync and sharing off. The hosted record keeps the addresses. */
-export async function clearServerSettings(): Promise<void> {
-  for (const key of [
+/** Turns a service off. The hosted record keeps its address. */
+export async function clearServerSettings(services: readonly HostedServer['service'][]): Promise<void> {
+  const sync = [
     SYNC_SERVER_KEY,
     SYNC_BASELINE_KEY,
     SYNC_VERSION_KEY,
@@ -351,10 +351,10 @@ export async function clearServerSettings(): Promise<void> {
     SYNC_LAST_GENERATION_KEY,
     SYNC_SYNCED_AT_KEY,
     SYNC_LOCAL_DIRTY_KEY,
-    CONNECTOR_SERVER_KEY,
-    CONNECTOR_PAIRED_AT_KEY,
-  ]) {
-    await SecureStore.deleteItemAsync(key);
+  ];
+  const cloud = [CONNECTOR_SERVER_KEY, CONNECTOR_PAIRED_AT_KEY];
+  for (const service of services) {
+    for (const key of service === 'sync' ? sync : cloud) await SecureStore.deleteItemAsync(key);
   }
 }
 

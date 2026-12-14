@@ -1,6 +1,6 @@
 # ADR 0107: People delete their hosted data from the app
 
-Status: Accepted 2026-12-14 (Jay: "Two, good."), third design · Review: CLEARED WITH WOUNDS 2026-12-14, no open defect; the live services are still to be checked
+Status: Accepted 2026-12-14 (Jay: "Two, good."), third design · Review: CLEARED WITH WOUNDS 2026-12-14, code review found five defects, fixed, recheck pending
 
 ## Context
 Turning on sync stores an encrypted vault on our server, and Cloud Connect stores shared content. Today the only way to remove the synced vault is to email support. Apple guideline 5.1.1(v) requires deletion inside an app that creates accounts, and allows it to finish later if the app says how long it takes and confirms it. Other linked devices hold full copies and would upload again. Two designs that erased at once failed review: a request already running could write after the erase.
@@ -17,7 +17,7 @@ Turning on sync stores an encrypted vault on our server, and Cloud Connect store
 ## Consequences
 - Easier: deletion without support, and one simple reason it is complete.
 - Harder: the app must explain a wait of about an hour and report the end of it.
-- Committed to: new privacy wording before release, a kept row per closed account, and never going back to server code that does not know about closed accounts.
+- Committed to: new privacy wording before release, a kept row per closed account (and its random Apple purchase id, if it has one), and never going back to server code that does not know about closed accounts.
 
 ## Rejected
 - Erase at once, with checks around each write: two designs left copies behind or erased another account's data.

@@ -11,6 +11,7 @@ import {
   loadConnectorConfig,
   loadHostedRecord,
   loadSyncConfig,
+  saveHostedRecord,
   setConnectorServer,
   setSyncServer,
   tokenHash,
@@ -127,6 +128,68 @@ describe('Delete my hosted data on the Mac', () => {
     session.lock();
     expect((await call('POST', '/api/hosted/prepare')).status).toBe(423);
     expect((await call('POST', '/api/hosted/delete', { waiting: 'any' })).status).toBe(423);
+  });
+
+  it("keeps the person's own sync server when an address they deleted from is saved again", async () => {
+    await call('POST', '/api/hosted/delete', { waiting: 'any' });
+    setSyncServer('https://mine.example', deriveSyncCreds(secret).accountId);
+    setConnectorServer(CLOUD);
+    expect((await call('GET', '/api/hosted/progress')).body.done).toBe(true);
+    expect(loadSyncConfig()?.serverUrl).toBe('https://mine.example');
+    expect(loadConnectorConfig()).toBeNull();
+  });
+
+  it('never shows one vault as deleted because another one was', async () => {
+    await call('POST', '/api/hosted/delete', { waiting: 'any' });
+    fs.writeFileSync(path.join(dir, 'device.secret'), `${Buffer.alloc(32, 7).toString('hex')}\n`, { mode: 0o600 });
+    hosted.down.add(SYNC);
+    expect((await call('GET', '/api/hosted/progress')).body).toMatchObject({ done: false, closed: [], remembered: [] });
+    const run = await call('POST', '/api/hosted/delete', { waiting: 'any' });
+    expect(run.body).toMatchObject({ done: false, results: [{ outcome: 'closed' }, { name: 'NorthKeep sync', outcome: 'failed' }] });
+    expect(loadHostedRecord().closed.map((c) => c.service)).toEqual(['cloud']);
+  });
+
+  it('contacts only the servers in use before the person confirms', async () => {
+    setSyncServer('https://mine.example', deriveSyncCreds(secret).accountId);
+    fs.rmSync(path.join(dir, 'connector.json'), { force: true });
+    expect(loadConnectorConfig()).toBeNull();
+    hosted.down.add('https://mine.example');
+    hosted.requests.length = 0;
+    const { body } = await call('POST', '/api/hosted/prepare');
+    expect(hosted.requests.filter((r) => !r.includes('mine.example'))).toEqual([]);
+    expect(body.notice.closes).toEqual(['NorthKeep Cloud Connect', 'NorthKeep sync', 'Sync on mine.example']);
+    expect(body.notice.warnings.join(' ')).toContain('does not use NorthKeep Cloud Connect and NorthKeep sync now');
+  });
+
+  it('stops advising Sync now once Cloud Connect is closed', async () => {
+    await saveWaiting('e9').catch(async () => {
+      await call('POST', '/api/hosted/prepare'); // makes the tables
+      await saveWaiting('e9');
+    });
+    hosted.down.add(SYNC);
+    expect((await call('POST', '/api/hosted/prepare')).body.notice.warnings.join(' ')).toContain('choose Sync now');
+    await call('POST', '/api/hosted/delete', { waiting: 'any' });
+    const again = (await call('POST', '/api/hosted/prepare')).body;
+    expect(again.notice.warnings.join(' ')).not.toContain('choose Sync now');
+    expect(again.notice.closes).toEqual(['NorthKeep sync']);
+  });
+
+  it('finishes turning off once unlocked when it was cut short', async () => {
+    await call('POST', '/api/hosted/delete', { waiting: 'any' });
+    await session.withVault((vault) => {
+      vault.setScopeShared('notes', true);
+      vault.save();
+    });
+    setConnectorServer(CLOUD);
+    saveHostedRecord({ ...loadHostedRecord(), turning_off: true });
+    session.lock();
+    await call('GET', '/api/hosted/progress');
+    expect(loadConnectorConfig()).not.toBeNull();
+    await session.unlock(passphrase);
+    await call('GET', '/api/hosted/progress');
+    expect(loadConnectorConfig()).toBeNull();
+    expect(loadHostedRecord().turning_off).toBeUndefined();
+    await session.withVault((vault) => expect(vault.sharedScopes()).toEqual([]));
   });
 
   it('tells another device its data was deleted, and that device keeps everything', async () => {

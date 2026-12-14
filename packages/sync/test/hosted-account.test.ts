@@ -9,6 +9,7 @@ import {
   closeHosted,
   closedLine,
   deletionNotice,
+  deletionProgress,
   deriveConnectorToken,
   fetchPending,
   forgetServer,
@@ -17,9 +18,11 @@ import {
   loadHostedRecord,
   parseHostedRecord,
   previewClose,
+  recordFor,
   recordResults,
   refreshClosed,
   rememberMove,
+  runDeletion,
   serverName,
   serversToClose,
   setConnectorServer,
@@ -27,6 +30,7 @@ import {
   subscriptionStatus,
   syncState,
   tokenHash,
+  type DeletionPorts,
   type HostedRecord,
 } from '../src/index.js';
 import { startHostedServers, type HostedServers } from './hosted-servers.js';
@@ -101,6 +105,46 @@ describe('closing', () => {
     expect(hostedDone(half)).toBe(false);
     hosted.down.clear();
     expect(hostedDone(recordResults(half, await closeHosted({ servers, deviceSecret: secret, shown: 0 })))).toBe(true);
+  });
+
+  it('holds each server to the count the person saw for that server', async () => {
+    await saveWaiting('e1');
+    const servers = serversToClose({ cloud: 'https://mine.example', sync: null });
+    const asked = await closeHosted({ servers, deviceSecret: secret, shown: 3, countedAt: { service: 'cloud', url: 'https://mine.example' } });
+    expect(asked).toMatchObject([{ ...CLOUD, outcome: 'waiting' }]);
+  });
+
+  it('a slow look at the progress never undoes a deletion that finished meanwhile', async () => {
+    const [first] = await closeHosted({ servers: [CLOUD], deviceSecret: secret, shown: 0 });
+    let record = recordFor(recordResults(none, []), secret);
+    record = recordResults(record, [first!]);
+    let off = 0;
+    const ports: DeletionPorts = {
+      device: 'computer',
+      deviceSecret: async () => secret,
+      saved: async () => (off > 0 ? { cloud: null, sync: null } : { cloud: CLOUD.url, sync: SYNC.url }),
+      loadRecord: async () => record,
+      saveRecord: async (next) => void (record = next),
+      takeIn: async () => 'done',
+      behind: async () => false,
+      turnOff: async () => (off++, true),
+    };
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    const real = globalThis.fetch;
+    globalThis.fetch = async (...args) => {
+      const res = await real(...args);
+      await held;
+      return res;
+    };
+    const slow = deletionProgress(ports);
+    await new Promise((r) => setTimeout(r, 50));
+    globalThis.fetch = real;
+    expect((await runDeletion(ports, 0)).done).toBe(true);
+    release();
+    expect((await slow).done).toBe(true);
+    expect(record.closed.map((c) => c.service).sort()).toEqual(['cloud', 'sync']);
+    expect(record.turning_off).toBeUndefined();
   });
 
   it('does not report a close from a server that has no such route', async () => {

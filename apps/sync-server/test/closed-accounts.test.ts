@@ -9,7 +9,7 @@ import { ACCOUNT_COLUMNS, ClosedAccounts, OLD_PROBE_TOKEN } from '../src/closed-
 import { NeonStorage } from '../src/neon-storage.js';
 import { createSyncServer } from '../src/server.js';
 import { asNeon } from './pglite-neon.js';
-import { APP } from './apple-signer.js';
+import { APP, DAY, makeSigner, month, notification } from './apple-signer.js';
 
 /** ADR 0107 on the sync server, on real Postgres. */
 
@@ -232,7 +232,10 @@ describe('erasing', () => {
   });
 
   it('takes accounts that held data before any number of made-up ones', async () => {
-    for (let i = 0; i < 120; i++) await closed.close(id(`made-up-${i}`));
+    for (let i = 0; i < 120; i++) {
+      await db.query(`INSERT INTO apple_purchase_ids (purchase_id, token_hash) VALUES (gen_random_uuid(), '${id(`made-up-${i}`)}')`);
+      await closed.close(id(`made-up-${i}`));
+    }
     await fill('ana', A, B, 'canceled');
     await closed.close(A);
     await anHourLater();
@@ -288,8 +291,26 @@ describe('billing after the erase', () => {
     expect(await traces([A, pid])).toEqual({ closed_accounts: 1, apple_purchase_ids: 1, apple_subscriptions: 1, apple_transactions: 2 });
     await db.query(`UPDATE apple_subscriptions SET auto_renew = false`);
     await look();
-    expect(await traces([A, pid])).toEqual({ closed_accounts: 1 });
+    expect(await traces([A, pid])).toEqual({ closed_accounts: 1, apple_purchase_ids: 1 });
     expect(await rows('SELECT transaction_id, purchase_id FROM apple_transactions')).toEqual([{ transaction_id: 't2', purchase_id: null }]);
+  });
+
+  it('still shows an Apple subscription that starts after the erase, and lets it go once it ends', async () => {
+    const signer = makeSigner();
+    const apple = new AppleBilling(asNeon(db), APP, Date.now, [signer.root]);
+    const pid = await apple.purchaseId(A);
+    await erase();
+    const tx = month('late', Date.now(), { appAccountToken: pid });
+    await apple.handleNotification(notification(signer, 'SUBSCRIBED', tx));
+    expect(await apple.status(A)).toMatchObject({ paid: true, mayBill: true });
+    expect((await call(ANA, 'GET', '/api/subscription')).body.apple).toMatchObject({ paid: true });
+    expect((await call(ANA, 'GET', '/api/status')).status).toBe(403);
+    await look();
+    expect((await apple.status(A)).mayBill).toBe(true);
+    await db.query(`UPDATE apple_subscriptions SET auto_renew = false`);
+    await db.query(`UPDATE apple_transactions SET expires_at = ${Date.now() - DAY}`);
+    await look();
+    expect(await traces([A, pid])).toEqual({ closed_accounts: 1, apple_purchase_ids: 1 });
   });
 
   it('does not touch billing of an account that is open', async () => {

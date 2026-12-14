@@ -1,6 +1,6 @@
 # Design record: ADR 0107, delete my hosted data
 
-Status: Proposed, third design. Built on a branch, not shipped.
+Status: Accepted, third design. Built on a branch, not shipped.
 
 It relies on ADR 0109: personal sync rows are reachable only through the token that made them.
 
@@ -31,7 +31,7 @@ The Cloud Connect close carries the number of waiting saves the person was shown
 
 Waiting saves means new entries, page edits, answers and queued replacements. Answers include cleanups an AI app asked for.
 
-The row also records `held_data`: whether the account had a row in any table of that service at that moment. There is no extra limit on closes, because one could be used up by someone else on the same network. Made-up closes cost a small row each and wait behind real ones.
+The row also records `held_data`: whether the account had a row in any table of that service at that moment. An Apple purchase id alone does not count, because anyone can ask for one. There is no extra limit on closes, because one could be used up by someone else on the same network. Made-up closes cost a small row each and wait behind real ones.
 
 The health check's token is public, in our repository. From this release the check makes a random token for each run, which the servers answer in the same way, so nobody can close the one it uses. The old written token is refused by both close routes, so checks from older copies keep working too.
 
@@ -76,6 +76,7 @@ Cloud Connect, for the account: delete its rows in every table that names an acc
 - Checkout refuses a closed account.
 - Checkout pages are created to expire after 31 minutes, just over the shortest Stripe allows. Pages made before this ships last 24 hours. A page opened just before the close can still be paid in that time. The subscription is then recorded, the app shows it on the deletion screen, and the portal lets the person cancel. We do not refund automatically.
 - Billing rows stay while a subscription can still bill, so the app can show it and the person can cancel. A sweep beside the erase removes the Stripe row once Stripe says `canceled` or `incomplete_expired`, and the Apple rows once Apple can no longer bill. A late message may write a row again, and the next sweep removes it.
+- The account's Apple purchase id is kept beside its hash. It is a random id with no other meaning. A purchase approved later, or a renewal restarted in Apple's settings, carries it, so the app can still show that subscription.
 - A refunded Apple month that has not ended is kept until it would have, with no account and no purchase id, so an old copy of it cannot count as paid.
 
 ## 6. Order and failure
@@ -84,11 +85,15 @@ The app closes Cloud Connect first, because it holds content our running server 
 
 NorthKeep's own two come first. After both have confirmed, the app lists any other server it remembers, by name, each with "Delete there too" and "Remove from this list". It sends nothing to one until the person taps it. By then the token opens no vault and no shared content at NorthKeep. It does still open the subscription page (section 3), so someone who had taken over an old server's address could reach that page while a subscription is live. The screen says to tap only a server the person still trusts. Both apps carry NorthKeep's two addresses in the code that does the closing.
 
+Before the person confirms, the app asks only the servers in use. If it does not use one of NorthKeep's two now, the screen says that nothing was asked there and that it will be closed too. The count of waiting saves the person saw belongs to the Cloud Connect in use. Any other server that counts more than none stops the run once and is asked about.
+
+The record of closed servers carries a one-way mark of the vault's identity. Under another identity it counts as empty, so one vault is never shown as deleted because another was.
+
 Each result is shown by name. If one fails, the app says which, and offers to try again.
 
 NorthKeep's services answer at more than one address. The app treats those as one server, so none is listed as another place to delete.
 
-After NorthKeep's two are closed, the device turns off sync and sharing: the addresses move from the settings to the record of closed servers, so nothing syncs but the app can still ask about progress. Shared collections are unmarked in the vault. A server of the person's own that did not confirm goes on the list above. Other devices stop at their next sync and say the data was deleted.
+After NorthKeep's two are closed, the device turns off sync and sharing: the addresses move from the settings to the record of closed servers, so nothing syncs but the app can still ask about progress. Shared collections are unmarked in the vault. A server of the person's own that did not confirm goes on the list above. Other devices stop at their next sync and say the data was deleted. If the turning off is cut short, or the vault is locked, the next look finishes it. Later on, a saved address of a closed server is turned off again, by itself. A server of the person's own set after the deletion is left alone.
 
 ## 7. Limits
 
@@ -99,7 +104,7 @@ After NorthKeep's two are closed, the device turns off sync and sharing: the add
 - Erasing an account whose id equals another person's old brain id would remove that brain's rows too. ADR 0109 stops new overlaps, and its count of old ones must be zero before this ships.
 - An AI save that lands in the same moment as the close is erased with the rest.
 - Copies on other devices, and anything an AI app already read, are outside our reach.
-- The kept row holds a hash, two dates, whether there was data, and a count of failed tries.
+- The kept row holds a hash, two dates, whether there was data, and a count of failed tries. A vault that ever asked to buy in the iPhone app also keeps its random purchase id.
 - A vault whose first upload lands just after its own close counts as one without data, and waits longer if there is a flood. Opening the app erases it at once when it is due.
 - A member of an ended brain keeps what is on their device. What the account wrote in a brain it only joined stays there.
 - Entries one device sent and another never received stay on the device that wrote them.
@@ -111,4 +116,4 @@ Real Postgres for every storage method. Fill every table for two accounts, close
 
 ## 9. Earlier reviews
 
-First: NOT CLEARED, because reopening lost entries. Second: NOT CLEARED, because an id the caller sent counted as ownership, and because a write during the erase could leave a copy. This design drops both ideas. Third design, first review: NOT CLEARED. The close and the later erase held. The app closed only the address saved now, the waiting-saves rule could refuse forever, made-up closes could delay real ones, and the health check's token could be closed.
+First: NOT CLEARED, because reopening lost entries. Second: NOT CLEARED, because an id the caller sent counted as ownership, and because a write during the erase could leave a copy. This design drops both ideas. Third design, first review: NOT CLEARED. The close and the later erase held. The app closed only the address saved now, the waiting-saves rule could refuse forever, made-up closes could delay real ones, and the health check's token could be closed. The code: CLEARED WITH WOUNDS, five defects and four smaller ones. Made-up closes with a purchase id went ahead of real ones, a late Apple purchase was dropped, a later look could remove the person's own server, the device's record was not tied to a vault, and NorthKeep was asked before the person confirmed. All are fixed above.

@@ -4,6 +4,7 @@ import {
   forgetServer,
   hostedDone,
   previewClose,
+  recordFor,
   recordResults,
   refreshClosed,
   sameServer,
@@ -14,6 +15,7 @@ import {
   type DeletionNotice,
   type HostedRecord,
   type HostedServer,
+  type HostedService,
   type TookIn,
 } from './hosted-account.js';
 
@@ -29,8 +31,8 @@ export interface DeletionPorts {
   takeIn(): Promise<TookIn>;
   /** Does the synced copy hold changes this device lacks? Null when it cannot be checked. */
   behind(): Promise<boolean | null>;
-  /** Forget the saved addresses and unmark what was shared, so nothing here contacts a server again. */
-  turnOff(): Promise<void>;
+  /** Forget these services' saved addresses, and for Cloud Connect unmark what was shared. False when it has to wait for the vault. */
+  turnOff(services: readonly HostedService[]): Promise<boolean>;
 }
 
 export interface DeletionPrompt {
@@ -39,16 +41,27 @@ export interface DeletionPrompt {
   waiting: number;
 }
 
+type Saved = Awaited<ReturnType<DeletionPorts['saved']>>;
+const SERVICES = ['cloud', 'sync'] as const;
+const inUse = (saved: Saved): HostedServer[] => SERVICES.flatMap((service) => (saved[service] === null ? [] : [{ service, url: saved[service]! }]));
+const includes = (list: readonly HostedServer[], s: HostedServer): boolean => list.some((x) => sameServer(x, s));
+
+/** Asks only the servers in use that are still open. The rest hear from this device after the person confirms. */
 export async function prepareDeletion(ports: DeletionPorts): Promise<DeletionPrompt> {
   const secret = await ports.deviceSecret();
-  const servers = serversToClose(await ports.saved());
+  const saved = await ports.saved();
+  const { closed } = recordFor(await ports.loadRecord(), secret);
+  const open = serversToClose(saved).filter((s) => !includes(closed, s));
+  const servers = open.filter((s) => includes(inUse(saved), s));
   let preview = await previewClose(servers, secret);
   let tookIn: TookIn = 'done';
   if (preview.waiting === null || waitingTotal(preview.waiting) > 0) {
     tookIn = await ports.takeIn();
     preview = await previewClose(servers, secret);
   }
-  const notice = deletionNotice(preview, { device: ports.device, tookIn, behind: await ports.behind() });
+  const behind = servers.some((s) => s.service === 'sync') ? await ports.behind() : false;
+  const unasked = open.filter((s) => !servers.includes(s));
+  const notice = deletionNotice({ ...preview, servers: open }, { device: ports.device, tookIn, behind, unasked });
   return { notice, waiting: preview.waiting === null ? 0 : waitingTotal(preview.waiting) };
 }
 
@@ -61,14 +74,21 @@ export interface DeletionRun {
 export async function runDeletion(ports: DeletionPorts, shown: number | 'any'): Promise<DeletionRun> {
   const saved = await ports.saved();
   const servers = serversToClose(saved);
-  const results = await closeHosted({ servers, deviceSecret: await ports.deviceSecret(), shown });
-  let record = recordResults(await ports.loadRecord(), results);
+  const secret = await ports.deviceSecret();
+  const countedAt: HostedServer | null = saved.cloud === null ? null : { service: 'cloud', url: saved.cloud };
+  const results = await closeHosted({ servers, deviceSecret: secret, shown, countedAt });
+  const record = recordResults(recordFor(await ports.loadRecord(), secret), results);
   const done = hostedDone(record);
-  if (done) record = keepUnclosed(record, servers);
   // The record first: if this stops here, the next look at the progress turns the rest off.
-  await ports.saveRecord(record);
-  if (done) await ports.turnOff();
+  await ports.saveRecord(done ? { ...keepUnclosed(record, servers), turning_off: true } : record);
+  if (done) await finishTurningOff(ports, SERVICES);
   return { results, done };
+}
+
+async function finishTurningOff(ports: DeletionPorts, services: readonly HostedService[]): Promise<void> {
+  if (!(await ports.turnOff(services))) return;
+  const { turning_off: wasOn, ...rest } = await ports.loadRecord();
+  if (wasOn) await ports.saveRecord(rest);
 }
 
 /** A server in use that did not confirm goes on the list the person can come back to. */
@@ -79,8 +99,9 @@ function keepUnclosed(record: HostedRecord, servers: readonly HostedServer[]): H
 
 /** One server from the remembered list, only when the person picks it. */
 export async function deleteRemembered(ports: DeletionPorts, server: HostedServer, shown: number | 'any'): Promise<CloseResult> {
-  const [result] = await closeHosted({ servers: [server], deviceSecret: await ports.deviceSecret(), shown });
-  await ports.saveRecord(recordResults(await ports.loadRecord(), [result!]));
+  const secret = await ports.deviceSecret();
+  const [result] = await closeHosted({ servers: [server], deviceSecret: secret, shown });
+  await ports.saveRecord(recordResults(recordFor(await ports.loadRecord(), secret), [result!]));
   return result!;
 }
 
@@ -97,18 +118,37 @@ export interface DeletionProgress {
 
 /** Asks every closed server how far it is. Nothing is sent when nothing was closed. */
 export async function deletionProgress(ports: DeletionPorts): Promise<DeletionProgress> {
-  const before = await ports.loadRecord();
-  const saved = await ports.saved();
-  const inUse: HostedServer[] = (['cloud', 'sync'] as const).flatMap((service) => (saved[service] === null ? [] : [{ service, url: saved[service]! }]));
-  const remembered = (record: HostedRecord): HostedServer[] => record.moved_from.filter((s) => !inUse.some((u) => sameServer(u, s)));
-  if (before.closed.length === 0) return { done: false, closed: [], remembered: remembered(before) };
-  const { record, unanswered } = await refreshClosed(before, await ports.deviceSecret());
+  if ((await ports.loadRecord()).closed.length === 0) return { done: false, closed: [], remembered: [] };
+  const secret = await ports.deviceSecret();
+  const before = recordFor(await ports.loadRecord(), secret);
+  const { record: answers, unanswered } = await refreshClosed(before, secret);
+  // A deletion may have finished while the servers were answering, so the answers go onto the record as it is now.
+  const now = recordFor(await ports.loadRecord(), secret);
+  const record: HostedRecord = {
+    ...now,
+    closed: now.closed.flatMap((c) => {
+      if (!before.closed.some((b) => sameServer(b, c) && b.closed_at === c.closed_at)) return [c];
+      return answers.closed.filter((a) => sameServer(a, c));
+    }),
+  };
   await ports.saveRecord(record);
+
   const done = hostedDone(record);
-  if (done && inUse.some((u) => record.closed.some((c) => sameServer(c, u)))) await ports.turnOff();
+  const saved = await ports.saved();
+  if (done) {
+    const off = SERVICES.filter((service) => {
+      const url = saved[service];
+      if (url === null) return record.turning_off === true;
+      const server = { service, url };
+      // A server of the person's own, set after the deletion, is theirs to keep.
+      return includes(record.closed, server) || (record.turning_off === true && includes(record.moved_from, server));
+    });
+    if (off.length > 0) await finishTurningOff(ports, off);
+  }
+  const left = inUse(await ports.saved());
   return {
     done,
-    closed: record.closed.map((c) => ({ ...c, answered: !unanswered.some((u) => sameServer(u, c)) })),
-    remembered: remembered(record),
+    closed: record.closed.map((c) => ({ ...c, answered: !includes(unanswered, c) })),
+    remembered: record.moved_from.filter((s) => !includes(left, s)),
   };
 }

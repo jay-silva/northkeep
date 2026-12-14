@@ -1,6 +1,6 @@
 import { thisDevicePhrase } from '@northkeep/core';
 import { timeoutSignal } from './abort.js';
-import { deriveConnectorToken, deriveSyncCreds } from './creds.js';
+import { deriveConnectorToken, deriveSyncCreds, tokenHash } from './creds.js';
 
 /**
  * Deleting hosted data (ADR 0107), shared by the phone and the Mac. Closes the
@@ -49,6 +49,18 @@ export interface HostedRecord {
   /** Servers this device was moved away from, which may still hold its data. */
   moved_from: HostedServer[];
   closed: ClosedServer[];
+  /** Whose record this is: a short one-way mark of the vault's identity. */
+  account?: string;
+  /** Set until sync and sharing are fully off here, so a run cut short can finish. */
+  turning_off?: boolean;
+}
+
+/** A record made under another identity says nothing about this one, so it starts again empty. */
+export function recordFor(record: HostedRecord, deviceSecret: Buffer): HostedRecord {
+  const account = tokenHash(`hosted-record ${deriveSyncCreds(deviceSecret).token}`).slice(0, 16);
+  if (record.account === account) return record;
+  if (record.account === undefined && record.closed.length === 0) return { ...record, account };
+  return { moved_from: [], closed: [], account };
 }
 
 const TIMEOUT_MS = 30_000;
@@ -99,12 +111,14 @@ export function serverName(s: HostedServer): string {
 
 export function parseHostedRecord(raw: string | null): HostedRecord {
   const record: HostedRecord = { moved_from: [], closed: [] };
-  let parsed: { moved_from?: unknown; closed?: unknown };
+  let parsed: { moved_from?: unknown; closed?: unknown; account?: unknown; turning_off?: unknown };
   try {
     parsed = (JSON.parse(raw ?? 'null') ?? {}) as typeof parsed;
   } catch {
     return record;
   }
+  if (typeof parsed.account === 'string') record.account = parsed.account;
+  if (parsed.turning_off === true) record.turning_off = true;
   for (const s of serversIn(parsed.moved_from)) record.moved_from.push({ service: s.service, url: s.url });
   for (const s of serversIn(parsed.closed)) {
     const c = s as Partial<ClosedServer> & HostedServer;
@@ -199,14 +213,20 @@ export type CloseResult = HostedServer &
   );
 
 /**
- * Close each account in order. `shown` is the number of waiting saves the
- * person was shown, or 'any' once they were asked a second time. A server that
- * counts more stops the run, so the person is asked before anything else closes.
+ * Close each account in order. `shown` is the number of waiting saves the person
+ * was shown for `countedAt`, or for every server without it; 'any' once asked
+ * twice. A server that counts more stops the run before anything else closes.
  */
-export async function closeHosted(opts: { servers: readonly HostedServer[]; deviceSecret: Buffer; shown: number | 'any' }): Promise<CloseResult[]> {
+export async function closeHosted(opts: {
+  servers: readonly HostedServer[];
+  deviceSecret: Buffer;
+  shown: number | 'any';
+  countedAt?: HostedServer | null;
+}): Promise<CloseResult[]> {
   const results: CloseResult[] = [];
   for (const server of opts.servers) {
-    const result = await closeOne(server, opts.deviceSecret, opts.shown);
+    const counted = opts.shown === 'any' || opts.countedAt === undefined || (opts.countedAt !== null && sameServer(opts.countedAt, server));
+    const result = await closeOne(server, opts.deviceSecret, counted ? opts.shown : 0);
     results.push({ ...server, ...result } as CloseResult);
     if (result.outcome === 'waiting') break;
   }
@@ -236,6 +256,7 @@ export function recordResults(record: HostedRecord, results: readonly CloseResul
   for (const r of results) {
     if (r.outcome !== 'closed') continue;
     next = {
+      ...next,
       moved_from: next.moved_from.filter((s) => !sameServer(s, r)),
       closed: [
         ...next.closed.filter((s) => !sameServer(s, r)),
@@ -316,6 +337,8 @@ export interface NoticeOptions {
   tookIn: TookIn;
   /** The synced copy holds changes this device does not have. Null when it could not be checked. */
   behind: boolean | null;
+  /** NorthKeep's services this device does not use now. Nothing is sent to them until the person confirms. */
+  unasked?: readonly HostedServer[];
 }
 
 export interface DeletionNotice {
@@ -343,6 +366,13 @@ export function deletionNotice(preview: HostedPreview, opts: NoticeOptions): Del
     warnings.push('We could not check whether you own any shared brains. Any you own will end for every member.');
   } else if (preview.brains_owned > 0) {
     warnings.push(`You own ${many(preview.brains_owned, 'shared brain')}. ${preview.brains_owned === 1 ? 'It' : 'They'} will end for every member.`);
+  }
+  if (opts.unasked !== undefined && opts.unasked.length > 0) {
+    const names = opts.unasked.map(serverName).join(' and ');
+    const them = opts.unasked.length === 1 ? 'it' : 'them';
+    warnings.push(
+      `${here[0]!.toUpperCase()}${here.slice(1)} does not use ${names} now, so we have not asked ${them} anything. We close ${them} in case you used ${them} before.${opts.unasked.some((s) => s.service === 'sync') ? ' Any shared brains you own there will end for every member.' : ''}`,
+    );
   }
   warnings.push(
     `If ${here} is your only device, it will hold the only copy of your vault.`,

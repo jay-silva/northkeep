@@ -187,7 +187,10 @@ describe('deleting hosted data (ADR 0107)', () => {
     await saveConnectorPairedAt();
     await saveSyncBaseline({ version: 2, sha: SHA, generation: 1, pendingStampSha: null });
     await saveHostedRecord({ moved_from: [], closed: [{ service: 'sync', url: 'https://mine.example', closed_at: '2026-12-14T19:10:00Z', deleted_at: null }] });
-    await clearServerSettings();
+    await clearServerSettings(['cloud']);
+    expect(await loadConnectorServerUrl()).toBeNull();
+    expect(await loadSyncServerUrl()).toBe('https://mine.example');
+    await clearServerSettings(['sync']);
     expect([...keychain.keys()]).toEqual(['nk.hosted_record']);
     expect(await loadSyncServerUrl()).toBeNull();
     expect(await loadConnectorServerUrl()).toBeNull();

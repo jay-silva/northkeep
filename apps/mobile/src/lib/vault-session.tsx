@@ -1966,12 +1966,15 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
           return null;
         }
       },
-      turnOff: async () => {
+      turnOff: async (services) => {
         openVault();
-        await saveMarks([]);
-        await clearServerSettings();
-        setSyncState(initialSyncState());
-        setLastSyncedAt(null);
+        if (services.includes('cloud')) await saveMarks([]);
+        await clearServerSettings(services);
+        if (services.includes('sync')) {
+          setSyncState(initialSyncState());
+          setLastSyncedAt(null);
+        }
+        return true;
       },
     };
   }, [connectorDownSync, saveMarks]);
