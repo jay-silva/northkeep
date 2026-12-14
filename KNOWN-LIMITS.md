@@ -1204,6 +1204,13 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   recreated and started counting again. Sent from a device with no vault
   sync it clears the record, so pushes that name no version are accepted
   again until a device with vault sync pushes.
+- **On Mac 0.33.0 and 0.34.0, Cloud Connect could stop updating after the
+  move to Delta Sync.** Delta Sync counts versions from 1 again, so the
+  connector took every later push for an older copy and refused it. Cloud apps
+  kept reading the copy from before the move. The next release counts the two
+  separately and sends the current copy at its first sync. While one Mac runs
+  it and another still runs an older one, the connector cannot order their
+  pushes against each other; each still pushes only when it is in sync.
 - **Cloud Connect follows the newest vault version, not the newest
   content.** When the phone's last-writer-wins recovery, or an older vault
   file you restored, becomes the newest copy on your sync server, a Mac that
