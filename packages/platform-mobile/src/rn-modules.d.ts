@@ -39,6 +39,14 @@ declare module 'react-native-libsodium' {
       key: Uint8Array,
     ): Uint8Array;
     randombytes_buf(length: number): Uint8Array;
+    crypto_pwhash(
+      keyLength: number,
+      password: Uint8Array,
+      salt: Uint8Array,
+      opsLimit: number,
+      memLimit: number,
+      algorithm: number,
+    ): Uint8Array;
     crypto_aead_xchacha20poly1305_ietf_ABYTES: number;
     crypto_aead_xchacha20poly1305_ietf_NPUBBYTES: number;
   };

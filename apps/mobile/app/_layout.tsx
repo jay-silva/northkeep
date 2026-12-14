@@ -107,7 +107,7 @@ export default function RootLayout() {
               }}
             >
               <Stack.Screen name="index" options={{ headerShown: false }} />
-              <Stack.Screen name="onboarding" options={{ headerShown: false }} />
+              <Stack.Screen name="onboarding" options={{ title: 'Back', headerShown: false }} />
               <Stack.Screen name="device-link" options={{ title: 'Link your Mac' }} />
               <Stack.Screen name="create-vault" options={{ title: 'Start a new vault' }} />
               {/* Phase A phone-first onboarding: mandatory backup step after

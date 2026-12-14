@@ -48,6 +48,8 @@ import {
   argon2ParamsFromSodium,
   createNobleArgon2id,
   createNodeCryptoArgon2id,
+  createSodiumArgon2id,
+  assertArgon2idMatches,
   pwhashViaArgon2id,
   type NodeStyleArgon2Module,
 } from '../src/argon2.js';
@@ -135,10 +137,7 @@ function buildHeader(s: Buffer, opslimit: number, memlimit: number, nonce: Buffe
 describe('Argon2id KDF (sodium crypto_pwhash contract)', { timeout: 60_000 }, () => {
   // --- Always-on legs: no node:crypto.argon2Sync needed, so they run in CI. ---
 
-  it('the noble pure-JS Argon2id (the DEVICE backend) matches sodium-native, incl. odd memlimit', () => {
-    // @noble/hashes argon2id is what native.ts wires on device (quick-crypto's
-    // native Argon2 Nitro object fails to register). Prove the exact pwhash path
-    // the phone runs is byte-identical to the desktop reference.
+  it('the noble pure-JS Argon2id (an independent check) matches sodium-native, incl. odd memlimit', () => {
     const noble = createNobleArgon2id();
     const oddMemlimit = KDF_INTERACTIVE.memlimit + 512; // exercises the /1024 floor
     for (const mem of [KDF_INTERACTIVE.memlimit, oddMemlimit]) {
@@ -148,19 +147,30 @@ describe('Argon2id KDF (sodium crypto_pwhash contract)', { timeout: 60_000 }, ()
     }
   });
 
-  it('the noble pure-JS Argon2id (the DEVICE backend) matches sodium-native at MODERATE (production 256 MiB params)', () => {
-    // GATING leg (invariant-#3 review, HIGH-1): the shipping device KDF backend
-    // must be byte-identical to the desktop reference at the ACTUAL production
-    // params (t=3, m=256 MiB), not just INTERACTIVE. Argon2id memory addressing is
-    // size- and pass-dependent, so a divergence that only manifested at 256 MiB
-    // would silently produce a different master key on the phone than on the Mac,
-    // breaking desktop<->phone vault interop. Slow (~seconds) because noble runs
-    // 256 MiB in pure JS; hence the raised timeout.
+  it('the noble pure-JS Argon2id (an independent check) matches sodium-native at MODERATE (production 256 MiB params)', () => {
     const noble = createNobleArgon2id();
     const want = reference.pwhash(passBytes(), salt, KDF_MODERATE.opslimit, KDF_MODERATE.memlimit);
     const got = pwhashViaArgon2id(noble, passBytes(), salt, KDF_MODERATE.opslimit, KDF_MODERATE.memlimit);
     expect(Buffer.from(got).equals(want)).toBe(true);
   }, 60_000);
+
+  it('the device Argon2id path matches sodium-native at every setting a vault may carry', () => {
+    const device = createSodiumArgon2id(_sumo);
+    for (const [ops, mem] of [
+      [KDF_INTERACTIVE.opslimit, KDF_INTERACTIVE.memlimit],
+      [KDF_INTERACTIVE.opslimit, KDF_INTERACTIVE.memlimit + 512],
+      [KDF_MODERATE.opslimit, KDF_MODERATE.memlimit],
+    ] as const) {
+      const want = reference.pwhash(passBytes(), salt, ops, mem);
+      expect(Buffer.from(pwhashViaArgon2id(device, passBytes(), salt, ops, mem)).equals(want)).toBe(true);
+    }
+  }, 60_000);
+
+  it('refuses to start when the device derives a different key', () => {
+    const device = createSodiumArgon2id(_sumo);
+    expect(() => assertArgon2idMatches(device)).not.toThrow();
+    expect(() => assertArgon2idMatches((p) => device({ ...p, passes: p.passes + 1 }))).toThrow(/cannot derive vault keys/);
+  });
 
   it('wasm libsodium crypto_pwhash matches sodium-native (INTERACTIVE)', () => {
     const want = reference.pwhash(passBytes(), salt, KDF_INTERACTIVE.opslimit, KDF_INTERACTIVE.memlimit);
