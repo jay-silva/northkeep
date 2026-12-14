@@ -35,23 +35,33 @@ contribution.
 We offer an optional hosted sync service so your encrypted vault can move between
 your devices.
 
-- **Price:** $10.00 USD per month, billed through Stripe. Subscriptions renew
-  automatically each month until cancelled.
-- **Your consent to automatic renewal.** Before your first charge, we present the
-  automatic-renewal terms (that your subscription continues and renews until you
-  cancel, the recurring price, the billing frequency, and how to cancel) clearly
-  and conspicuously at checkout, and we begin billing only after you give express
-  affirmative consent to those terms. You give it by completing checkout, on a
-  page hosted by Stripe. We keep a record of your subscription.
+- **Price:** $10.00 USD per month when you subscribe on the web, billed through
+  Stripe. In the iPhone app, the price shown on the purchase screen, billed by
+  Apple to your Apple Account. Subscriptions renew automatically each month
+  until cancelled.
+- **Your consent to automatic renewal.** Before your first charge, we present
+  the automatic-renewal terms (that your subscription continues and renews until
+  you cancel, the recurring price, the billing frequency, and how to cancel)
+  clearly and conspicuously at checkout, and billing begins only after you give
+  express affirmative consent to those terms. You give it by completing checkout
+  on a page hosted by Stripe, or by confirming the purchase on Apple's own sheet
+  in the iPhone app. We keep a record of your subscription.
 - **Renewal reminders.** We send you a confirmation when you subscribe and, for
   any subscription that continues for a year or more, at least one renewal
   reminder per year. Each reminder states that the subscription auto-renews, the
   amount and frequency of the charge, and clear instructions for cancelling.
 - **Cancellation:** cancel anytime, using the same online channel you used to
-  subscribe, via `northkeep sync billing` (the Stripe billing portal) or by
-  emailing support@northkeep.ai. Cancellation is effective without any retention
-  step or fee. Access continues until the end of the paid period; we do not
-  provide prorated refunds for partial periods except where required by law.
+  subscribe. For a web subscription, use `northkeep sync billing` (the Stripe
+  billing portal) or email support@northkeep.ai. For a subscription bought in
+  the iPhone app, use Manage with Apple in the app or the Subscriptions page of
+  your Apple Account; only Apple can cancel or refund it. Cancellation is
+  effective without any retention step or fee. Access continues until the end of
+  the paid period; we do not provide prorated refunds for partial periods except
+  where required by law, and Apple decides refunds for what it sells. Deleting
+  your hosted data or the app does not cancel a subscription.
+- **One subscription, one vault.** A subscription covers one vault on every
+  device linked to it. In the iPhone app, Restore Purchases can move it to
+  another vault once every 7 days.
 - **Price changes.** If we change the subscription price, we will give you advance
   notice by email to the address associated with your subscription before the new
   price takes effect. The new price applies only to renewals after that notice,
