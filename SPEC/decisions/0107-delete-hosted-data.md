@@ -1,6 +1,6 @@
 # ADR 0107: People delete their hosted data from the app
 
-Status: Proposed · Review: see the design record
+Status: Parked 2026-12-13, not cleared after two reviews · Review: see the design record
 
 ## Context
 Turning on sync stores an encrypted vault on our server, and Cloud Connect stores shared content. Today the only way to remove the synced vault is to email support. Apple guideline 5.1.1(v) requires deletion inside an app that creates accounts. Other linked devices hold full copies and would upload again.
