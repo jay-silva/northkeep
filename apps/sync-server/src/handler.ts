@@ -143,12 +143,11 @@ export async function handleSync(
   }
 
   // ADR 0103 §8.2: once upgraded to v2, all 7 v1 routes fail with 426 Upgrade Required.
-  if (await storage.isMigratedToV2(tokenHash)) {
-    return json(426, {
-      error: 'This account upgraded to encrypted delta sync. Update NorthKeep on this device to continue syncing.',
-      upgrade_required: true,
-    });
-  }
+  const upgraded = json(426, {
+    error: 'This account upgraded to encrypted delta sync. Update NorthKeep on this device to continue syncing.',
+    upgrade_required: true,
+  });
+  if (await storage.isMigratedToV2(tokenHash)) return upgraded;
 
   if (route.kind === 'status') {
     const meta = await storage.getMeta(tokenHash);
@@ -202,6 +201,7 @@ export async function handleSync(
     const result = await storage.put(tokenHash, blob, sha256Hex(blob), base);
     if (!result.ok) return json(409, { version: result.version });
     await storage.pruneUploads(tokenHash);
+    if (await storage.isMigratedToV2(tokenHash)) return upgraded; // it upgraded while this save was on its way
     return json(200, { version: result.version, cap_bytes: capBytes });
   }
 
@@ -247,6 +247,7 @@ export async function handleSync(
         : json(409, { version: result.version });
     }
     await storage.pruneUploads(tokenHash);
+    if (await storage.isMigratedToV2(tokenHash)) return upgraded; // it upgraded while this save was on its way
     return json(200, { version: result.version, cap_bytes: capBytes });
   }
 

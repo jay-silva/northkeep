@@ -58,6 +58,7 @@ export {
 export {
   assertConnectorUrl,
   connectorConfigPath,
+  connectorMcpUrl,
   connectorPairedAt,
   connectorPaired,
   connectorLastPushedAt,
