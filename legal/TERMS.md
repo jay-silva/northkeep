@@ -65,7 +65,7 @@ your devices.
 - **One subscription, one vault.** A subscription covers one vault on every
   device linked to it. In the iPhone app, Restore Purchases can move it to
   another vault once every 7 days.
-- **Price changes.** If we raise the price of a web subscription, we will give
+- **Price changes.** If we change the price of a web subscription, we will give
   you advance notice by email to the address associated with your subscription
   before the new price takes effect. For a subscription bought in the iPhone
   app, Apple tells you about an increase and, where its rules require it, asks
