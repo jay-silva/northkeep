@@ -173,12 +173,26 @@ export function viewMessage(view: SubscriptionView): string {
       return view.paid
         ? 'Your subscription is active. Manage it in NorthKeep on your Mac.'
         : 'There is a problem with the payment for your subscription. Fix it in NorthKeep on your Mac.';
-    case 'both':
-      return 'Two subscriptions are billing you for this vault. Cancel the Apple one below, or the other in NorthKeep on your Mac. You only need one.';
+    case 'both': {
+      const { renews, endsAt } = view.apple;
+      if (renews === false) {
+        const ends = endsAt === null ? 'will not renew' : `ends on ${day(endsAt)}`;
+        return view.webPaid
+          ? `Your Apple subscription ${ends}. Your other subscription keeps this vault syncing. Manage it in NorthKeep on your Mac.`
+          : `Your Apple subscription ${ends}. There is a problem with the payment for your other one. Fix it in NorthKeep on your Mac.`;
+      }
+      return 'Two subscriptions are billing you for this vault. Cancel the Apple one below, or the other in NorthKeep on your Mac. You only need one. If you already cancelled the other, it stops when its paid month ends.';
+    }
     case 'apple': {
       const { paid, renews, endsAt, refunded } = view.apple;
       if (refunded) {
-        return 'Apple refunded your last payment, so this vault is not syncing. The subscription is still set to renew. Turn that off with Apple if you do not want it.';
+        const next =
+          renews === true
+            ? 'The subscription is still set to renew. Turn that off with Apple if you do not want it.'
+            : renews === false
+              ? 'It will not renew.'
+              : 'Check with Apple whether it will renew.';
+        return `Apple refunded your last payment, so this vault is not syncing. ${next}`;
       }
       if (!paid) return 'Apple could not collect your last payment. Update your payment method with Apple to keep syncing.';
       if (endsAt === null) return 'Your subscription is active.';

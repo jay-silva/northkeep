@@ -119,6 +119,22 @@ describe('a purchase that does not pay (review of ADR 0110)', () => {
     expect(text).toContain('still set to renew');
     expect(viewMessage(await view(status({ may_bill: true, renews: true })))).toContain('could not collect');
   });
+
+  it('claims a refunded subscription will renew only when Apple said so', async () => {
+    const text = async (renews: boolean | null) => viewMessage(await view(status({ may_bill: true, renews, refunded: true })));
+    expect(await text(true)).toContain('still set to renew');
+    expect(await text(false)).toContain('It will not renew.');
+    expect(await text(null)).toContain('Check with Apple whether it will renew.');
+  });
+
+  it('does not ask someone to cancel Apple again after they did', async () => {
+    const endsAt = Date.UTC(2027, 0, 12, 12);
+    const text = async (renews: boolean, webPaid: boolean) =>
+      viewMessage(await view(status({ paid: true, may_bill: true, renews, ends_at: endsAt }, { paid: webPaid, may_bill: true })));
+    expect(await text(true, true)).toContain('Two subscriptions are billing you');
+    expect(await text(false, true)).toMatch(/^Your Apple subscription ends on .*2027\. Your other subscription keeps this vault syncing\./);
+    expect(await text(false, false)).toContain('There is a problem with the payment for your other one.');
+  });
 });
 
 describe('buying', () => {

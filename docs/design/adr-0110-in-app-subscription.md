@@ -51,7 +51,7 @@ The purchase id decides the first owner. A phone can send a purchase made by ano
 A transaction whose subscription is stored under the caller changes nothing but its dates. One stored under another vault can be moved. The phone asks first, "Use this subscription for this vault? The other vault will stop syncing." The server then moves it in one statement, with these rules:
 
 - Not to a closed account (ADR 0107).
-- At most once every 7 days. That is as long as Cloud Connect keeps working on a proof it already holds, so moving cannot add up to many vaults with Cloud Connect at once.
+- At most once every 7 days. That is as long as Cloud Connect keeps working on a proof it already holds, so moving alone adds at most one vault a week (section 10).
 - The vault named by the purchase id of the newest month can always take it back at once. It is asked first, like any other move, and never takes it back by itself. The question appears on the subscription screen, after Subscribe or Restore Purchases, so an old device is not asked every time it opens. This does not restart the 7 days for anyone else.
 - Test purchases skip the 7 days, so a reviewer with a new vault is not stuck.
 
@@ -92,7 +92,7 @@ The web price is $10. If Apple offers $10.00 in the US we use it, otherwise $9.9
 - A refund or cancellation is Apple's to give. We only see the result.
 - If Apple's messages fail for a week and the phone is never opened, a renewed person loses sync until they open the app.
 - Someone holding a copy of another person's signed transaction could move that subscription once every 7 days. It exists on the devices of that Apple Account and in transit to us, and we do not store or log it. The buyer's vault can take it back at once, on the subscription screen. A person who had moved it to a new vault waits 7 days. The holder can repeat this.
-- Vaults on one Apple Account can share Cloud Connect by moving the subscription back and forth every week. Only one of them syncs. With the buyer taking it back in between, three can. More than three cannot: other vaults are at least 7 days apart, so only the last two can still hold a proof, and the buyer is the third.
+- Vaults on one Apple Account can share Cloud Connect by moving the subscription around, or by buying the next month from another vault. Only one of them syncs. Each vault that loses the subscription keeps Cloud Connect for at most 7 days and an hour. There is no fixed limit on how many overlap: review reached five, with a lapse and a new purchase in the middle. The loss is revenue only.
 
 ## 11. Tests
 
