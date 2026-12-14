@@ -15,6 +15,7 @@ import {
   syncState,
   type SyncState,
 } from './client.js';
+import { HostedDataDeletedError } from './hosted-account.js';
 import { trySyncPersonalV2IfMigrated } from './v2/auto-v2.js';
 import { UpgradeRequiredError } from './v2/client.js';
 
@@ -58,7 +59,7 @@ export interface AutoSyncStatus {
   /** Epoch ms of the next automatic retry, when one is scheduled. */
   nextRetryAt: number | null;
   /** Why the engine is paused, when it is. */
-  pausedReason: 'subscription' | 'private' | 'upgrade' | null;
+  pausedReason: 'subscription' | 'private' | 'upgrade' | 'deleted' | null;
   /** The last automatic pull this engine made, with where the displaced copy went. */
   lastPull: { version: number; backupPath: string; at: string } | null;
   /** A write is waiting to be pushed (pending, or mid-upload with the debounce drained). */
@@ -76,7 +77,7 @@ export type AutoSyncEvent =
   /** ADR 0063 D6: the automatic pull would have removed or undone something here, so it did not run. */
   | { type: 'pull-refused'; report: PullDropReport }
   | { type: 'error'; message: string }
-  | { type: 'paused'; reason: 'subscription' | 'private' | 'upgrade' };
+  | { type: 'paused'; reason: 'subscription' | 'private' | 'upgrade' | 'deleted' };
 
 export interface AutoSyncOptions {
   vaultPath: string;
@@ -162,7 +163,7 @@ export class AutoSync {
   private message: string | null = null;
   private failures = 0;
   private nextRetryAt: number | null = null;
-  private pausedReason: 'subscription' | 'private' | 'upgrade' | null = null;
+  private pausedReason: 'subscription' | 'private' | 'upgrade' | 'deleted' | null = null;
   private pullRefusal: PullDropReport | null = null;
 
   /** A write happened that has not been pushed yet. */
@@ -677,6 +678,10 @@ export class AutoSync {
       return;
     }
     const message = err instanceof Error ? err.message : String(err);
+    if (err instanceof HostedDataDeletedError) {
+      this.pause('deleted', message);
+      return;
+    }
     if (err instanceof UpgradeRequiredError || /HTTP 426/.test(message)) {
       this.pause('upgrade', 'This account upgraded to encrypted delta sync. Update NorthKeep to continue syncing.');
       return;
@@ -705,7 +710,7 @@ export class AutoSync {
     this.resume();
   }
 
-  private pause(reason: 'subscription' | 'private' | 'upgrade', message: string): void {
+  private pause(reason: 'subscription' | 'private' | 'upgrade' | 'deleted', message: string): void {
     this.pausedReason = reason;
     this.pausedAt = this.clock.now();
     this.phase = 'paused';

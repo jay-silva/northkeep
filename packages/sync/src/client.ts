@@ -13,6 +13,7 @@ import {
 import { deriveSyncCreds } from './creds.js';
 import { effectiveCap, MAX_BLOB_BYTES, SINGLE_REQUEST_MAX, vaultSizeReport, type VaultSizeReport } from './size.js';
 import { assertSyncUrl, loadSyncConfig, saveSyncConfig, type SyncConfig } from './config.js';
+import { throwIfDeleted } from './hosted-account.js';
 import { v2GetStatus } from './v2/client.js';
 
 /**
@@ -119,6 +120,7 @@ async function remoteStatus(serverUrl: string, token: string): Promise<RemoteSta
   });
   if (res.status === 404) return null;
   if (res.status === 402) throw new SubscriptionRequiredError();
+  await throwIfDeleted(res);
   if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on status.`);
   const body = (await res.json()) as RemoteStatus;
   return body;
@@ -149,6 +151,7 @@ async function pullBlob(
     if (res.status === 402) throw new SubscriptionRequiredError();
     // 409: the vault moved into parts after our status read.
     if (res.status === 409) continue;
+    await throwIfDeleted(res);
     if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on pull.`);
     const blob = Buffer.from(await res.arrayBuffer());
     const version = Number(res.headers.get('x-version') ?? '0');
@@ -184,6 +187,7 @@ async function pullParts(
     });
     if (res.status === 410) return null;
     if (res.status === 402) throw new SubscriptionRequiredError();
+    await throwIfDeleted(res);
     if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on pull.`);
     const chunk = Buffer.from(await res.arrayBuffer());
     total += chunk.length;
@@ -218,6 +222,7 @@ async function pushBlob(
     return { ok: false, conflict: true, version: body.version ?? baseVersion };
   }
   if (res.status === 402) throw new SubscriptionRequiredError();
+  await throwIfDeleted(res);
   if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on push.`);
   const body = (await res.json()) as { version: number; cap_bytes?: unknown };
   return { ok: true, conflict: false, version: body.version, capBytes: effectiveCap(body.cap_bytes) };
@@ -248,6 +253,7 @@ async function pushParts(
   if (opened.status === 404) {
     throw new Error('This sync server only takes vaults up to 4 MB. Update the server or make the vault smaller.');
   }
+  await throwIfDeleted(opened);
   if (!opened.ok) throw new Error(`Sync server returned HTTP ${opened.status} on push.`);
   const upload = (await opened.json()) as { upload_id?: unknown; part_bytes?: unknown; cap_bytes?: unknown };
   const id = String(upload.upload_id);
@@ -269,6 +275,7 @@ async function pushParts(
     });
     if (res.status === 409) throw new UploadReplacedError();
     if (res.status === 402) throw new SubscriptionRequiredError();
+    await throwIfDeleted(res);
     if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on push.`);
     progress();
   }
@@ -283,6 +290,7 @@ async function pushParts(
   }
   if (committed.status === 413) throw overLimit(blob.length, cap);
   if (committed.status === 402) throw new SubscriptionRequiredError();
+  await throwIfDeleted(committed);
   if (!committed.ok) throw new Error(`Sync server returned HTTP ${committed.status} on push.`);
   const body = (await committed.json()) as { version: number };
   return { ok: true, conflict: false, version: body.version, capBytes: cap };
@@ -1137,16 +1145,17 @@ export async function syncState(options: {
 // --- billing (M5b) ---
 
 /** This account's subscription status on the configured server. */
-export async function subscriptionStatus(options: { deviceSecret: Buffer }): Promise<SubscriptionStatus> {
-  const config = requireConfig();
+export async function subscriptionStatus(options: { deviceSecret: Buffer; serverUrl?: string }): Promise<SubscriptionStatus> {
+  const serverUrl = options.serverUrl ?? requireConfig().serverUrl;
   const { token } = deriveSyncCreds(options.deviceSecret);
-  const res = await fetch(`${config.serverUrl}/api/subscription`, {
+  const res = await fetch(`${serverUrl}/api/subscription`, {
     headers: authHeaders(token),
     redirect: 'error',
     signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
   });
   // 404 = this server has no billing route (self-host / open); billing is off.
   if (res.status === 404) return { billing: false, active: false, status: null, currentPeriodEnd: null };
+  await throwIfDeleted(res);
   if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on subscription.`);
   const b = (await res.json()) as { active: boolean; status: string | null; current_period_end: number | null };
   return { billing: true, active: b.active, status: b.status, currentPeriodEnd: b.current_period_end };
@@ -1164,6 +1173,7 @@ export async function checkoutUrl(options: { deviceSecret: Buffer }): Promise<st
   });
   if (res.status === 404) throw new Error('This sync server does not offer subscriptions (billing is off).');
   if (res.status === 409) throw new AlreadySubscribedError();
+  await throwIfDeleted(res);
   if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on checkout.`);
   const b = (await res.json()) as { url?: string };
   if (!b.url) throw new Error('Sync server did not return a checkout URL.');
@@ -1171,16 +1181,17 @@ export async function checkoutUrl(options: { deviceSecret: Buffer }): Promise<st
 }
 
 /** A Stripe billing-portal URL to manage/cancel, or null if there's no subscription. */
-export async function portalUrl(options: { deviceSecret: Buffer }): Promise<string | null> {
-  const config = requireConfig();
+export async function portalUrl(options: { deviceSecret: Buffer; serverUrl?: string }): Promise<string | null> {
+  const serverUrl = options.serverUrl ?? requireConfig().serverUrl;
   const { token } = deriveSyncCreds(options.deviceSecret);
-  const res = await fetch(`${config.serverUrl}/api/portal`, {
+  const res = await fetch(`${serverUrl}/api/portal`, {
     method: 'POST',
     headers: authHeaders(token),
     redirect: 'error',
     signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
   });
   if (res.status === 404) return null; // no subscription to manage, or billing off
+  await throwIfDeleted(res);
   if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on portal.`);
   const b = (await res.json()) as { url?: string };
   return b.url ?? null;

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { northkeepHome, type Vault } from '@northkeep/core';
+import { rememberServerMove } from './hosted-record.js';
 
 /**
  * Connector config sidecar (`~/.northkeep/connector.json`, 0600 like
@@ -259,6 +260,7 @@ export function setConnectorServer(serverUrl: string): ConnectorConfig {
   const target = connectorConfigPath();
   fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
   fs.writeFileSync(target, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  if (typeof raw.server === 'string') rememberServerMove({ service: 'cloud', url: raw.server }, server);
   const config: ConnectorConfig = { server };
   if (typeof next.paired_at === 'string') config.paired_at = next.paired_at;
   return config;

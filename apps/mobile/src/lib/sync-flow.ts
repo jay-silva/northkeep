@@ -671,7 +671,7 @@ export function establishBaseVersion(remoteVersion: number | null, lastSyncedVer
 export function decideWakeAction(input: WakeInput): WakeAction {
   if (!input.unlocked || !input.configured) return 'none';
   if (input.status === 'syncing') return 'none';
-  if (input.status === 'error' && (input.errorKind === 'subscription-required' || input.errorKind === 'not-enabled')) {
+  if (input.status === 'error' && (input.errorKind === 'subscription-required' || input.errorKind === 'not-enabled' || input.errorKind === 'deleted')) {
     return 'none';
   }
   // A PUSH NEEDS BOTH SIGNALS (ADR 0044, sixth review kill shot). `localDirty`

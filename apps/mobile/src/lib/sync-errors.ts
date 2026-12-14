@@ -22,6 +22,7 @@ export type SyncErrorKind =
   | 'subscription-required'
   | 'upgrade-required'
   | 'not-enabled'
+  | 'deleted'
   | 'network'
   | 'redirect-refused'
   | 'other';
@@ -172,6 +173,8 @@ export function classifySyncError(err: unknown): UserFacingSyncError {
   ) {
     return { kind: 'upgrade-required', message: UPGRADE_REQUIRED_MESSAGE };
   }
+  // Its own message says what happened, and names this phone.
+  if (err instanceof Error && err.name === 'HostedDataDeletedError') return { kind: 'deleted', message: msg };
   if (/\bHTTP 403\b/.test(msg)) {
     return { kind: 'not-enabled', message: PRIVATE_BETA_MESSAGE };
   }

@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { appStore } from '../src/lib/app-store';
-import { loadSyncServerUrl } from '../src/lib/secure-store';
+import { hostedDone } from '@northkeep/sync';
+import { loadHostedRecord, loadSyncServerUrl } from '../src/lib/secure-store';
 import {
   loadSubscription,
   restore,
@@ -36,6 +37,7 @@ export default function Subscription() {
   const [offline, setOffline] = useState(false);
   const [store, setStore] = useState<StorePort | null>(null);
   const [syncOn, setSyncOn] = useState(true);
+  const [deleted, setDeleted] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   // State updates late; two quick taps must not start two purchases.
@@ -48,6 +50,7 @@ export default function Subscription() {
       const s = await appStore();
       setStore(s);
       setSyncOn((await loadSyncServerUrl()) !== null);
+      setDeleted(hostedDone(await loadHostedRecord()));
       setView(await loadSubscription(subscriptionServer, s));
     } catch {
       setView(null);
@@ -117,8 +120,12 @@ export default function Subscription() {
         <ActivityIndicator color={colors.text} style={styles.button} />
       ) : (
         <>
-          <Text style={styles.status}>{viewMessage(view)}</Text>
-          {view.kind === 'for-sale' && view.price !== null && store ? (
+          <Text style={styles.status}>
+            {deleted && view.kind === 'for-sale'
+              ? 'You deleted the hosted data for this vault, so there is nothing to subscribe to.'
+              : viewMessage(view)}
+          </Text>
+          {view.kind === 'for-sale' && view.price !== null && store && !deleted ? (
             <Button
               title={view.before ? 'Subscribe again' : 'Subscribe'}
               busy={busy === 'buy'}
@@ -127,7 +134,7 @@ export default function Subscription() {
               style={styles.button}
             />
           ) : null}
-          {view.kind === 'for-sale' && view.price === null ? (
+          {view.kind === 'for-sale' && view.price === null && !deleted ? (
             <Button title="Try again" kind="secondary" onPress={() => void refresh()} style={styles.button} />
           ) : null}
           {apple && store ? (
@@ -139,7 +146,7 @@ export default function Subscription() {
               style={styles.button}
             />
           ) : null}
-          {paid && !syncOn ? (
+          {paid && !syncOn && !deleted ? (
             <Button title="Turn on sync" onPress={() => router.push('/sync-setup')} style={styles.button} />
           ) : null}
         </>

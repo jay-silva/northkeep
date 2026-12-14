@@ -34,6 +34,7 @@ import {
 import { deriveConnectorToken } from './creds.js';
 import { assertConnectorUrl } from './connector-config.js';
 import { timeoutSignal } from './abort.js';
+import { throwIfDeleted } from './hosted-account.js';
 import { cloudRowKeepsPasses, milestonePassChanges, type MilestonePassChange } from './milestone-changes.js';
 
 /**
@@ -375,6 +376,7 @@ export async function pushSharedScopes(opts: {
       : [];
     throw new ConnectorTombstoneError(named);
   }
+  await throwIfDeleted(res);
   if (!res.ok) throw httpError(res.status, 'push');
   return { pushed: entries.length, scopes };
 }
@@ -392,6 +394,7 @@ export async function unshareScope(opts: {
     redirect: 'error',
     signal: timeoutSignal(TIMEOUT_MS),
   });
+  await throwIfDeleted(res);
   if (!res.ok) throw new Error(`Connector server returned HTTP ${res.status} on unshare.`);
   const body = (await res.json().catch(() => ({}))) as { deleted?: number };
   return { deleted: body.deleted ?? 0 };
@@ -418,6 +421,7 @@ export async function getConnectorManifest(opts: {
     redirect: 'error',
     signal: timeoutSignal(TIMEOUT_MS),
   });
+  await throwIfDeleted(res);
   if (!res.ok) throw httpError(res.status, 'manifest');
   const body = (await res.json()) as { entries?: ManifestEntry[]; tombstone_enforce?: unknown };
   return { entries: body.entries ?? [], tombstone_enforce: body.tombstone_enforce === true };
@@ -679,6 +683,7 @@ async function fetchPendingVersion(
     throw new Error(`The connector server requires an active subscription (402) to down-sync. ${LAPSED_UNSHARE_HINT}`);
   }
   if (res.status === 409) throw reencryptError();
+  await throwIfDeleted(res);
   if (!res.ok) throw httpError(res.status, 'pending');
   const body = (await res.json()) as { entries?: unknown; forgets?: unknown; replaces?: unknown; answers?: unknown; tidies?: unknown };
   const entries: PendingRow[] = [];
@@ -1213,6 +1218,7 @@ async function postJson(opts: { server: string; deviceSecret: Buffer; entitlemen
     redirect: 'error',
     signal: timeoutSignal(TIMEOUT_MS),
   });
+  await throwIfDeleted(res);
   if (!res.ok) throw httpError(res.status, op);
   try {
     const reply: unknown = await res.json();
@@ -1791,6 +1797,7 @@ export async function startPairing(opts: {
     signal: timeoutSignal(TIMEOUT_MS),
   });
   if (res.status === 409) throw reencryptError();
+  await throwIfDeleted(res);
   if (!res.ok) throw httpError(res.status, 'pairing');
   const body = (await res.json()) as { pairing_code?: string };
   if (!body.pairing_code) throw new Error('Connector server did not return a pairing code.');

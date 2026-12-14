@@ -316,6 +316,21 @@ export default function Settings() {
         anytime.
       </Text>
 
+      {session.isDemo ? null : (
+        <>
+          <FieldLabel>Hosted data</FieldLabel>
+          <SectionCard>
+            <NavRow
+              icon="trash-outline"
+              title="Delete my hosted data"
+              subtitle="Erase what our servers hold. Your vault stays on this phone"
+              onPress={() => router.push('/delete-hosted')}
+              isLast
+            />
+          </SectionCard>
+        </>
+      )}
+
       <FieldLabel>This device</FieldLabel>
       <SectionCard>
         <View style={styles.infoPad}>

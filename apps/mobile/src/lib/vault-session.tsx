@@ -56,7 +56,11 @@ import {
   undoAnswerInVault,
   unshareScope,
   UpgradeRequiredError,
+  HostedDataDeletedError,
+  sameServer,
+  v2GetStatus,
   type AcceptedLine,
+  type DeletionPorts,
   type DownSyncResult,
   type NeedsYesItem,
   type VaultStamp,
@@ -80,10 +84,12 @@ import { deleteIfExists, demoVaultPath, recoverVaultFileIfMissing, vaultPath, va
 import {
   biometricUnlockEnabled,
   cacheMasterKeyHex,
+  clearServerSettings,
   clearCachedMasterKey,
   clearLegacyConnectorSharedScopes,
   loadConnectorServerUrl,
   loadDeviceSecretHex,
+  loadHostedRecord,
   loadConnectorPairedAt,
   loadLegacyConnectorSharedScopes,
   loadLastSyncSha,
@@ -95,6 +101,7 @@ import {
   readCachedMasterKeyHex,
   saveConnectorPairedAt,
   saveDeviceSecretHex,
+  saveHostedRecord,
   saveLastSyncedAt,
   saveLocalDirty,
   saveSyncBaseline,
@@ -262,6 +269,8 @@ export interface VaultSession {
    * priority); returns [] when locked. Read-only — never mutates or syncs.
    */
   retrieve(query: string, options?: RetrieveOptions): ScoredEntry[];
+  /** ADR 0107: what "Delete my hosted data" reads and changes on this phone. Every step refuses the demo vault. */
+  deletionPorts: DeletionPorts;
   /** Wipes SecureStore and the local vault file; returns to onboarding. */
   signOutWipe(): Promise<void>;
   getMemory(id: string): MemoryEntry | undefined;
@@ -1528,6 +1537,8 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       throw new Error('No device secret on this phone yet. Create or link a vault first.');
     }
     const server = (await loadConnectorServerUrl()) ?? DEFAULT_CONNECTOR_SERVER_URL;
+    // An unset address means NorthKeep's, so after a deletion only this stops a pairing from starting again.
+    if ((await loadHostedRecord()).closed.some((c) => sameServer(c, { service: 'cloud', url: server }))) throw new HostedDataDeletedError();
     return { secret: Buffer.from(secretHex, 'hex'), server };
   }, []);
 
@@ -1906,6 +1917,58 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     }
   }, [connectorContext, maybeConnectorEntitlement]);
 
+  const deletionPorts = useMemo<DeletionPorts>(() => {
+    const openVault = (): Vault => {
+      if (isDemoRef.current) throw new Error('The demo vault has no hosted data.');
+      if (!vaultRef.current) throw new Error('Unlock the vault first.');
+      return vaultRef.current;
+    };
+    return {
+      device: 'phone',
+      deviceSecret: async () => {
+        openVault();
+        const hex = await loadDeviceSecretHex();
+        if (!hex) throw new Error('This phone has no vault yet.');
+        return Buffer.from(hex, 'hex');
+      },
+      saved: async () => ({ cloud: await loadConnectorServerUrl(), sync: await loadSyncServerUrl() }),
+      loadRecord: loadHostedRecord,
+      saveRecord: saveHostedRecord,
+      takeIn: async () => {
+        try {
+          await connectorDownSync();
+          return 'done';
+        } catch (err) {
+          return classifySyncError(err).kind === 'subscription-required' ? 'lapsed' : 'failed';
+        }
+      },
+      behind: async () => {
+        const vault = openVault();
+        const serverUrl = await loadSyncServerUrl();
+        const hex = await loadDeviceSecretHex();
+        if (!serverUrl || !hex) return false;
+        try {
+          if (isVaultOnV2(vault)) {
+            const { token } = deriveSyncCreds(Buffer.from(hex, 'hex'));
+            const remote = await v2GetStatus({ serverUrl, token }, vault.getSyncMeta('oplog_v2_target_id')!);
+            return remote.latest_seq > (Number.parseInt(vault.getSyncMeta('oplog_v2_cursor') ?? '0', 10) || 0);
+          }
+          const remote = await fetchRemoteStatus({ serverUrl, deviceSecretHex: hex });
+          return remote !== null && remote.version > (await loadLastSyncVersion());
+        } catch {
+          return null;
+        }
+      },
+      turnOff: async () => {
+        openVault();
+        await saveMarks([]);
+        await clearServerSettings();
+        setSyncState(initialSyncState());
+        setLastSyncedAt(null);
+      },
+    };
+  }, [connectorDownSync, saveMarks]);
+
   const signOutWipe = useCallback(async () => {
     closeSession();
     await wipeAllSecrets();
@@ -2052,6 +2115,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       forgetMemory,
       reloadEntries,
       retrieve,
+      deletionPorts,
       signOutWipe,
       getMemory,
       connectorShareStamp,
@@ -2101,6 +2165,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       forgetMemory,
       reloadEntries,
       retrieve,
+      deletionPorts,
       signOutWipe,
       getMemory,
       connectorShareStamp,
