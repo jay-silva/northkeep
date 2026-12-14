@@ -55,6 +55,10 @@ export interface SubscriptionStatus {
   active: boolean;
   status: string | null;
   currentPeriodEnd: number | null;
+  /** The web and the App Store may both charge for this account again. */
+  twoSellers?: boolean;
+  /** Only Apple bills this account, and it is not paid: the fix is with Apple, not in Manage billing. */
+  appleProblem?: 'refunded' | 'payment';
 }
 
 export interface RemoteStatus {
@@ -1148,8 +1152,26 @@ export async function subscriptionStatus(options: { deviceSecret: Buffer }): Pro
   // 404 = this server has no billing route (self-host / open); billing is off.
   if (res.status === 404) return { billing: false, active: false, status: null, currentPeriodEnd: null };
   if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on subscription.`);
-  const b = (await res.json()) as { active: boolean; status: string | null; current_period_end: number | null };
-  return { billing: true, active: b.active, status: b.status, currentPeriodEnd: b.current_period_end };
+  const b = (await res.json()) as {
+    active: boolean;
+    status: string | null;
+    current_period_end: number | null;
+    web?: { may_bill?: boolean };
+    apple?: { paid?: boolean; may_bill?: boolean; renews?: boolean | null; refunded?: boolean };
+  };
+  const appleBills = b.apple?.may_bill === true;
+  const webBills = b.web?.may_bill === true;
+  return {
+    billing: true,
+    active: b.active,
+    status: b.status,
+    currentPeriodEnd: b.current_period_end,
+    // A cancelled Apple subscription stays paid to the end of its month; it will not charge again.
+    twoSellers: webBills && appleBills && b.apple?.renews !== false,
+    ...(appleBills && !webBills && b.apple?.paid !== true
+      ? { appleProblem: b.apple?.refunded === true ? ('refunded' as const) : ('payment' as const) }
+      : {}),
+  };
 }
 
 /** A Stripe-hosted Checkout URL for this account to subscribe. Open it in a browser. */

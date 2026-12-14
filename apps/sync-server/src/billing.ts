@@ -1,4 +1,5 @@
 import Stripe from 'stripe';
+import type { AppleBilling } from './apple-billing.js';
 import { ENDED, type Storage, type StoredSubscription } from './storage.js';
 
 /**
@@ -59,13 +60,17 @@ export interface BillingConfig {
   publicBaseUrl: string;
 }
 
-/** True when the account has a paid, non-expired subscription. */
+/** True when the account has paid, non-expired time from either seller. */
 export async function subscriptionActive(
   tokenHash: string,
   storage: Storage,
   now: number = Date.now(),
+  apple?: AppleBilling,
 ): Promise<boolean> {
-  const sub = await storage.getSubscription(tokenHash);
+  return stripePaid(await storage.getSubscription(tokenHash), now) || ((await apple?.status(tokenHash))?.paid ?? false);
+}
+
+export function stripePaid(sub: StoredSubscription | null, now: number = Date.now()): boolean {
   if (!sub) return false;
   const live = sub.status === 'active' || sub.status === 'trialing';
   return live && sub.currentPeriodEnd * 1000 > now;
@@ -77,6 +82,11 @@ export async function subscriptionActive(
  * payment that never completed; Stripe expires it within a day and never bills it).
  */
 const RESUBSCRIBABLE = new Set([...ENDED, 'incomplete']);
+
+/** Stripe may still collect money for this subscription, paid or not. */
+export function stripeMayBill(sub: StoredSubscription | null): boolean {
+  return sub !== null && !RESUBSCRIBABLE.has(sub.status);
+}
 
 /** Stripe no longer has the stored customer (for example, deleted on request). */
 export class CustomerMissingError extends Error {
@@ -112,9 +122,10 @@ export async function createCheckout(
   storage: Storage,
   gateway: StripeGateway,
   config: BillingConfig,
+  apple?: AppleBilling,
 ): Promise<{ url: string }> {
   const existing = await storage.getSubscription(tokenHash);
-  if (existing && !RESUBSCRIBABLE.has(existing.status)) throw new AlreadySubscribedError();
+  if (stripeMayBill(existing) || (await apple?.status(tokenHash))?.mayBill) throw new AlreadySubscribedError();
   const args = {
     priceId: config.priceId,
     clientReferenceId: tokenHash,
@@ -131,14 +142,22 @@ export async function createCheckout(
   }
 }
 
-/** Create a billing-portal session (manage/cancel), or null if not subscribed. */
+/**
+ * Create a billing-portal session (manage/cancel), or null if not subscribed.
+ * When only Apple may still bill, a plain page that says where to manage it:
+ * installed Mac apps open whatever address this returns (ADR 0110).
+ */
 export async function createPortal(
   tokenHash: string,
   storage: Storage,
   gateway: StripeGateway,
   config: BillingConfig,
+  apple?: AppleBilling,
 ): Promise<{ url: string } | null> {
   const sub = await storage.getSubscription(tokenHash);
+  if (!stripeMayBill(sub) && (await apple?.status(tokenHash))?.mayBill) {
+    return { url: `${config.publicBaseUrl}/billing/apple` };
+  }
   if (!sub) return null;
   const session = await gateway.createPortalSession({
     customerId: sub.stripeCustomerId,
@@ -322,6 +341,8 @@ function stringId(v: unknown): string | null {
 export interface BillingDeps {
   gateway: StripeGateway;
   config: BillingConfig;
+  /** Present when the iPhone app sells the same subscription (ADR 0110). */
+  apple?: AppleBilling;
 }
 
 /**
@@ -390,6 +411,8 @@ export function createStripeGateway(
         ...(customerId ? { customer: customerId } : {}),
         success_url: successUrl,
         cancel_url: cancelUrl,
+        // So an old page cannot add a second subscription later. Stripe's minimum is 30 minutes; one more covers our clock.
+        expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
         custom_text: { submit: { message: RENEWAL_NOTICE } },
       }).catch((err: unknown) => {
         if (isMissing(err, 'customer')) throw new CustomerMissingError();

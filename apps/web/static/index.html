@@ -6726,6 +6726,10 @@
         line.textContent = 'This server requires a $10/month subscription to sync.';
         subBtn.hidden = false; mgBtn.hidden = true;
       }
+      if (s.twoSellers) line.textContent = 'Two subscriptions are billing you for this vault. Cancel this one in Manage billing, or the Apple one on your iPhone in Settings, under your name, then Subscriptions. You only need one. If you already cancelled one, it stops when its paid month ends.';
+      if (s.appleProblem) line.textContent = s.appleProblem === 'refunded'
+        ? 'Apple refunded your last payment, so this vault is not syncing. Check on your iPhone in Settings, under your name, then Subscriptions.'
+        : 'Apple could not collect your last payment. Update your payment method on your iPhone in Settings, under your name.';
     } catch (e) {
       if (e.message !== 'locked') card.hidden = true;
     }

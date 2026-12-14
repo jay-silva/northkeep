@@ -290,6 +290,17 @@ export default function Settings() {
         vault.nkv.auto-pull.bak.
       </Text>
 
+      <FieldLabel>Subscription</FieldLabel>
+      <SectionCard>
+        <NavRow
+          icon="card-outline"
+          title="Subscription"
+          subtitle="Pays for sync and Cloud Connect"
+          onPress={() => router.push('/subscription')}
+          isLast
+        />
+      </SectionCard>
+
       <FieldLabel>Cloud Connect</FieldLabel>
       <SectionCard>
         <NavRow
