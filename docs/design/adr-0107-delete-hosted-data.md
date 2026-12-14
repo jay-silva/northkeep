@@ -85,7 +85,7 @@ The app closes Cloud Connect first, because it holds content our running server 
 
 NorthKeep's own two come first. After both have confirmed, the app lists any other server it remembers, by name, each with "Delete there too" and "Remove from this list". It sends nothing to one until the person taps it. By then the token opens no vault and no shared content at NorthKeep. It does still open the subscription page (section 3), so someone who had taken over an old server's address could reach that page while a subscription is live. The screen says to tap only a server the person still trusts. Both apps carry NorthKeep's two addresses in the code that does the closing.
 
-Before the person confirms, the app asks only the servers in use. If it does not use one of NorthKeep's two now, the screen says that nothing was asked there and that it will be closed too. The count of waiting saves the person saw belongs to the Cloud Connect in use. Any other server that counts more than none stops the run once and is asked about.
+Before the person confirms, the app asks only the servers in use. If it does not use one of NorthKeep's two now, the screen says that nothing was asked there and that it will be closed too. A phone that paired or shared without saving an address uses NorthKeep's Cloud Connect, so it counts as in use. The count of waiting saves the person saw belongs to the Cloud Connect in use. Any other server that counts more than none stops the run once and is asked about.
 
 The record of closed servers carries a one-way mark of the vault's identity. Under another identity it counts as empty, so one vault is never shown as deleted because another was.
 
@@ -102,6 +102,9 @@ After NorthKeep's two are closed, the device turns off sync and sharing: the add
 - A device that only ever used its own server still sends its token to NorthKeep's two services when the person confirms. NorthKeep keeps only its hash.
 - App versions from before this release stop syncing but describe the refusal as a private server, not as deleted data.
 - Erasing an account whose id equals another person's old brain id would remove that brain's rows too. ADR 0109 stops new overlaps, and its count of old ones must be zero before this ships.
+- If the turning off is cut short at its very last step, and the person sets the same own server again before the next look, that look removes the address once more.
+- If the Mac locks during the run, the page says syncing is off while the addresses are still saved. The next look after unlocking finishes it.
+- An old Apple "subscribed" notice delivered again after the erase shows an ended subscription as renewing, until Apple's next notice or 60 days.
 - An AI save that lands in the same moment as the close is erased with the rest.
 - Copies on other devices, and anything an AI app already read, are outside our reach.
 - The kept row holds a hash, two dates, whether there was data, and a count of failed tries. A vault that ever asked to buy in the iPhone app also keeps its random purchase id.

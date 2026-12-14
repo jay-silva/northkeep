@@ -171,7 +171,9 @@ export function deletedMessage(view: SubscriptionView): string {
     case 'web':
       return `${gone} your subscription no longer pays for anything here. Cancel it in NorthKeep on your Mac.`;
     case 'both':
-      return `${gone} your subscriptions no longer pay for anything here. Cancel the Apple one below and the other in NorthKeep on your Mac.`;
+      return view.apple.renews === false
+        ? `${gone} your subscriptions no longer pay for anything here. The Apple one will not renew. Cancel the other in NorthKeep on your Mac.`
+        : `${gone} your subscriptions no longer pay for anything here. Cancel the Apple one below and the other in NorthKeep on your Mac.`;
     case 'apple':
       return view.apple.renews === false
         ? `${gone} your subscription no longer pays for anything here. It will not renew.`

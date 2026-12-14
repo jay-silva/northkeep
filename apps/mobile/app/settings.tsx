@@ -115,8 +115,8 @@ export default function Settings() {
     Alert.alert(
       'Import a vault file',
       (vaultPresent
-        ? 'The file replaces the vault on this phone and is pushed to your sync server the next time the app wakes. The vault this phone holds now is kept as vault.nkv.pre-import.bak until your next import. '
-        : "The file becomes this phone's vault and is pushed to your sync server the next time the app wakes. ") +
+        ? `The file replaces the vault on this phone${savedUrl ? ' and is pushed to your sync server the next time the app wakes' : ''}. The vault this phone holds now is kept as vault.nkv.pre-import.bak until your next import. `
+        : `The file becomes this phone's vault${savedUrl ? ' and is pushed to your sync server the next time the app wakes' : ''}. `) +
         'A vault from a different account locks this phone until you wipe it and pull.',
       [
         { text: 'Cancel', style: 'cancel' },
@@ -137,9 +137,9 @@ export default function Settings() {
           return;
         }
         setNotice(
-          result.keptCopyAt
-            ? 'Vault file imported. It is pushed to your sync server on the next wake; the previous vault is kept as vault.nkv.pre-import.bak.'
-            : 'Vault file imported. It is pushed to your sync server on the next wake.',
+          'Vault file imported.' +
+            (savedUrl ? ' It is pushed to your sync server on the next wake.' : '') +
+            (result.keptCopyAt ? ' The previous vault is kept as vault.nkv.pre-import.bak.' : ''),
         );
       } else if (result.reason === 'not-a-vault') {
         setError('That file is not a NorthKeep vault (.nkv).');
@@ -194,7 +194,7 @@ export default function Settings() {
     Alert.alert(
       'Sign out and wipe this phone',
       'Deletes the vault copy, the device secret, and all cached keys from this phone. ' +
-        'Your vault on your Mac and on the sync server is untouched. You can link again anytime.',
+        'Your other devices are not touched. If this phone has the only copy of your vault, it is gone for good.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -429,8 +429,8 @@ export default function Settings() {
         style={styles.stackedButton}
       />
       <Text style={styles.footnote}>
-        Wiping removes everything NorthKeep stored on this phone. It does not touch your Mac or the
-        encrypted copy on the sync server.
+        Wiping removes everything NorthKeep stored on this phone. It does not touch your other devices
+        or delete your hosted data.
       </Text>
     </ScrollView>
   );
