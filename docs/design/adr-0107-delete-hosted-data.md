@@ -8,7 +8,7 @@ Settings on the phone, and the Sync page on the Mac, get "Delete my hosted data"
 
 - what goes: the synced copy of the vault, everything shared through Cloud Connect, and the sign-ins of connected AI apps;
 - what stays: the vault on this device and on every other device;
-- that other devices stop syncing;
+- that other devices stop syncing, and that this vault can never sync or use Cloud Connect again (a new vault can);
 - how many shared brains they own, and that those end for every member;
 - that a subscription is not cancelled by this;
 - if this phone or Mac is the only device, that no copy will exist anywhere else.
@@ -19,30 +19,31 @@ Before confirming, the app takes in anything AI apps saved that has not reached 
 
 `DELETE /api/account`. Gate: the bearer token, hashed as today, and the existing rate limits. No subscription or allowlist check, because it only removes the caller's rows. Repeating it is safe.
 
-New table `sync_closed`: `token_hash` primary key, `closed_at`, `reopened_at`, `last_version`, `last_seq`.
+Two new tables, both only added to:
+
+- `sync_closed`: `token_hash` primary key, `closed_at`. A row is never removed.
+- `sync_closed_targets`: `target_id` primary key, `token_hash`. One row for each v2 account id and each owned brain id. A row is never removed.
 
 Two steps, each its own transaction:
 
-1. Write the closed row, with the account's highest v1 version and v2 sequence. Commit.
-2. Delete `sync_blobs`, `sync_uploads` (parts cascade), `sync_v2_ops` and `sync_v2_snapshots` for the account id, `sync_v2_accounts`, every `shared_brains` row the account owns with its ops and snapshots (members, control and pairing cascade), and the account's own member and pairing rows in other brains.
+1. **Mark.** Insert the closed row. Record as targets: the `account_id` in `sync_v2_accounts`, every owned `brain_id`, and the `target_id` of every snapshot this token uploaded that is not a brain (an upgrade cut short leaves one with no account row). Commit.
+2. **Delete.** `sync_blobs`, `sync_uploads` (parts cascade) and `sync_v2_accounts` by token; `sync_v2_ops` and `sync_v2_snapshots` (parts cascade) by every recorded target; owned `shared_brains` (members, control and pairing cascade); the account's member and pairing rows in other brains.
 
-**Writes in flight.** Each route that stores something checks the closed row before it writes, and again after its write commits. If the second check finds the account closed, it runs step 2 again and answers as closed. Because the closed row commits before step 2 starts, a write that commits before the mark is seen by step 2, and a write that commits after it is seen by its own second check. For a brain, both checks use the brain owner's account.
+Step 2 reads targets from `sync_closed_targets`, not from the rows it deletes, so running it again still finds everything.
 
-A closed account gets 403 with `deleted: true` on every other sync route. Not 410: shipped apps read 410 as "rebuild and push again". Shipped apps already stop on 403.
+**Writes in flight.** Each route that stores something checks before it writes, and again after its write commits. Both checks ask two questions: is the caller's token closed, and is the target closed. If the second check finds the caller closed, it runs steps 1 and 2 again for the caller. If it finds the target closed, it runs step 2 for the token that closed it. Then it answers as closed. The mark commits before step 2 starts, so a write that commits before the mark is seen by step 2, and a later one is seen by its own second check. Nothing reopens, so a late cleanup can never remove a new account's data.
 
-The `subscriptions` row stays while Stripe may still send events for it (the privacy policy already says this). The subscription and portal routes keep working, so a person can still cancel.
+A closed token gets 403 with `deleted: true` on every other sync route. Not 410: shipped apps read 410 as "rebuild and push again". Shipped apps stop on 403 with their private-beta message; updated apps say the data was deleted. A member of a closed brain gets 404, as for any brain that is gone.
 
-`POST /api/account/reopen`. Gate: the same subscription or allowlist check as syncing. It sets `reopened_at`. The first v1 write then starts at `last_version + 1`. The first v2 genesis starts with `latest_seq` and `compacted_before_seq` at `last_seq + 1`, so a device that was away gets the existing "compacted" answer and rebuilds from the new snapshot.
+The `subscriptions` row stays while Stripe may still send events for it (the privacy policy already says this). The portal and subscription-status routes keep working, so a person can cancel. Checkout refuses a closed account, so nobody can pay for a vault that cannot sync.
 
 ## 3. Cloud Connect
 
-`DELETE /client/account`. Gate: the connector token, never the entitlement (as unshare, ADR 0061). One transaction that locks the account row, sets `closed_at`, raises `generation`, and deletes the account's rows in `shared_entries`, `shared_answers`, `pending_replaces`, `pending_forgets`, `scope_tombstones`, `pairing_codes`, `oauth_codes`, `oauth_tokens`, `scope_seq`, `doc_seq`, `connector_audit`, and the wrapped key.
+`DELETE /client/account`. Gate: the connector token, never the entitlement (as unshare, ADR 0061). One transaction that creates the account row if absent, locks it, sets `closed_at`, and deletes the account's rows in `shared_entries`, `shared_answers`, `pending_replaces`, `pending_forgets`, `scope_tombstones`, `pairing_codes`, `oauth_codes`, `oauth_tokens`, `entitlement_nonces`, `scope_seq`, `doc_seq`, `connector_audit`, and the wrapped key.
 
-Kept: the account row with `closed_at`, `generation` and `vault_version`. `entitlement_nonces` expires by itself. `oauth_clients` holds no account.
+Kept: the account row with the hash and `closed_at`. `oauth_clients` holds no account.
 
-Every route that stores a row or a key locks the account row and refuses when it is closed or its generation differs from the one read when the request was authenticated.
-
-Pairing again reopens it, with the usual entitlement check. Devices send the generation they know. A request with an old or missing generation after a close is refused, and an up-to-date app then clears its Shared marks, so nothing is shared again without the person choosing it. Apps too old to send one are refused until updated; accounts never closed are unaffected.
+Every statement that stores a row or a key for an account, the audit log included, locks the account row and stores nothing when `closed_at` is set. Every `/client` route answers a closed account 403 with `deleted: true`. Connected AI apps have no tokens left, so they get the usual 401. Updated apps clear their Shared marks on `deleted: true`.
 
 ## 4. Order and failure
 
@@ -56,8 +57,13 @@ After success the device removes its saved server address, sync versions and que
 - If the server process dies between a write and its second check, one encrypted write can remain. Repeating the deletion removes it.
 - Copies on other devices, and anything an AI app already read, are outside our reach.
 - The kept rows hold a hash, dates and counters.
-- A member of a deleted brain keeps what is on their device.
+- A member of a deleted brain keeps what is on their device. What the account wrote in a brain it only joined stays with that brain.
+- Entries one device sent and another never received stay on the device that wrote them. No server copy exists to pass them on.
 
 ## 6. Tests
 
-Real Postgres for every storage method. Delete each table's rows for one account and prove a second account's counts do not change. Race a write against the delete at each step. Delete while lapsed. Delete twice. Sync a second device after the delete, and after a reopen, with both the new client and the shipped 0.34.0 client. Make each service fail in turn. Then the acceptance run on the iPhone simulator.
+Real Postgres for every storage method. Delete each table's rows for one account and prove a second account's counts do not change. Race a write against the delete at each step. Delete while lapsed. Delete twice. Delete after an upgrade cut short before its last call. Sync a second device after the delete, one that holds entries the first never received, with the new client and the shipped 0.34.0 client, and prove it keeps every entry and the server stays empty. Try to subscribe, pair and migrate after the delete. Make each service fail in turn. Then the acceptance run on the iPhone simulator.
+
+## 7. Review
+
+First review: NOT CLEARED. The design then let an account reopen. On real Postgres, reopening left v2 devices stuck or removed entries another device had already sent, and did the same on v1 phones. It also found that an upgrade cut short left a snapshot behind, and that the second check could not find v2 and brain rows once step 2 had removed their links. This version removes reopening and records targets before deleting.
