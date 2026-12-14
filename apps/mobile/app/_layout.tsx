@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, StyleSheet, Text, View, type AppStateStatus } from 'react-native';
+import { ActivityIndicator, AppState, StyleSheet, ScrollView, Text, View, type AppStateStatus } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { initMobilePlatform } from '../src/platform';
@@ -86,16 +86,26 @@ export default function RootLayout() {
     );
   }
 
-  if (init.error) {
+  if (init.error !== null) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', padding: 28, gap: 14, backgroundColor: colors.bg }}>
+      <ScrollView
+        style={{ flex: 1, backgroundColor: colors.bg }}
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: 'center',
+          paddingHorizontal: 28,
+          paddingTop: 72,
+          paddingBottom: 48,
+          gap: 14,
+        }}
+      >
         <StatusBar style="light" />
         <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 24, fontWeight: '700' }}>
-          This version of NorthKeep cannot open your vault
+          NorthKeep cannot open a vault right now
         </Text>
         <Text style={{ color: colors.text, fontSize: 17, lineHeight: 25 }}>
-          Your vault is still on this phone and has not been changed. Do not delete the app, because
-          that deletes the vault with it.
+          If you have a vault on this phone, it is still here and has not been changed. Do not delete
+          the app, because that deletes the vault with it.
         </Text>
         <Text style={{ color: colors.text, fontSize: 17, lineHeight: 25 }}>
           Close NorthKeep and open it again. If this comes back, update the app, or write to
@@ -104,7 +114,7 @@ export default function RootLayout() {
         <Text selectable style={{ color: colors.muted, fontSize: 13 }}>
           {init.error}
         </Text>
-      </View>
+      </ScrollView>
     );
   }
 

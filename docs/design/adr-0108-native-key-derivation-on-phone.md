@@ -28,3 +28,5 @@ The app shows one full screen and opens nothing: the vault is still there, do no
 ## Review
 
 First review: CLEARED WITH WOUNDS. 102 keys from the real binding matched the Mac's library, vaults opened in both directions, and the real iPhone library slice agreed at five settings. It found that the startup error told people to reinstall, which deletes the vault; that one copy of the passphrase was not cleared; and that no test noticed if the startup check was removed. All three are fixed here. Speed and memory on a real iPhone are still unverified.
+
+Recheck: CLEARED WITH WOUNDS. All three closed. The new error screen cut off its instructions at the largest text sizes; it now scrolls.
