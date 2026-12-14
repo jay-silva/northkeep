@@ -1,4 +1,5 @@
 import {
+  NORTHKEEP_SERVERS,
   closeHosted,
   deletionNotice,
   forgetServer,
@@ -23,8 +24,10 @@ import {
 export interface DeletionPorts {
   device: 'phone' | 'computer';
   deviceSecret(): Promise<Buffer>;
-  /** The addresses in use now. Null when that service is not set up. */
+  /** The addresses saved now. Null when none is. */
   saved(): Promise<{ cloud: string | null; sync: string | null }>;
+  /** True when this device uses NorthKeep's Cloud Connect without a saved address. Decides who is asked, never what is turned off. */
+  usesDefaultCloud?(): Promise<boolean>;
   loadRecord(): Promise<HostedRecord>;
   saveRecord(record: HostedRecord): Promise<void>;
   /** Bring in what AI apps added. Additions only: a change to something here still needs the person's review. */
@@ -46,10 +49,16 @@ const SERVICES = ['cloud', 'sync'] as const;
 const inUse = (saved: Saved): HostedServer[] => SERVICES.flatMap((service) => (saved[service] === null ? [] : [{ service, url: saved[service]! }]));
 const includes = (list: readonly HostedServer[], s: HostedServer): boolean => list.some((x) => sameServer(x, s));
 
+async function inUseNow(ports: DeletionPorts): Promise<Saved> {
+  const saved = await ports.saved();
+  const byDefault = saved.cloud === null && (await ports.usesDefaultCloud?.()) === true;
+  return byDefault ? { ...saved, cloud: NORTHKEEP_SERVERS.find((s) => s.service === 'cloud')!.url } : saved;
+}
+
 /** Asks only the servers in use that are still open. The rest hear from this device after the person confirms. */
 export async function prepareDeletion(ports: DeletionPorts): Promise<DeletionPrompt> {
   const secret = await ports.deviceSecret();
-  const saved = await ports.saved();
+  const saved = await inUseNow(ports);
   const { closed } = recordFor(await ports.loadRecord(), secret);
   const open = serversToClose(saved).filter((s) => !includes(closed, s));
   const servers = open.filter((s) => includes(inUse(saved), s));
@@ -72,7 +81,7 @@ export interface DeletionRun {
 }
 
 export async function runDeletion(ports: DeletionPorts, shown: number | 'any'): Promise<DeletionRun> {
-  const saved = await ports.saved();
+  const saved = await inUseNow(ports);
   const servers = serversToClose(saved);
   const secret = await ports.deviceSecret();
   const countedAt: HostedServer | null = saved.cloud === null ? null : { service: 'cloud', url: saved.cloud };

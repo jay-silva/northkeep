@@ -88,7 +88,6 @@ import {
   clearServerSettings,
   clearCachedMasterKey,
   clearLegacyConnectorSharedScopes,
-  loadConnectorServerInUse,
   loadConnectorServerUrl,
   loadDeviceSecretHex,
   loadHostedRecord,
@@ -1939,10 +1938,9 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         if (!hex) throw new Error('This phone has no vault yet.');
         return Buffer.from(hex, 'hex');
       },
-      saved: async () => ({
-        cloud: await loadConnectorServerInUse(await vaultGate.run(() => openVault().sharedScopes().length > 0)),
-        sync: await loadSyncServerUrl(),
-      }),
+      saved: async () => ({ cloud: await loadConnectorServerUrl(), sync: await loadSyncServerUrl() }),
+      usesDefaultCloud: async () =>
+        (await loadConnectorPairedAt()) !== null || (await vaultGate.run(() => openVault().sharedScopes().length > 0)),
       loadRecord: loadHostedRecord,
       saveRecord: saveHostedRecord,
       takeIn: async () => {
