@@ -46,10 +46,13 @@ your devices.
   express affirmative consent to those terms. You give it by completing checkout
   on a page hosted by Stripe, or by confirming the purchase on Apple's own sheet
   in the iPhone app. We keep a record of your subscription.
-- **Renewal reminders.** We send you a confirmation when you subscribe and, for
-  any subscription that continues for a year or more, at least one renewal
+- **Renewal reminders.** For a web subscription, we send you a confirmation when
+  you subscribe and, if it continues for a year or more, at least one renewal
   reminder per year. Each reminder states that the subscription auto-renews, the
-  amount and frequency of the charge, and clear instructions for cancelling.
+  amount and frequency of the charge, and clear instructions for cancelling. We
+  do not receive your email address when you subscribe in the iPhone app, so we
+  cannot send these for that subscription. Your Apple Account's Subscriptions
+  page shows its price and next renewal date.
 - **Cancellation:** cancel anytime, using the same online channel you used to
   subscribe. For a web subscription, use `northkeep sync billing` (the Stripe
   billing portal) or email support@northkeep.ai. For a subscription bought in
@@ -62,9 +65,11 @@ your devices.
 - **One subscription, one vault.** A subscription covers one vault on every
   device linked to it. In the iPhone app, Restore Purchases can move it to
   another vault once every 7 days.
-- **Price changes.** If we change the subscription price, we will give you advance
-  notice by email to the address associated with your subscription before the new
-  price takes effect. The new price applies only to renewals after that notice,
+- **Price changes.** If we raise the price of a web subscription, we will give
+  you advance notice by email to the address associated with your subscription
+  before the new price takes effect. For a subscription bought in the iPhone
+  app, Apple tells you about an increase and, where its rules require it, asks
+  you to agree first. A new price applies only to renewals after that notice,
   and you may cancel before it takes effect.
 - **What it stores:** an encrypted copy of your vault that we cannot decrypt, a
   subscription record, and the technical details described in the Privacy
