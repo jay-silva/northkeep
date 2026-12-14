@@ -1652,6 +1652,15 @@
           <button class="btn primary" id="syncSubscribeBtn" hidden>Subscribe, $10/month</button>
           <button class="btn" id="syncManageBtn" hidden>Manage billing</button>
         </div>
+        <div id="syncAccessHelp" hidden style="margin-top:14px">
+          <p style="margin:0 0 8px">Testing NorthKeep with us? Send these two ids to support@northkeep.ai
+            and we will turn on Sync and Cloud Connect for you. They are safe to share and reveal nothing about your vault.</p>
+          <div style="display:grid;gap:4px;font-size:13px;overflow-wrap:anywhere">
+            <div><span class="muted">Sync id:</span> <code id="syncAccessSync"></code></div>
+            <div><span class="muted">Cloud Connect id:</span> <code id="syncAccessCloud"></code></div>
+          </div>
+          <button class="btn" id="syncAccessCopy" style="margin-top:10px;min-height:44px">Copy both ids</button>
+        </div>
         <p class="muted" style="margin:10px 0 0;font-size:13px">Your card is entered on Stripe's
           secure checkout; it never touches NorthKeep. We store your subscription status, the
           Stripe customer and subscription IDs, and when the current period ends, linked to your encrypted
@@ -6695,6 +6704,9 @@
       // a new user on a billing server has status null but billing true.
       if (!s.configured || !s.billing) { card.hidden = true; return; }
       card.hidden = false;
+      const ids = s.access_ids;
+      $('syncAccessHelp').hidden = s.active || !ids;
+      if (ids) { $('syncAccessSync').textContent = ids.sync; $('syncAccessCloud').textContent = ids.cloud; }
       if (s.active) {
         const until = s.currentPeriodEnd
           ? ', renews ' + new Date(s.currentPeriodEnd * 1000).toISOString().slice(0, 10) : '';
@@ -6724,6 +6736,14 @@
     if (typeof url === 'string' && /^https:\/\//i.test(url)) openExternal(url);
     else $('syncBillingLine').textContent = 'The server returned an unexpected checkout link, so it was not opened.';
   }
+  $('syncAccessCopy').addEventListener('click', async () => {
+    const btn = $('syncAccessCopy');
+    try {
+      await navigator.clipboard.writeText('Sync id: ' + $('syncAccessSync').textContent + '\nCloud Connect id: ' + $('syncAccessCloud').textContent);
+      btn.textContent = 'Copied';
+    } catch { btn.textContent = 'Could not copy. Select the ids above.'; }
+    setTimeout(() => { btn.textContent = 'Copy both ids'; }, 2500);
+  });
   $('syncSubscribeBtn').addEventListener('click', async () => {
     $('syncSubscribeBtn').disabled = true;
     try {

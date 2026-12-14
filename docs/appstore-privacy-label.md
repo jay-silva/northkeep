@@ -3,7 +3,7 @@
 > This is a Jay-enters-in-App-Store-Connect checklist, not code. It maps
 > NorthKeep's actual data handling (see `legal/PRIVACY.md`, `KNOWN-LIMITS.md`,
 > CLAUDE.md invariants #1, #2 and #5) to the App Store Connect "App Privacy"
-> questionnaire. It covers the iPhone app only (version 0.22.0, build 28 planned). Four
+> questionnaire. It covers the iPhone app only (checked on 0.34.0, build 42). Four
 > items are judgment calls, flagged for counsel below; item 3 (Cloud Connect)
 > now carries a recommendation. Not legal advice.
 

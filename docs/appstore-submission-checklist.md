@@ -1,80 +1,40 @@
-# NorthKeep iOS: App Store submission-readiness checklist
+# NorthKeep for iPhone: App Store checklist
 
-> Ties together the submission artifacts. Three columns: what is done in the repo,
-> what Jay sets in App Store Connect, and what still blocks a public release.
-> Covers milestone M6-5 of the mobile launch plan (kept outside this repo). Not legal advice.
+> State read from App Store Connect on 2026-12-14. Bundle `com.silvapeak.northkeep`,
+> newest build 42 (0.34.0), which expires 2027-03-06. Not legal advice.
 
-App: NorthKeep · Bundle ID: `com.silvapeak.northkeep` · Version 0.22.0 (build 28 planned; app.config.ts is at build 27 until the build is cut)
-Owner: Silva Peak Labs, LLC (d/b/a NorthKeep) · Expo/EAS owner `j_silva`
+## External TestFlight
 
-## 1. Done in the repo (this branch)
+- The "Design Partners" public link exists (limit 25) but takes no testers: its builds
+  (8, 9 and 17) expired in October. Build 42 is ready to send for Beta App Review.
+- The beta description and review notes in App Store Connect still describe Converse
+  and masking, which the app no longer has. Replace them with the text in
+  `appstore-review-notes.md` before sending a build.
 
-- **AGPL App Store additional permission** drafted: `LICENSE-APPSTORE-EXCEPTION`,
-  with pointers added to `README.md` and a header note atop `LICENSE` (the
-  verbatim AGPL body is unchanged). Marked DRAFT, pending counsel confirmation.
-- **Reviewer notes**: `docs/appstore-review-notes.md` (what the app is, "Try a
-  demo" path, full create-vault + Converse path, the 1 to 2 minute key-derivation
-  wait, BYOK explanation, no-account / no-IAP statements, permission rationale).
-- **Privacy nutrition label answers**: `docs/appstore-privacy-label.md`.
-- **Age rating answers**: `docs/appstore-age-rating.md`.
-- **In app.config.ts already (not changed here)**: `ITSAppUsesNonExemptEncryption
-  = false` (open-source exemption), camera + Face ID usage strings, icon/splash
-  from brand assets, portrait, tablet off, build number 27 (28 planned for this submission).
-- Existing legal docs: `legal/PRIVACY.md`, `legal/TERMS.md`, `KNOWN-LIMITS.md`.
+## App Store listing: empty today
 
-## 2. Jay sets in App Store Connect (portal, not repo)
+- Name: the record is still "NorthKeep (94730e)". Try to claim "NorthKeep".
+- Subtitle, description, keywords, category, copyright, support URL, privacy policy URL.
+- Screenshots, taken from the demo or a made-up vault.
+- App Privacy answers (`appstore-privacy-label.md`) and age rating
+  (`appstore-age-rating.md`).
+- Review notes (`appstore-review-notes.md`).
 
-- **App Privacy** answers per `docs/appstore-privacy-label.md` (disclose the
-  encrypted sync blob as User Content + hashed User ID; resolve the Cloud Connect
-  counsel flag there first; no tracking).
-- **Age rating** answers per `docs/appstore-age-rating.md` (all content
-  descriptors None; Unrestricted Web Access No; UGC/social/messaging No; AI chat
-  disclosed Yes; let Apple compute the band).
-- **App Review Information → Notes**: paste from `docs/appstore-review-notes.md`.
-  Decide the demo Converse key (see blockers) and, if used, paste it here ONLY.
-- **Privacy Policy URL** and, if required, a support/marketing URL (northkeep.ai).
-  Confirm the hosted policy matches `legal/PRIVACY.md`.
-- **Export compliance**: the "uses non-exempt encryption" answer is already false
-  in the binary; confirm the App Store Connect prompt matches (no per-submission
-  doc needed under the open-source exemption).
-- **Screenshots + metadata**: required device screenshots, description, keywords,
-  category, age-rating display, support contact. (Not produced here.)
-- **App icon (marketing 1024)**: from brand assets; RGB, no alpha.
+## Decisions and gaps before a public release
 
-## 3. Still blocking a public release
+1. **Payment basis.** ADR 0026 D2 relies on guideline 3.1.3(b). Apple's current text
+   allows that only when the same items are also sold as in-app purchases. Either rely
+   on 3.1.3(f) (free companion to a paid web service, with no purchase wording), or add
+   an in-app purchase. ADR 0026 needs amending either way.
+2. **Deleting hosted data.** Guideline 5.1.1(v) asks for account deletion in the app
+   when the app can create an account. Turning on sync stores a vault on our server, and
+   the sync server has no delete route.
+3. **License exception.** `LICENSE-APPSTORE-EXCEPTION` is a draft pending counsel.
+4. **Export compliance.** `app.config.ts` says to confirm the open-source basis with
+   export counsel before a public release.
 
-- **External TestFlight Beta App Review.** Distributing to external testers needs
-  Apple's Beta App Review first. This is Apple's clock, plan for it before the
-  public link in the launch plan's M6-5 acceptance test.
-- **On-device redaction limits disclosed.** Cloud Converse turns on the phone
-  run the deterministic layers (Tier-1 identifiers, every full date,
-  dictionary-listed names) plus the iOS name recognizer; where the recognizer is
-  unavailable, a persistent warning banner says so and the deterministic layers
-  still run. This is disclosed, not hidden, in the reviewer notes and
-  KNOWN-LIMITS, and it is a known limitation to keep stated honestly.
-- **AGPL exception needs counsel sign-off.** `LICENSE-APPSTORE-EXCEPTION` is a
-  draft; Silva Peak Labs, LLC + counsel confirm wording and authority before the
-  public submission relies on it.
-- **Export-compliance basis needs counsel confirm for public release.** The
-  app.config.ts comment already says to confirm the open-source exemption (EAR
-  742.15(b) one-time BIS + NSA notification) with export counsel before the
-  PUBLIC App Store release. Fine as-is for TestFlight.
-- **Crypto invariant-#3 adversarial review pending.** Mobile crypto uses audited
-  @noble (byte-identical to desktop libsodium), which owes an invariant-#3
-  adversarial-review session before the public-launch merge to main
-  (`KNOWN-LIMITS.md`).
-- **Demo Converse key decision (Jay).** Read the flag in the reviewer notes:
-  either provision a low-cap throwaway BYOK key for the reviewer (in ASC notes
-  only, revoke after) or describe Converse without a live reply. Recommended:
-  provision the capped key so the reviewer sees the AI chat work.
+## Mac
 
-## 4. Not a blocker (worth noting for the reviewer)
-
-- **No in-app purchase in this build**, so App Store Guideline 3.1.1 (in-app
-  purchase for digital services) is not triggered. The $10/mo hosted sync
-  subscription is arranged off-app (desktop/web, Stripe-hosted). The app only
-  sets up sync and Cloud Connect against a server; it sells nothing and shows no
-  price or purchase link. State this in the review notes.
-- **No account/login for local use.** Nothing to test-credential for the basic app.
-- **Converse output is private to the user**, not shared to other users, so it
-  is not social user-generated content (helps with Guideline 1.2 questions).
+The Mac app stays a notarized download. Connect writes other apps' settings files (for
+example `~/.cursor/mcp.json`) and those apps start NorthKeep themselves. The Mac App Store
+requires the sandbox, which blocks both.
