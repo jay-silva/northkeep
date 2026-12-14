@@ -574,7 +574,8 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   one event, until Stripe retries it. A billing record deleted while Stripe
   still holds the subscription open comes back at Stripe's next update about it,
   so a deletion holds only once the subscription has ended.
-  Tested against a stand-in for Stripe, not the real service.
+  Checked on 2026-12-14 against Stripe's test mode with made-up accounts; the
+  past due, unpaid and paused cases were only tested against a stand-in.
 - **One subscription per account.** Starting a checkout while your subscription
   is live or has a failed payment is refused (HTTP 409); fix the card, change
   or cancel in the billing portal instead. A subscription whose first payment
