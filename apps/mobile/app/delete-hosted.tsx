@@ -33,6 +33,7 @@ export default function DeleteHosted() {
   const [busy, setBusy] = useState<string | null>(null);
   // State updates late; two quick taps must not start two runs.
   const acting = useRef(false);
+  const page = useRef<ScrollView>(null);
 
   const load = useCallback(async () => {
     const now = await deletionProgress(ports);
@@ -52,6 +53,8 @@ export default function DeleteHosted() {
     } finally {
       acting.current = false;
       setBusy(null);
+      // The result shows at the top; the button is at the bottom.
+      if (name !== 'load') page.current?.scrollTo({ y: 0 });
     }
   }, []);
 
@@ -103,7 +106,7 @@ export default function DeleteHosted() {
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView ref={page} style={styles.screen} contentContainerStyle={styles.content}>
       <Text accessibilityRole="header" style={styles.title}>Delete my hosted data</Text>
       <ErrorNote message={error} />
 
