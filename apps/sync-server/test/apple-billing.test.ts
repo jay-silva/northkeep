@@ -2,13 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { PGlite } from '@electric-sql/pglite';
-import type { NeonQueryFunction } from '@neondatabase/serverless';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AppleBilling, AppleSignatureError, appleBillingFromEnv } from '../src/apple-billing.js';
 import { APPLE_ROOT_CA_G3 } from '../src/apple-root.js';
 import type { BillingDeps } from '../src/billing.js';
 import { createSyncServer } from '../src/server.js';
 import { InMemoryStorage } from '../src/storage.js';
+import { asNeon } from './pglite-neon.js';
 import { APP, DAY, makeSigner, month, notification, type Signer, type Tx } from './apple-signer.js';
 
 /** ADR 0110: subscriptions bought in the iPhone app, on real Postgres, signed by a stand-in for Apple. */
@@ -26,12 +26,6 @@ let apple: AppleBilling;
 let storage: InMemoryStorage;
 let server: http.Server;
 let base: string;
-
-const asNeon = (pg: PGlite): NeonQueryFunction<false, false> =>
-  ((strings: TemplateStringsArray | string, ...values: unknown[]) => {
-    if (typeof strings === 'string') return pg.query(strings).then((r) => r.rows);
-    return pg.query(strings.reduce((t, s, i) => `${t}$${i}${s}`), values).then((r) => r.rows);
-  }) as unknown as NeonQueryFunction<false, false>;
 
 beforeAll(() => {
   signer = makeSigner();

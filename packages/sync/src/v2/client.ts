@@ -18,6 +18,7 @@ import {
 } from '@northkeep/core';
 import { timeoutSignal } from '../abort.js';
 import { SubscriptionRequiredError } from '../client.js';
+import { HostedDataDeletedError } from '../hosted-account.js';
 
 const NKV2_MAGIC = Buffer.from('NKV2', 'ascii');
 const NK2K_MAGIC = Buffer.from('NK2K', 'ascii');
@@ -277,6 +278,7 @@ export async function v2FetchJson<T = Record<string, unknown>>(
   }
 
   if (res.status === 402) throw new SubscriptionRequiredError();
+  if (res.status === 403 && parsed.deleted === true) throw new HostedDataDeletedError();
   if (res.status === 426) {
     throw new UpgradeRequiredError(typeof parsed.error === 'string' ? parsed.error : undefined);
   }

@@ -33,6 +33,12 @@ const {
   saveConnectorPairedAt,
   loadConnectorPairedAt,
   saveConnectorServerUrl,
+  saveSyncServerUrl,
+  loadSyncServerUrl,
+  loadConnectorServerUrl,
+  loadHostedRecord,
+  saveHostedRecord,
+  clearServerSettings,
   wipeAllSecrets,
 } = await import('../src/lib/secure-store.js');
 const { DEFAULT_CONNECTOR_SERVER_URL } = await import('../src/lib/connect-flow.js');
@@ -159,5 +165,37 @@ describe('the baseline is written in ONE call, and the legacy keys fold in once'
     await saveConnectorPairedAt();
     await wipeAllSecrets();
     expect(await loadConnectorPairedAt()).toBeNull();
+  });
+});
+
+describe('deleting hosted data (ADR 0107)', () => {
+  it('remembers the servers this phone moved away from, and never NorthKeep\'s own', async () => {
+    await saveSyncServerUrl('https://mine.example');
+    await saveSyncServerUrl('https://sync.northkeep.ai');
+    await saveSyncServerUrl('https://northkeep-sync-server.vercel.app');
+    await saveConnectorServerUrl('https://cloud.example');
+    await saveConnectorServerUrl(DEFAULT_CONNECTOR_SERVER_URL);
+    expect((await loadHostedRecord()).moved_from).toEqual([
+      { service: 'sync', url: 'https://mine.example' },
+      { service: 'cloud', url: 'https://cloud.example' },
+    ]);
+  });
+
+  it('turning off clears every server setting and keeps the record; a wipe clears both', async () => {
+    await saveSyncServerUrl('https://mine.example');
+    await saveConnectorServerUrl('https://cloud.example');
+    await saveConnectorPairedAt();
+    await saveSyncBaseline({ version: 2, sha: SHA, generation: 1, pendingStampSha: null });
+    await saveHostedRecord({ moved_from: [], closed: [{ service: 'sync', url: 'https://mine.example', closed_at: '2026-12-14T19:10:00Z', deleted_at: null }] });
+    await clearServerSettings(['cloud']);
+    expect(await loadConnectorServerUrl()).toBeNull();
+    expect(await loadSyncServerUrl()).toBe('https://mine.example');
+    await clearServerSettings(['sync']);
+    expect([...keychain.keys()]).toEqual(['nk.hosted_record']);
+    expect(await loadSyncServerUrl()).toBeNull();
+    expect(await loadConnectorServerUrl()).toBeNull();
+    expect((await loadHostedRecord()).closed).toHaveLength(1);
+    await wipeAllSecrets();
+    expect(keychain.size).toBe(0);
   });
 });

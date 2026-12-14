@@ -23,6 +23,7 @@ import {
   entitlementSecretFromEnv,
   signEntitlement,
 } from './entitlement.js';
+import { OLD_PROBE_TOKEN, type ClosedAccounts } from './closed-accounts.js';
 import type { Storage } from './storage.js';
 
 /**
@@ -44,7 +45,11 @@ const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
  * bypassable by rotating random bearer tokens, one per request. */
 const IP_LIMIT_MULTIPLIER = 4;
 
-export function createSyncServer(storage: Storage, billing: BillingDeps | null = null): http.Server {
+export function createSyncServer(
+  storage: Storage,
+  billing: BillingDeps | null = null,
+  closed: ClosedAccounts | null = null,
+): http.Server {
   const parsedAllowlist = parseAllowlist(process.env.NORTHKEEP_SYNC_ALLOWED_TOKEN_HASHES);
   // No allowlist and no billing is an open server only when the operator says so;
   // otherwise a dropped env var would make paid sync free (review F2). Empty set ⇒ 403.
@@ -100,6 +105,29 @@ export function createSyncServer(storage: Storage, billing: BillingDeps | null =
         });
         res.end(JSON.stringify({ error: 'Too many requests. Slow down and retry.' }));
         return;
+      }
+    }
+
+    // ADR 0107: erase what is due, then refuse a closed account before anything
+    // else reads or writes for it. A check that cannot run throws, which is a 500.
+    if (closed) {
+      await closed.look();
+      if (token && token.length >= 16) {
+        const tokenHash = createHash('sha256').update(token, 'utf8').digest('hex');
+        if (url.pathname === '/api/account' && (method === 'GET' || method === 'DELETE')) {
+          const allowed = method === 'GET' || token !== OLD_PROBE_TOKEN;
+          if (method === 'DELETE' && allowed) await closed.close(tokenHash);
+          res.writeHead(allowed ? 200 : 403, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+          res.end(JSON.stringify(allowed ? await closed.status(tokenHash) : { error: 'This account cannot be closed.' }));
+          return;
+        }
+        const billingRoute =
+          (method === 'GET' && url.pathname === '/api/subscription') || (method === 'POST' && url.pathname === '/api/portal');
+        if (!billingRoute && (await closed.isClosed(tokenHash))) {
+          res.writeHead(403, { 'content-type': 'application/json', 'cache-control': 'no-store', connection: 'close' });
+          res.end(JSON.stringify({ error: 'The hosted data for this vault was deleted.', deleted: true }));
+          return;
+        }
       }
     }
 
@@ -197,6 +225,7 @@ export function createSyncServer(storage: Storage, billing: BillingDeps | null =
     const result = await handleSync(request, storage, {
       allowedTokenHashes,
       subscriptionActive: billing ? (h) => subscriptionActive(h, storage, Date.now(), billing.apple) : undefined,
+      isClosed: closed ? (h) => closed.isClosed(h) : undefined,
       capBytes,
     });
     const isBuffer = result.body instanceof Buffer;

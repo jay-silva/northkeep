@@ -411,7 +411,7 @@ export function createStripeGateway(
         ...(customerId ? { customer: customerId } : {}),
         success_url: successUrl,
         cancel_url: cancelUrl,
-        // So an old page cannot add a second subscription later. Stripe's minimum is 30 minutes; one more covers our clock.
+        // Just over the 30 minutes Stripe allows, so an open page cannot outlive a closed account (ADR 0107) or add a second subscription (ADR 0110).
         expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
         custom_text: { submit: { message: RENEWAL_NOTICE } },
       }).catch((err: unknown) => {

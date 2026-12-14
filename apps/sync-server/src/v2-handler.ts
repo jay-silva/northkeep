@@ -54,6 +54,17 @@ export async function handleV2Route(
   const capBytes = options.capBytes ?? DEFAULT_CAP_BYTES;
   const partLimit = maxParts(capBytes);
 
+  // A brain ends for every member when its owner deletes their hosted data (ADR 0107).
+  const ended = async (ownerHash: string | null): Promise<SyncResponse | null> =>
+    ownerHash !== null && ownerHash !== tokenHash && (await options.isClosed?.(ownerHash))
+      ? json(404, { error: 'Brain not found.' })
+      : null;
+  const brainPathMatch = /^\/api\/v2\/brains\/([0-9a-f]{64})(?:\/|$)/.exec(pathname);
+  if (brainPathMatch) {
+    const gone = await ended(await storage.getSharedBrainOwnerTokenHash(brainPathMatch[1]!));
+    if (gone) return gone;
+  }
+
   // Pairing response & read for invited peers: checks invitee token instead of personal allowlist/brain ownership yet.
   const pairingRespondMatch = /^\/api\/v2\/brains\/([0-9a-f]{64})\/pairing\/([^/]+)\/respond$/.exec(pathname);
   if (pairingRespondMatch && req.method === 'POST') {
@@ -101,16 +112,17 @@ export async function handleV2Route(
     let billingTokenHash = tokenHash;
     if (targetId) {
       const ownerHash = await storage.getSharedBrainOwnerTokenHash(targetId);
+      const gone = await ended(ownerHash);
+      if (gone) return gone;
       if (ownerHash) billingTokenHash = ownerHash;
     }
     return checkAccessGate(billingTokenHash, options);
   };
   const gateSnapshot = async (snapshotId: string): Promise<SyncResponse | null> => {
     const ownerHash = await storage.getV2SnapshotOwnerTokenHash(snapshotId);
-    return checkAccessGate(ownerHash ?? tokenHash, options);
+    return (await ended(ownerHash)) ?? checkAccessGate(ownerHash ?? tokenHash, options);
   };
 
-  const brainPathMatch = /^\/api\/v2\/brains\/([0-9a-f]{64})(?:\/|$)/.exec(pathname);
   // Only these two routes take target_id from the query. Anywhere else it must not pick who pays.
   const readsQueryTarget = req.method === 'GET' && (pathname === '/api/v2/ops' || pathname === '/api/v2/status');
   const sentQueryId = (readsQueryTarget && searchParams.get('target_id')) || undefined;
@@ -403,6 +415,7 @@ export async function handleV2Route(
     if (!memberId || !/^[0-9a-f]{64}$/.test(memberTokenHash) || !memberSigningPk || !memberKxPk) {
       return json(400, { error: 'Invalid member fields.' });
     }
+    if (await options.isClosed?.(memberTokenHash)) return json(409, { error: 'Unable to add member.' });
     const res = await storage.addSharedBrainMember(tokenHash, {
       brainId: membersMatch[1]!,
       memberId,

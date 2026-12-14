@@ -78,6 +78,14 @@ describe('security review: connector', () => {
     expect(statuses).toContain(429);
   });
 
+  it('F3c: the limiter must cover a route however its path is capitalized, as the router does', async () => {
+    process.env.NORTHKEEP_CONNECTOR_RATE_LIMIT = '1';
+    const base = await start();
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i++) statuses.push((await fetch(`${base}/CLIENT/manifest`)).status);
+    expect(statuses).toContain(429);
+  });
+
   it('F2b: a malformed allowlist (operator typo) must not open the paid routes', async () => {
     delete process.env.CONNECTOR_ENTITLEMENT_SECRET;
     process.env.NORTHKEEP_CONNECTOR_ALLOWED_TOKEN_HASHES = 'not-a-hash';

@@ -8,6 +8,7 @@ import {
   pushVault,
   SubscriptionRequiredError,
   SyncBusyError,
+  HostedDataDeletedError,
   trySyncPersonalV2IfMigrated,
 } from '@northkeep/sync';
 
@@ -98,6 +99,10 @@ export async function autoPushAfterWrite(options: AutoPushOptions): Promise<Auto
       return 'failed';
     }
     const message = err instanceof Error ? err.message : String(err);
+    if (err instanceof HostedDataDeletedError) {
+      log(`sync: ${message}`);
+      return 'failed';
+    }
     log(
       /HTTP 403/.test(message)
         ? 'sync: this server is private and does not list this account.'

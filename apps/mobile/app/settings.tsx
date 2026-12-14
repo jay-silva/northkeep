@@ -1,19 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { getPlatform } from '@northkeep/core';
-import { assertSyncUrl } from '@northkeep/sync';
+import { assertSyncUrl, hostedDone } from '@northkeep/sync';
 import { importVaultFile } from '../src/lib/import-vault';
 import { vaultPath } from '../src/lib/paths';
 import {
   loadDeviceSecretHex,
+  loadHostedRecord,
   loadLastSyncVersion,
   loadSyncServerUrl,
   saveSyncServerUrl,
 } from '../src/lib/secure-store';
 import { syncAgeLabel } from '../src/lib/sync-flow';
-import { userFacingSyncError } from '../src/lib/sync-errors';
+import { SYNC_OFF_DELETED, userFacingSyncError } from '../src/lib/sync-errors';
 import { MAX_SCALE_DENSE } from '../src/lib/type-scale';
 import { useVaultSession, syncAllowlistHash } from '../src/lib/vault-session';
 import * as Clipboard from 'expo-clipboard';
@@ -37,6 +38,7 @@ export default function Settings() {
   const session = useVaultSession();
   const [serverUrl, setServerUrl] = useState('');
   const [savedUrl, setSavedUrl] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState(false);
   const [lastVersion, setLastVersion] = useState(0);
   const [vaultPresent, setVaultPresent] = useState<boolean | null>(null);
   const [syncId, setSyncId] = useState<string | null>(null);
@@ -46,9 +48,11 @@ export default function Settings() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
+  // On focus, not once: deleting hosted data turns sync off from another screen.
+  useFocusEffect(useCallback(() => {
     void (async () => {
       const url = await loadSyncServerUrl();
+      setDeleted(hostedDone(await loadHostedRecord()));
       setSavedUrl(url);
       setServerUrl(url ?? '');
       setLastVersion(await loadLastSyncVersion());
@@ -60,7 +64,7 @@ export default function Settings() {
         setVaultPresent(null);
       }
     })();
-  }, []);
+  }, []));
 
   async function onSaveServer() {
     setError(null);
@@ -111,8 +115,8 @@ export default function Settings() {
     Alert.alert(
       'Import a vault file',
       (vaultPresent
-        ? 'The file replaces the vault on this phone and is pushed to your sync server the next time the app wakes. The vault this phone holds now is kept as vault.nkv.pre-import.bak until your next import. '
-        : "The file becomes this phone's vault and is pushed to your sync server the next time the app wakes. ") +
+        ? `The file replaces the vault on this phone${savedUrl ? ' and is pushed to your sync server the next time the app wakes' : ''}. The vault this phone holds now is kept as vault.nkv.pre-import.bak until your next import. `
+        : `The file becomes this phone's vault${savedUrl ? ' and is pushed to your sync server the next time the app wakes' : ''}. `) +
         'A vault from a different account locks this phone until you wipe it and pull.',
       [
         { text: 'Cancel', style: 'cancel' },
@@ -133,9 +137,9 @@ export default function Settings() {
           return;
         }
         setNotice(
-          result.keptCopyAt
-            ? 'Vault file imported. It is pushed to your sync server on the next wake; the previous vault is kept as vault.nkv.pre-import.bak.'
-            : 'Vault file imported. It is pushed to your sync server on the next wake.',
+          'Vault file imported.' +
+            (savedUrl ? ' It is pushed to your sync server on the next wake.' : '') +
+            (result.keptCopyAt ? ' The previous vault is kept as vault.nkv.pre-import.bak.' : ''),
         );
       } else if (result.reason === 'not-a-vault') {
         setError('That file is not a NorthKeep vault (.nkv).');
@@ -190,7 +194,7 @@ export default function Settings() {
     Alert.alert(
       'Sign out and wipe this phone',
       'Deletes the vault copy, the device secret, and all cached keys from this phone. ' +
-        'Your vault on your Mac and on the sync server is untouched. You can link again anytime.',
+        'Your other devices are not touched. If this phone has the only copy of your vault, it is gone for good.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -239,7 +243,9 @@ export default function Settings() {
             </Text>
           </View>
 
-          {savedUrl === null ? (
+          {savedUrl === null && deleted ? <Text style={styles.lastSyncText}>{SYNC_OFF_DELETED}</Text> : null}
+
+          {savedUrl === null && !deleted ? (
             <Button
               title="Enable sync"
               onPress={() => router.push('/sync-setup')}
@@ -315,6 +321,21 @@ export default function Settings() {
         Private by default: you pick each scope, confirm what leaves this phone, and can unshare
         anytime.
       </Text>
+
+      {session.isDemo ? null : (
+        <>
+          <FieldLabel>Hosted data</FieldLabel>
+          <SectionCard>
+            <NavRow
+              icon="trash-outline"
+              title="Delete my hosted data"
+              subtitle="Erase what our servers hold. Your vault stays on this phone"
+              onPress={() => router.push('/delete-hosted')}
+              isLast
+            />
+          </SectionCard>
+        </>
+      )}
 
       <FieldLabel>This device</FieldLabel>
       <SectionCard>
@@ -408,8 +429,8 @@ export default function Settings() {
         style={styles.stackedButton}
       />
       <Text style={styles.footnote}>
-        Wiping removes everything NorthKeep stored on this phone. It does not touch your Mac or the
-        encrypted copy on the sync server.
+        Wiping removes everything NorthKeep stored on this phone. It does not touch your other devices
+        or delete your hosted data.
       </Text>
     </ScrollView>
   );

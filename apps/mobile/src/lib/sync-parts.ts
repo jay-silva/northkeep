@@ -1,4 +1,4 @@
-import { MAX_BLOB_BYTES, SINGLE_REQUEST_MAX, SubscriptionRequiredError, UploadReplacedError, effectiveCap } from '@northkeep/sync';
+import { MAX_BLOB_BYTES, SINGLE_REQUEST_MAX, SubscriptionRequiredError, UploadReplacedError, effectiveCap, throwIfDeleted } from '@northkeep/sync';
 import type { DeadlineScope } from './deadline';
 
 /**
@@ -84,6 +84,7 @@ export async function pullPartsMobile(
       async (res, d) => {
         if (res.status === 410) return null;
         if (res.status === 402) throw new SubscriptionRequiredError();
+        await d.race(throwIfDeleted(res));
         if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on pull.`);
         return Buffer.from(await d.race(res.arrayBuffer()));
       },
@@ -121,6 +122,7 @@ export async function pushPartsMobile(
     if (res.status === 404) {
       throw new Error('This sync server only takes vaults up to 4 MB. Update the server or make the vault smaller.');
     }
+    await d.race(throwIfDeleted(res));
     if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on push.`);
     return (await d.race(res.json())) as { upload_id?: unknown; part_bytes?: unknown; cap_bytes?: unknown };
   });
@@ -140,9 +142,10 @@ export async function pushPartsMobile(
       t,
       `${serverUrl}/api/blob/uploads/${id}/${n}`,
       { method: 'PUT', headers: { ...auth, 'content-type': 'application/octet-stream' }, body: part },
-      async (res) => {
+      async (res, d) => {
         if (res.status === 409) throw new UploadReplacedError();
         if (res.status === 402) throw new SubscriptionRequiredError();
+        await d.race(throwIfDeleted(res));
         if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on push.`);
       },
     );
@@ -159,6 +162,7 @@ export async function pushPartsMobile(
       }
       if (res.status === 413) throw overLimit(body.length, cap);
       if (res.status === 402) throw new SubscriptionRequiredError();
+      await d.race(throwIfDeleted(res));
       if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on push.`);
       const done = (await d.race(res.json())) as { version: number };
       return { ok: true, conflict: false, version: done.version };

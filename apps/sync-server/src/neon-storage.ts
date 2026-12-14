@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
+import { APPLE_SCHEMA } from './apple-billing.js';
+import { CLOSED_SCHEMA } from './closed-accounts.js';
 import type {
   BlobMeta,
   CommitResult,
@@ -160,6 +162,9 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   created_at           timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (brain_id, pairing_id)
 )`,
+  // ADR 0107 and 0110. The erase reads every table, so all of them always exist.
+  ...APPLE_SCHEMA,
+  CLOSED_SCHEMA,
 ];
 
 /** Human-readable schema (for self-hosters running psql by hand). */

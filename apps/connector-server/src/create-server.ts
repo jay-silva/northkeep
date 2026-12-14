@@ -35,6 +35,7 @@
  *     GET  /                     (health page)
  */
 
+import { OLD_PROBE_TOKEN, waitingTotal, type ClosedAccounts } from './closed-accounts.js';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { createOAuthMetadata, mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
@@ -177,6 +178,8 @@ export type ConnectorServerOptions = {
   maintenanceLog?: (line: string) => void;
   /** Fix the client-secret binding key (tests simulating two processes). */
   clientSecretBinder?: ClientSecretBinder;
+  /** Accounts whose hosted data was deleted (ADR 0107). Absent with in-memory storage. */
+  closed?: ClosedAccounts;
   /** Override Client ID Metadata Document lookup (tests). Production fetches. */
   cimd?: CimdLookup;
 };
@@ -221,6 +224,7 @@ export function createConnectorServer(
     acceptedResources,
     opts.cimd,
     previousKekPepper,
+    async (accountHash) => (await opts.closed?.isClosed(accountHash)) ?? false,
   );
 
   // ---- billing gate (C3) -------------------------------------------------
@@ -352,7 +356,9 @@ export function createConnectorServer(
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (!limiter || !ipLimiter) return next();
-    if (!THROTTLED_PREFIXES.some((p) => req.path === p || req.path.startsWith(`${p}/`))) return next();
+    // The router ignores capitals in a path, so this must too.
+    const path = req.path.toLowerCase();
+    if (!THROTTLED_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))) return next();
     const auth = req.headers['authorization'];
     const token = typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7) : null;
     let retryAfter = ipLimiter.check(`ip:${ipRateLimitKey(req.ip)}`);
@@ -364,6 +370,59 @@ export function createConnectorServer(
     }
     next();
   });
+
+  // ---- ADR 0107: deleted accounts ----------------------------------------
+  // Erase what is due, then refuse a closed account before anything else reads
+  // or writes for it. An AI app's token is checked by the provider instead. A
+  // check that cannot run goes to the error handler, so the request is refused.
+  const { closed } = opts;
+  if (closed) {
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if (req.method === 'GET' && req.path === '/') return next();
+      void (async () => {
+        await closed.look();
+        const accountHash = bearerAccount(req);
+        if (accountHash && !/^\/(mcp|client\/account)\/?$/i.test(req.path) && (await closed.isClosed(accountHash))) {
+          res.status(403).json({ error: 'The shared data for this vault was deleted.', deleted: true });
+          return;
+        }
+        next();
+      })().catch(next);
+    });
+
+    app.get('/client/account', asyncRoute(async (req: Request, res: Response) => {
+      const accountHash = bearerAccount(req);
+      if (!accountHash) {
+        res.status(401).json({ error: 'Missing or malformed bearer connector token.' });
+        return;
+      }
+      res.set('Cache-Control', 'no-store').json(await closed.status(accountHash));
+    }));
+
+    // ?waiting=<n> is the number of undelivered saves the person was shown, and
+    // ?waiting=any means erase whatever is there. So a save that lands while
+    // they read can ask one more question and can never block the deletion.
+    app.delete('/client/account', asyncRoute(async (req: Request, res: Response) => {
+      const token = bearerToken(req);
+      if (!token) {
+        res.status(401).json({ error: 'Missing or malformed bearer connector token.' });
+        return;
+      }
+      if (token === OLD_PROBE_TOKEN) {
+        res.status(403).json({ error: 'This account cannot be closed.' });
+        return;
+      }
+      const accountHash = sha256hex(token);
+      const before = await closed.status(accountHash);
+      const shown = typeof req.query.waiting === 'string' && /^\d{1,9}$/.test(req.query.waiting) ? Number(req.query.waiting) : 0;
+      if (before.state === 'open' && req.query.waiting !== 'any' && waitingTotal(before.waiting) > shown) {
+        res.status(409).json({ error: 'More saves are waiting than were shown.', waiting: before.waiting });
+        return;
+      }
+      await closed.close(accountHash);
+      res.set('Cache-Control', 'no-store').json(await closed.status(accountHash));
+    }));
+  }
 
   // ---- CORS for the ChatGPT connect flow (C4) ---------------------------
   // Runs before the SDK router so a preflight to /register|/token|/revoke and a
@@ -558,6 +617,10 @@ export function createConnectorServer(
         res.status(400).json({ error: 'connectorToken must be at least 16 characters. Nothing was written.' });
         return;
       }
+      if (await closed?.isClosed(sha256hex(connectorToken))) {
+        res.status(409).json({ error: 'This account was deleted. Nothing was written.' });
+        return;
+      }
       let seeded;
       try {
         seeded = await seedReviewerAccount(storage, connectorToken, kekPepper, Date.now(), previousKekPepper);
@@ -624,7 +687,7 @@ export function createConnectorServer(
       return;
     }
     const consumed = await storage.consumePairingCode(sha256hex(pairingCode));
-    if (!consumed) {
+    if (!consumed || (await closed?.isClosed(consumed.accountHash))) {
       rerenderError('That pairing code is wrong, already used, or expired. Generate a fresh one in NorthKeep.');
       return;
     }

@@ -22,6 +22,7 @@ export type SyncErrorKind =
   | 'subscription-required'
   | 'upgrade-required'
   | 'not-enabled'
+  | 'deleted'
   | 'network'
   | 'redirect-refused'
   | 'other';
@@ -69,6 +70,8 @@ export const REDIRECT_REFUSED_MESSAGE =
  * Store reports it, on the subscription screen. These live here (RN-free) so
  * the sync-errors test covers them verbatim.
  */
+
+export const SYNC_OFF_DELETED = 'Sync is off, because you deleted your hosted data.';
 
 /** Acknowledge the user's position: safe locally, nothing lost. */
 export const SYNC_LOCAL_SAFE_REASSURANCE =
@@ -172,6 +175,8 @@ export function classifySyncError(err: unknown): UserFacingSyncError {
   ) {
     return { kind: 'upgrade-required', message: UPGRADE_REQUIRED_MESSAGE };
   }
+  // Its own message says what happened, and names this phone.
+  if (err instanceof Error && err.name === 'HostedDataDeletedError') return { kind: 'deleted', message: msg };
   if (/\bHTTP 403\b/.test(msg)) {
     return { kind: 'not-enabled', message: PRIVATE_BETA_MESSAGE };
   }

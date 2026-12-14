@@ -147,6 +147,7 @@ export default function RootLayout() {
               <Stack.Screen name="backup-secret" options={{ title: 'Recovery secret' }} />
               <Stack.Screen name="sync-setup" options={{ title: 'Sync' }} />
               <Stack.Screen name="subscription" options={{ title: 'Subscription' }} />
+              <Stack.Screen name="delete-hosted" options={{ title: 'Delete hosted data' }} />
               <Stack.Screen name="demo" options={{ title: 'Demo', headerBackVisible: false }} />
               <Stack.Screen name="unlock" options={{ title: 'Unlock', headerBackVisible: false }} />
               <Stack.Screen name="memories" options={{ title: 'Memories', headerBackVisible: false }} />
