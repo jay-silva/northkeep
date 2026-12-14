@@ -15,6 +15,8 @@ The native binding reads the memory limit as a C `int`. The largest value a vaul
 | Light cost (64 MiB, 2 passes) | about 25 s | not timed |
 | Real cost (256 MiB, 3 passes) | not timed | about 0.3 s for the key, under 2 s for the whole unlock |
 
+Opening a made-up 4.6 MB vault with 3,000 memories, same simulator, 2026-12-14: JavaScript key 103.7 s, native key 0.3 s, decrypt and open 0.8 s, list 0.04 s, a sync with nothing new 0.9 s plus the network. The key was the only slow step, and Face ID unlock skips it. So if iOS drops the saved Face ID key, the app falls back to the slow path. It used to do that with no message; it now says so and sets Face ID up again at the next passphrase unlock.
+
 Not measured: a real iPhone. The simulator runs on the Mac's processor. The app needs 256 MiB of memory for a moment either way.
 
 ## Tests

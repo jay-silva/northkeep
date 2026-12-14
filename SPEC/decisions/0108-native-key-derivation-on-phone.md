@@ -1,6 +1,6 @@
 # ADR 0108: The phone derives vault keys with native code
 
-Status: Proposed · Review: see the design record
+Status: Accepted 2026-12-14 (Jay: "Fast unlock accepted.") · Review: see the design record
 
 ## Context
 Unlocking or creating a vault runs Argon2id at 256 MiB. The phone runs it in JavaScript, which our notes put at 1 to 2 minutes on a real iPhone. A new user, or an App Store reviewer, waits that long on the first screen. The library the phone already ships, react-native-libsodium, includes a native `crypto_pwhash`; a comment in our code wrongly said it did not.

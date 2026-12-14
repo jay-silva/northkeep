@@ -38,8 +38,13 @@ export default function Unlock() {
     setError(null);
     setBusy(true);
     try {
-      const ok = await session.unlockWithBiometrics();
-      if (ok) router.replace('/projects');
+      const result = await session.unlockWithBiometrics();
+      if (result === 'unlocked') router.replace('/projects');
+      if (result === 'gone') {
+        // They had already chosen Face ID, so the next unlock sets it up again.
+        setEnableBiometrics(true);
+        setError(FACE_ID_GONE);
+      }
     } catch (err) {
       setError(describe(err));
     } finally {
@@ -129,6 +134,9 @@ export default function Unlock() {
     </KeyboardAvoidingView>
   );
 }
+
+const FACE_ID_GONE =
+  'Face ID or fingerprint unlock was reset on this phone. Enter your passphrase once to set it up again.';
 
 function describe(err: unknown): string {
   if (err instanceof VaultAuthError) {
