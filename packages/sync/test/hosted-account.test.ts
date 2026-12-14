@@ -22,6 +22,7 @@ import {
   recordResults,
   refreshClosed,
   rememberMove,
+  prepareDeletion,
   runDeletion,
   serverName,
   serversToClose,
@@ -145,6 +146,33 @@ describe('closing', () => {
     expect((await slow).done).toBe(true);
     expect(record.closed.map((c) => c.service).sort()).toEqual(['cloud', 'sync']);
     expect(record.turning_off).toBeUndefined();
+  });
+
+  it('asks and closes the default Cloud Connect with no saved address, and leaves sharing set up afterwards alone', async () => {
+    await saveWaiting('w1');
+    let record: HostedRecord = none;
+    let shares = true;
+    const off: string[][] = [];
+    const ports: DeletionPorts = {
+      device: 'phone',
+      deviceSecret: async () => secret,
+      saved: async () => ({ cloud: null, sync: null }),
+      usesDefaultCloud: async () => shares,
+      loadRecord: async () => record,
+      saveRecord: async (next) => void (record = next),
+      takeIn: async () => 'failed',
+      behind: async () => false,
+      turnOff: async (services) => (off.push([...services]), (shares = false), true),
+    };
+    expect((await prepareDeletion(ports)).waiting).toBe(1);
+    expect((await runDeletion(ports, 1)).done).toBe(true);
+    expect(off).toEqual([['cloud', 'sync']]);
+    shares = true; // shared again, through a server of their own
+    expect((await deletionProgress(ports)).done).toBe(true);
+    expect(off).toHaveLength(1);
+    record = { ...record, turning_off: true }; // cut short before the turn-off finished
+    await deletionProgress(ports);
+    expect([off[1], shares]).toEqual([['cloud', 'sync'], false]);
   });
 
   it('does not report a close from a server that has no such route', async () => {
