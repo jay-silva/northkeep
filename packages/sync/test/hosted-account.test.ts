@@ -160,7 +160,7 @@ describe('closing', () => {
       usesDefaultCloud: async () => shares,
       loadRecord: async () => record,
       saveRecord: async (next) => void (record = next),
-      takeIn: async () => 'review',
+      takeIn: async () => 'failed',
       behind: async () => false,
       turnOff: async (services) => (off.push([...services]), (shares = false), true),
     };
