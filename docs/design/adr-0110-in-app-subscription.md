@@ -31,7 +31,7 @@ Three new tables, only added to:
 
 Every signed message is checked the same way: the certificate chain ends at Apple's root, which ships in our code; the bundle id and product id are ours; the environment is Production or Sandbox; the purchase was not shared through a family. The app id is checked on production notifications, the only place Apple sends it. Anything else is refused and nothing is stored.
 
-Months are kept apart. A message changes a month only if it is about that same month and signed later than what is stored, so a refund or a late message about March cannot touch April. Renewal facts come only from Apple's signed renewal information, never from a transaction, and only a later signed copy replaces them. So a fresh copy of a transaction cannot cancel a grace period.
+Months are kept apart. A message changes a month only if it is about that same month and signed later than what is stored, so a refund or a late message about March cannot touch April. Renewal facts come only from Apple's signed renewal information, never from a transaction, and only a later signed copy replaces them. So a fresh copy of a transaction cannot cancel a grace period. A subscription has ended when that information gives a reason for expiring and no retry is under way. The newest month is the one with the latest end date.
 
 Paid means either of these:
 
@@ -52,7 +52,7 @@ A transaction whose subscription is stored under the caller changes nothing but 
 
 - Not to a closed account (ADR 0107).
 - At most once every 7 days. That is as long as Cloud Connect keeps working on a proof it already holds, so moving cannot add up to many vaults with Cloud Connect at once.
-- The vault named by the purchase id of the newest month can always take it back at once. This does not restart the 7 days for anyone else.
+- The vault named by the purchase id of the newest month can always take it back at once. It is asked first, like any other move, and never takes it back by itself. This does not restart the 7 days for anyone else.
 - Test purchases skip the 7 days, so a reviewer with a new vault is not stuck.
 
 ## 5. Two sellers
@@ -60,13 +60,13 @@ A transaction whose subscription is stored under the caller changes nothing but 
 The question for selling is "may this seller still collect money", which is wider than "paid".
 
 - Stripe: any subscription the web checkout already refuses for, which includes a failed payment being retried.
-- Apple: paid, or the newest month ended less than 60 days ago and Apple has not said that the subscription ended or that renewal is off. Apple retries a failed card for 60 days.
+- Apple: paid, or renewal is not known to be off and the newest month ends in the future or ended less than 60 days ago, unless Apple has said the subscription ended. This holds for a refunded month too, because a refund can leave renewal on. Apple retries a failed card for 60 days.
 
-While one seller may still collect, the phone shows no Subscribe button, the purchase id route answers 409, and the web checkout refuses. The screen says which seller has the payment problem and how to fix it: Apple's own page, or the Mac app for a web subscription.
+While one seller may still collect, the phone shows no Subscribe button, the purchase id route answers 409, and the web checkout refuses. The screen says which seller it is and how to fix a payment or turn off renewal: Apple's own page, or the Mac app for a web subscription.
 
 A web checkout page opened earlier can still be paid, until it expires after 30 minutes (ADR 0107), and two devices can buy in the same moment. Both are then stored. The phone and the Mac say plainly that two subscriptions are billing and how to cancel each. Nothing is refunded automatically.
 
-Mac apps and command lines already installed know only the web seller, so the server answers in the form they expect. The status route gives them `active` or `past_due` and Apple's date. Manage billing returns a plain page on our server, with no account information, saying that Apple bills this subscription and where to manage it on the iPhone. New versions say it themselves.
+Mac apps and command lines already installed know only the web seller, so the server answers in the form they expect. The status route gives them `active` or `past_due` and Apple's date. Manage billing opens Stripe's page whenever a Stripe subscription is live, so those versions never lose the way to cancel it. Otherwise it returns a plain page on our server, with no account information, saying that Apple bills this subscription and where to manage it on the iPhone. New versions say it themselves.
 
 ## 6. Test purchases
 
@@ -91,8 +91,9 @@ The web price is $10. If Apple offers $10.00 in the US we use it, otherwise $9.9
 
 - A refund or cancellation is Apple's to give. We only see the result.
 - If Apple's messages fail for a week and the phone is never opened, a renewed person loses sync until they open the app.
-- Someone holding a copy of another person's signed transaction could move that subscription once every 7 days. It exists on the devices of that Apple Account and in transit to us, and we do not store or log it. The buyer's vault takes it back the next time the app opens. A person who moved it to a new vault gets it back after 7 days, or at once after the next purchase made from that vault.
+- Someone holding a copy of another person's signed transaction could move that subscription once every 7 days. It exists on the devices of that Apple Account and in transit to us, and we do not store or log it. The buyer's vault can take it back at once, by answering the question the next time the app opens. A person who had moved it to a new vault waits 7 days. The holder can repeat this.
+- Two vaults on one Apple Account can both keep Cloud Connect by moving the subscription back and forth every week. Only one of them syncs. More than two cannot.
 
 ## 11. Tests
 
-A signed message made with a test root: accepted only when every field is ours; each field wrong in turn is refused. The real Apple root refuses the test root's messages. Old message after new. Refund of one month while the next is paid. Refund, then a late renewal message. Refund, erase, then the old copy from a new vault. Refund of a purchase never stored. Grace period, with a fresh copy of the transaction in the middle of it. A failed payment at each seller, then a purchase at the other. The same transaction twice at once. Move, move again within 7 days, take back, move to a closed account. Seven moves in a row against the real connector server. A purchase sent first by the wrong vault. Paid both ways. Sandbox on day 8, after a move, and with a second test purchase. The shipped Mac page and command line for someone who pays through Apple. Server down after paying, then the app reopened. Every storage method on real Postgres. Then a real sandbox purchase from a TestFlight build against a test server, and the screen at 390px.
+A signed message made with a test root: accepted only when every field is ours; each field wrong in turn is refused. The real Apple root refuses the test root's messages. Old message after new. Refund of one month while the next is paid. Refund of the current month with renewal still on, then a web checkout. An old device that bought the subscription, opened daily after a move, with the question declined. Manage billing on a shipped Mac app with both sellers live. Refund, then a late renewal message. Refund, erase, then the old copy from a new vault. Refund of a purchase never stored. Grace period, with a fresh copy of the transaction in the middle of it. A failed payment at each seller, then a purchase at the other. The same transaction twice at once. Move, move again within 7 days, take back, move to a closed account. Seven moves in a row against the real connector server. A purchase sent first by the wrong vault. Paid both ways. Sandbox on day 8, after a move, and with a second test purchase. The shipped Mac page and command line for someone who pays through Apple. Server down after paying, then the app reopened. Every storage method on real Postgres. Then a real sandbox purchase from a TestFlight build against a test server, and the screen at 390px.
