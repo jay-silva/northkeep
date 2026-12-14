@@ -8,6 +8,9 @@ import { WarningBanner, colors } from '../src/ui';
 import { BottomNav } from '../src/BottomNav';
 import { REVIEW_TITLE } from '../src/lib/review-view';
 import { wipeConverseSecrets } from '../src/lib/secure-store';
+import { appStore } from '../src/lib/app-store';
+import { deliver, sendOwned } from '../src/lib/subscription-flow';
+import { subscriptionServer } from '../src/lib/subscription-server';
 
 function LockOnBackground({ children }: { children: React.ReactNode }) {
   const session = useVaultSession();
@@ -29,6 +32,33 @@ function LockOnBackground({ children }: { children: React.ReactNode }) {
   }, []);
 
   return <>{children}</>;
+}
+
+/**
+ * While the vault is unlocked, hands Apple's purchases to our server: one that
+ * was cut off before it was stored, a renewal the server missed, or one that
+ * was just approved. Silent, because the subscription screen shows the result.
+ */
+function SendPurchases() {
+  const { status, isDemo } = useVaultSession();
+  const ready = status === 'unlocked' && !isDemo;
+  useEffect(() => {
+    if (!ready) return;
+    let stop: (() => void) | null = null;
+    let active = true;
+    void appStore()
+      .then((store) => {
+        if (store === null || !active) return undefined;
+        stop = store.onTransaction((tx) => void deliver(subscriptionServer, store, tx, false).catch(() => {}));
+        return sendOwned(subscriptionServer, store);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      stop?.();
+    };
+  }, [ready]);
+  return null;
 }
 
 /**
@@ -88,6 +118,7 @@ export default function RootLayout() {
 
   return (
     <VaultSessionProvider>
+      <SendPurchases />
       <LockOnBackground>
         <StatusBar style="light" />
         <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -115,6 +146,7 @@ export default function RootLayout() {
                   the optional enable-sync step. Both also reachable from Settings. */}
               <Stack.Screen name="backup-secret" options={{ title: 'Recovery secret' }} />
               <Stack.Screen name="sync-setup" options={{ title: 'Sync' }} />
+              <Stack.Screen name="subscription" options={{ title: 'Subscription' }} />
               <Stack.Screen name="demo" options={{ title: 'Demo', headerBackVisible: false }} />
               <Stack.Screen name="unlock" options={{ title: 'Unlock', headerBackVisible: false }} />
               <Stack.Screen name="memories" options={{ title: 'Memories', headerBackVisible: false }} />

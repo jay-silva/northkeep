@@ -1,6 +1,6 @@
 # Design record: ADR 0110, subscribing inside the iPhone app
 
-Status: Proposed. Nothing is built.
+Status: Proposed. The server and the phone's screen are built. Nothing is on sale.
 
 ## 1. What the person sees
 
@@ -15,7 +15,7 @@ Subscribe appears only with a vault unlocked on this phone, after the server has
 ## 2. Buying
 
 1. The phone asks the sync server for a purchase id. `POST /api/apple/purchase-id`, gated by the bearer token. The server returns the account's random UUID, making it once. It answers 409 while either seller may still bill the account.
-2. The phone buys the product with that id as Apple's `appAccountToken`.
+2. If this Apple Account already holds a NorthKeep subscription, the phone sends that one instead of buying another. Otherwise it buys the product with that id as Apple's `appAccountToken`.
 3. The phone sends Apple's signed transaction to `POST /api/apple/transaction`, gated by the bearer token and by Apple's signature.
 4. Only when the server has stored it does the phone tell Apple the purchase is finished. Until then Apple hands the same transaction back at every launch, so a lost connection cannot lose a paid purchase.
 
@@ -52,7 +52,7 @@ A transaction whose subscription is stored under the caller changes nothing but 
 
 - Not to a closed account (ADR 0107).
 - At most once every 7 days. That is as long as Cloud Connect keeps working on a proof it already holds, so moving cannot add up to many vaults with Cloud Connect at once.
-- The vault named by the purchase id of the newest month can always take it back at once. It is asked first, like any other move, and never takes it back by itself. This does not restart the 7 days for anyone else.
+- The vault named by the purchase id of the newest month can always take it back at once. It is asked first, like any other move, and never takes it back by itself. The question appears on the subscription screen, after Subscribe or Restore Purchases, so an old device is not asked every time it opens. This does not restart the 7 days for anyone else.
 - Test purchases skip the 7 days, so a reviewer with a new vault is not stuck.
 
 ## 5. Two sellers
@@ -78,7 +78,7 @@ The deletion screen says that Apple keeps billing until the person cancels, and 
 
 ## 8. New parts
 
-- Phone: `expo-iap`, which calls Apple's StoreKit. It also offers a hosted checking service. We do not use it, and a test fails if the app calls it. Its iPhone code comes as a Swift package from GitHub at build time, so both versions are pinned and that package is read before the first build.
+- Phone: our own small module over Apple's StoreKit 2 (`apps/mobile/modules/app-subscription`), in place of the `expo-iap` library first planned. It is about a hundred lines, like the three modules the app already has, and adds no outside code to the part that handles money. It returns what Apple signed and decides nothing.
 - Server: `@apple/app-store-server-library`, for signature checks only, with its online certificate check off.
 
 ## 9. Before it can be sold
@@ -91,7 +91,7 @@ The web price is $10. If Apple offers $10.00 in the US we use it, otherwise $9.9
 
 - A refund or cancellation is Apple's to give. We only see the result.
 - If Apple's messages fail for a week and the phone is never opened, a renewed person loses sync until they open the app.
-- Someone holding a copy of another person's signed transaction could move that subscription once every 7 days. It exists on the devices of that Apple Account and in transit to us, and we do not store or log it. The buyer's vault can take it back at once, by answering the question the next time the app opens. A person who had moved it to a new vault waits 7 days. The holder can repeat this.
+- Someone holding a copy of another person's signed transaction could move that subscription once every 7 days. It exists on the devices of that Apple Account and in transit to us, and we do not store or log it. The buyer's vault can take it back at once, on the subscription screen. A person who had moved it to a new vault waits 7 days. The holder can repeat this.
 - Two vaults on one Apple Account can both keep Cloud Connect by moving the subscription back and forth every week. Only one of them syncs. More than two cannot.
 
 ## 11. Tests

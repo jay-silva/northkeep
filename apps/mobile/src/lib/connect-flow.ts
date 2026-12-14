@@ -41,13 +41,12 @@ export const DEFAULT_CONNECTOR_SERVER_URL = 'https://northkeep-connector-server.
 /** POST /pair/start codes expire server-side after 600 seconds. */
 export const PAIRING_CODE_TTL_SECONDS = 600;
 
-/** Neutral connector 402 copy: states the requirement, sells nothing, links nowhere. */
+/** States the requirement. The subscription screen does the selling (ADR 0110). */
 export const CONNECTOR_SUBSCRIPTION_MESSAGE = 'Cloud Connect requires a NorthKeep subscription.';
 
-/** Activation guidance for the 402 state. The beta path is the share id right on the screen. */
+/** Where to go next. */
 export const CONNECTOR_SUBSCRIPTION_HINT =
-  'Already subscribed? Cloud Connect activates automatically once your subscription is active. ' +
-  'During the beta, you can instead send your share id to support to get access.';
+  'See Subscription in Settings. Already subscribed? Cloud Connect turns on by itself once your subscription is active.';
 
 /** Connector transport failure (offline, DNS, timeout). Always retryable. */
 export const CONNECTOR_NETWORK_MESSAGE =
