@@ -157,7 +157,7 @@ export function createSyncServer(storage: Storage, billing: BillingDeps | null =
 
     // Billing API (only when Stripe is configured).
     if (billing && url.pathname.startsWith('/api/') && isBillingRoute(method, url.pathname)) {
-      await handleBillingRoute(req, res, method, url.pathname, token, body, storage, billing);
+      await handleBillingRoute(req, res, method, url.pathname, token, body, storage, billing, allowedTokenHashes);
       return;
     }
 
@@ -205,6 +205,7 @@ async function handleBillingRoute(
   body: Buffer | null,
   storage: Storage,
   billing: BillingDeps,
+  allowedTokenHashes: ReadonlySet<string> | null,
 ): Promise<void> {
   const sendJson = (status: number, obj: Record<string, unknown>): void => {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -238,6 +239,12 @@ async function handleBillingRoute(
 
   if (method === 'GET' && path === '/api/subscription') {
     const sub = await storage.getSubscription(tokenHash);
+    // A free account that never subscribed has no billing: clients read 404 as
+    // billing off and hide the subscribe button, so nobody pays by mistake.
+    if (!sub && allowedTokenHashes?.has(tokenHash)) {
+      sendJson(404, { error: 'This account has no billing.' });
+      return;
+    }
     sendJson(200, {
       active: await subscriptionActive(tokenHash, storage),
       status: sub?.status ?? null,

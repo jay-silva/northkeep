@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KDF_INTERACTIVE, Vault, defaultVaultPath, ensureDeviceSecret } from '@northkeep/core';
+import { deriveSyncCreds } from '@northkeep/sync';
 import { SYNC_NEEDS_BACKUP_MESSAGE, handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
 
@@ -56,6 +58,11 @@ describe('first-run backup gate', () => {
     expect(config.status).toBe(200);
     expect(fs.existsSync(syncFile())).toBe(true);
     expect(fs.existsSync(flagFile())).toBe(false);
+    // The id shown to the person is the one the sync server's access list matches.
+    const { token, accountId } = deriveSyncCreds(ensureDeviceSecret().secret);
+    const shown = (config.body as { account_id: string }).account_id;
+    expect(shown).toBe(createHash('sha256').update(token, 'utf8').digest('hex'));
+    expect(shown).not.toBe(accountId);
   });
 
   it('a vault from the new setup starts unconfirmed: sync refuses until the confirm route runs', async () => {
