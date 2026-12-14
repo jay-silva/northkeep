@@ -18,6 +18,10 @@ import {
 import { AutoSync, type AutoSyncEvent } from '../src/auto.js';
 import { syncState } from '../src/client.js';
 import { setSyncServer } from '../src/config.js';
+import { ConnectorAutoPush } from '../src/connector-auto.js';
+import { ConnectorStalePushError } from '../src/connector-client.js';
+import { setConnectorServer } from '../src/connector-config.js';
+import { manualConnectorPush, pushSnapshot, snapshotSharedScopes, vaultServerHash } from '../src/connector-push.js';
 import { deriveSyncCreds } from '../src/creds.js';
 import {
   compactOplogV2,
@@ -29,6 +33,7 @@ import {
   unpackEncryptedV2Snapshot,
   v2DownloadSnapshot,
 } from '../src/v2/index.js';
+import { startFakeConnector } from './fake-connector.js';
 import { createSyncServer } from '../../../apps/sync-server/dist/server.js';
 import { InMemoryStorage } from '../../../apps/sync-server/dist/storage.js';
 
@@ -303,6 +308,64 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
     expect(s2.protocol).toBe('v2');
     expect(s2.state).toBe('behind');
     expect(s2.remoteVersion).toBeGreaterThan(s2.localVersion);
+  });
+
+  it('a vault moved to v2 still updates Cloud Connect, whose last accepted push carried a higher v1 version', async () => {
+    process.env.NORTHKEEP_HOME = dirA;
+    const vaultA = path.join(dirA, 'vault.nkv');
+    const vInit = Vault.create({ path: vaultA, passphrase, deviceSecret });
+    vInit.remember({ content: 'The ferry leaves at noon', type: 'semantic', scope: 'work' });
+    vInit.setScopeShared('work', true);
+    vInit.save();
+    vInit.close();
+    const hdr = Vault.readHeader(vaultA);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
+    setSyncServer(serverUrl, accountId);
+    const conn = await startFakeConnector();
+    try {
+      setConnectorServer(conn.url());
+      const withVault = async <T>(fn: (v: Vault) => T | Promise<T>): Promise<T> => {
+        const v = Vault.openWithKey(vaultA, Buffer.from(masterKey));
+        try {
+          return await fn(v);
+        } finally {
+          v.close();
+        }
+      };
+      const push = { server: conn.url(), deviceSecret, vaultPath: vaultA, masterKey, withVault };
+      // The last push before the move, as a v1 client sent it.
+      const before = await withVault((v) => snapshotSharedScopes(v));
+      await pushSnapshot({ server: conn.url(), deviceSecret, snapshot: before, vaultStamp: { server: vaultServerHash(serverUrl), version: 900 } });
+
+      await withVault((vault) =>
+        migrateVaultToV2({ vault, opts: { serverUrl, token }, accountId, masterKey, vaultSyncKey: deriveVaultSyncKey(masterKey), expectedV1Version: 0, deviceId: 'mac-connector' }),
+      );
+      await syncPersonalV2Cycle({ vaultPath: vaultA, masterKey, deviceSecret, serverUrl });
+      const write = (content: string) => withVault((v) => {
+        v.remember({ content, type: 'semantic', scope: 'work' });
+        v.save();
+      });
+
+      // By itself, after the vault synced.
+      await write('The ferry leaves at one');
+      await syncPersonalV2Cycle({ vaultPath: vaultA, masterKey, deviceSecret, serverUrl });
+      const auto = new ConnectorAutoPush({ vaultPath: vaultA, getMasterKey: () => Buffer.from(masterKey), loadDeviceSecret: () => Buffer.from(deviceSecret), entitlement: async () => undefined });
+      expect(await auto.runOnce()).toMatchObject({ phase: 'idle', reason: null });
+      const first = conn.vaultPair()!;
+      expect(first.version).toBeLessThan(900);
+
+      // By hand, pushing the vault first.
+      await write('The ferry leaves at two');
+      expect((await manualConnectorPush(push))!.pushed).toBe(3);
+      expect(conn.vaultPair()!.server).toBe(first.server);
+      expect(conn.vaultPair()!.version).toBeGreaterThan(first.version);
+
+      // An older v2 copy is still refused.
+      await expect(pushSnapshot({ server: conn.url(), deviceSecret, snapshot: before, vaultStamp: first })).rejects.toBeInstanceOf(ConnectorStalePushError);
+    } finally {
+      await conn.close();
+    }
   });
 
   it('pulls custom scope ops cleanly even when vault_control scope_mark appears after scope_op on the same page', async () => {

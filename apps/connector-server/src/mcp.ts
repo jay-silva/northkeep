@@ -563,13 +563,13 @@ export function createMcpServer(
       title: 'List shared memories',
       annotations: CONNECTOR_TOOL_ANNOTATIONS.memory_list,
       description:
-        'List all memories the user has explicitly shared with this app. Only shared scopes are visible; private memories are never listed.',
+        'List all memories the user has explicitly shared with this app. Only shared scopes are visible; private memories are never listed. Memories that were set aside are left out.',
       inputSchema: {},
     },
     async () => {
       let all: SharedEntry[];
       try {
-        all = (await memoryEntries()).filter((e) => !isLivingPageDoc(e)).slice(0, MAX_RESULTS);
+        all = (await memoryEntries()).filter((e) => !isLivingPageDoc(e) && e.archive !== true).slice(0, MAX_RESULTS);
       } catch (err) {
         if (err instanceof ConnectorCryptoError) return reencryptResult('memory_list');
         throw err;

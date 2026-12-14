@@ -161,13 +161,16 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect((await one('memory_retrieve', { query: 'painted' })).text).toContain('The gate was painted red.');
     });
 
-    it('set aside: searches skip it at once and after the push; the list still has it', async () => {
+    it('set aside: searches and the list skip it at once and after the push; its id still reads it', async () => {
       await apply([{ kind: 'set_aside', ids: [gate.id] }]);
       expect((await one('memory_retrieve', { query: 'gate red' })).text).not.toContain(gate.content);
-      expect(await list()).toContain(gate.content);
+      expect(await list()).not.toContain(gate.content);
+      expect((await one('fetch', { id: gate.id })).value.text).toBe(gate.content);
       await sync();
       expect((await one('memory_retrieve', { query: 'gate red' })).text).not.toContain(gate.content);
-      expect(await list()).toContain(gate.content);
+      expect(await list()).not.toContain(gate.content);
+      const aside = device.list({ scope: 'harbor' }).find((e) => e.content === gate.content)!;
+      expect((await one('fetch', { id: aside.id })).value.text).toBe(gate.content);
     });
 
     it('undo before the pull, and after it', async () => {

@@ -232,6 +232,18 @@ export function assertConnectorUrl(rawUrl: string): URL {
   );
 }
 
+const OLD_HOSTED_CONNECTOR = 'https://northkeep-connector-server.vercel.app';
+
+/**
+ * The address a person pastes into an AI app. NorthKeep's hosted connector has
+ * two names for one service, so a device that saved the old one shows the new
+ * one. Display only: the saved server still decides where this device sends.
+ */
+export function connectorMcpUrl(server: string): string {
+  const base = server.replace(/\/$/, '');
+  return `${base === OLD_HOSTED_CONNECTOR ? 'https://mcp.northkeep.ai' : base}/mcp`;
+}
+
 /**
  * Set (or change) the connector server. A pre-0038 sidecar's sharedScopes key
  * is preserved verbatim until foldSidecarScopesIntoVault runs — rewriting it

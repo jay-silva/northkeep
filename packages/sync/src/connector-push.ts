@@ -17,6 +17,15 @@ export function vaultServerHash(serverUrl: string): string {
   return createHash('sha256').update(serverUrl, 'utf8').digest('hex').slice(0, 16);
 }
 
+/**
+ * Delta Sync (v2) counts from 1 again, so its versions never compare with v1's:
+ * it stamps under its own name. The connector takes a new name as a new count
+ * and still refuses an older version within it (ADR 0063 D5).
+ */
+export function vaultStampFor(serverUrl: string, protocol: 'v1' | 'v2' | undefined, version: number): VaultStamp {
+  return { server: vaultServerHash(protocol === 'v2' ? `${serverUrl}#v2` : serverUrl), version };
+}
+
 export type PushBlockedReason = 'behind' | 'diverged' | 'other-vault' | 'moved';
 
 /** Built per call: the phone cannot name its platform at module load. */
@@ -72,8 +81,9 @@ export async function manualVaultStamp(opts: {
   // Pushing another vault file would overwrite the account's copy on the sync server.
   if (!isAutoSyncVault(opts.vaultPath)) throw new ConnectorPushBlockedError('other-vault');
   const s = await syncState({ vaultPath: opts.vaultPath, deviceSecret: opts.deviceSecret });
-  if (s.state === 'in-sync' && s.remoteVersion !== null) return { server: vaultServerHash(config.serverUrl), version: s.remoteVersion };
+  if (s.state === 'in-sync' && s.remoteVersion !== null) return vaultStampFor(config.serverUrl, s.protocol, s.remoteVersion);
   if (s.state === 'ahead' || s.state === 'no-remote') {
+    let protocol: 'v1' | 'v2' = 'v1';
     const push = async (): Promise<PushResult> => {
       if (s.protocol === 'v2') {
         const v2Res = await trySyncPersonalV2IfMigrated({
@@ -83,6 +93,7 @@ export async function manualVaultStamp(opts: {
           serverUrl: config.serverUrl,
         });
         if (v2Res !== null) {
+          protocol = 'v2';
           return { ok: true, conflict: false, version: v2Res.latestSeq };
         }
       }
@@ -90,7 +101,7 @@ export async function manualVaultStamp(opts: {
     };
     const result = await (opts.runVaultPush ? opts.runVaultPush(push) : push());
     if (!result.ok) throw new ConnectorPushBlockedError('moved');
-    return { server: vaultServerHash(config.serverUrl), version: result.version };
+    return vaultStampFor(config.serverUrl, protocol, result.version);
   }
   throw new ConnectorPushBlockedError(s.state === 'behind' ? 'behind' : 'diverged');
 }

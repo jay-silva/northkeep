@@ -6,7 +6,7 @@ import { ConnectorStalePushError, ConnectorTombstoneError, fetchEntitlement, get
 import { deriveSyncCreds } from './creds.js';
 import { HostedDataDeletedError, hostedDataDeletedMessage } from './hosted-account.js';
 import { connectorAutoPushEnabled, connectorLastPushedAt, connectorPushFingerprint, loadConnectorConfig } from './connector-config.js';
-import { connectorHoldsSnapshot, pushSnapshot, snapshotSharedScopes, vaultServerHash, type SharedSnapshot } from './connector-push.js';
+import { connectorHoldsSnapshot, pushSnapshot, snapshotSharedScopes, vaultStampFor, type SharedSnapshot } from './connector-push.js';
 
 /**
  * ConnectorAutoPush (ADR 0063 D5). Keeps Cloud Connect's copy of the shared
@@ -287,7 +287,7 @@ export class ConnectorAutoPush {
           this.set('pending', 'ahead');
           return;
         }
-        vaultStamp = { server: vaultServerHash(sync.serverUrl), version: s.remoteVersion };
+        vaultStamp = vaultStampFor(sync.serverUrl, s.protocol, s.remoteVersion);
       }
       const entitlement = await (this.opts.entitlement ?? bestEffortEntitlement)(deviceSecret);
       const manifest = await getConnectorManifest({ server: connector.server, deviceSecret, ...(entitlement ? { entitlement } : {}) });
