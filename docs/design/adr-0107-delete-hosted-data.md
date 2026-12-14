@@ -1,69 +1,92 @@
 # Design record: ADR 0107, delete my hosted data
 
-Status: Proposed. Nothing is built.
+Status: Proposed, third design. Nothing is built.
+
+It relies on ADR 0109: personal sync rows are reachable only through the token that made them.
 
 ## 1. What the person sees
 
-Settings on the phone, and the Sync page on the Mac, get "Delete my hosted data". It opens a confirmation that says:
+Settings on the phone, and the Sync page on the Mac, get "Delete my hosted data". The confirmation says:
 
 - what goes: the synced copy of the vault, everything shared through Cloud Connect, and the sign-ins of connected AI apps;
-- what stays: the vault on this device and on every other device;
-- that other devices stop syncing, and that this vault can never sync or use Cloud Connect again (a new vault can);
-- how many shared brains they own, and that those end for every member;
-- that a subscription is not cancelled by this;
-- if this phone or Mac is the only device, that no copy will exist anywhere else.
+- what stays: the vault on this device and on every other linked device;
+- that syncing stops everywhere now, and our copy is erased in about an hour;
+- that this cannot be undone, and that this device and the devices linked to it can never use hosted sync or Cloud Connect again, even with a new vault;
+- how many shared brains they own, counted by the server, and that those end for every member;
+- that it does not cancel a subscription, with the way to manage or cancel it;
+- that if this is their only device, it will hold the only copy.
 
-Before confirming, the app takes in anything AI apps saved that has not reached the device. If that fails, it says how many saves would be lost, or that it could not check. The confirm button is destructive, is never the default, and needs the vault to be unlocked.
+Before confirming, the app takes in anything AI apps saved that has not reached the device. If it cannot check, it says so. The confirm button is destructive, is never the default, and needs the vault unlocked.
 
-## 2. Sync server
+Afterwards the same screen shows "Deleting. Started 2:10 PM, usually done within about an hour", then "Deleted on 14 December". It asks the server each time it opens. It says "deleted" only when every service it closed has confirmed the erase.
 
-`DELETE /api/account`. Gate: the bearer token, hashed as today, and the existing rate limits. No subscription or allowlist check, because it only removes the caller's rows. Repeating it is safe.
+## 2. Closing (both services)
 
-Two new tables, both only added to:
+Each service gets a table `closed_accounts`: `token_hash` primary key, `closed_at`, `purged_at`. Times come from the database. A row is never removed.
 
-- `sync_closed`: `token_hash` primary key, `closed_at`. A row is never removed.
-- `sync_closed_targets`: `target_id` primary key, `token_hash`. One row for each v2 account id and each owned brain id. A row is never removed.
+`DELETE /api/account` (sync) and `DELETE /client/account` (Cloud Connect) insert the row and change nothing else. Gate: the bearer token, hashed as today, and the existing rate limits, with no subscription or allowlist check. A repeat returns the first times. Cloud Connect creates the row even for an account it has never seen, so a device can always close both.
 
-Two steps, each its own transaction:
+The Cloud Connect close carries how many AI saves the device saw waiting. If the server counts more, it answers 409, closes nothing, and the app fetches and asks again.
 
-1. **Mark.** Insert the closed row. Record as targets: the `account_id` in `sync_v2_accounts`, every owned `brain_id`, and the `target_id` of every snapshot this token uploaded that is not a brain (an upgrade cut short leaves one with no account row). Commit.
-2. **Delete.** `sync_blobs`, `sync_uploads` (parts cascade) and `sync_v2_accounts` by token; `sync_v2_ops` and `sync_v2_snapshots` (parts cascade) by every recorded target; owned `shared_brains` (members, control and pairing cascade); the account's member and pairing rows in other brains.
+`GET /api/account` and `GET /client/account` return open, closing or deleted, the times, and for sync the number of brains owned. Same gate.
 
-Step 2 reads targets from `sync_closed_targets`, not from the rows it deletes, so running it again still finds everything.
+## 3. Refusing
 
-**Writes in flight.** Each route that stores something checks before it writes, and again after its write commits. Both checks ask two questions: is the caller's token closed, and is the target closed. If the second check finds the caller closed, it runs steps 1 and 2 again for the caller. If it finds the target closed, it runs step 2 for the token that closed it. Then it answers as closed. The mark commits before step 2 starts, so a write that commits before the mark is seen by step 2, and a later one is seen by its own second check. Nothing reopens, so a late cleanup can never remove a new account's data.
+One check runs at the start of every request, right after the token is known and before any other read or write.
 
-A closed token gets 403 with `deleted: true` on every other sync route. Not 410: shipped apps read 410 as "rebuild and push again". Shipped apps stop on 403 with their private-beta message; updated apps say the data was deleted. A member of a closed brain gets 404, as for any brain that is gone.
+- Closed token: 403 with `deleted: true` on every route except the two above, subscription status and the billing portal. Not 410: shipped apps read 410 as "rebuild and push again", and they stop on 403.
+- Sync routes that name a shared brain: if its owner is closed, 404, as for any brain that is gone.
+- Adding a member, or approving a pairing, for a closed token: 409.
+- Cloud Connect: an AI app's token leads to its account. If that is closed, 401, as for a token that no longer works. The consent page refuses its pairing codes.
+- A check that cannot read the table refuses the request.
 
-The `subscriptions` row stays while Stripe may still send events for it (the privacy policy already says this). The portal and subscription-status routes keep working, so a person can cancel. Checkout refuses a closed account, so nobody can pay for a vault that cannot sync.
+A request that passed the check just before the close may still write. That is expected. The erase comes after it.
 
-## 3. Cloud Connect
+## 4. Erasing
 
-`DELETE /client/account`. Gate: the connector token, never the entitlement (as unshare, ADR 0061). One transaction that creates the account row if absent, locks it, sets `closed_at`, and deletes the account's rows in `shared_entries`, `shared_answers`, `pending_replaces`, `pending_forgets`, `scope_tombstones`, `pairing_codes`, `oauth_codes`, `oauth_tokens`, `entitlement_nonces`, `scope_seq`, `doc_seq`, `connector_audit`, and the wrapped key.
+An account is due when `closed_at` is more than one hour old and `purged_at` is empty. The hosting limits a request to minutes, so nothing that passed the check before the close is still running.
 
-Kept: the account row with the hash and `closed_at`. `oauth_clients` holds no account.
+Each service looks for one due account at the start of any request, signed in or not, at most once a minute per server process, and when a status request names a due one. Our health check calls both services every 15 minutes, so no timer, secret or route is added.
 
-Every statement that stores a row or a key for an account, the audit log included, locks the account row and stores nothing when `closed_at` is set. Every `/client` route answers a closed account 403 with `deleted: true`. Connected AI apps have no tokens left, so they get the usual 401. Updated apps clear their Shared marks on `deleted: true`.
+One transaction per account: lock the closed row and skip it if another process holds it, delete, set `purged_at`. If it fails, nothing is deleted and the next look tries again.
 
-## 4. Order and failure
+Sync, for token T:
 
-Cloud Connect first, then hosted sync, because Cloud Connect holds content our running server can read. Each result is shown by name. If one fails, the app says which data is gone and which is not, and offers to try again. It never says "deleted" unless both services confirmed. A device with only one of the two services deletes that one.
+1. The personal account is the `sync_v2_accounts` row with token T. Delete `sync_v2_ops` and `sync_v2_snapshots` stored under its id, then the row.
+2. Owned brains are `shared_brains` rows with owner T. Delete ops and snapshots stored under their ids, except where a personal account has that same id, then the brains. Members, control and pairing rows go with them.
+3. Delete snapshots uploaded by T that are not in a brain someone else owns. This catches an upgrade cut short.
+4. Delete T's `sync_blobs` and `sync_uploads`, and T's member and pairing rows in other brains.
 
-After success the device removes its saved server address, sync versions and queued operations, and keeps the vault.
+Nothing uses an id the caller sent.
 
-## 5. Limits
+Cloud Connect, for the account: delete its rows in every table that names an account, the wrapped key and the audit log included, and the account row. `oauth_clients` names no account.
 
-- The database provider's restore history outlives the deletion. The app and the policy say so.
-- If the server process dies between a write and its second check, one encrypted write can remain. Repeating the deletion removes it.
+## 5. Billing
+
+- Checkout refuses a closed account.
+- Checkout pages are created to expire after 30 minutes, the shortest Stripe allows. A page opened just before the close can still be paid in that time. The subscription is then recorded, the app shows it on the deletion screen, and the portal lets the person cancel. We do not refund automatically.
+- The `subscriptions` row stays while the subscription can still bill. When Stripe says it has ended, the row is removed. With no live subscription, the erase removes it.
+
+## 6. Order and failure
+
+The app closes Cloud Connect first, because it holds content our running server can read, then hosted sync. It uses the saved address of each, and NorthKeep's own address where none is saved, so a device that was never told about one service still closes it. Each result is shown by name. If one fails, the app says which, and offers to try again.
+
+After both are closed, the device turns off sync and sharing but keeps the addresses, so it can ask about progress. Other devices stop at their next sync and say the data was deleted.
+
+## 7. Limits
+
+- The database provider's restore history outlives the erase. The app and the policy say so.
+- An AI save that lands in the same moment as the close is erased with the rest.
 - Copies on other devices, and anything an AI app already read, are outside our reach.
-- The kept rows hold a hash, dates and counters.
-- A member of a deleted brain keeps what is on their device. What the account wrote in a brain it only joined stays with that brain.
-- Entries one device sent and another never received stay on the device that wrote them. No server copy exists to pass them on.
+- The kept row holds a hash and two dates.
+- A member of an ended brain keeps what is on their device. What the account wrote in a brain it only joined stays there.
+- Entries one device sent and another never received stay on the device that wrote them.
+- After this ships, the servers must not go back to code that does not check for closed accounts.
 
-## 6. Tests
+## 8. Tests
 
-Real Postgres for every storage method. Delete each table's rows for one account and prove a second account's counts do not change. Race a write against the delete at each step. Delete while lapsed. Delete twice. Delete after an upgrade cut short before its last call. Sync a second device after the delete, one that holds entries the first never received, with the new client and the shipped 0.34.0 client, and prove it keeps every entry and the server stays empty. Try to subscribe, pair and migrate after the delete. Make each service fail in turn. Then the acceptance run on the iPhone simulator.
+Real Postgres for every storage method. Fill every table for two accounts, close and erase one, and compare every row of the other. A request paused between its check and its write, across the close, then the erase. Two erases at once. An erase that fails halfway. Close twice. Close while lapsed. Close after an upgrade cut short. A legacy overlap of a brain id and an account id. Every route with a closed token, listed from the code so a new route fails the test until it is covered. The shipped 0.34.0 clients against a closed account: they keep every entry. Pay a checkout page after the close. Then the acceptance run on the iPhone simulator and the Mac.
 
-## 7. Review
+## 9. Earlier reviews
 
-First review: NOT CLEARED. The design then let an account reopen. On real Postgres, reopening left v2 devices stuck or removed entries another device had already sent, and did the same on v1 phones. It also found that an upgrade cut short left a snapshot behind, and that the second check could not find v2 and brain rows once step 2 had removed their links. This version removes reopening and records targets before deleting.
+First: NOT CLEARED, because reopening lost entries. Second: NOT CLEARED, because an id the caller sent counted as ownership, and because a write during the erase could leave a copy. This design drops both ideas.
