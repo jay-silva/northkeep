@@ -275,6 +275,12 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     expect(iphoneF.forgotten_at).not.toBeNull();
     expect(iphoneF.entry_hash).toBe(entryF.entry_hash);
 
+    // Rows live under a per-token name (ADR 0109), so ask the account row for it.
+    const account = await db.query('SELECT account_id FROM sync_v2_accounts WHERE token_hash = $1', [jayTokenHash]);
+    const stored = (account.rows[0] as { account_id: string }).account_id;
+    const opsStored = await db.query('SELECT COUNT(*)::int AS c FROM sync_v2_ops WHERE target_id = $1', [stored]);
+    expect((opsStored.rows[0] as { c: number }).c).toBeGreaterThan(0);
+
     // Compact on Mac at seq 3 -> server purges pre-forget ops from sync_v2_ops while keeping genesis snapshot!
     const compact = await compactOplogV2(macVault, jayOpts, {
       targetId: jayCreds.accountId,
@@ -286,12 +292,12 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
 
     const remainingOps = await db.query(
       'SELECT COUNT(*)::int AS c FROM sync_v2_ops WHERE target_id = $1 AND server_seq <= 3',
-      [jayCreds.accountId],
+      [stored],
     );
     expect((remainingOps.rows[0] as { c: number }).c).toBe(0);
     const genesisRows = await db.query(
       'SELECT snapshot_id FROM sync_v2_snapshots WHERE target_id = $1 AND is_genesis = TRUE',
-      [jayCreds.accountId],
+      [stored],
     );
     expect(genesisRows.rows).toHaveLength(1);
 

@@ -44,6 +44,7 @@ function missingDbStorage(): Storage {
     tokenHashOfSubscription: fail,
     adoptSubscription: fail,
     isMigratedToV2: fail,
+    getV2StorageName: fail,
     migrateFromV1: fail,
     getV2Status: fail,
     createV2SnapshotUpload: fail,
