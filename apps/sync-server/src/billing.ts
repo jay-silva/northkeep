@@ -411,7 +411,7 @@ export function createStripeGateway(
         ...(customerId ? { customer: customerId } : {}),
         success_url: successUrl,
         cancel_url: cancelUrl,
-        // Just over the shortest Stripe allows, so an open page cannot outlive a closed account for long (ADR 0107).
+        // Just over the 30 minutes Stripe allows, so an open page cannot outlive a closed account (ADR 0107) or add a second subscription (ADR 0110).
         expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
         custom_text: { submit: { message: RENEWAL_NOTICE } },
       }).catch((err: unknown) => {

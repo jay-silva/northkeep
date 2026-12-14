@@ -122,7 +122,7 @@ describe('buying', () => {
     expect(await syncs(ANA)).toBe(false);
     const id = await purchaseId(ANA);
     expect(await purchaseId(ANA)).toBe(id);
-    expect((await send(ANA, month('1', now, { appAccountToken: id }))).body).toEqual({ state: 'stored' });
+    expect((await send(ANA, month('1', now, { appAccountToken: id }))).body).toMatchObject({ state: 'stored' });
     expect(await syncs(ANA)).toBe(true);
     expect(await syncs(BEN)).toBe(false);
     now += 31 * DAY;
@@ -138,7 +138,7 @@ describe('buying', () => {
 
   it('belongs to the vault that bought it, even when another vault sends it first', async () => {
     const tx = month('1', now, { appAccountToken: await purchaseId(ANA) });
-    expect((await send(BEN, tx)).body).toEqual({ state: 'elsewhere' });
+    expect((await send(BEN, tx)).body).toEqual({ state: 'elsewhere', paid: false });
     expect([await paid(ANA), await paid(BEN)]).toEqual([true, false]);
   });
 
@@ -199,6 +199,7 @@ describe('renewal, refund and grace', () => {
     await notify('REFUND', { ...second, signedDate: now, revocationDate: now }, { autoRenewStatus: 1 });
     expect(await paid(ANA)).toBe(false);
     expect([await checkout(ANA), await buyable(ANA)]).toEqual([409, 409]);
+    expect((await call(ANA, 'GET', '/api/subscription')).body.apple).toMatchObject({ paid: false, may_bill: true, renews: true, refunded: true });
   });
 
   it('keeps service through the grace period, even after a fresh copy of the old month', async () => {
@@ -247,7 +248,7 @@ describe('refunds of purchases the server never stored', () => {
     await notify('REFUND', { ...tx, signedDate: now + DAY, revocationDate: now + DAY });
     const kept = (await db.query<{ purchase_id: string | null }>('SELECT purchase_id FROM apple_transactions')).rows;
     expect(kept).toEqual([{ purchase_id: null }]);
-    expect((await send(BEN, tx)).body).toEqual({ state: 'refunded' });
+    expect((await send(BEN, tx)).body).toEqual({ state: 'refunded', paid: false });
     expect(await paid(BEN)).toBe(false);
     expect([await checkout(BEN), await buyable(BEN)]).toEqual([200, 200]);
   });
@@ -271,24 +272,24 @@ describe('moving to another vault', () => {
   it('asks first, then moves once every 7 days', async () => {
     expect(await send(BEN, tx)).toMatchObject({ status: 409, body: { state: 'elsewhere' } });
     expect(await paid(ANA)).toBe(true);
-    expect((await send(BEN, tx, true)).body).toEqual({ state: 'moved' });
+    expect((await send(BEN, tx, true)).body).toMatchObject({ state: 'moved' });
     expect([await paid(ANA), await paid(BEN)]).toEqual([false, true]);
 
     now += 6 * DAY;
     expect(await send(CAL, tx, true)).toMatchObject({ status: 409, body: { state: 'moved-recently', retry_at: START + 7 * DAY } });
     now += DAY;
-    expect((await send(CAL, tx, true)).body).toEqual({ state: 'moved' });
+    expect((await send(CAL, tx, true)).body).toMatchObject({ state: 'moved' });
   });
 
   it('lets the buyer take it back at once, without restarting the wait for anyone else', async () => {
     await send(BEN, tx, true);
     now += DAY;
-    expect((await send(ANA, tx)).body).toEqual({ state: 'elsewhere' });
-    expect((await send(ANA, tx, true)).body).toEqual({ state: 'moved' });
+    expect((await send(ANA, tx)).body).toEqual({ state: 'elsewhere', paid: false });
+    expect((await send(ANA, tx, true)).body).toMatchObject({ state: 'moved' });
     expect(await paid(ANA)).toBe(true);
     expect((await send(CAL, tx, true)).body.state).toBe('moved-recently');
     now = START + 7 * DAY;
-    expect((await send(CAL, tx, true)).body).toEqual({ state: 'moved' });
+    expect((await send(CAL, tx, true)).body).toMatchObject({ state: 'moved' });
   });
 
   it('lets one of two moves at once win', async () => {
@@ -305,13 +306,14 @@ describe('test purchases', () => {
     await send(ANA, tx);
     now += 6 * DAY;
     expect(await paid(ANA)).toBe(true);
-    await send(ANA, test('2'));
+    expect((await send(ANA, test('2'))).body).toEqual({ state: 'stored', paid: true });
     now += 2 * DAY;
     expect(await paid(ANA)).toBe(false);
+    expect((await send(ANA, test('3'))).body).toEqual({ state: 'stored', paid: false });
 
-    expect((await send(BEN, tx, true)).body).toEqual({ state: 'moved' });
+    expect((await send(BEN, tx, true)).body).toMatchObject({ state: 'moved' });
     expect(await paid(BEN)).toBe(true);
-    expect((await send(ANA, tx, true)).body).toEqual({ state: 'moved' });
+    expect((await send(ANA, tx, true)).body).toMatchObject({ state: 'moved' });
     expect(await paid(ANA)).toBe(false);
   });
 
@@ -333,7 +335,7 @@ describe('two sellers', () => {
     await send(ANA, tx);
     const sub = (await call(ANA, 'GET', '/api/subscription')).body;
     expect(sub).toMatchObject({ active: true, status: 'active', current_period_end: tx.expiresDate / 1000 });
-    expect(sub.apple).toEqual({ paid: true, may_bill: true, ends_at: tx.expiresDate, renews: null });
+    expect(sub.apple).toEqual({ paid: true, may_bill: true, ends_at: tx.expiresDate, renews: null, refunded: false });
     expect((await call(ANA, 'POST', '/api/portal')).body).toEqual({ url: 'https://sync.test/billing/apple' });
     expect((await call(null, 'GET', '/billing/apple')).body).toContain('Apple bills this subscription.');
   });

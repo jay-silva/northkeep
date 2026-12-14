@@ -96,11 +96,36 @@ describe('what the screen offers', () => {
   });
 });
 
+describe('a purchase that does not pay (review of ADR 0110)', () => {
+  const old = { id: 't0', signed: 'old' };
+  const stale = ok({ state: 'stored', paid: false });
+
+  it('never says active, and still lets the person buy', async () => {
+    const w = world({
+      owned: [old],
+      replies: { '/api/apple/purchase-id': ok({ purchase_id: ID }), '/api/apple/transaction': [stale, ok({ state: 'stored', paid: true })] },
+    });
+    expect(await subscribe(w.server, w.store)).toEqual({ kind: 'done' });
+    expect(w.log).toContain(`buy ${SUBSCRIPTION_PRODUCT_ID} ${ID}`);
+    const r = world({ owned: [old], replies: { '/api/apple/transaction': stale } });
+    const result = await restore(r.server, r.store, false);
+    expect(result).toEqual({ kind: 'not-paying' });
+    expect(resultMessage(result)).not.toMatch(/is active/);
+  });
+
+  it('tells someone refunded about the refund, not about their card', async () => {
+    const text = viewMessage(await view(status({ may_bill: true, renews: true, refunded: true })));
+    expect(text).toContain('Apple refunded your last payment');
+    expect(text).toContain('still set to renew');
+    expect(viewMessage(await view(status({ may_bill: true, renews: true })))).toContain('could not collect');
+  });
+});
+
 describe('buying', () => {
   const buyable = { '/api/apple/purchase-id': ok({ purchase_id: ID }) };
 
   it('tells Apple it is finished only after the server stored it', async () => {
-    const w = world({ replies: { ...buyable, '/api/apple/transaction': ok({ state: 'stored' }) } });
+    const w = world({ replies: { ...buyable, '/api/apple/transaction': ok({ state: 'stored', paid: true }) } });
     expect(await subscribe(w.server, w.store)).toEqual({ kind: 'done' });
     expect(w.log).toEqual([
       'POST /api/apple/purchase-id',
@@ -158,7 +183,7 @@ describe('restoring and moving', () => {
   it('asks first, and moves only on the second call', async () => {
     const w = world({
       owned,
-      replies: { '/api/apple/transaction': [{ status: 409, body: { state: 'elsewhere' } }, ok({ state: 'moved' })] },
+      replies: { '/api/apple/transaction': [{ status: 409, body: { state: 'elsewhere' } }, ok({ state: 'moved', paid: true })] },
     });
     expect(await restore(w.server, w.store, false)).toEqual({ kind: 'ask-move' });
     expect(await restore(w.server, w.store, true)).toEqual({ kind: 'done' });
@@ -181,7 +206,7 @@ describe('restoring and moving', () => {
   it('never moves anything on its own at unlock, and one failure does not stop the rest', async () => {
     const w = world({
       owned: [...owned, { id: 't2', signed: 'jws2' }],
-      replies: { '/api/apple/transaction': [new Error('offline'), ok({ state: 'stored' })] },
+      replies: { '/api/apple/transaction': [new Error('offline'), ok({ state: 'stored', paid: true })] },
     });
     expect(await sendOwned(w.server, w.store)).toEqual([{ kind: 'not-confirmed' }, { kind: 'done' }]);
     expect(w.log).toEqual(['POST /api/apple/transaction jws1', 'POST /api/apple/transaction jws2', 'finish t2']);

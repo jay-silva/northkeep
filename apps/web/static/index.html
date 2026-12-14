@@ -6738,6 +6738,7 @@
         line.textContent = 'This server requires a $10/month subscription to sync.';
         subBtn.hidden = false; mgBtn.hidden = true;
       }
+      if (s.twoSellers) line.textContent = 'Two subscriptions are billing you for this vault. Cancel this one in Manage billing, or the Apple one on your iPhone in Settings, under your name, then Subscriptions. You only need one.';
     } catch (e) {
       if (e.message !== 'locked') card.hidden = true;
     }

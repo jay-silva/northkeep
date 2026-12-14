@@ -39,6 +39,7 @@ export interface AppleSeller {
   mayBill: boolean;
   endsAt: number | null;
   renews: boolean | null;
+  refunded: boolean;
 }
 
 export type SubscriptionView =
@@ -59,6 +60,8 @@ export type ActionResult =
   | { kind: 'ask-move' }
   | { kind: 'wait'; until: number }
   | { kind: 'refunded' }
+  /** The server has the purchase, and it does not pay for this vault now. */
+  | { kind: 'not-paying' }
   | { kind: 'nothing-found' }
   | { kind: 'already'; seller: 'web' | 'apple' }
   /** Apple took the payment and our server has not stored it yet. Sent again at the next unlock. */
@@ -85,6 +88,7 @@ export async function loadSubscription(server: ServerPort, store: StorePort | nu
     mayBill: a.may_bill === true,
     endsAt: typeof a.ends_at === 'number' ? a.ends_at : null,
     renews: typeof a.renews === 'boolean' ? a.renews : null,
+    refunded: a.refunded === true,
   };
   const web = w.paid === true || w.may_bill === true;
   if (apple.mayBill && web) return { kind: 'both', apple, webPaid: w.paid === true };
@@ -101,7 +105,7 @@ export async function subscribe(server: ServerPort, store: StorePort): Promise<A
   if (reply.status !== 200 || typeof reply.body.purchase_id !== 'string') return { kind: 'failed' };
   // An Apple Account holds one NorthKeep subscription. If it has one already, use it instead of buying.
   const owned = pick(await sendOwned(server, store));
-  if (owned !== null && owned.kind !== 'refunded') return owned;
+  if (owned !== null && owned.kind !== 'refunded' && owned.kind !== 'not-paying') return owned;
   const bought = await store.purchase(SUBSCRIPTION_PRODUCT_ID, reply.body.purchase_id);
   if (bought.state === 'cancelled' || bought.state === 'pending') return { kind: bought.state };
   if (bought.state !== 'bought') return { kind: 'failed' };
@@ -142,12 +146,12 @@ export async function deliver(
   if (state === 'elsewhere') return { kind: 'ask-move' };
   if (state === 'moved-recently') return { kind: 'wait', until: Number(reply.body.retry_at) };
   if (state === 'refunded') return { kind: 'refunded' };
-  return { kind: 'done' };
+  return { kind: reply.body.paid === true ? 'done' : 'not-paying' };
 }
 
 /** With several purchases on one Apple Account, the most useful answer. */
 export function pick(results: ActionResult[]): ActionResult | null {
-  for (const kind of ['done', 'ask-move', 'wait', 'not-confirmed', 'refunded'] as const) {
+  for (const kind of ['done', 'ask-move', 'wait', 'not-confirmed', 'not-paying', 'refunded'] as const) {
     const found = results.find((r) => r.kind === kind);
     if (found) return found;
   }
@@ -172,7 +176,10 @@ export function viewMessage(view: SubscriptionView): string {
     case 'both':
       return 'Two subscriptions are billing you for this vault. Cancel the Apple one below, or the other in NorthKeep on your Mac. You only need one.';
     case 'apple': {
-      const { paid, renews, endsAt } = view.apple;
+      const { paid, renews, endsAt, refunded } = view.apple;
+      if (refunded) {
+        return 'Apple refunded your last payment, so this vault is not syncing. The subscription is still set to renew. Turn that off with Apple if you do not want it.';
+      }
       if (!paid) return 'Apple could not collect your last payment. Update your payment method with Apple to keep syncing.';
       if (endsAt === null) return 'Your subscription is active.';
       if (renews === false) return `Your subscription is active until ${day(endsAt)}. It will not renew.`;
@@ -193,6 +200,8 @@ export function resultMessage(result: ActionResult): string | null {
       return `This subscription moved to another vault recently. You can move it again on ${day(result.until)}.`;
     case 'refunded':
       return 'Apple refunded this purchase, so it no longer pays for a vault.';
+    case 'not-paying':
+      return 'Apple has a NorthKeep subscription for you, but it is not paying for this vault right now. If you just fixed a payment, try again in a few minutes.';
     case 'nothing-found':
       return 'No NorthKeep subscription was found on this Apple Account.';
     case 'already':

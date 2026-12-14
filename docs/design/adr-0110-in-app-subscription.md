@@ -64,13 +64,13 @@ The question for selling is "may this seller still collect money", which is wide
 
 While one seller may still collect, the phone shows no Subscribe button, the purchase id route answers 409, and the web checkout refuses. The screen says which seller it is and how to fix a payment or turn off renewal: Apple's own page, or the Mac app for a web subscription.
 
-A web checkout page opened earlier can still be paid, until it expires after 30 minutes (ADR 0107), and two devices can buy in the same moment. Both are then stored. The phone and the Mac say plainly that two subscriptions are billing and how to cancel each. Nothing is refunded automatically.
+A web checkout page opened earlier can still be paid, until it expires about 30 minutes after it was made, and two devices can buy in the same moment. Both are then stored. The phone and the Mac say plainly that two subscriptions are billing and how to cancel each. Nothing is refunded automatically.
 
 Mac apps and command lines already installed know only the web seller, so the server answers in the form they expect. The status route gives them `active` or `past_due` and Apple's date. Manage billing opens Stripe's page whenever the web subscription has not ended, so those versions never lose the way to cancel it. When only Apple may still bill, it returns a plain page on our server, with no account information, saying that Apple bills this subscription and where to manage it on the iPhone. Everyone else gets what they get today. New versions say it themselves.
 
 ## 6. Test purchases
 
-Builds from TestFlight, and Apple's reviewers, buy in Apple's sandbox against our live server, at no charge. A test purchase pays only within 7 days of the first one that vault ever used. The start date belongs to the vault, so moving a purchase or buying a second one does not restart it. A new vault gets its own 7 days. Cloud Connect can run up to 7 days longer, as it does after any subscription ends. Test purchases are never counted as revenue, and never block a real purchase.
+Builds from TestFlight, and Apple's reviewers, buy in Apple's sandbox against our live server, at no charge. A test purchase pays only within 7 days of the first one that vault ever used. The start date belongs to the vault, so moving a purchase or buying a second one does not restart it. A new vault gets its own 7 days. Cloud Connect can run up to 7 days longer, as it does after any subscription ends. Test purchases are never counted as revenue, and never stop the server from selling a real subscription. The phone shows no Subscribe button while a test purchase is paying.
 
 ## 7. Deleting hosted data (ADR 0107)
 
@@ -92,7 +92,7 @@ The web price is $10. If Apple offers $10.00 in the US we use it, otherwise $9.9
 - A refund or cancellation is Apple's to give. We only see the result.
 - If Apple's messages fail for a week and the phone is never opened, a renewed person loses sync until they open the app.
 - Someone holding a copy of another person's signed transaction could move that subscription once every 7 days. It exists on the devices of that Apple Account and in transit to us, and we do not store or log it. The buyer's vault can take it back at once, on the subscription screen. A person who had moved it to a new vault waits 7 days. The holder can repeat this.
-- Two vaults on one Apple Account can both keep Cloud Connect by moving the subscription back and forth every week. Only one of them syncs. More than two cannot.
+- Vaults on one Apple Account can share Cloud Connect by moving the subscription back and forth every week. Only one of them syncs. With the buyer taking it back in between, three can. More than three cannot: other vaults are at least 7 days apart, so only the last two can still hold a proof, and the buyer is the third.
 
 ## 11. Tests
 

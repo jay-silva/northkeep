@@ -56,6 +56,8 @@ export interface SubscriptionStatus {
   active: boolean;
   status: string | null;
   currentPeriodEnd: number | null;
+  /** The web and the App Store may both charge for this account. */
+  twoSellers?: boolean;
 }
 
 export interface RemoteStatus {
@@ -1157,8 +1159,20 @@ export async function subscriptionStatus(options: { deviceSecret: Buffer; server
   if (res.status === 404) return { billing: false, active: false, status: null, currentPeriodEnd: null };
   await throwIfDeleted(res);
   if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on subscription.`);
-  const b = (await res.json()) as { active: boolean; status: string | null; current_period_end: number | null };
-  return { billing: true, active: b.active, status: b.status, currentPeriodEnd: b.current_period_end };
+  const b = (await res.json()) as {
+    active: boolean;
+    status: string | null;
+    current_period_end: number | null;
+    web?: { may_bill?: boolean };
+    apple?: { may_bill?: boolean };
+  };
+  return {
+    billing: true,
+    active: b.active,
+    status: b.status,
+    currentPeriodEnd: b.current_period_end,
+    twoSellers: b.web?.may_bill === true && b.apple?.may_bill === true,
+  };
 }
 
 /** A Stripe-hosted Checkout URL for this account to subscribe. Open it in a browser. */

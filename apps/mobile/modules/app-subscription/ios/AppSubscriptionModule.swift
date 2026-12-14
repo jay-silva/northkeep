@@ -19,7 +19,7 @@ public class AppSubscriptionModule: Module {
     OnStartObserving {
       self.updates?.cancel()
       self.updates = Task { [weak self] in
-        for await result in Transaction.updates {
+        for await result in StoreKit.Transaction.updates {
           self?.sendEvent("onTransaction", Self.record(result))
         }
       }
@@ -54,10 +54,10 @@ public class AppSubscriptionModule: Module {
     // What this Apple Account owns now, and anything the server has not confirmed yet.
     AsyncFunction("owned") { (id: String) async -> [[String: String]] in
       var found: [[String: String]] = []
-      for await result in Transaction.currentEntitlements where result.unsafePayloadValue.productID == id {
+      for await result in StoreKit.Transaction.currentEntitlements where result.unsafePayloadValue.productID == id {
         found.append(Self.record(result))
       }
-      for await result in Transaction.unfinished where result.unsafePayloadValue.productID == id {
+      for await result in StoreKit.Transaction.unfinished where result.unsafePayloadValue.productID == id {
         let next = Self.record(result)
         if !found.contains(where: { $0["id"] == next["id"] }) { found.append(next) }
       }
@@ -65,7 +65,7 @@ public class AppSubscriptionModule: Module {
     }
 
     AsyncFunction("finish") { (id: String) async in
-      for await result in Transaction.unfinished where String(result.unsafePayloadValue.id) == id {
+      for await result in StoreKit.Transaction.unfinished where String(result.unsafePayloadValue.id) == id {
         await result.unsafePayloadValue.finish()
       }
     }
@@ -80,7 +80,7 @@ public class AppSubscriptionModule: Module {
     }
   }
 
-  private static func record(_ result: VerificationResult<Transaction>) -> [String: String] {
+  private static func record(_ result: VerificationResult<StoreKit.Transaction>) -> [String: String] {
     ["id": String(result.unsafePayloadValue.id), "signed": result.jwsRepresentation]
   }
 
