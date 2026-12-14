@@ -1,6 +1,6 @@
 # ADR 0109: Sync rows are stored under a per-token name
 
-Status: Accepted 2026-12-14 (Jay: "3. Yes.") · Review: NOT CLEARED, fixed; rechecks CLEARED WITH WOUNDS, no open defect; the live count is still to be made
+Status: Accepted 2026-12-14 (Jay: "3. Yes.") · Review: NOT CLEARED, fixed; rechecks CLEARED WITH WOUNDS, no open defect; live count 0 on 2026-12-14
 
 ## Context
 Delta sync (ADR 0103) stores an account's changes and backups under the account id the client sends. The server cannot check that an id belongs to the token that sent it, because both are separate one-way hashes of the same device secret. Ids should never decide who can reach a row; only the token should.
