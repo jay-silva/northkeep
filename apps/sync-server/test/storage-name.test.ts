@@ -177,19 +177,35 @@ describe.each(['memory', 'postgres'])('account ids belong to the token that sent
     expect(free.status).toBe(402);
   });
 
-  it('finishes an upgrade that locked the old account without making the new one', async () => {
+  it.each([0, 1])('lets an app finish an upgrade that was cut short at version %i', async (version) => {
     if (!db) return;
     const old = Buffer.from('old vault');
     await storage.put(hex(ANA), old, hex(old), 0);
-    await db.query('UPDATE sync_blobs SET migrated_to_v2 = true');
+    await db.query('UPDATE sync_blobs SET migrated_to_v2 = true, version = $1', [version]);
+    const status = await call(ANA, 'GET', '/api/status');
+    // Version 0 is an account that never saved, so it reads as empty.
+    expect(status.status).toBe(version === 0 ? 404 : 200);
     const retry = await call(ANA, 'POST', '/api/v2/migrate-from-v1', {
       account_id: ID,
       snapshot_id: 'retry',
-      expected_v1_version: 1,
+      expected_v1_version: version,
       snapshot_sha256: hex('x'),
       snapshot_b64: Buffer.from('x').toString('base64'),
     });
     expect(retry.status).toBe(200);
+    expect((await call(ANA, 'GET', '/api/status')).status).toBe(426);
+  });
+
+  it('takes an old-style save after an upgrade was cut short before any save', async () => {
+    if (!db) return;
+    expect(await storage.get(hex(ANA))).toBeNull();
+    await db.query(
+      "INSERT INTO sync_blobs (token_hash, blob_b64, version, ciphertext_sha256, size_bytes, migrated_to_v2) VALUES ($1, '', 0, '', 0, true)",
+      [hex(ANA)],
+    );
+    expect(await storage.get(hex(ANA))).toBeNull();
+    const vault = Buffer.from('vault');
+    expect(await storage.put(hex(ANA), vault, hex(vault), 0)).toEqual({ ok: true, version: 1 });
   });
 
   it('leaves the old account usable when the first snapshot is missing', async () => {

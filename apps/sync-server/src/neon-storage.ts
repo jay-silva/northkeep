@@ -220,7 +220,7 @@ export class NeonStorage implements Storage {
     await this.ensureSchema();
     const rows = (await this.sql`
       SELECT blob_b64, version, ciphertext_sha256, size_bytes, updated_at, upload_id, parts
-      FROM sync_blobs WHERE token_hash = ${tokenHash}
+      FROM sync_blobs WHERE token_hash = ${tokenHash} AND version > 0
     `) as unknown as Row[];
     const row = rows[0];
     if (!row) return null;
@@ -242,7 +242,10 @@ export class NeonStorage implements Storage {
       const inserted = (await this.sql`
         INSERT INTO sync_blobs (token_hash, blob_b64, version, ciphertext_sha256, size_bytes, updated_at)
         VALUES (${tokenHash}, ${b64}, 1, ${sha256}, ${blob.length}, now())
-        ON CONFLICT (token_hash) DO NOTHING
+        ON CONFLICT (token_hash) DO UPDATE
+          SET blob_b64 = EXCLUDED.blob_b64, version = 1, ciphertext_sha256 = EXCLUDED.ciphertext_sha256,
+              size_bytes = EXCLUDED.size_bytes, updated_at = now()
+          WHERE sync_blobs.version = 0
         RETURNING version
       `) as unknown as Array<{ version: number }>;
       if (inserted[0]) return { ok: true, version: 1 };
@@ -273,7 +276,7 @@ export class NeonStorage implements Storage {
     await this.ensureSchema();
     const rows = (await this.sql`
       SELECT version, ciphertext_sha256, size_bytes, updated_at, upload_id, parts
-      FROM sync_blobs WHERE token_hash = ${tokenHash}
+      FROM sync_blobs WHERE token_hash = ${tokenHash} AND version > 0
     `) as unknown as Array<{
       version: number;
       ciphertext_sha256: string;
@@ -369,7 +372,10 @@ export class NeonStorage implements Storage {
         INSERT INTO sync_blobs (token_hash, blob_b64, version, ciphertext_sha256, size_bytes, upload_id, parts, updated_at)
         SELECT ${tokenHash}, '', 1, ${sha256}, ${size}::int, ${uploadId}, ${parts}::int, now()
         WHERE ${base}::int = 0 AND EXISTS (SELECT 1 FROM claim)
-        ON CONFLICT (token_hash) DO NOTHING
+        ON CONFLICT (token_hash) DO UPDATE
+          SET version = 1, ciphertext_sha256 = EXCLUDED.ciphertext_sha256, size_bytes = EXCLUDED.size_bytes,
+              upload_id = EXCLUDED.upload_id, parts = EXCLUDED.parts, updated_at = now()
+          WHERE sync_blobs.version = 0
         RETURNING version
       ), marked AS (
         UPDATE sync_uploads SET superseded_at = now()
@@ -528,10 +534,7 @@ export class NeonStorage implements Storage {
 
   async isMigratedToV2(tokenHash: string): Promise<boolean> {
     await this.ensureSchema();
-    const rows = (await this.sql`
-      SELECT migrated_to_v2 FROM sync_blobs WHERE token_hash = ${tokenHash}
-    `) as unknown as Array<{ migrated_to_v2: boolean }>;
-    if (rows[0]?.migrated_to_v2 === true) return true;
+    // The account row decides, not the v1 mark: a cut-short upgrade can leave the mark alone (ADR 0109).
     const v2 = (await this.sql`
       SELECT 1 AS ok FROM sync_v2_accounts WHERE token_hash = ${tokenHash}
     `) as unknown as Array<{ ok: number }>;
