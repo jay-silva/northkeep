@@ -33,6 +33,7 @@ import {
   BRAIN_CONTEXT_MIN_TOKENS,
   buildBrainContext,
   isLivingPageProposal,
+  isMarkedArchive,
   NORTHKEEP_DATA_HEADER,
   PAGE_ENTITY_KIND_MAX,
   PAGE_TITLE_MAX,
@@ -1470,7 +1471,7 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
       title: 'List memories',
       description:
         "Browse the user's memory vault without a search query; newest last. " +
-        'Useful for "what do you know about me?" style questions.',
+        'Useful for "what do you know about me?" style questions. Leaves out memories that were set aside.',
       inputSchema: {
         type: typeEnum.optional().describe('Filter by memory type'),
         scope: scopeSchema.optional().describe('Filter by scope'),
@@ -1487,7 +1488,8 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
           ? []
           : vault
             .list({ type: type as MemoryType, scope, allowedScopes: readScopes })
-            .filter((e) => !isLivingPageDoc(e) && (id === undefined || e.id === id))
+            // Set aside means out of the way: only an exact id still reads one.
+            .filter((e) => !isLivingPageDoc(e) && (id === undefined ? !isMarkedArchive(e.metadata) : e.id === id))
             .slice(-(limit ?? 50));
         const entries = rows.map(publicEntry);
         return {
