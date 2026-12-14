@@ -92,7 +92,7 @@ The web price is $10. If Apple offers $10.00 in the US we use it, otherwise $9.9
 - A refund or cancellation is Apple's to give. We only see the result.
 - If Apple's messages fail for a week and the phone is never opened, a renewed person loses sync until they open the app.
 - Someone holding a copy of another person's signed transaction could move that subscription once every 7 days. It exists on the devices of that Apple Account and in transit to us, and we do not store or log it. The buyer's vault can take it back at once, on the subscription screen. A person who had moved it to a new vault waits 7 days. The holder can repeat this.
-- Vaults on one Apple Account can share Cloud Connect by moving the subscription around, or by buying the next month from another vault. Only one of them syncs. Each vault that loses the subscription keeps Cloud Connect for at most 7 days and an hour. There is no fixed limit on how many overlap: review reached five, with a lapse and a new purchase in the middle. The loss is revenue only.
+- Vaults on one Apple Account can share Cloud Connect by moving the subscription around, or by buying the next month from another vault. Only one of them syncs at a time. Each vault that loses the subscription keeps Cloud Connect for at most 7 days and an hour. There is no fixed limit on how many overlap: review reached five, with a lapse and a new purchase in the middle. The loss is revenue only.
 
 ## 11. Tests
 

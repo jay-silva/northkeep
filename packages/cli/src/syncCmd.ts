@@ -225,6 +225,8 @@ export async function syncStatusCmd(vaultPath: string, fail: (m: string) => neve
         ? ` (renews ${new Date(sub.currentPeriodEnd * 1000).toISOString().slice(0, 10)})`
         : '';
       console.log(`Subscription: ✓ ${sub.status}${until}. Manage it: northkeep sync billing`);
+    } else if (sub.appleProblem) {
+      console.log(APPLE_PROBLEM[sub.appleProblem]);
     } else if (sub.status && sub.status !== 'none') {
       console.log(`Subscription: ${sub.status} (inactive). Run: northkeep sync subscribe`);
     } else if (sub.billing) {
@@ -233,7 +235,6 @@ export async function syncStatusCmd(vaultPath: string, fail: (m: string) => neve
       console.log('Subscription: none. This server bills $10/month. Run: northkeep sync subscribe');
     }
     if (sub.twoSellers) console.log(TWO_SELLERS);
-    if (sub.appleProblem) console.log(APPLE_PROBLEM[sub.appleProblem]);
   } catch {
     // Older servers (pre-billing) may not expose /api/subscription; stay quiet.
   }
