@@ -74,6 +74,8 @@ export interface AppleStatus {
   endsAt: number | null;
   /** Null until Apple has said. */
   renews: boolean | null;
+  /** Not paid because Apple refunded the newest month, which can leave renewal on. */
+  refunded: boolean;
 }
 
 export type PurchaseResult =
@@ -197,6 +199,7 @@ export class AppleBilling {
       mayBill: all.some((s) => s.mayBill),
       endsAt: all[0]?.endsAt ?? null,
       renews: all[0]?.renews ?? null,
+      refunded: all[0]?.refunded ?? false,
     };
   }
 
@@ -359,7 +362,10 @@ export class AppleBilling {
   private async ensureSchema(): Promise<void> {
     if (!this.schemaReady) {
       const attempt = (async () => {
-        for (const statement of APPLE_SCHEMA) await this.sql(statement);
+        for (const statement of APPLE_SCHEMA) {
+          // Two servers creating the same table at once: the loser finds it there the second time.
+          await this.sql(statement).catch(() => this.sql(statement));
+        }
       })();
       this.schemaReady = attempt;
       attempt.catch(() => {
@@ -383,6 +389,7 @@ function describe(r: SubscriptionRow, now: number): AppleStatus {
     mayBill: !test && (paid || mayRenew),
     endsAt: paid ? Math.max(good, grace) : newest,
     renews: r.auto_renew,
+    refunded: !paid && r.newest_revoked !== null,
   };
 }
 

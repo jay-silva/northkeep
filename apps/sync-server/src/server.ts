@@ -286,6 +286,7 @@ async function handleBillingRoute(
               may_bill: apple?.mayBill ?? false,
               ends_at: apple?.endsAt ?? null,
               renews: apple?.renews ?? null,
+              refunded: apple?.refunded ?? false,
             },
           }
         : {}),
@@ -379,6 +380,8 @@ async function handleAppleRoute(
     const refused = result.state === 'elsewhere' || result.state === 'moved-recently';
     sendJson(refused ? 409 : 200, {
       state: result.state,
+      // Stored is not the same as paying: the month may be over, or a test purchase past its days.
+      paid: !refused && (await apple.status(tokenHash)).paid,
       ...(result.state === 'moved-recently' ? { retry_at: result.retryAt } : {}),
     });
   } catch (err) {

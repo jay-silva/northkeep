@@ -71,10 +71,11 @@ export default function Subscription() {
       result = kind === 'restore' ? { kind: 'not-confirmed' } : { kind: 'failed' };
     }
     if (result !== null) setMessage(resultMessage(result));
-    if (result?.kind === 'ask-move') askToMove();
     await refresh();
     setBusy(null);
     acting.current = false;
+    // Last, because an answer given while this is still running would be dropped.
+    if (result?.kind === 'ask-move') askToMove();
   }
 
   function askToMove() {
