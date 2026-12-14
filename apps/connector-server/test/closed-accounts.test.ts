@@ -143,6 +143,26 @@ describe('closing', () => {
     expect((await call(ANA, 'DELETE', '/client/account?waiting=any')).body.state).toBe('closing');
   });
 
+  it('closes for someone whose subscription lapsed, with a save still waiting', async () => {
+    await fill(A, 'ana');
+    delete process.env.NORTHKEEP_CONNECTOR_OPEN; // The gate then admits nobody without a subscription.
+    const gated = createConnectorServer(new NeonConnectorStorage('postgres://unused', pgliteAsNeon(db)), { closed });
+    const paid = await new Promise<Server>((resolve) => {
+      const s = gated.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const openBase = base;
+    base = `http://127.0.0.1:${(paid.address() as { port: number }).port}`;
+    try {
+      expect((await call(ANA, 'GET', '/client/pending?v=6')).status).toBe(402);
+      expect((await call(ANA, 'GET', '/client/account')).body.waiting.entries).toBe(1);
+      expect((await call(ANA, 'DELETE', '/client/account?waiting=0')).status).toBe(409);
+      expect((await call(ANA, 'DELETE', '/client/account?waiting=any')).body.state).toBe('closing');
+    } finally {
+      base = openBase;
+      await new Promise<void>((r) => paid.close(() => r()));
+    }
+  });
+
   it('accepts the number the person was shown', async () => {
     await fill(A, 'ana');
     expect((await call(ANA, 'DELETE', '/client/account?waiting=4')).status).toBe(200);

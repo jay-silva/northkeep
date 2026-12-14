@@ -1,6 +1,6 @@
 # Design record: ADR 0107, delete my hosted data
 
-Status: Proposed, third design. Nothing is built.
+Status: Proposed, third design. Built on a branch, not shipped.
 
 It relies on ADR 0109: personal sync rows are reachable only through the token that made them.
 
@@ -17,7 +17,7 @@ Settings on the phone, and the Sync page on the Mac, get "Delete my hosted data"
 - that it does not cancel a subscription. One bought through Apple opens Apple's page. One bought on the web says to use the Mac app or the web, with no link (ADR 0110);
 - that if this is their only device, it will hold the only copy.
 
-Before confirming, the app takes in what it can of anything AI apps saved that has not reached the device. Some of it may not arrive: a lapsed account cannot fetch, and the phone cannot take in page edits. So the screen then says how many saves are still waiting on the server and that they will be erased, and how to keep them if there is a way: "Open NorthKeep on your Mac first to keep 1 page edit." The person can go ahead anyway. If the count cannot be read, the screen says that instead. The confirm button is destructive, is never the default, and needs the vault unlocked.
+Before asking, the app takes in what it can of anything AI apps saved that has not reached the device. It takes in new memories only. Anything that would change or remove something already on the device still needs the person's review in Sync now, so it is counted as waiting instead. A lapsed account cannot fetch at all. The phone cannot take in page edits. So the screen then says how many saves are still waiting on the server and that they will be erased, and how to keep them if there is a way: "Open NorthKeep on your Mac first to keep 1 page edit." The screen also says when the synced copy has changes this device lacks, or that this could not be checked. The person can go ahead anyway. If the count cannot be read, the screen says that instead. The confirm button is destructive, is never the default, and needs the vault unlocked.
 
 Afterwards the same screen shows "Deleting. Started 2:10 PM, usually done within about an hour", then "Deleted on 14 December". It asks the server each time it opens. It lists each service and says "deleted" for one only when that service has confirmed the erase.
 
@@ -29,7 +29,7 @@ Each service gets a table `closed_accounts`: `token_hash` primary key, `closed_a
 
 The Cloud Connect close carries the number of waiting saves the person was shown. If the server counts more, it answers 409 once with the new number, and the screen asks again. The second request says to erase whatever is waiting, and is never refused. So the rule can ask one more question, and can never block a deletion.
 
-Waiting saves means new entries, page edits, answers and queued replacements.
+Waiting saves means new entries, page edits, answers and queued replacements. Answers include cleanups an AI app asked for.
 
 The row also records `held_data`: whether the account had a row in any table of that service at that moment. There is no extra limit on closes, because one could be used up by someone else on the same network. Made-up closes cost a small row each and wait behind real ones.
 
@@ -75,17 +75,20 @@ Cloud Connect, for the account: delete its rows in every table that names an acc
 
 - Checkout refuses a closed account.
 - Checkout pages are created to expire after 31 minutes, just over the shortest Stripe allows. Pages made before this ships last 24 hours. A page opened just before the close can still be paid in that time. The subscription is then recorded, the app shows it on the deletion screen, and the portal lets the person cancel. We do not refund automatically.
-- The `subscriptions` row stays while the subscription can still bill. When Stripe says it has ended, the row is removed. With no live subscription, the erase removes it. A late Stripe message about an ended subscription of a closed account stores nothing.
+- Billing rows stay while a subscription can still bill, so the app can show it and the person can cancel. A sweep beside the erase removes the Stripe row once Stripe says `canceled` or `incomplete_expired`, and the Apple rows once Apple can no longer bill. A late message may write a row again, and the next sweep removes it.
+- A refunded Apple month that has not ended is kept until it would have, with no account and no purchase id, so an old copy of it cannot count as paid.
 
 ## 6. Order and failure
 
-The app closes Cloud Connect first, because it holds content our running server can read, then hosted sync. It always closes NorthKeep's own two services, whatever address is saved now, because the person may have used them before and changed the address. If the saved address is another server, it closes that too. From this release the app also remembers every address it is moved away from, and closes those.
+The app closes Cloud Connect first, because it holds content our running server can read, then hosted sync. It always closes NorthKeep's own two services, whatever address is saved now, because the person may have used them before and changed the address. If the saved address is another server, it closes that too. From this release the app also remembers every address it is moved away from.
 
 NorthKeep's own two come first. After both have confirmed, the app lists any other server it remembers, by name, each with "Delete there too" and "Remove from this list". It sends nothing to one until the person taps it. By then the token opens no vault and no shared content at NorthKeep. It does still open the subscription page (section 3), so someone who had taken over an old server's address could reach that page while a subscription is live. The screen says to tap only a server the person still trusts. Both apps carry NorthKeep's two addresses in the code that does the closing.
 
 Each result is shown by name. If one fails, the app says which, and offers to try again.
 
-After NorthKeep's two are closed, the device turns off sync and sharing but keeps the addresses, so it can ask about progress. Other devices stop at their next sync and say the data was deleted.
+NorthKeep's services answer at more than one address. The app treats those as one server, so none is listed as another place to delete.
+
+After NorthKeep's two are closed, the device turns off sync and sharing: the addresses move from the settings to the record of closed servers, so nothing syncs but the app can still ask about progress. Shared collections are unmarked in the vault. A server of the person's own that did not confirm goes on the list above. Other devices stop at their next sync and say the data was deleted.
 
 ## 7. Limits
 
