@@ -1207,7 +1207,7 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
 - **On Mac 0.33.0 and 0.34.0, Cloud Connect could stop updating after the
   move to Delta Sync.** Delta Sync counts versions from 1 again, so the
   connector took every later push for an older copy and refused it. Cloud apps
-  kept reading the copy from before the move. The next release counts the two
+  kept reading the copy from before the move. Mac 0.34.1 counts the two
   separately and sends the current copy at its first sync. While one Mac runs
   it and another still runs an older one, the connector cannot order their
   pushes against each other; each still pushes only when it is in sync.
