@@ -56,8 +56,10 @@ export interface SubscriptionStatus {
   active: boolean;
   status: string | null;
   currentPeriodEnd: number | null;
-  /** The web and the App Store may both charge for this account. */
+  /** The web and the App Store may both charge for this account again. */
   twoSellers?: boolean;
+  /** Only Apple bills this account, and it is not paid: the fix is with Apple, not in Manage billing. */
+  appleProblem?: 'refunded' | 'payment';
 }
 
 export interface RemoteStatus {
@@ -1164,14 +1166,20 @@ export async function subscriptionStatus(options: { deviceSecret: Buffer; server
     status: string | null;
     current_period_end: number | null;
     web?: { may_bill?: boolean };
-    apple?: { may_bill?: boolean };
+    apple?: { paid?: boolean; may_bill?: boolean; renews?: boolean | null; refunded?: boolean };
   };
+  const appleBills = b.apple?.may_bill === true;
+  const webBills = b.web?.may_bill === true;
   return {
     billing: true,
     active: b.active,
     status: b.status,
     currentPeriodEnd: b.current_period_end,
-    twoSellers: b.web?.may_bill === true && b.apple?.may_bill === true,
+    // A cancelled Apple subscription stays paid to the end of its month; it will not charge again.
+    twoSellers: webBills && appleBills && b.apple?.renews !== false,
+    ...(appleBills && !webBills && b.apple?.paid !== true
+      ? { appleProblem: b.apple?.refunded === true ? ('refunded' as const) : ('payment' as const) }
+      : {}),
   };
 }
 

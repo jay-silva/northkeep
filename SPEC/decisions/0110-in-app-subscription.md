@@ -9,7 +9,7 @@ Hosted sync and Cloud Connect cost $10 a month, sold on the web through Stripe (
 - D1: One monthly subscription in the iPhone app, the same service as the web one. Either one unlocks sync and Cloud Connect on every device that shares the vault.
 - D2: The sync server decides who is paid, from transactions Apple has signed, never from what the phone says. It checks the signature against Apple's root certificate with Apple's own library, and makes no calls to Apple.
 - D3: The purchase carries a random id our server made for that account. Apple never receives an account id or token hash.
-- D4: One subscription pays for one vault at a time. Restore Purchases can move it to another vault once every 7 days. The vault that bought the current month can always take it back. Cloud Connect can overlap on two vaults for up to a week after a move.
+- D4: One subscription pays for one vault at a time. Restore Purchases can move it to another vault once every 7 days. The vault that bought the current month can always take it back. Cloud Connect goes on for up to a week on a vault that lost the subscription, so passing one around can keep it on for several.
 - D5: Neither seller offers a subscription while the other is paid or may still collect a payment.
 - D6: Test purchases work on the live server, because Apple's reviewers need them, for 7 days per vault.
 - D7: No link or mention of the web price in the app.
