@@ -9,6 +9,7 @@
 import { createSyncServer } from './server.js';
 import { NeonStorage } from './neon-storage.js';
 import { resolveDatabaseUrl } from './db-url.js';
+import { appleBillingFromEnv } from './apple-billing.js';
 import { billingFromEnv } from './billing.js';
 import type { Storage } from './storage.js';
 
@@ -16,6 +17,10 @@ const databaseUrl = resolveDatabaseUrl();
 const storage: Storage = databaseUrl ? new NeonStorage(databaseUrl) : missingDbStorage();
 // Billing is on only when Stripe env is set; otherwise self-host / open.
 const billing = billingFromEnv();
+// The iPhone app's subscription sits beside Stripe's; it is never the only seller.
+const apple = appleBillingFromEnv(databaseUrl);
+if (apple && !billing) throw new Error('App Store billing needs Stripe billing configured too.');
+if (apple && billing) billing.apple = apple;
 
 createSyncServer(storage, billing).listen(Number(process.env.PORT ?? 3000));
 

@@ -15,6 +15,7 @@ export {
   entitlementSecretFromEnv,
   type EntitlementClaims,
 } from './entitlement.js';
+export { AppleBilling, AppleSignatureError, APPLE_SCHEMA, appleBillingFromEnv, type AppleStatus } from './apple-billing.js';
 export {
   AlreadySubscribedError,
   CustomerMissingError,

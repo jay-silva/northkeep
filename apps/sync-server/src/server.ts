@@ -5,12 +5,15 @@ import { handleSync, parseAllowlist, type SyncRequest } from './handler.js';
 import { ipRateLimitKey } from './generated/ip-key.js';
 import { capFromEnv, SINGLE_REQUEST_MAX } from './parts.js';
 import { createRateLimiter, rateLimitFromEnv, type RateLimiter } from './rate-limit.js';
+import { AppleSignatureError, type AppleBilling } from './apple-billing.js';
 import {
   AlreadySubscribedError,
   createCheckout,
   WebhookSignatureError,
   createPortal,
   handleWebhook,
+  stripeMayBill,
+  stripePaid,
   subscriptionActive,
   type BillingDeps,
 } from './billing.js';
@@ -116,6 +119,18 @@ export function createSyncServer(storage: Storage, billing: BillingDeps | null =
       return;
     }
 
+    if (method === 'GET' && url.pathname === '/billing/apple') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(
+        `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>NorthKeep</title>` +
+          `<body style="font-family:system-ui;max-width:32rem;margin:15vh auto;padding:0 1.5rem;text-align:center;color:#24221c;background:#f6f4ef">` +
+          `<h1 style="font-weight:600">Apple bills this subscription.</h1>` +
+          `<p style="color:#5f5a50">To change or cancel it, open Settings on your iPhone, tap your name, then Subscriptions, then NorthKeep.</p>` +
+          `<p style="color:#5f5a50">You can close this tab.</p></body>`,
+      );
+      return;
+    }
+
     // Connector entitlement: mint a short-lived, anonymous "active subscriber"
     // attestation for the desktop to forward to the connector. Independent of
     // Stripe billing config (active is simply false when no subscription exists).
@@ -139,19 +154,26 @@ export function createSyncServer(storage: Storage, billing: BillingDeps | null =
         return;
       }
       const tokenHash = createHash('sha256').update(token, 'utf8').digest('hex');
-      const active = await subscriptionActive(tokenHash, storage);
       const sub = await storage.getSubscription(tokenHash);
+      const apple = (await billing?.apple?.status(tokenHash)) ?? null;
+      const active = stripePaid(sub) || (apple?.paid ?? false);
       const nowSec = Math.floor(Date.now() / 1000);
       const entitlement = signEntitlement(
         entitlementSecret,
         {
           active,
-          periodEnd: sub?.currentPeriodEnd ?? 0,
+          periodEnd: Math.max(sub?.currentPeriodEnd ?? 0, Math.floor((apple?.endsAt ?? 0) / 1000)),
           nonce: entitlementNonce(entitlementNonceKey, tokenHash, nowSec),
         },
         nowSec,
       );
       send(200, { entitlement, active });
+      return;
+    }
+
+    // App Store purchases (ADR 0110): 404 unless configured.
+    if (url.pathname.startsWith('/api/apple/')) {
+      await handleAppleRoute(res, method, url.pathname, token, body, storage, billing?.apple ?? null);
       return;
     }
 
@@ -174,7 +196,7 @@ export function createSyncServer(storage: Storage, billing: BillingDeps | null =
     };
     const result = await handleSync(request, storage, {
       allowedTokenHashes,
-      subscriptionActive: billing ? (h) => subscriptionActive(h, storage) : undefined,
+      subscriptionActive: billing ? (h) => subscriptionActive(h, storage, Date.now(), billing.apple) : undefined,
       capBytes,
     });
     const isBuffer = result.body instanceof Buffer;
@@ -239,22 +261,40 @@ async function handleBillingRoute(
 
   if (method === 'GET' && path === '/api/subscription') {
     const sub = await storage.getSubscription(tokenHash);
+    const apple = (await billing.apple?.status(tokenHash)) ?? null;
     // A free account that never subscribed has no billing: clients read 404 as
     // billing off and hide the subscribe button, so nobody pays by mistake.
-    if (!sub && allowedTokenHashes?.has(tokenHash)) {
+    if (!sub && !apple?.endsAt && allowedTokenHashes?.has(tokenHash)) {
       sendJson(404, { error: 'This account has no billing.' });
       return;
     }
+    const web = { paid: stripePaid(sub), may_bill: stripeMayBill(sub) };
+    // Installed Mac apps read only the first three fields, so Apple's answer takes
+    // their place when the web seller has nothing live to say.
+    const speaksForApple = apple !== null && !web.may_bill && (apple.paid || apple.mayBill);
     sendJson(200, {
-      active: await subscriptionActive(tokenHash, storage),
-      status: sub?.status ?? null,
-      current_period_end: sub?.currentPeriodEnd ?? null,
+      active: web.paid || (apple?.paid ?? false),
+      status: speaksForApple ? (apple.paid ? 'active' : 'past_due') : (sub?.status ?? null),
+      current_period_end: speaksForApple
+        ? Math.floor((apple.endsAt ?? 0) / 1000)
+        : (sub?.currentPeriodEnd ?? null),
+      ...(billing.apple
+        ? {
+            web,
+            apple: {
+              paid: apple?.paid ?? false,
+              may_bill: apple?.mayBill ?? false,
+              ends_at: apple?.endsAt ?? null,
+              renews: apple?.renews ?? null,
+            },
+          }
+        : {}),
     });
     return;
   }
   if (method === 'POST' && path === '/api/checkout') {
     try {
-      const { url } = await createCheckout(tokenHash, storage, billing.gateway, billing.config);
+      const { url } = await createCheckout(tokenHash, storage, billing.gateway, billing.config, billing.apple);
       sendJson(200, { url });
     } catch (err) {
       if (!(err instanceof AlreadySubscribedError)) throw err;
@@ -263,7 +303,7 @@ async function handleBillingRoute(
     return;
   }
   if (method === 'POST' && path === '/api/portal') {
-    const portal = await createPortal(tokenHash, storage, billing.gateway, billing.config);
+    const portal = await createPortal(tokenHash, storage, billing.gateway, billing.config, billing.apple);
     if (!portal) {
       sendJson(404, { error: 'No subscription to manage yet.' });
       return;
@@ -272,6 +312,88 @@ async function handleBillingRoute(
     return;
   }
   sendJson(404, { error: 'Not found.' });
+}
+
+/**
+ * Gates: notifications need Apple's signature, checked before any read or
+ * write. The other two need the account's bearer token, and a purchase needs
+ * Apple's signature as well.
+ */
+async function handleAppleRoute(
+  res: http.ServerResponse,
+  method: string,
+  path: string,
+  token: string | null,
+  body: Buffer | null,
+  storage: Storage,
+  apple: AppleBilling | null,
+): Promise<void> {
+  const sendJson = (status: number, obj: Record<string, unknown>): void => {
+    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(obj));
+  };
+  const known = ['/api/apple/purchase-id', '/api/apple/transaction', '/api/apple/notifications'].includes(path);
+  if (!apple || method !== 'POST' || !known) {
+    sendJson(404, { error: 'Not found.' });
+    return;
+  }
+  const input = parseObject(body);
+
+  if (path === '/api/apple/notifications') {
+    if (typeof input?.signedPayload !== 'string') {
+      sendJson(400, { error: 'Missing signedPayload.' });
+      return;
+    }
+    try {
+      await apple.handleNotification(input.signedPayload);
+      sendJson(200, {});
+    } catch (err) {
+      if (err instanceof AppleSignatureError) sendJson(400, { error: 'Invalid signature.' });
+      else sendJson(500, { error: 'Could not store this; Apple will retry.' });
+    }
+    return;
+  }
+
+  if (!token || token.length < 16) {
+    sendJson(401, { error: 'Missing or malformed bearer token.' });
+    return;
+  }
+  const tokenHash = createHash('sha256').update(token, 'utf8').digest('hex');
+
+  if (path === '/api/apple/purchase-id') {
+    const web = stripeMayBill(await storage.getSubscription(tokenHash));
+    if (web || (await apple.status(tokenHash)).mayBill) {
+      sendJson(409, { error: 'This vault already has a subscription.', seller: web ? 'web' : 'apple' });
+      return;
+    }
+    sendJson(200, { purchase_id: await apple.purchaseId(tokenHash) });
+    return;
+  }
+
+  if (typeof input?.signed_transaction !== 'string') {
+    sendJson(400, { error: 'Missing signed_transaction.' });
+    return;
+  }
+  try {
+    const result = await apple.recordPurchase(tokenHash, input.signed_transaction, input.move === true);
+    const refused = result.state === 'elsewhere' || result.state === 'moved-recently';
+    sendJson(refused ? 409 : 200, {
+      state: result.state,
+      ...(result.state === 'moved-recently' ? { retry_at: result.retryAt } : {}),
+    });
+  } catch (err) {
+    if (!(err instanceof AppleSignatureError)) throw err;
+    sendJson(400, { error: err.message });
+  }
+}
+
+function parseObject(body: Buffer | null): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(body?.toString('utf8') ?? '');
+    return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
