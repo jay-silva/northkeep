@@ -356,7 +356,9 @@ export function createConnectorServer(
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (!limiter || !ipLimiter) return next();
-    if (!THROTTLED_PREFIXES.some((p) => req.path === p || req.path.startsWith(`${p}/`))) return next();
+    // The router ignores capitals in a path, so this must too.
+    const path = req.path.toLowerCase();
+    if (!THROTTLED_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))) return next();
     const auth = req.headers['authorization'];
     const token = typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7) : null;
     let retryAfter = ipLimiter.check(`ip:${ipRateLimitKey(req.ip)}`);
