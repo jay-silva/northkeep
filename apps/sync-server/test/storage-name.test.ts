@@ -67,11 +67,11 @@ describe.each(['memory', 'postgres'])('account ids belong to the token that sent
     await db?.close();
   });
 
-  const upgrade = (token: string, snapshotId: string, text = snapshotId) =>
+  const upgrade = (token: string, snapshotId: string, text = snapshotId, v1Version = 0) =>
     call(token, 'POST', '/api/v2/migrate-from-v1', {
       account_id: ID,
       snapshot_id: snapshotId,
-      expected_v1_version: 0,
+      expected_v1_version: v1Version,
       snapshot_sha256: hex(text),
       snapshot_b64: Buffer.from(text).toString('base64'),
     });
@@ -194,6 +194,22 @@ describe.each(['memory', 'postgres'])('account ids belong to the token that sent
     });
     expect(retry.status).toBe(200);
     expect((await call(ANA, 'GET', '/api/status')).status).toBe(426);
+  });
+
+  it('never reports an old-style save as kept when the account upgraded meanwhile', async () => {
+    const vault = Buffer.concat([Buffer.from('NKV1'), Buffer.alloc(200)]);
+    const racing: Storage = Object.create(storage);
+    racing.put = async (...args) => {
+      const saved = await storage.put(...args);
+      await upgrade(ANA, 'ana-first', 'backup', 1);
+      return saved;
+    };
+    const res = await handleSync(
+      { method: 'PUT', path: '/api/blob', query: '', token: ANA, baseVersion: 0, body: vault },
+      racing,
+      {},
+    );
+    expect(res.status).toBe(426);
   });
 
   it('takes an old-style save after an upgrade was cut short before any save', async () => {
