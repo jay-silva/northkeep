@@ -150,7 +150,7 @@ export interface Storage {
   createV2SnapshotUpload(
     callerTokenHash: string,
     params: { snapshotId: string; targetId: string; snapshotSeq: number; epoch: number; isGenesis: boolean },
-  ): Promise<{ ok: true } | { ok: false; code: 403 | 404 }>;
+  ): Promise<{ ok: true } | { ok: false; code: 403 | 409 }>;
   putV2SnapshotPart(callerTokenHash: string, snapshotId: string, n: number, bytes: Buffer): Promise<'ok' | 'unknown_upload'>;
   commitV2Snapshot(
     callerTokenHash: string,
@@ -621,11 +621,12 @@ export class InMemoryStorage implements Storage {
   async createV2SnapshotUpload(
     callerTokenHash: string,
     params: { snapshotId: string; targetId: string; snapshotSeq: number; epoch: number; isGenesis: boolean },
-  ): Promise<{ ok: true } | { ok: false; code: 403 | 404 }> {
+  ): Promise<{ ok: true } | { ok: false; code: 403 | 409 }> {
     // Allow pre-migration genesis upload by tokenHash before v2 account row exists.
     if (this.targetExists(params.targetId) && !this.authorizeTarget(callerTokenHash, params.targetId)) {
       return { ok: false, code: 403 };
     }
+    if (this.v2Snapshots.has(params.snapshotId)) return { ok: false, code: 409 };
     this.v2Snapshots.set(params.snapshotId, {
       uploaderTokenHash: callerTokenHash,
       blob: Buffer.alloc(0),
@@ -1051,6 +1052,9 @@ export class InMemoryStorage implements Storage {
     if (!brain) return { ok: false, code: 404 };
     if (brain.owner_token_hash !== callerTokenHash) return { ok: false, code: 403 };
     if (brain.min_active_epoch !== params.expectedEpoch) {
+      return { ok: false, code: 409, min_active_epoch: brain.min_active_epoch };
+    }
+    if (params.newSnapshotId && this.v2Snapshots.has(params.newSnapshotId)) {
       return { ok: false, code: 409, min_active_epoch: brain.min_active_epoch };
     }
     const nextEpoch = brain.min_active_epoch + 1;

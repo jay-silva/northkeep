@@ -3,10 +3,10 @@ import { createHash } from 'node:crypto';
 /**
  * The name an account's rows are stored under (ADR 0109). It mixes in the
  * caller's token hash, so two tokens that send the same account id never
- * share rows.
+ * share rows. The prefix is not hex, so no client can send or claim a name.
  */
 export function accountStorageName(tokenHash: string, accountId: string): string {
-  return createHash('sha256').update(`nk-v2-target-v1\n${tokenHash}\n${accountId}`, 'utf8').digest('hex');
+  return `a:${createHash('sha256').update(`nk-v2-target-v1\n${tokenHash}\n${accountId}`, 'utf8').digest('hex')}`;
 }
 
 /**

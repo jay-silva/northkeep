@@ -4,6 +4,7 @@ import type { NeonQueryFunction } from '@neondatabase/serverless';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handleSync, type SyncResponse } from '../src/handler.js';
 import { NeonStorage } from '../src/neon-storage.js';
+import { accountStorageName } from '../src/storage-name.js';
 import { InMemoryStorage, type Storage } from '../src/storage.js';
 
 /** ADR 0109: one token's rows are never reachable through another token's ids. */
@@ -29,6 +30,12 @@ const op = (id: string) => ({
   envelope_json: `{"${id}":1}`,
 });
 
+/** Token hashes with a subscription, or null when billing is off. */
+let paid: Set<string> | null = null;
+afterEach(() => {
+  paid = null;
+});
+
 function caller(storage: () => Storage) {
   return (token: string, method: string, url: string, body?: unknown): Promise<SyncResponse> => {
     const [path, query] = url.split('?');
@@ -42,7 +49,7 @@ function caller(storage: () => Storage) {
         body: body ? Buffer.from(JSON.stringify(body)) : null,
       } as Parameters<typeof handleSync>[0],
       storage(),
-      {},
+      paid ? { subscriptionActive: async (h) => paid!.has(h) } : {},
     );
   };
 }
@@ -81,9 +88,9 @@ describe.each(['memory', 'postgres'])('account ids belong to the token that sent
       parts: 0,
       blob_b64: Buffer.from(text).toString('base64'),
     });
-  const makeBrain = (token: string) =>
+  const makeBrain = (token: string, brainId = ID) =>
     call(token, 'POST', '/api/v2/brains', {
-      brain_id: ID,
+      brain_id: brainId,
       scope_id: '4'.repeat(64),
       owner_member_id: 'm',
       owner_signing_pk: 'p',
@@ -137,6 +144,52 @@ describe.each(['memory', 'postgres'])('account ids belong to the token that sent
       latest_snapshot_id: 'ben-first',
       compacted_before_seq: 0,
     });
+  });
+
+  it('refuses to open an upload or rotate a brain onto a snapshot id that is in use', async () => {
+    await upgrade(ANA, 'ana-first', 'real backup');
+    const open = await call(BEN, 'POST', '/api/v2/snapshots/uploads', { target_id: ID, snapshot_id: 'ana-first', is_genesis: true });
+    expect(open.status).toBe(409);
+    expect((await makeBrain(BEN, '2'.repeat(64))).status).toBe(200);
+    const rotate = await call(BEN, 'POST', `/api/v2/brains/${'2'.repeat(64)}/rotate`, {
+      expected_epoch: 1,
+      control_op_id: 'c',
+      control_envelope_json: '{}',
+      new_snapshot_id: 'ana-first',
+      new_snapshot_b64: Buffer.from('junk').toString('base64'),
+    });
+    expect(rotate.status).toBe(409);
+    expect(rotate.body).toMatchObject({ min_active_epoch: 1 });
+    expect(String((await call(ANA, 'GET', '/api/v2/snapshots/ana-first')).body)).toBe('real backup');
+  });
+
+  it('keeps storage names out of reach of brain ids and query strings', async () => {
+    await upgrade(ANA, 'ana-first');
+    const name = accountStorageName(hex(ANA), ID);
+    expect((await makeBrain(BEN, name)).status).toBe(400);
+    expect((await call(BEN, 'GET', `/api/v2/status?target_id=${encodeURIComponent(name)}`)).status).toBe(400);
+  });
+
+  it('charges the caller, not the owner of a brain named in the query', async () => {
+    await makeBrain(BEN, '2'.repeat(64));
+    paid = new Set([hex(BEN)]);
+    const free = await call(ANA, 'POST', `/api/v2/migrate-from-v1?target_id=${'2'.repeat(64)}`, {});
+    expect(free.status).toBe(402);
+  });
+
+  it('finishes an upgrade that locked the old account without making the new one', async () => {
+    if (!db) return;
+    const old = Buffer.from('old vault');
+    await storage.put(hex(ANA), old, hex(old), 0);
+    await db.query('UPDATE sync_blobs SET migrated_to_v2 = true');
+    const retry = await call(ANA, 'POST', '/api/v2/migrate-from-v1', {
+      account_id: ID,
+      snapshot_id: 'retry',
+      expected_v1_version: 1,
+      snapshot_sha256: hex('x'),
+      snapshot_b64: Buffer.from('x').toString('base64'),
+    });
+    expect(retry.status).toBe(200);
   });
 
   it('leaves the old account usable when the first snapshot is missing', async () => {

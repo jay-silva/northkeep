@@ -111,7 +111,12 @@ export async function handleV2Route(
   };
 
   const brainPathMatch = /^\/api\/v2\/brains\/([0-9a-f]{64})(?:\/|$)/.exec(pathname);
-  const sentQueryId = searchParams.get('target_id') ?? undefined;
+  // Only these two routes take target_id from the query. Anywhere else it must not pick who pays.
+  const readsQueryTarget = req.method === 'GET' && (pathname === '/api/v2/ops' || pathname === '/api/v2/status');
+  const sentQueryId = (readsQueryTarget && searchParams.get('target_id')) || undefined;
+  if (sentQueryId !== undefined && !/^[0-9a-f]{64}$/.test(sentQueryId)) {
+    return json(400, { error: 'Missing valid target_id.' });
+  }
   const queryTargetId = sentQueryId === undefined ? undefined : await storageName(sentQueryId);
   const deferGateToRoute =
     (req.method === 'POST' &&
@@ -216,7 +221,7 @@ export async function handleV2Route(
   }
 
   if (pathname === '/api/v2/ops' && req.method === 'GET') {
-    if (!queryTargetId || !sentQueryId || !/^[0-9a-f]{64}$/.test(sentQueryId)) {
+    if (!queryTargetId || !sentQueryId) {
       return json(400, { error: 'Missing valid target_id.' });
     }
     const since = Number.parseInt(searchParams.get('since') ?? '0', 10);
@@ -258,7 +263,7 @@ export async function handleV2Route(
       epoch,
       isGenesis,
     });
-    if (!res.ok) return json(res.code, { error: 'Forbidden.' });
+    if (!res.ok) return json(res.code, { error: res.code === 409 ? 'Snapshot id is already in use.' : 'Forbidden.' });
     return json(200, { snapshot_id: snapshotId, part_bytes: PART_BYTES, max_parts: partLimit, cap_bytes: capBytes });
   }
 
