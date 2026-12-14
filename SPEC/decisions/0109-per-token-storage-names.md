@@ -17,5 +17,12 @@ Delta sync (ADR 0103) stores an account's changes and backups under the account 
 - One more small database read on each delta sync request.
 - Going back to the earlier server code would strand accounts upgraded in between. A fix must go forward.
 
-## What would change this
-Deriving the account id from the token, which the server could check. That needs new apps on every device.
+## Rejected
+- Deriving the account id from the token, which the server could check. It needs new apps on every device first.
+- Moving rows of accounts already upgraded. It risks real data for no gain, since D3 protects them.
+
+## What leaves the machine
+Nothing new.
+
+## Links
+ADR 0103 (delta sync), `apps/sync-server/src/storage-name.ts`
