@@ -1,6 +1,6 @@
 # Design record: ADR 0108, native key derivation on the phone
 
-Status: Proposed. Built on this branch, not released.
+Status: Accepted 2026-12-14. In TestFlight build 43, not released to the App Store.
 
 ## What changed
 
@@ -17,7 +17,7 @@ The native binding reads the memory limit as a C `int`. The largest value a vaul
 
 Opening a made-up 4.6 MB vault with 3,000 memories, same simulator, 2026-12-14: JavaScript key 103.7 s, native key 0.3 s, decrypt and open 0.8 s, list 0.04 s, a sync with nothing new 0.9 s plus the network. The key was the only slow step, and Face ID unlock skips it. So if iOS drops the saved Face ID key, the app falls back to the slow path. It used to do that with no message; it now says so and sets Face ID up again at the next passphrase unlock.
 
-Not measured: a real iPhone. The simulator runs on the Mac's processor. The app needs 256 MiB of memory for a moment either way.
+On a real iPhone, TestFlight build 43 opened Jay's vault. He reported on 2026-12-14: "Build 43 opens quickly." It was not timed, and no other iPhone model has been tried. The app needs 256 MiB of memory for a moment either way.
 
 ## Tests
 
@@ -33,4 +33,4 @@ First review: CLEARED WITH WOUNDS. 102 keys from the real binding matched the Ma
 
 Recheck: CLEARED WITH WOUNDS. All three closed. The new error screen cut off its instructions at the largest text sizes; it now scrolls.
 
-Second recheck: no open findings. The verdict stays CLEARED WITH WOUNDS only because speed and memory are unverified on a real iPhone.
+Second recheck: no open findings. The verdict stays CLEARED WITH WOUNDS only because speed and memory were unverified on a real iPhone at the time. Build 43 has since opened a vault quickly on one.
