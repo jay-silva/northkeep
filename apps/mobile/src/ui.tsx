@@ -8,10 +8,12 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
   type StyleProp,
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { MEMORY_TYPES, type MemoryType } from '@northkeep/core';
 import { announcementFor } from './lib/announce';
@@ -31,6 +33,17 @@ import {
  * loud state (useAnnounce), a Reduce-Motion hook, one contrast fix, and touch
  * targets >= 44pt.
  */
+
+/** Widest a screen's content grows, so lines stay readable on wide screens. */
+export const READABLE_WIDTH = 720;
+
+/** Side padding that centers content in READABLE_WIDTH and keeps it clear of side insets (iPhone Duo open, landscape). */
+export function useReadableSides(): { paddingLeft: number; paddingRight: number } {
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const side = Math.max(0, (width - READABLE_WIDTH) / 2);
+  return { paddingLeft: Math.max(insets.left, side), paddingRight: Math.max(insets.right, side) };
+}
 
 export const colors = {
   // Matched to the desktop app's dark palette (site/index.html + web GUI): warm

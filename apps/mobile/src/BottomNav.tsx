@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, type } from './ui';
+import { colors, type, useReadableSides } from './ui';
 import { MAX_SCALE_TABBAR } from './lib/type-scale';
 import { tabBadge, tabLabel } from './lib/review-view';
 import { useVaultSession } from './lib/vault-session';
@@ -44,11 +44,12 @@ function isActive(pathname: string, route: string): boolean {
 export function BottomNav() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
+  const sides = useReadableSides();
   const { reviewCount } = useVaultSession();
   const onMain = TABS.some((t) => isActive(pathname, t.route));
   if (!onMain) return null;
   return (
-    <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+    <View style={[styles.bar, sides, { paddingBottom: Math.max(insets.bottom, 10) }]}>
       {TABS.map((t) => {
         const active = isActive(pathname, t.route);
         const tint = active ? colors.accent : colors.muted;

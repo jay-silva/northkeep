@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, ErrorNote, colors, type } from '../src/ui';
 import { useVaultSession } from '../src/lib/vault-session';
 import { importVaultFile } from '../src/lib/import-vault';
@@ -18,6 +19,7 @@ import { importVaultFile } from '../src/lib/import-vault';
  */
 export default function Onboarding() {
   const session = useVaultSession();
+  const insets = useSafeAreaInsets();
   const [error, setError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [startingDemo, setStartingDemo] = useState(false);
@@ -57,7 +59,10 @@ export default function Onboarding() {
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + 24, 72) }]}
+    >
       <Text style={styles.title}>NorthKeep</Text>
       <Text style={styles.tagline}>Your memory. Your keys. Now in your pocket.</Text>
       <Text style={styles.body}>

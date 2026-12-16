@@ -24,7 +24,8 @@ const config: ExpoConfig = {
   // straight into the app when scanned with the system camera (the in-app
   // scanner on the device-link screen is the primary path).
   scheme: 'northkeep',
-  orientation: 'portrait',
+  // 'default' so the open iPhone Duo and iPad windows are not letterboxed.
+  orientation: 'default',
   // Dark-only by design: the UI is a hard-coded warm near-black theme with a
   // fixed light status bar and no light variant. 'dark' (not 'automatic') makes
   // native surfaces (Alert, keyboard, Switch track, status-bar background) match
