@@ -1,8 +1,3 @@
-/**
- * ADR 0092: the rules for an answer an AI app reports after asking the user
- * which of two memories is right. Pure rules live in @northkeep/domain;
- * `pairKey` wraps `pairKeyPayload` with synchronous blake2bHex.
- */
 import { pairKeyPayload } from '@northkeep/domain';
 import { blake2bHex } from './crypto.js';
 import type { CryptoProvider } from './crypto-provider.js';

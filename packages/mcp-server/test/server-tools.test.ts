@@ -47,8 +47,6 @@ beforeEach(() => {
   prevKeychain = process.env.NORTHKEEP_NO_KEYCHAIN;
   prevRedactionTier = process.env.NORTHKEEP_REDACT_TIER;
   prevOllamaUrl = process.env.NORTHKEEP_OLLAMA_URL;
-  // No live embedder in tests: retrieval degrades to keyword unless a test
-  // points this at its own fake server. Port 9 refuses immediately.
   process.env.NORTHKEEP_OLLAMA_URL = 'http://127.0.0.1:9';
   process.env.NORTHKEEP_HOME = home;
   process.env.NORTHKEEP_NO_KEYCHAIN = '1';
@@ -524,7 +522,6 @@ describe('project tools', () => {
     expect(receiverView.files[0]).not.toHaveProperty('context');
     expect(receiverView.files[1]).toMatchObject({ label: 'Missing.txt', access: 'unavailable' });
     expect(receiverView.file_access_note).toMatch(/checked again in this receiving environment/);
-    // The parsed files survive; the raw section text and the document do not.
     expect(receiverView.files_text).toBeUndefined();
     expect(receiverView.content).toBeUndefined();
     process.env.NORTHKEEP_SCOPES = 'personal';
@@ -578,7 +575,6 @@ describe('project_create (ADR 0050 Decision 1, local)', () => {
     expect(got.title).toBe('Hosted project creation');
     expect(got.status).toBe('Tool written.');
     expect(got.content).toContain('Prove a connected app can start a project.');
-    // Log and Decisions start empty: the first entry belongs to the first session.
     const doc = parseProjectDoc(got.content);
     expect(getProjectSection(doc, 'Log')).toBe('');
     expect(getProjectSection(doc, 'Next Actions')).toBe('- [ ] Fold it on sync');
@@ -613,7 +609,6 @@ describe('project_create (ADR 0050 Decision 1, local)', () => {
     expect(live[0]!.content).not.toContain('Second writer.');
     vault.close();
 
-    // project_update with a null revision keeps its own mapping.
     const updated = await mcp.callTool({
       name: 'project_update',
       arguments: { project: 'taken', expected_revision: null, milestones: 'M1 Agree the milestones | test: the user approves the plan', status: 'Still stale.' },
@@ -652,8 +647,6 @@ describe('project_create (ADR 0050 Decision 1, local)', () => {
 
   it('refuses an invalid slug and writes nothing', async () => {
     const mcp = await connect();
-    // The slug pattern is the same in the tool schema and in core, so zod refuses
-    // first; either way nothing reaches the vault.
     const refused = await mcp.callTool({
       name: 'project_create',
       arguments: { milestones: 'M1 Agree the milestones | test: the user approves the plan', project: 'Not A Slug', what_why: 'Bad slug.', status: 'Bad slug.' },
@@ -770,8 +763,6 @@ describe('owner requests 2026-09-13: project title and search by meaning', () =>
     expect(keyword.note).toContain('keyword');
     await mcp.close(); client = undefined;
 
-    // A fake loopback embedder: every text gets the same unit vector, so
-    // ranking is by meaning in shape (mode semantic) without a real model.
     const fake = http.createServer((req, res) => {
       res.setHeader('content-type', 'application/json');
       if (req.url === '/api/tags') { res.end(JSON.stringify({ models: [{ name: 'nomic-embed-text:latest' }] })); return; }
@@ -803,7 +794,6 @@ describe('tool descriptions', () => {
 });
 
 describe('session accounting (ADR 0052 Decision 2 and 3)', () => {
-  /** A second server in this process, so two session ids exist side by side. */
   async function connectSecond(name: string): Promise<Client> {
     const server = createServer(vaultPath);
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -844,7 +834,6 @@ describe('session accounting (ADR 0052 Decision 2 and 3)', () => {
     const first = JSON.parse(toolText(await mcp.callTool({
       name: 'project_resume', arguments: { project: 'openish' },
     }))) as { open_sessions: unknown[]; open_sessions_note?: string };
-    // Its own read is not an open session, and the note is absent when empty.
     expect(first.open_sessions).toEqual([]);
     expect(first.open_sessions_note).toBeUndefined();
 
@@ -910,7 +899,6 @@ describe('session accounting (ADR 0052 Decision 2 and 3)', () => {
     const parsed = JSON.parse(toolText(result)) as { open_sessions: unknown[]; open_sessions_note?: string };
     expect(parsed.open_sessions).toEqual([]);
     expect(parsed.open_sessions_note).toBeUndefined();
-    // The failure used to happen outside run, so the call was never logged.
     expect(readCallLog().length).toBe(before + 1);
   });
 
@@ -921,8 +909,6 @@ describe('session accounting (ADR 0052 Decision 2 and 3)', () => {
       arguments: { project: 'nolog', expected_revision: null, milestones: 'M1 Agree the milestones | test: the user approves the plan', status: 'Started.', next_actions: '' },
     });
     const before = readCallLog().length;
-    // A real file this process can append to but not read: a stubbed reader
-    // hid that readCallLog swallowed the error and reported no open sessions.
     fs.chmodSync(callLogPath(), 0o200);
     let result: Awaited<ReturnType<typeof mcp.callTool>>;
     try {
@@ -941,9 +927,6 @@ describe('session accounting (ADR 0052 Decision 2 and 3)', () => {
   });
 
   it('a call log that cannot be appended fails every tool closed, resume included (audit-ledger behaviour)', async () => {
-    // Not specific to resume: appendCallLog throws in run(), so no tool can
-    // return a result the ledger did not record. Documented, not asserted as
-    // desirable. The message may name the call log path and nothing else.
     const mcp = await connect();
     await mcp.callTool({
       name: 'project_update',
@@ -971,9 +954,6 @@ describe('session accounting (ADR 0052 Decision 2 and 3)', () => {
       name: 'project_update',
       arguments: { project: 'masked', expected_revision: null, milestones: 'M1 Agree the milestones | test: the user approves the plan', status: 'Started.', next_actions: '' },
     });
-    // host and session_id are identifiers, so masking must leave them alone;
-    // what keeps that safe is the derivation, which refuses a host with a new
-    // line in it. Both halves are asserted on one forged row.
     const session = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
     fs.appendFileSync(callLogPath(), `${JSON.stringify({
       ts: new Date().toISOString(), tool: 'project_get',
@@ -1019,7 +999,6 @@ describe('session accounting (ADR 0052 Decision 2 and 3)', () => {
 });
 
 describe('project provenance (ADR 0052 Decision 1, 3 and 4)', () => {
-  /** A second server in this process, so a second session id exists. */
   async function connectAs(name: string): Promise<Client> {
     const server = createServer(vaultPath);
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -1093,8 +1072,6 @@ describe('project provenance (ADR 0052 Decision 1, 3 and 4)', () => {
     const after = JSON.parse(toolText(await mcp.callTool({ name: 'project_list', arguments: {} }))) as typeof listed;
     expect(after.projects.find((p) => p.project === 'drafted')?.draft).toBe(false);
 
-    // A retry from another host must replay, not conflict: the writer is
-    // outside the request fingerprint, and clearing the draft line ignores it.
     const other = await connectAs('codex-mcp-client');
     try {
       const replay = JSON.parse(toolText(await other.callTool({
@@ -1141,7 +1118,6 @@ describe('project provenance (ADR 0052 Decision 1, 3 and 4)', () => {
     expect(foreign.isError).toBe(true);
     expect((JSON.parse(toolText(foreign)) as { error: { code: string } }).error.code).toBe('not_found');
 
-    // Compaction blanks a superseded revision; the row survives, the text does not.
     const vault = openVault();
     vault.forget(created.revision, { actor: 'owner' });
     vault.save();
@@ -1166,8 +1142,6 @@ describe('project provenance (ADR 0052 Decision 1, 3 and 4)', () => {
     };
     for (let i = 0; i < 20; i += 1) await update({ log_entry: `Session ${i} did some work on the busy project.` });
     await update({ what_why: `PRIOR-REVISION-TEXT ${'status detail. '.repeat(900)}`.slice(0, 12000) });
-    // A long What & Why plus a long Log entry pushes the document past its
-    // cap, so each of these writes rolls older entries into an archive memory.
     for (let i = 0; i < 3; i += 1) {
       await update({ log_entry: `Long session ${i}. ${'Rolled log detail. '.repeat(210)}`.slice(0, 4000) });
     }
@@ -1211,8 +1185,6 @@ describe('project provenance (ADR 0052 Decision 1, 3 and 4)', () => {
       expect(result.isError, toolText(result)).toBeFalsy();
       revision = (JSON.parse(toolText(result)) as { revision: string }).revision;
     };
-    // Long Log entries push the document past its cap, so older entries roll
-    // into archive memories; What & Why never rolls, so it holds the bulk.
     for (let i = 0; i < 25; i += 1) {
       await update({ log_entry: `Session ${i}. ${'Log detail that earns its place. '.repeat(60)}`.slice(0, 1100) });
     }
@@ -1224,7 +1196,6 @@ describe('project provenance (ADR 0052 Decision 1, 3 and 4)', () => {
     const doc = JSON.parse(toolText(await mcp.callTool({
       name: 'project_get', arguments: { project: 'heavy' },
     }))) as { content: string };
-    // Pin the fixture: a smaller document would pass this test for free.
     expect(doc.content.length).toBeGreaterThan(14000);
     expect(doc.content.length).toBeLessThanOrEqual(PROJECT_DOC_MAX_CHARS);
 
@@ -1244,8 +1215,6 @@ describe('project provenance (ADR 0052 Decision 1, 3 and 4)', () => {
     expect(withHistory.history.some((r) => r.content.includes('PRIOR-REVISION-TEXT'))).toBe(true);
 
     const bytes = Buffer.byteLength(brief, 'utf8');
-    // Measured 2026-09-21: 33,657 bytes while the view spread content and
-    // files_text, 17,928 once both are dropped.
     console.log(`ASCII resume payload: default ${bytes} UTF-8 bytes, history ${Buffer.byteLength(full, 'utf8')} bytes, document ${doc.content.length} chars, archives ${parsed.archive_summary.count}`);
     expect(bytes).toBeLessThan(24000);
   });
@@ -1272,13 +1241,10 @@ describe('project provenance (ADR 0052 Decision 1, 3 and 4)', () => {
     const parsed = JSON.parse(body) as { error: { code: string; message: string } };
     expect(parsed.error.code).toBe('invalid_request');
     expect(parsed.error.message).toContain('draft can only be set when a project is created.');
-    // The server-side emptiness guard must not fire before core sees draft.
     expect(body).not.toContain('Provide at least one project field');
   });
 
   it('a handshake name carrying NEL, LS and a BOM reaches neither the writer block nor the call log', async () => {
-    // Round 2: the handshake class stopped at U+001F, so these terminators
-    // went straight into the provenance a later brief reads back.
     const NEL = String.fromCharCode(0x85);
     const LS = String.fromCharCode(0x2028);
     const BOM = String.fromCharCode(0xfeff);
@@ -1307,8 +1273,6 @@ describe('project provenance (ADR 0052 Decision 1, 3 and 4)', () => {
   });
 
   it('CJK fixture at the document cap: the resume brief measured in UTF-8 bytes, under 60,000', async () => {
-    // Round 2: the cap is characters, so a CJK document under it is roughly
-    // three times its size on the wire. The bound has to be stated in bytes.
     const mcp = await connect();
     const created = await createProject(mcp, 'cjk', { status: 'PRIOR-REVISION-TEXT held the status once.' });
     let revision = created.revision;
@@ -1326,7 +1290,6 @@ describe('project provenance (ADR 0052 Decision 1, 3 and 4)', () => {
     const doc = JSON.parse(toolText(await mcp.callTool({
       name: 'project_get', arguments: { project: 'cjk' },
     }))) as { content: string };
-    // Pin the fixture: a smaller document would pass this test for free.
     expect(doc.content.length).toBeGreaterThan(14000);
     expect(doc.content.length).toBeLessThanOrEqual(PROJECT_DOC_MAX_CHARS);
 
@@ -1345,8 +1308,6 @@ describe('project provenance (ADR 0052 Decision 1, 3 and 4)', () => {
   });
 
   it('Tier-1 masking leaves the writer block intact, even a host name shaped like an address', async () => {
-    // A host presents whatever name it likes, and the record of who wrote a
-    // revision is an identifier, not vault content: masking it would lose it.
     const writerClient = await connectAs('agent-bot@relay.example.com');
     await createProject(writerClient, 'masked-writer');
     await writerClient.close();

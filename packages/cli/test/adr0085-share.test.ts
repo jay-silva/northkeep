@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { describePlan } from '../src/shareCmd.js';
 
-// ADR 0085 D4: a queued replace from an AI app, in the CLI's sync preview. Fictional data.
 
 describe('ADR 0085 share sync preview', () => {
   it('lists each queued replace in plain words', () => {

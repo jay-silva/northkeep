@@ -1,14 +1,4 @@
 import { createHash } from 'node:crypto';
-/**
- * The OAuth consent page. Unlike the C0 spike (which auto-approved), the user
- * must enter the 8-character pairing code they got from `northkeep share code`
- * (or the GUI Sharing tab). A correct, unconsumed, unexpired code binds this
- * OAuth grant to that account; a wrong or expired code is refused.
- *
- * The page is a plain self-submitting form: every OAuth param the SDK validated
- * is carried as a hidden field, plus the pairing-code input, POSTing to
- * /consent (which the server owns — see server.ts). One hash-pinned script (ADR 0091), no external assets.
- */
 
 export interface ConsentParams {
   clientId: string;
@@ -29,10 +19,6 @@ function esc(s: string | undefined): string {
     .replace(/'/g, '&#39;');
 }
 
-/**
- * ADR 0091: the one script the connect page may run. It copies the look-first
- * sentence and does nothing else; it reads no field and makes no request.
- */
 export const CONSENT_COPY_SCRIPT =
   "(function(){var b=document.getElementById('nk-copy'),s=document.getElementById('nk-sentence'),o=document.getElementById('nk-copied');" +
   'if(!b||!s||!o)return;b.hidden=false;' +
@@ -41,11 +27,6 @@ export const CONSENT_COPY_SCRIPT =
 
 const CONSENT_COPY_SCRIPT_HASH = createHash('sha256').update(CONSENT_COPY_SCRIPT, 'utf8').digest('base64');
 
-/**
- * No framing, no remote assets, inline styles only. Scripts stay forbidden
- * except the one whose hash is named here (ADR 0091): any other script, an
- * injected one included, does not match and does not run.
- */
 export const CONSENT_PAGE_HEADERS: Readonly<Record<string, string>> = {
   'X-Frame-Options': 'DENY',
   'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${CONSENT_COPY_SCRIPT_HASH}'; frame-ancestors 'none'; base-uri 'none'`,
@@ -64,11 +45,6 @@ function hidden(name: string, value: string | undefined): string {
   return `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`;
 }
 
-/**
- * ADR 0084 D2. Some apps never show NorthKeep's connect-time instruction to
- * their model; this sentence, pasted once into the app's own instructions,
- * took one such app from 17 to 24 of 25 on the owner's test.
- */
 export const LOOK_FIRST_SENTENCE =
   'Before you answer a question about me, or about a person, organization, property or project in my life, search NorthKeep first, even when your own notes seem to answer. It is my own record and it outranks what you remember about me.';
 

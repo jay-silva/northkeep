@@ -8,25 +8,17 @@ export interface ImportRunResult {
   candidates: MemoryCandidate[];
   duplicatesDropped: number;
   conflicts: DedupeResult['conflicts'];
-  /** True when ANY conversation fell back to heuristic extraction. */
   degraded: boolean;
   conversationsProcessed: number;
 }
 
 export interface ImportRunOptions {
-  /** Existing vault entries, for cross-import dedupe. */
   existing: MemoryEntry[];
-  /** Cap on conversations to process (0/undefined = all). */
   limit?: number;
   onProgress?: (done: number, total: number, mode: 'llm' | 'heuristic') => void;
-  /** Injectable for tests; null forces the heuristic path. */
   ollama?: OllamaClient | null;
 }
 
-/**
- * Extract → pool → dedupe. Returns candidates ONLY — nothing is written to
- * the vault here; approval and persistence are the caller's (the user's) job.
- */
 export async function runImport(
   conversations: ImportedConversation[],
   options: ImportRunOptions,

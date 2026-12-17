@@ -8,12 +8,6 @@ import {
   type TypeRole,
 } from '../src/lib/type-scale';
 
-/**
- * The semantic type scale is the backbone of the Dynamic-Type wave. These guard
- * the invariants a screen migration relies on: every role exists, nothing is
- * below the 12px accessibility floor, line-heights leave room for descenders,
- * and the multiplier caps are sane. Pure data, tested under Node.
- */
 
 const ROLES: TypeRole[] = [
   'largeTitle',

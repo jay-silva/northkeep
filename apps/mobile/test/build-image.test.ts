@@ -2,8 +2,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// Build 45 used EAS's default image (iOS 26 SDK), so iOS 27 ran it in phone
-// mode on the open iPhone Duo. Store builds must name an Xcode 27+ image.
 const eas = JSON.parse(readFileSync(join(__dirname, '..', 'eas.json'), 'utf8'));
 
 describe('production iOS build image', () => {

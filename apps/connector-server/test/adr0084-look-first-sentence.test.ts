@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { CONSENT_COPY_SCRIPT, CONSENT_PAGE_HEADERS, LOOK_FIRST_SENTENCE, renderConsentPage } from '../src/consent.js';
 
-// ADR 0084 D2: the sentence a person pastes into an app that ignores NorthKeep's connect-time instruction.
 
 const page = renderConsentPage({ clientId: 'client-1', clientName: 'Grok Bot', redirectUri: 'https://example.com/cb', codeChallenge: 'c', state: 's', scope: 'memory', resource: undefined } as never);
 const read = (rel: string): string => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -23,7 +22,6 @@ describe('ADR 0084 D2: the look-first sentence', () => {
     expect(page.match(/<script/gi)).toHaveLength(1);
     expect(page).not.toMatch(/\son[a-z]+=/i);
     const hash = createHash('sha256').update(CONSENT_COPY_SCRIPT, 'utf8').digest('base64');
-    // Pinned on purpose: a change to the script must fail here until a person reads the new script and updates this line.
     expect(hash).toBe('ES6tOhv5ieMMx8bHSGJX6oOAcoqCyxQ4gieehHMDR1Q=');
     const csp = CONSENT_PAGE_HEADERS['Content-Security-Policy'];
     expect(csp).toBe(`default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${hash}'; frame-ancestors 'none'; base-uri 'none'`);

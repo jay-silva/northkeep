@@ -1,4 +1,3 @@
-/** Local, private review workflow state. See ADR 0046. */
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -52,7 +51,6 @@ export interface ReviewReport {
   proposals: ReviewProposal[];
   rejected_fingerprints: string[];
   operations: ReviewReceipt[];
-  /** tier and degraded: what masking the cloud review applied (ADR 0060 1.7). */
   sent_to?: { label: string; host: string; endpoint_id?: string; model?: string; tier?: 1 | 2 | 3; degraded?: boolean };
 }
 
@@ -242,8 +240,6 @@ function receipt(value: unknown): value is ReviewReceipt {
   if (value.action === 'forget' && (value.before.length !== 1 || value.after.length !== 1)) return false;
   if (value.action === 'restore' && value.before.length !== 1) return false;
   if ((value.action === 'accept' || value.action === 'forget') && value.proposal_before === undefined) return false;
-  // Only a forget receipt may name a survivor, and it need not: "Remove all"
-  // forgets every member of a group, so the last removal has no survivor.
   if (value.survivor_id !== undefined && value.action !== 'forget') return false;
   if ((value.action === 'restore') !== (value.restores_receipt_id !== undefined)) return false;
   return value.survivor_id === undefined || value.survivor_id !== value.before[0]?.id;

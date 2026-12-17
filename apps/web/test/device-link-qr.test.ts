@@ -44,6 +44,8 @@ function decodeBchFormat(bits: number): { error: number; ecLevelBits: number; ma
   };
 }
 
+// Independent ISO/IEC 18004 V5-M decoder (reads matrix -> unmasks -> de-interleaves
+// -> checks GF(256) RS syndromes === 0 -> extracts byte-mode UTF-8 payload).
 function decodeV5MMatrix(modules: string): string {
   const size = 37;
   const at = (r: number, c: number): number => Number(modules[r * size + c]);
@@ -101,6 +103,7 @@ function decodeV5MMatrix(modules: string): string {
     upward = !upward;
   }
 
+  // V5-M has 134 codewords = 2 blocks of 43 data + 24 EC.
   const codewords = new Uint8Array(134);
   for (let i = 0; i < 134; i += 1) {
     let b = 0;
@@ -119,6 +122,7 @@ function decodeV5MMatrix(modules: string): string {
     blk2[43 + i] = codewords[86 + i * 2 + 1]!;
   }
 
+  // Check GF(256) RS syndromes S(alpha^j) === 0 for j = 0..23 on both blocks.
   const gfExp = new Uint8Array(512);
   const gfLog = new Uint8Array(256);
   for (let i = 0, x = 1; i < 255; i += 1) {
@@ -140,7 +144,7 @@ function decodeV5MMatrix(modules: string): string {
 
   const dataBytes = Buffer.concat([Buffer.from(blk1.subarray(0, 43)), Buffer.from(blk2.subarray(0, 43))]);
   const mode = dataBytes[0]! >>> 4;
-  expect(mode).toBe(0b0100);
+  expect(mode).toBe(0b0100); // Byte mode
   const len = ((dataBytes[0]! & 0x0f) << 4) | (dataBytes[1]! >>> 4);
   const out = Buffer.alloc(len);
   for (let i = 0; i < len; i += 1) {
@@ -173,21 +177,25 @@ describe('ADR 0024 pure-TypeScript QR encoder', () => {
     expect(qr.size).toBe(37);
     expect(qr.modules).toMatch(/^[01]{1369}$/);
 
+    // Three 7x7 finder patterns + white separators + dark module + alignment pattern (30,30).
     expectFinder(qr.modules, 37, 0, 0);
     expectFinder(qr.modules, 37, 0, 30);
     expectFinder(qr.modules, 37, 30, 0);
-    expect(qr.modules[29 * 37 + 8]).toBe('1');
+    expect(qr.modules[29 * 37 + 8]).toBe('1'); // dark module (4*5 + 9, 8)
     for (let i = 0; i < 8; i += 1) {
       expect(qr.modules[7 * 37 + i]).toBe('0');
       expect(qr.modules[i * 37 + 7]).toBe('0');
     }
+    // Timing pattern alternates starting at col 8 = dark.
     for (let i = 8; i < 29; i += 1) {
       expect(qr.modules[6 * 37 + i]).toBe(i % 2 === 0 ? '1' : '0');
       expect(qr.modules[i * 37 + 6]).toBe(i % 2 === 0 ? '1' : '0');
     }
+    // Center of V5 alignment pattern at (30, 30) is dark surrounded by 0 ring.
     expect(qr.modules[30 * 37 + 30]).toBe('1');
     expect(qr.modules[29 * 37 + 30]).toBe('0');
 
+    // Read Format Info Copy 1 and verify BCH syndrome === 0 and EC Level M (0b00).
     let copy1 = 0;
     for (let i = 0; i <= 5; i += 1) copy1 = (copy1 << 1) | Number(qr.modules[8 * 37 + i]);
     copy1 = (copy1 << 1) | Number(qr.modules[8 * 37 + 7]);
@@ -197,7 +205,7 @@ describe('ADR 0024 pure-TypeScript QR encoder', () => {
 
     const fmt = decodeBchFormat(copy1);
     expect(fmt.error).toBe(0);
-    expect(fmt.ecLevelBits).toBe(0b00);
+    expect(fmt.ecLevelBits).toBe(0b00); // Level M
     expect(fmt.maskId).toBeGreaterThanOrEqual(0);
     expect(fmt.maskId).toBeLessThanOrEqual(7);
   });

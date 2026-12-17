@@ -3,17 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { northkeepHome } from '@northkeep/core';
 
-/**
- * Where the derived vault master key is parked for background unlock
- * (ADR 0002, Linux in ADR 0064). The passphrase is never stored.
- *
- * macOS writes through `security -i` (commands on stdin) so the key never
- * appears on a command line. Linux uses the Secret Service (`secret-tool`,
- * secret on stdin). A mode-0600 file in the NorthKeep home is used only after
- * the person opts in (`northkeep unlock --allow-key-file`, or
- * NORTHKEEP_SECRET_BACKEND=file on Linux). NORTHKEEP_NO_KEYCHAIN=1 disables
- * every store.
- */
 const SERVICE = 'northkeep-vault';
 const ACCOUNT = 'master-key';
 const KEY_RE = /^[0-9a-f]{64}$/i;
@@ -41,7 +30,6 @@ let secretToolProbed: boolean | undefined;
 let secretServiceProbed: boolean | undefined;
 let fileWarningEmitted = false;
 
-/** Tests change PATH or the backend env between cases. */
 export function resetMasterKeyStoreProbe(): void {
   secretToolProbed = undefined;
   secretServiceProbed = undefined;
@@ -61,7 +49,6 @@ export function masterKeyStoreAvailable(): boolean {
   return resolveBackend() !== 'none';
 }
 
-/** Whether a lock should try to remove a stored key on this system. */
 export function masterKeyLockApplies(): boolean {
   if (process.env.NORTHKEEP_NO_KEYCHAIN === '1') return false;
   return process.platform === 'darwin' || process.platform === 'linux';
@@ -132,20 +119,13 @@ export function keychainGetMasterKey(): Buffer | null {
   }
 }
 
-/**
- * Linux removes the key from every store, whichever one this process would
- * pick, so a lock run while the keyring is down cannot report success while
- * an earlier unlock's key is still in it.
- */
 export function keychainDeleteMasterKey(): MasterKeyDeleteOutcome {
   if (!masterKeyLockApplies()) return 'not-found';
   if (process.platform === 'darwin') {
     const outcome = deleteMacos();
-    // An earlier build honored NORTHKEEP_SECRET_BACKEND=file on macOS.
     return removeFileStore() ? 'removed' : outcome;
   }
   const fileRemoved = removeFileStore();
-  // A long-running app must not trust a keyring answer from before.
   secretToolProbed = undefined;
   secretServiceProbed = undefined;
   let keyring: MasterKeyDeleteOutcome;
@@ -156,7 +136,6 @@ export function keychainDeleteMasterKey(): MasterKeyDeleteOutcome {
   return fileRemoved ? 'removed' : keyring;
 }
 
-/** NORTHKEEP_SECRET_BACKEND applies on Linux only; macOS always uses the Keychain. */
 function forcedLinuxBackend(): MasterKeyBackend | null {
   if (process.platform !== 'linux') return null;
   const forced = process.env.NORTHKEEP_SECRET_BACKEND;
@@ -172,7 +151,6 @@ function resolveBackend(): MasterKeyBackend {
   const forced = forcedLinuxBackend();
   if (forced !== null) return forced;
   if (secretServiceReachable()) return 'secret-service';
-  // A file that exists was written after an opt-in; keep reading it.
   return fileStoreExists() ? 'file' : 'none';
 }
 
@@ -209,10 +187,6 @@ function secretServiceReachable(): boolean {
   return secretServiceProbed;
 }
 
-/**
- * A binary on PATH is not enough: `secret-tool` with no daemon can sit until
- * a GUI prompt. The session bus must already own the Secret Service name.
- */
 function probeSecretService(): boolean {
   try {
     const out = execFileSync(
@@ -258,7 +232,7 @@ function getMacos(): Buffer | null {
     }).trim();
     return KEY_RE.test(hex) ? Buffer.from(hex, 'hex') : null;
   } catch {
-    return null; // not present, or keychain locked/denied
+    return null;  
   }
 }
 
@@ -269,8 +243,6 @@ function deleteMacos(): 'removed' | 'not-found' {
     });
     return 'removed';
   } catch (err) {
-    // Exit 44 = item not found. Anything else means the key may STILL BE
-    // STORED (keychain locked/denied) — never report that as locked.
     if ((err as { status?: number }).status === 44) return 'not-found';
     throw new Error(
       'Could not access the macOS Keychain to remove the key. The vault may still be unlocked. Try again.',
@@ -303,7 +275,7 @@ function getSecretService(): Buffer | null {
     }).trim();
     return KEY_RE.test(hex) ? Buffer.from(hex, 'hex') : null;
   } catch {
-    return null; // absent, or the keyring is locked/denied
+    return null;  
   }
 }
 
@@ -353,14 +325,12 @@ function setFile(masterKeyHex: string): void {
       try {
         fs.closeSync(fd);
       } catch {
-        // already closing on the failure path
       }
       fd = null;
     }
     try {
       fs.unlinkSync(tmp);
     } catch {
-      // the exclusive create may have failed before the file existed
     }
     throw new Error('Could not store the vault key in the private file.');
   }
@@ -372,7 +342,6 @@ function setFile(masterKeyHex: string): void {
     try {
       fs.unlinkSync(tmp);
     } catch {
-      // the temp file may already be gone
     }
     throw new Error('Could not store the vault key in the private file.');
   }
@@ -388,7 +357,6 @@ function setFile(masterKeyHex: string): void {
     try {
       fs.unlinkSync(filePath);
     } catch {
-      // the mode check below is the failure the caller sees
     }
     throw new Error('Refusing to leave the vault key in a file other accounts can read.');
   }

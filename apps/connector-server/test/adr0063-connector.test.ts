@@ -13,18 +13,8 @@ import { NeonConnectorStorage } from '../src/neon-storage.js';
 import { pgliteAsNeon, startServer, TEST_PEPPER_B64, withEnv, REDIRECT_URI } from './adr0061-support.js';
 import { plantWorkingRow } from '../../../packages/core/test/support/plant-working-row.js';
 
-/** ADR 0065: hosted project_create requires the plan the user agreed. */
 const AGREED_PLAN = 'M1 Agree the milestones | test: the user approves the plan';
 
-/**
- * ADR 0063 on the connector, end to end over HTTP, on the in-memory store and
- * on the real Neon SQL over PGlite (numbers returned as strings, as Neon's HTTP
- * driver returns int8). The adversarial review's attacks (NorthKeep/Reviews/
- * adr-0063) are replayed here against the built rules. The connector's half of
- * the incident replay is what it can prove on its own: an old client never
- * gets the cloud document, a new client gets it with its base, and once the
- * newer head is pushed the connector serves that head and flags the row stale.
- */
 
 type Pending = {
   entries: Array<{ server_id: string; scope: string; type: string; content: string; base_revision?: string; stale?: boolean }>;
@@ -72,7 +62,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       delete process.env.CONNECTOR_KEK_PEPPER;
     });
 
-    /** A fresh account: a real vault with one shared project, pushed, and an AI app connected to it. */
     async function world(slug = 'a') {
       n++;
       const deviceSecret = generateDeviceSecret();
@@ -134,7 +123,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       const push = () => pushSharedScopes({ server: base, deviceSecret, scopes: vault.sharedScopes(), vault });
       const head = () => getProjectView(vault, slug);
       const rows = async () => (await storage.listEntries(account)).filter((e) => e.scope === `project:${slug}`);
-      /** Rewrite a stored row as a pre-ADR connector would have left it: base NULL. */
       const demoteToLegacy = async (id: string) => {
         const e = (await storage.getEntry(account, id))!;
         const { baseRevision: _b, ...legacy } = e;
@@ -154,14 +142,11 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect(up.isError).toBe(false);
       const cloudId = up.structured!.revision as string;
 
-      // The Mac saves R2 and does not push.
       w.vault.editMemory(r1, { content: doc('R2 LOCAL SAVE.') }, { actor: 'owner' });
       w.vault.save();
       const r2 = w.head().revision;
 
-      // (a) A 0.22.x client reads /client/pending without ?v=2 and never sees the document.
       expect((await w.pending(false)).entries.filter((e) => e.scope === 'project:a')).toEqual([]);
-      // (a2) The new client holds it as a conflict: the head stays R2, the row stays pending.
       const down = await applyDownSync({ server: base, deviceSecret: w.deviceSecret, vault: w.vault });
       expect({ added: down.added, replaced: down.replaced, deduped: down.deduped }).toEqual({ added: 0, replaced: 0, deduped: 0 });
       expect(down.conflicts.map((c) => ({ id: c.server_id, base: c.base_revision, local: c.local_revision, reason: c.reason }))).toEqual([
@@ -171,13 +156,11 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect(w.head().content).toContain('R2 LOCAL SAVE.');
       expect((await storage.getEntry(w.account, cloudId))?.pending).toBe(true);
 
-      // (b) A new client sees the row, its base and that the connector still serves it.
       const before = (await w.pending(true)).entries.filter((e) => e.scope === 'project:a');
       expect(before.map((e) => ({ id: e.server_id, base: e.base_revision, stale: e.stale }))).toEqual([
         { id: cloudId, base: r1, stale: false },
       ]);
 
-      // (c) R2 reaches the connector: it serves R2, the row is stale and hidden from every read tool.
       await w.push();
       const after = await w.mcp('project_get', { project: 'a' });
       expect(after.structured).toMatchObject({ project: 'a', revision: r2 });
@@ -194,7 +177,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       const list = JSON.parse((await w.mcp('project_list', {})).text) as { projects: Array<Record<string, unknown>> };
       expect(list.projects).toEqual([{ project: 'a', scope: 'project:a', status: 'R2 LOCAL SAVE.', id: r2, revision: r2 }]);
 
-      // (d) A cloud session still holding R1 is refused with the current document.
       const late = await w.mcp('project_update', { project: 'a', expected_revision: r1, status: 'LATE CLOUD.' });
       expect(late.isError).toBe(true);
       expect(late.text.startsWith(`Project changed after it was read. Nothing was saved. The current document follows; its revision is ${r2}.`)).toBe(true);
@@ -215,7 +197,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect((await w.pending(true)).entries.map((e) => ({ id: e.server_id, base: e.base_revision, stale: e.stale }))).toEqual([
         { id: c2, base: r1, stale: false },
       ]);
-      // The device applies it as H2 and acks, without pushing.
       const ack = await w.post('/client/ack', { acked: [{ server_id: c2, local_entry_id: 'H2-local-id' }], forgets: [] });
       expect(ack.status).toBe(200);
       const got = await w.mcp('project_get', { project: 'a' });
@@ -293,7 +274,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect(v2[0]!.stale).toBe(true);
       expect((await w.pending(false)).entries.filter((e) => e.scope === 'project:b')).toEqual([]);
 
-      // No pushed document left, only the legacy row.
       w.vault.deleteProject('b');
       w.vault.save();
       await w.push();
@@ -385,7 +365,6 @@ for (const kind of ['memory', 'pglite'] as const) {
         vault_version: 2,
       });
       expect((await w.mcp('project_get', { project: 'd' })).text).toContain('R2 NEW.');
-      // A push with no vault (an old client, or a device with no vault sync) is refused once a pair is recorded.
       const oldClient = await w.push().then(() => 200, (e: Error) => e.message);
       expect(oldClient).toBe(stalePushMessage());
       const equal = await w.rawPush({ scopes: ['project:d'], entries: [entry('R2 NEW.')], vault: { server: S, version: 2 } });

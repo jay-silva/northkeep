@@ -42,10 +42,7 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   account_hash text PRIMARY KEY,
   created_at   timestamptz NOT NULL DEFAULT now()
 )`,
-  // C3 billing grace window: ms-since-epoch through which this account is
-  // entitled (stamped when the desktop forwards a valid entitlement). Idempotent.
   `ALTER TABLE connector_accounts ADD COLUMN IF NOT EXISTS entitled_until bigint`,
-  // ADR 0081: each attestation nonce (hashed) binds to the first account presenting it.
   `CREATE TABLE IF NOT EXISTS entitlement_nonces (
   nonce_hash   text PRIMARY KEY,
   account_hash text NOT NULL,
@@ -95,15 +92,9 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   created_at   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (account_hash, entry_id)
 )`,
-  // Migrate a pre-C2 shared_entries table (C1 shipped without entry_hash).
-  // ADD COLUMN IF NOT EXISTS is idempotent and single-statement (ADR 0010).
   `ALTER TABLE shared_entries ADD COLUMN IF NOT EXISTS entry_hash text NOT NULL DEFAULT ''`,
-  // C3 write-back: where a row came from and whether a connector-born row is
-  // still awaiting delivery to the client. Both idempotent single-statement ALTERs.
   `ALTER TABLE shared_entries ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'vault'`,
   `ALTER TABLE shared_entries ADD COLUMN IF NOT EXISTS pending boolean NOT NULL DEFAULT false`,
-  // C3 forget queue: an already-delivered entry the user forgot inside an AI
-  // flow, to be tombstoned in the vault on the next down-sync.
   `CREATE TABLE IF NOT EXISTS pending_forgets (
   account_hash text NOT NULL,
   entry_id     text NOT NULL,
@@ -116,8 +107,6 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   scope        text NOT NULL,
   unshared_at  timestamptz NOT NULL DEFAULT now()
 )`,
-  // ADR 0038 addendum: one tombstone per (account, scope), latest unshared_at.
-  // Dedup first (keep MAX(unshared_at), then highest id on ties), then UNIQUE.
   `DELETE FROM scope_tombstones a
 WHERE a.id NOT IN (
   SELECT DISTINCT ON (account_hash, scope) id
@@ -137,18 +126,10 @@ ON scope_tombstones (account_hash, scope)`,
   result_ids   text NOT NULL,
   ok           boolean NOT NULL
 )`,
-  // ADR 0020 encryption at rest: each credential row carries the account DEK
-  // wrapped ("nkw1:...") under a KEK derived from THAT credential's plaintext,
-  // which the server sees only transiently. No separate wrap table: the wrap's
-  // lifecycle IS the credential's lifecycle (delete/expiry/revoke cleans it up).
-  // All idempotent single-statement ALTERs (ADR 0010).
   `ALTER TABLE connector_accounts ADD COLUMN IF NOT EXISTS dek_wrap text`,
   `ALTER TABLE pairing_codes ADD COLUMN IF NOT EXISTS dek_wrap text`,
   `ALTER TABLE oauth_codes ADD COLUMN IF NOT EXISTS dek_wrap text`,
   `ALTER TABLE oauth_tokens ADD COLUMN IF NOT EXISTS dek_wrap text`,
-  // ADR 0063 sync guardrails. All plaintext metadata, never content. Existing
-  // rows get base_revision NULL (legacy, never backfilled) and write_seq 0; a
-  // constant default is a catalog-only change on Postgres 11+, no rewrite.
   `ALTER TABLE shared_entries ADD COLUMN IF NOT EXISTS base_revision text`,
   `ALTER TABLE shared_entries ADD COLUMN IF NOT EXISTS write_seq bigint NOT NULL DEFAULT 0`,
   `CREATE TABLE IF NOT EXISTS scope_seq (
@@ -166,8 +147,6 @@ ON scope_tombstones (account_hash, scope)`,
 )`,
   `ALTER TABLE connector_accounts ADD COLUMN IF NOT EXISTS vault_server text`,
   `ALTER TABLE connector_accounts ADD COLUMN IF NOT EXISTS vault_version bigint`,
-  // ADR 0085 D4: a cloud replace waiting for the user. Ids and scope only,
-  // never content; its own table because an ack renames the rows it names.
   `CREATE TABLE IF NOT EXISTS pending_replaces (
   account_hash text NOT NULL,
   replace_id   text NOT NULL,
@@ -177,8 +156,6 @@ ON scope_tombstones (account_hash, scope)`,
   created_at   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (account_hash, replace_id)
 )`,
-  // ADR 0092: answer records. Id, origin, pending flag and time in the clear;
-  // pair key, ids, words and app name only inside the ciphertext.
   `CREATE TABLE IF NOT EXISTS shared_answers (
   account_hash text NOT NULL,
   answer_id    text NOT NULL,
@@ -188,11 +165,9 @@ ON scope_tombstones (account_hash, scope)`,
   created_at   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (account_hash, answer_id)
 )`,
-  // ADR 0107.
   CLOSED_SCHEMA,
 ];
 
-/** Human-readable schema (for self-hosters running psql by hand). */
 export const SCHEMA_SQL = SCHEMA_STATEMENTS.map((s) => `${s};`).join('\n');
 
 export class NeonConnectorStorage implements ConnectorStorage {
@@ -203,11 +178,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
     this.sql = injectedSql ?? neon(databaseUrl);
   }
 
-  /**
-   * Create tables if absent, once per instance. A failed attempt is NOT cached —
-   * the next request retries instead of 500ing forever on a transient DB error
-   * (same discipline as the sync server).
-   */
   async ensureSchema(): Promise<void> {
     if (!this.schemaReady) {
       const attempt = (async () => {
@@ -239,7 +209,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
 
   async setEntitledUntil(accountHash: string, untilMs: number): Promise<void> {
     await this.ensureSchema();
-    // Upsert + only ever advance the stamp (GREATEST guards a stale re-stamp).
     await this.sql`
       INSERT INTO connector_accounts (account_hash, entitled_until) VALUES (${accountHash}, ${untilMs})
       ON CONFLICT (account_hash) DO UPDATE SET
@@ -249,8 +218,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
 
   async bindEntitlementNonce(nonceHash: string, accountHash: string, expiresAtMs: number, nowMs: number): Promise<boolean> {
     await this.ensureSchema();
-    // One statement: insert, or keep the row when this account already holds it
-    // (or it expired); another account's live row returns nothing.
     const rows = (await this.sql`
       INSERT INTO entitlement_nonces (nonce_hash, account_hash, expires_at)
       VALUES (${nonceHash}, ${accountHash}, ${expiresAtMs})
@@ -266,7 +233,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
       try {
         await this.sql`DELETE FROM entitlement_nonces WHERE expires_at <= ${nowMs}`;
       } catch {
-        // Pruning is housekeeping; the binding above already committed.
       }
     }
     return true;
@@ -283,9 +249,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
 
   async ensureAccountDekWrap(accountHash: string, candidateWrap: string): Promise<string> {
     await this.ensureSchema();
-    // Race-safe create in ONE statement: COALESCE keeps an existing wrap, so two
-    // concurrent first-writers converge on whichever landed first — the RETURNED
-    // wrap is the truth, never the caller's candidate.
     const rows = (await this.sql`
       UPDATE connector_accounts SET dek_wrap = COALESCE(dek_wrap, ${candidateWrap})
       WHERE account_hash = ${accountHash}
@@ -323,12 +286,7 @@ export class NeonConnectorStorage implements ConnectorStorage {
 
   async consumePairingCode(codeHash: string): Promise<{ accountHash: string; dekWrap: string } | null> {
     await this.ensureSchema();
-    // Opportunistic GC of expired codes first: a stale unconsumed code must not
-    // linger as a brute-force oracle (ADR 0020 crypto review). One statement.
     await this.sql`DELETE FROM pairing_codes WHERE expires_at <= now()`;
-    // DELETE-on-consume (not UPDATE consumed=true): once used, the row AND its
-    // stored KEK wrap are gone, so a consumed pairing code is no longer an
-    // offline brute-force oracle against the DB. Single atomic statement.
     const rows = (await this.sql`
       DELETE FROM pairing_codes
       WHERE code_hash = ${codeHash} AND consumed = false AND expires_at > now()
@@ -377,7 +335,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
 
   async listClientSecretCandidates(): Promise<StoredClientRow[]> {
     await this.ensureSchema();
-    // Loose text prefilter only; the caller decides on the parsed JSON (ADR 0061).
     const rows = (await this.sql`
       SELECT client_id, client_json, client_secret_hash FROM oauth_clients
       WHERE position('client_secret' in client_json) > 0
@@ -453,9 +410,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
 
   async consumeToken(tokenHash: string): Promise<StoredOAuthToken | null> {
     await this.ensureSchema();
-    // ONE atomic statement: two concurrent refresh exchanges cannot both win
-    // (the pre-existing get-then-delete race this replaces). expires_at is
-    // SECONDS since epoch (bigint), so compare against a JS-computed now.
     const nowSec = Math.floor(Date.now() / 1000);
     const rows = (await this.sql`
       DELETE FROM oauth_tokens
@@ -521,30 +475,15 @@ export class NeonConnectorStorage implements ConnectorStorage {
     }
   }
 
-  /**
-   * ADR 0063 transactions that move scope_seq: pinned to READ COMMITTED, the
-   * level the concurrency proof ran under, so a blocked writer re-checks the
-   * locked row instead of failing to serialize. The driver sends no isolation
-   * header unless one is given.
-   */
   private orderedTransaction(statements: Parameters<NeonConnectorStorage['sql']['transaction']>[0]) {
     return this.sql.transaction(statements, { isolationLevel: 'ReadCommitted' });
   }
 
-  /** Run a push transaction; its first statement is the vault-order guard, and an empty guard result is a stale push. */
   private async runPush(statements: ReturnType<NeonConnectorStorage['pushStatements']>): Promise<void> {
     const results = (await this.orderedTransaction(statements)) as unknown as unknown[][];
     if ((results[0] ?? []).length === 0) throw new StalePushError();
   }
 
-  /**
-   * One push as a non-interactive transaction (ADR 0010: one statement per
-   * element). The first element is the ADR 0063 D5 guard: it records the claim
-   * only when it is not older, taking the account row's lock. Every later
-   * element runs only while the account row still holds this push's pair, so a
-   * refused push writes nothing. With `sharedAt` set it is the ADR 0038
-   * accepting push: the tombstone re-check and the tombstone clear join in.
-   */
   private pushStatements(
     accountHash: string,
     scopes: string[],
@@ -573,8 +512,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
       const sharedAtJson = JSON.stringify(
         Object.fromEntries(Object.entries(sharedAt).filter((e): e is [string, string] => typeof e[1] === 'string')),
       );
-      // Re-check inside the transaction (planner N5). 1/0 aborts the whole
-      // batch if a concurrent unshare landed a blocking tombstone.
       statements.push(this.sql`
         SELECT 1 / CASE WHEN EXISTS (
           SELECT 1 FROM connector_accounts
@@ -626,11 +563,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
           base_revision = EXCLUDED.base_revision, write_seq = EXCLUDED.write_seq
       `);
     }
-    // The reconcile-delete NEVER touches an undelivered connector-born row
-    // (origin='connector' AND pending): a push racing ahead of the down-sync must
-    // not destroy a memory the AI created that the user hasn't pulled yet (C3
-    // critical fix). `<> ALL(array)` is the array-safe NOT IN; an empty array
-    // clears the scope.
     for (const scope of scopes) {
       const ids = entries.filter((e) => e.scope === scope).map((e) => e.entryId);
       statements.push(this.sql`
@@ -684,8 +616,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
     opts: { paid: boolean },
   ): Promise<{ deleted: number; newTombstones: number }> {
     await this.ensureSchema();
-    // ONE statement (ADR 0010): rows and tombstone move together. Counts are
-    // cast ::int and wrapped in Number() because Neon returns int8 as a string.
     const rows = (await this.sql`
       WITH d AS (
         DELETE FROM shared_entries WHERE account_hash = ${accountHash} AND scope = ${scope} RETURNING 1
@@ -750,8 +680,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
 
   async readScopeSeq(accountHash: string, scope: string): Promise<number> {
     await this.ensureSchema();
-    // The CTE's insert is invisible to the outer read in the same statement,
-    // hence the UNION: exactly one branch returns the row.
     const rows = (await this.sql`
       WITH ins AS (
         INSERT INTO scope_seq (account_hash, scope, seq) VALUES (${accountHash}, ${scope}, 0)
@@ -763,9 +691,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
       SELECT seq FROM scope_seq WHERE account_hash = ${accountHash} AND scope = ${scope}
     `) as unknown as Array<{ seq: string | number }>;
     if (rows[0]) return Number(rows[0].seq);
-    // A concurrent first creation: the losing insert waited for the winner's
-    // commit, but the UNION's read used the statement's older snapshot. A new
-    // statement sees the committed row.
     const again = (await this.sql`
       SELECT seq FROM scope_seq WHERE account_hash = ${accountHash} AND scope = ${scope}
     `) as unknown as Array<{ seq: string | number }>;
@@ -782,8 +707,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
     const ids = write.rows.map((r) => r.entryId);
     const contents = write.rows.map((r) => r.content);
     const bases = write.rows.map((r) => r.baseRevision);
-    // ADR 0063 D2: one statement, serialized on the scope_seq row. The delete
-    // names one id, never a predicate, so a held stale row is never removed.
     const rows = (write.expectedSeq !== null
       ? await this.sql`
           WITH cas AS (
@@ -936,15 +859,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
 
   async ackEntry(accountHash: string, serverId: string, localEntryId: string): Promise<void> {
     await this.ensureSchema();
-    // Collision-safe remap: drop any row already under the local id (the dedupe
-    // path re-maps onto an existing vault entry), then rename the delivered
-    // connector row and clear its pending flag. Also re-point any forget queued
-    // against the server id onto the vault-local id, so a forget that raced in
-    // between the client's fetch and this ack still tombstones the delivered
-    // vault entry (never orphaned). Each element is one statement, all atomic.
-    // ADR 0063: the drop happens only when the server row still exists (an ack
-    // of a row replaced meanwhile must not delete the pushed head), and the
-    // renamed row carries a new scope counter value.
     await this.orderedTransaction([
       this.sql`
         INSERT INTO scope_seq (account_hash, scope, seq)
@@ -974,7 +888,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
         ON CONFLICT (account_hash, entry_id) DO NOTHING
       `,
       this.sql`DELETE FROM pending_forgets WHERE account_hash = ${accountHash} AND entry_id = ${serverId}`,
-      // ADR 0085 D4: either side of a queued replace may be the renamed row.
       this.sql`UPDATE pending_replaces SET old_id = ${localEntryId} WHERE account_hash = ${accountHash} AND old_id = ${serverId}`,
       this.sql`UPDATE pending_replaces SET new_id = ${localEntryId} WHERE account_hash = ${accountHash} AND new_id = ${serverId}`,
     ]);
@@ -1022,7 +935,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
 
   async putCloudTidy(accountHash: string, record: CloudTidyPut): Promise<boolean> {
     await this.ensureSchema();
-    // One statement under the lock: the totals, a waiting forget and an unshare are read as they are when the record lands.
     const results = (await this.orderedTransaction([
       this.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`shared_answers:${accountHash}`}, 0))`,
       this.sql`
@@ -1044,14 +956,12 @@ export class NeonConnectorStorage implements ConnectorStorage {
 
   async readReportsSettled(accountHash: string): ReturnType<ConnectorStorage['readReports']> {
     await this.ensureSchema();
-    // Waits for a save holding the lock, so the read after it sees that record.
     await this.orderedTransaction([this.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`shared_answers:${accountHash}`}, 0))`]);
     return this.readReports(accountHash);
   }
 
   private async putAnswerRecord(origin: 'connector', accountHash: string, answerId: string, content: string, cap: number): Promise<boolean> {
     await this.ensureSchema();
-    // The lock makes the count and the insert one step, so two saves at once cannot pass the cap together.
     const results = (await this.orderedTransaction([
       this.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`shared_answers:${accountHash}`}, 0))`,
       this.sql`
@@ -1163,8 +1073,6 @@ export class NeonConnectorStorage implements ConnectorStorage {
 
   async purgeLegacyPlaintext(): Promise<number> {
     await this.ensureSchema();
-    // The exact complement of isEncryptedRow (startsWith 'nkc1:'); starts_with,
-    // not LIKE, so no wildcard can widen it. Never part of SCHEMA_STATEMENTS.
     const rows = (await this.sql`
       WITH d AS (
         DELETE FROM shared_entries WHERE NOT starts_with(content, 'nkc1:') RETURNING 1
@@ -1206,7 +1114,6 @@ interface SharedEntrySqlRow {
   origin: string;
   pending: boolean;
   base_revision: string | null;
-  /** int8: a string over Neon's HTTP driver. */
   write_seq: string | number;
   created_at: string;
 }

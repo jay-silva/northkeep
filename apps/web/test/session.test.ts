@@ -25,6 +25,11 @@ describe('UiSession.checkToken', () => {
 
   it('returns false (never throws) when UTF-16 length matches but UTF-8 bytes differ', () => {
     const s = newSession();
+    // The real token is 64 ASCII hex chars → 64 UTF-8 bytes. Build a candidate
+    // with the SAME UTF-16 code-unit count but a different UTF-8 byte length: a
+    // trailing 'é' (U+00E9) is one UTF-16 unit but two UTF-8 bytes. The old
+    // guard compared string .length, so this reached timingSafeEqual on
+    // mismatched Buffer lengths and threw RangeError (an uncaught 500).
     const candidate = s.token.slice(0, s.token.length - 1) + 'é';
     expect(candidate.length).toBe(s.token.length);
     expect(Buffer.byteLength(candidate, 'utf8')).not.toBe(Buffer.byteLength(s.token, 'utf8'));

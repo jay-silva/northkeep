@@ -15,15 +15,10 @@ import { tameAppName, tameOneLine } from '../src/generated/text-safe.js';
 import { pgliteAsNeon, startServer, TEST_PEPPER_B64, withEnv, REDIRECT_URI } from './adr0061-support.js';
 import { plantWorkingRow } from '../../../packages/core/test/support/plant-working-row.js';
 
-/**
- * ADR 0085 on the connector, end to end over HTTP with a real vault, on the
- * in-memory store and on the Neon SQL over PGlite. Fictional data throughout.
- */
 
 const PIER_4 = 'The harbor office is at Pier 4.';
 const PIER_9 = 'The harbor office is now at Pier 9.';
 const BOAT = 'Pat Example keeps the skiff at the boatyard.';
-/** A client_name with a bidi override, a NUL, a line separator and too many characters. */
 const RAW_APP = `\u202EHarbor\u0000 Desk\u2028 ${'y'.repeat(100)}`;
 const TAMED_APP = `Harbor Desk ${'y'.repeat(68)}`;
 
@@ -80,7 +75,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       delete process.env.CONNECTOR_KEK_PEPPER;
     });
 
-    /** A vault sharing "harbor", "boats" and project "dock", pushed, with an AI app connected under RAW_APP. */
     async function world() {
       n++;
       const deviceSecret = generateDeviceSecret();
@@ -320,7 +314,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       const { newId, replaceId } = await replaceWith(w);
       const renamed = '11111111-2222-4333-8444-555555555555';
       const realList = storage.listEntries.bind(storage);
-      // The other device's ack lands after this read took the queue and before it reads the rows.
       storage.listEntries = async (account: string) => {
         storage.listEntries = realList;
         await storage.ackEntry(account, newId, renamed);

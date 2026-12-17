@@ -22,17 +22,10 @@ import {
   nowSec,
 } from './adr0061-support.js';
 
-/**
- * ADR 0061 code review round 1: F1 (the /token limiter keys IPv6 by /56 like
- * the SDK's express-rate-limit, claims 29 and 30) and F2 (a NUL in a scope or
- * id is refused before storage and no route error escapes as an unhandled
- * rejection, claims 31 and 32), plus claim 4 over all five gated routes.
- */
 
 const maint = { run: false, purge: false, notes: ['test'] };
 const SECRET = 'adr0061-code-r1-secret';
 
-// The SDK's own limiter key function, reached through the SDK's dependency tree.
 const sdkRequire = createRequire(
   createRequire(import.meta.url).resolve('@modelcontextprotocol/sdk/server/auth/handlers/token.js'),
 );
@@ -118,7 +111,6 @@ async function makeStore(kind: Kind): Promise<ConnectorStorage> {
   return s;
 }
 
-/** Wrap a store so every method call after `arm()` is recorded by name. */
 function counting(store: ConnectorStorage): { store: ConnectorStorage; calls: string[]; arm: () => void } {
   const calls: string[] = [];
   let armed = false;
@@ -157,7 +149,7 @@ for (const kind of ['memory', 'pglite'] as const) {
         () => startServer(() => createConnectorServer(c.store, { maintenance: maint })),
       ));
       process.env.CONNECTOR_ENTITLEMENT_SECRET = SECRET;
-      await fetch(`${base}/`); // settle the maintenance middleware first
+      await fetch(`${base}/`);
       arm();
     }, 30_000);
     afterAll(async () => {
@@ -240,8 +232,6 @@ describe('claim 32: a storage error in any route is a 500 JSON, logged without t
       err.params = [acct];
       throw err;
     };
-    // Inspect every argument the way Node's console does, so an error object
-    // logged whole (its params carry the account hash) is caught.
     const logged: string[] = [];
     const spy = vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => {
       logged.push(a.map((x) => (typeof x === 'string' ? x : inspect(x, { depth: 5 }))).join(' '));

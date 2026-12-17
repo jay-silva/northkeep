@@ -1,9 +1,3 @@
-/**
- * The Review tab's fixed words (ADR 0095 section 2). Pure, so the copy is
- * unit-tested in apps/mobile/test/review-view.test.ts. Everything NorthKeep
- * says on that screen comes from here; saved text and app names are only ever
- * values the screen draws inside labelled boxes or after "App:".
- */
 
 import type { AcceptedLine, AnswerReport, NeedsYesItem } from '@northkeep/sync';
 
@@ -33,12 +27,10 @@ export function reviewHeading(kind: NeedsYesItem['kind']): string {
   return kind === 'replace' ? 'Replace a memory?' : 'Forget a memory?';
 }
 
-/** The fixed lead before the reported words: the app is a value, never NorthKeep's voice. */
 export function reportedLead(app: string | null): string {
   return `${app ?? 'a connected app'} (as the app reported) reported you said:`;
 }
 
-/** The reported answer as a fixed phrase. */
 export function reportedAnswer(answer: AnswerReport['answer']): string {
   switch (answer) {
     case 'first': return 'Reported answer: 1 is right.';
@@ -48,7 +40,6 @@ export function reportedAnswer(answer: AnswerReport['answer']): string {
   }
 }
 
-/** What Yes does to an answer, in NorthKeep's words. */
 export function answerYesLine(answer: AnswerReport['answer']): string {
   switch (answer) {
     case 'first': return 'Yes marks 1 as confirmed by you and 2 as replaced by it. You can undo this.';
@@ -58,7 +49,6 @@ export function answerYesLine(answer: AnswerReport['answer']): string {
   }
 }
 
-/** The line above the sections, hidden at zero (ADR 0095 section 2). */
 export function chatSinceLine(count: number): string | null {
   if (!Number.isFinite(count) || count <= 0) return null;
   return count === 1
@@ -68,13 +58,11 @@ export function chatSinceLine(count: number): string | null {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "Nov 24", in the phone's own time zone. */
 export function shortDate(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '' : `${MONTHS[d.getMonth()]} ${d.getDate()}`;
 }
 
-/** "3:12 PM", in the phone's own time zone. */
 export function clockTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
@@ -82,21 +70,18 @@ export function clockTime(iso: string): string {
   return `${h % 12 === 0 ? 12 : h % 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
-/** "Today" for the current local day, otherwise the short date. */
 export function dayLabel(iso: string, now: Date): string {
   const d = new Date(iso);
   const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
   return sameDay ? 'Today' : shortDate(iso);
 }
 
-/** The lines under a card's heading that say where the request came from. The app name is a value, never a sentence. */
 export function sourceLines(item: Pick<NeedsYesItem, 'kind' | 'app' | 'arrived' | 'not_shared_now'>): string[] {
   if (item.kind === 'forget') return item.not_shared_now ? [REVIEW_FORGET_NO_APP, REVIEW_FORGET_NOT_SHARED] : [REVIEW_FORGET_NO_APP];
   const arrived = item.arrived !== null && shortDate(item.arrived) !== '' ? ` · arrived ${shortDate(item.arrived)}` : '';
   return [`App: ${item.app ?? 'a connected app'} (as the app reported)${arrived}`];
 }
 
-/** What Yes does, in NorthKeep's words. */
 export function yesLine(kind: NeedsYesItem['kind']): string {
   return kind === 'replace' ? 'Yes marks Old as replaced by New. You can undo this.' : 'Yes forgets this memory on all your devices. This cannot be undone.';
 }
@@ -115,12 +100,10 @@ export function acceptedLead(line: Pick<AcceptedLine, 'state'> & Partial<Pick<Ac
   return chat ? 'Accepted in chat' : 'You said yes on this phone';
 }
 
-/** An answer's app as a value on its line. */
 export function answerAppLine(app: string | undefined): string {
   return `App: ${app ?? 'a connected app'} (as the app reported)`;
 }
 
-/** After an undo the old memory is live again, so it is not "Retired". */
 export function retiredLabel(line: Pick<AcceptedLine, 'state'>): string {
   return line.state === 'undone' ? 'Brought back' : 'Retired';
 }
@@ -139,7 +122,6 @@ export function hiddenLine(count: number): string | null {
   return count === 1 ? '1 item is hidden until tomorrow because you chose Not now.' : `${count} items are hidden until tomorrow because you chose Not now.`;
 }
 
-/** The tab's red number: nothing at zero, and "99+" past two digits so it never outgrows its dot. */
 export function tabBadge(count: number): string | null {
   if (!Number.isFinite(count) || count <= 0) return null;
   return count > 99 ? '99+' : String(Math.floor(count));

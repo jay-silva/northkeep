@@ -7,12 +7,6 @@ import { NeonConnectorStorage } from '../src/neon-storage.js';
 import { sha256hex } from '../src/hash.js';
 import { pgliteAsNeon, signTestEntitlement, startServer, TEST_PEPPER_B64, withEnv, nowSec } from './adr0061-support.js';
 
-/**
- * ADR 0061 Decision 1, claims 1-6, 24 and 26: a lapsed subscriber can still
- * unshare; nothing else opens up; an unknown token writes nothing; the new
- * tombstone caps hold. Every scenario runs over InMemory and over the real
- * Neon SQL on PGlite.
- */
 
 const SECRET = 'adr0061-test-entitlement-secret';
 const maint = { run: false, purge: false, notes: ['test'] };
@@ -67,7 +61,6 @@ for (const kind of ['memory', 'pglite'] as const) {
         },
       );
       process.env.CONNECTOR_ENTITLEMENT_SECRET = SECRET;
-      // A former subscriber: stamped once, stamp now in the past.
       await store.upsertAccount(lapsed);
       await store.setEntitledUntil(lapsed, Date.now() - 60_000);
       await store.putEntry(lapsed, entry('w1', 'work'));
@@ -104,7 +97,6 @@ for (const kind of ['memory', 'pglite'] as const) {
         body: '{}',
       });
       expect(pair.status).toBe(402);
-      // /mcp with a live access token bound to the lapsed account.
       const access = newToken();
       await store.putToken(sha256hex(access), {
         clientId: 'c',
@@ -124,7 +116,6 @@ for (const kind of ['memory', 'pglite'] as const) {
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
       });
       expect(mcp.status).toBe(402);
-      // Nothing above touched the rows.
       expect((await store.listEntries(lapsed)).length).toBe(4);
     });
 
@@ -179,7 +170,7 @@ for (const kind of ['memory', 'pglite'] as const) {
     it('claim 24: a never-stamped account row still deletes and tombstones, but cannot add a new empty tombstone', async () => {
       const token = newToken();
       const acct = sha256hex(token);
-      await store.upsertAccount(acct); // a pre-0061 free row
+      await store.upsertAccount(acct);
       await store.putEntry(acct, entry('x1', 'held'));
       const r1 = await del(token, 'held');
       expect(r1.status).toBe(200);

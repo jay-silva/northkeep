@@ -16,7 +16,6 @@ import {
   type StoreTransaction,
 } from '../src/lib/subscription-flow.js';
 
-/** ADR 0110 on the phone: what is offered, and that a paid purchase is never lost or bought twice. */
 
 const ID = '6f0d0f2e-3a0b-4f7a-9f0e-5b1c2d3e4f50';
 

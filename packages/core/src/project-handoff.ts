@@ -48,9 +48,7 @@ export const PROJECT_HANDOFF_METADATA_KEY = 'northkeep_project_handoff_v1';
 export const PROJECT_PROVENANCE_METADATA_KEY = 'northkeep_provenance_v1';
 /** Reserved key on live project heads: the newest checkpoint and wrap operation ids (ADR 0062). */
 export const PROJECT_OPERATIONS_METADATA_KEY = 'northkeep_operations_v1';
-/** ADR 0063 D4: on a restored head, the revision its text came from. */
 export const PROJECT_RESTORE_METADATA_KEY = 'northkeep_restore_v1';
-/** ADR 0063 D4: compaction (ADR 0051) blanked the text, so there is nothing to restore. */
 export const PROJECT_RESTORE_BLANKED_MESSAGE = 'That version was cleared to save space (NorthKeep keeps the newest five versions of each project), so it cannot be restored.';
 export const PROJECT_OPERATIONS_LIMIT = 16;
 export const PROJECT_REVISION_SUMMARY_LIMIT = 20;
@@ -58,7 +56,6 @@ export const PROJECT_HANDOFF_METADATA_VERSION = 1;
 export const PROJECT_HISTORY_LIMIT = 20;
 export const PROJECT_FILE_LIMIT = 40;
 export const PROJECT_FIELD_MAX_CHARS = PROJECT_DOC_MAX_CHARS;
-/** ADR 0089: where an agent saved what it saw when it ran the acceptance test itself. */
 export const PROJECT_EVIDENCE_MAX_CHARS = 300;
 
 export type ProjectHandoffMode = 'checkpoint' | 'wrap';
@@ -119,9 +116,9 @@ export interface ProjectCheckpointRequest {
   vault_id:string; project:string; mode:ProjectHandoffMode; operation_id:string; expected_revision:string;
   status:string; completed:string; next_actions:string; decision?:string; open_questions?:string; agent_detail?:string; files?:ProjectFileReference[];
   writer?:ProjectWriter;
-  /** ADR 0065: report the current milestone passed; stamped (agent). */
+
   milestone_passed?:string;
-  /** ADR 0089: only with milestone_passed; appended to the Log entry. */
+
   evidence?:string;
 }
 /** ADR 0063: whole-text write of a project head, bound to the head the caller read (null creates). */
@@ -134,9 +131,9 @@ export interface ProjectUpdateRequest {
   writer?:ProjectWriter;
   /** True only on creation; false removes the draft line from an existing document. */
   draft?:boolean;
-  /** ADR 0065: the open part of the plan, through replacePlan. */
+
   milestones?:MilestonePlanInput;
-  /** ADR 0065: the current milestone passed, stamped (agent) with the save date. */
+
   milestone_passed?:string;
 }
 export interface ProjectHandoffReceipt {
@@ -167,7 +164,6 @@ export function writeActor(options:WriteActorOptions):WriteActor {
 }
 export const PROJECT_DOCUMENT_FORGET_MESSAGE='This memory is a project document. An AI app cannot forget it; the user can delete the project in the NorthKeep app or with northkeep projects delete.';
 export const PROJECT_DOCUMENT_REPLACE_MESSAGE='This memory is a project document or an archive of one. A memory cannot replace it; change the project with project_update.';
-/** ADR 0085 D1: the app writing a row, recorded on the row it writes. */
 export interface WriterStamp { source?: string; sourceModel?: string | null }
 export const PROJECT_DOCUMENT_RETYPE_MESSAGE='This memory is a project document, so an AI app cannot change its type or move it. Change the project with project_update.';
 
@@ -227,15 +223,12 @@ export function validateProjectFileReferences(files:ProjectFileReference[]):Proj
   });
 }
 
-/** The level-1 title is never a section, so a project titled like one cannot be read or written as it. */
 const isTitle=(doc:ProjectDoc,index:number):boolean=>index===0&&doc.sections[0]!.level===1;
-/** Milestones is level 2 only, as in project-milestones.ts, so both read the same section (review wound W4). */
 function sectionsNamed(doc:ProjectDoc,title:string){ return doc.sections.filter((s,i)=>s.title===title&&!isTitle(doc,i)&&(title!==MILESTONES_HEADING||s.level===2)); }
 function owned(doc:ProjectDoc,title:string):string {
   const matches=sectionsNamed(doc,title); if(matches.length>1) fail(`Project document has duplicate ${title} sections.`); return matches[0]?.body??'';
 }
 function setSection(doc:ProjectDoc,title:string,body:string):void { const found=sectionsNamed(doc,title)[0]; if(found) found.body=body; else doc.sections.push({level:2,title,body}); }
-/** Only a level-2 heading holds the plan; a new section goes right after Current Status. */
 function setMilestonesSection(doc:ProjectDoc,body:string):void {
   const found=sectionsNamed(doc,MILESTONES_HEADING)[0];
   if(found){found.body=body;return;}
@@ -255,7 +248,6 @@ export function parseProjectFiles(text:string):ProjectFileReference[]|null {
 export function formatProjectFiles(files:ProjectFileReference[]):string { return `${FILES_FENCE}\n${exactCanonicalJson(validateProjectFileReferences(files))}\n\`\`\``; }
 
 const SESSION_ID_PATTERN=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-/** Invisible characters steer whoever reads the block back, so they never enter it. */
 const UNSAFE_WRITER_CHARS=/[\p{Cc}\p{Cf}\u2028\u2029]/u;
 /** A lone surrogate half is not a character; JSON escapes it and a reader sees a gap. */
 const UNPAIRED_SURROGATE=/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -332,7 +324,6 @@ function isOperationRecord(value:unknown):value is ProjectOperationRecord {
     &&typeof r.request_fingerprint==='string'&&/^[0-9a-f]{64}$/.test(r.request_fingerprint)
     &&typeof r.saved_at==='string'&&Number.isFinite(Date.parse(r.saved_at));
 }
-/** ADR 0062 Decision 1: a malformed element carries an id only as a bare equal string or an own, equal `operation_id` string. */
 function malformedCarriesId(value:unknown,id:string):boolean {
   if(typeof value==='string')return value===id;
   if(value===null||typeof value!=='object'||Array.isArray(value)||!Object.hasOwn(value,'operation_id'))return false;

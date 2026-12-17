@@ -45,11 +45,6 @@ export interface BrainControlChainResult {
   lastControlHash: string;
 }
 
-/**
- * Fetches `GET /api/v2/brains/:brain_id/control` FIRST, verifies every control op
- * signature against pinned `owner_signing_pk` and `prev_control_hash`, unwraps any
- * newly reachable `scope_key[epoch]` into `vault.scope_keys`, and detects revocation.
- */
 export async function syncBrainControlChain(
   vault: Vault,
   opts: V2ClientOptions,
@@ -137,7 +132,6 @@ export async function syncBrainControlChain(
 
   const senderPkByDevice = new Map<string, Uint8Array>();
   for (const m of latestRoster) {
-    // Allow matching by deterministic member device_id prefix or exact member_id mapping
     senderPkByDevice.set(m.member_id, Buffer.from(m.member_signing_pk, 'base64'));
   }
 
@@ -166,11 +160,6 @@ export interface RebaseResult {
   rebasedPendingCount: number;
 }
 
-/**
- * Resolves `410 CompactionRequired` or `409 EpochStale` by fetching control + snapshot + tail ops,
- * replaying locally authored `oplog_pending` through deterministic LWW fold rules, re-chaining
- * `(device_seq, prev_op_hash)`, re-encrypting under the active epoch, and swapping cleanly.
- */
 export async function rebaseOn410Or409(params: {
   vault: Vault;
   opts: V2ClientOptions;
@@ -185,7 +174,6 @@ export async function rebaseOn410Or409(params: {
   const crypto = platform.crypto;
   const vaultPath = params.vault.getPath();
 
-  // 1. Decrypt local pending ops BEFORE downloading or swapping anything.
   const localPending = params.vault.listOplogPending(params.targetId);
   const decryptedPending: DecryptedPendingOp[] = [];
   for (const p of localPending) {
@@ -203,9 +191,6 @@ export async function rebaseOn410Or409(params: {
         p.envelope.envelope_kind === 'vault_control'
           ? Buffer.from(params.vaultSyncKey)
           : derivePersonalScopeKey(
-              // Decrypt pending personal op via stored envelope payload scope once opened: try epoch key by scope if known
-              // Fallback: check known scopes or store plaintext meta? Wait: derivePersonalScopeKey uses scopeName!
-              // Personal rebase tries active vault scopes below.
               'personal',
               p.epoch,
               params.vaultSyncKey,
@@ -269,13 +254,11 @@ export async function rebaseOn410Or409(params: {
     }
   }
 
-  // Backup existing on-disk vault before swap
   if (!vaultPath.startsWith(':memory:') && platform.storage.exists(vaultPath)) {
     const writeBackup = platform.storage.writeAtomicNoBak ?? platform.storage.writeAtomic;
     writeBackup(`${vaultPath}.pre-rebase.bak`, platform.storage.readBytes(vaultPath));
   }
 
-  // 2. Shared Brain control chain MUST be fetched FIRST so we verify roster + hold new epoch key!
   if (params.brain) {
     const chain = await syncBrainControlChain(params.vault, params.opts, params.brain, platform);
     if (chain.removed) {
@@ -328,7 +311,6 @@ export async function rebaseOn410Or409(params: {
       }
     }
 
-    // Fetch tail ops > snapshot_seq
     while (true) {
       const tail = await v2FetchJson<{
         latest_seq: number;
@@ -373,7 +355,6 @@ export async function rebaseOn410Or409(params: {
       if (cursor >= latestSeq) break;
     }
 
-    // Re-chain and re-encrypt local pending ops under active epoch with caller's member signing key
     params.vault.clearOplogPending(localPending.map((p) => p.op_id));
     const currentKeyRec = params.vault.getScopeKey(params.brain.scope_id, chain.latestEpoch);
     if (!currentKeyRec) throw new VaultAuthError(`Missing active epoch ${chain.latestEpoch} key.`);
@@ -420,7 +401,6 @@ export async function rebaseOn410Or409(params: {
     };
   }
 
-  // Personal Vault 410 Rebase
   if (!params.masterKey || !params.vaultSyncKey) {
     throw new Error('masterKey and vaultSyncKey are required for personal vault rebase.');
   }
@@ -553,7 +533,6 @@ export function openSharedBrainEnvelopeWithRoster(
         crypto,
       });
     } catch {
-      // Try next active member signing key; fail closed if none validates.
     }
   }
   throw new VaultAuthError(`Shared brain op ${envelope.op_id} signature does not match any active roster member.`);

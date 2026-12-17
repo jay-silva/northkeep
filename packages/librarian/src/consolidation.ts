@@ -1,4 +1,3 @@
-/** RAM-only guided consolidation proposals. The model receives bounded data packs and has no tools. */
 import { createHash } from 'node:crypto';
 import { isProjectScope, type MemoryEntry } from '@northkeep/core';
 import type { OllamaClient } from './ollama.js';
@@ -8,7 +7,6 @@ const MAX_INSTRUCTION_CHARS = 2_000;
 const MAX_ENTRY_CHARS = 12_000;
 const MAX_PACK_CHARS = 24_000;
 const MAX_PACK_ENTRIES = 8;
-/** A group needs two memories, so one leftover cannot be its own pack. It may join the previous same-type pack, one past the usual eight, and still stay under the size limit. */
 const MAX_PACK_ENTRIES_WITH_LEFTOVER = MAX_PACK_ENTRIES + 1;
 const MAX_PACKS = 24;
 
@@ -32,12 +30,10 @@ export interface ConsolidationSuggestionResult {
     selected: number;
     compared: number;
     skipped: number;
-    /** Memories in rejected proposals, plus memories in a pack that never returned a groups payload. */
     failed: number;
     rejectedGroups: number;
     complete: boolean;
   };
-  /** Plain status line for the review banner. */
   summary: string;
   model: string;
 }
@@ -79,7 +75,6 @@ function memberIds(candidate: unknown, packIds: Set<string>): string[] {
   return ids;
 }
 
-/** `rejectedGroups` is null when the reply was not a groups payload, so the whole pack was not compared. */
 function parseGroups(raw: string, pack: MemoryEntry[], alreadyUsed: Set<string>): { groups: ConsolidationGroup[]; rejectedGroups: number | null; rejectedMemberIds: string[] } {
   const unparsed = { groups: [], rejectedGroups: null, rejectedMemberIds: [] };
   if (raw.length > 128 * 1024) return unparsed;
@@ -139,7 +134,6 @@ function packChars(entries: MemoryEntry[]): number {
   return chars;
 }
 
-/** Fold a same-type leftover into the previous pack, or pair it with one moved member when the pack cannot grow. */
 function absorbLeftover(packs: MemoryEntry[][], singleton: MemoryEntry): boolean {
   if (packs.length === 0) return false;
   const previous = packs[packs.length - 1]!;

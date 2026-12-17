@@ -1,6 +1,3 @@
-// T7 (ADR 0062): a vault written by this checkout's core opens, verifies, exports and compacts
-// on the v0.22.0 core, whose writes carry the ledger forward; this core then reopens it clean.
-//   NEW=<this checkout, built> OLD=<v0.22.0 checkout, built> node old-core-check.mjs
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { loadCore, requireTempHome } from './temp-home.mjs';

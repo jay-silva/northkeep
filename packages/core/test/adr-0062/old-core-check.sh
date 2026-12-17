@@ -1,6 +1,4 @@
 #!/bin/sh
-# T7 (ADR 0062). Builds v0.22.0 (99523d4) in a git worktree unless OLD=<built v0.22.0 checkout>
-# is given, then runs old-core-check.mjs against this checkout's build.
 set -eu
 export NORTHKEEP_HOME="$(mktemp -d)" NORTHKEEP_NO_KEYCHAIN=1
 unset DATABASE_URL CONNECTOR_KEK_PEPPER

@@ -1,11 +1,3 @@
-/**
- * Review F2 and F3 of ADR 0053 M-A1 import: the live ten are the newest by
- * date whatever the source order, archive notes say the order they really
- * hold, and no imported row passes 60,000 bytes, with the split parts
- * joining back to the source exactly. The Log-shape fixes: a partly dated Log
- * keeps the newest entries live whichever way it runs, and a heading Log
- * becomes dash entries every reader of the live Log sees.
- */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,7 +20,6 @@ const day=(i:number)=>`2026-09-${String(i).padStart(2,'0')}`;
 const liveLog=(document:string)=>parseProjectDoc(document).sections.find((s)=>s.title==='Log')!.body;
 const rows=(v:Vault,slug:string)=>v.list({scope:`project:${slug}`}).map((e)=>e.content);
 function allLinesPresent(source:string,out:string[]){const lines=out.flatMap((c)=>c.split('\n'));return source.split('\n').filter((l)=>l.trim()&&!lines.includes(l));}
-/** Line text without indent or its heading or bullet marker, for a heading Log that import re-shapes (an output line may carry an added date prefix). */
 const bare=(l:string)=>l.trimStart().replace(/^(?:#{1,6} |- )/,'');
 function allTextPresent(source:string,out:string[]){const lines=new Set(out.flatMap((c)=>c.split('\n')).flatMap((l)=>[bare(l),bare(l).replace(/^\d{4}-\d{2}-\d{2} - /,'')]));return source.split('\n').filter((l)=>l.trim()&&!lines.has(bare(l)));}
 
@@ -169,7 +160,7 @@ describe('Heading Log review round 1 (FW1, FW2)',()=>{
   const f8="# Proj\n\n## What & Why\n\nWhy.\n\n## Current Status\n\nOK.\n\n## Log\n\n\n### 2026-09-01 first\n\nRan:\n\n```md\n### not a heading, markdown sample\n- nor a bullet\n```\n\n### 2026-09-02 second\n\nbody two\n\n### 2026-09-03 third\n\nbody three\n\n## Decisions\n\n- 2026-09-01 d";
   const f19="# Proj\n\n## What & Why\n\nWhy.\n\n## Current Status\n\nOK.\n\n## Log\n\n\n### 2026-09-01 a\nx\n### Next Actions\n- do the thing";
   const f21="# Proj\n\n## Log\n\n### 2026-09-01 first\n\ndid one\n\n### Notes\n\nnote about first\n\n### 2026-09-02 second\n\ndid two\n\n### Follow-up\n\nfollow-up about second\n\n### 2026-09-03 third\n\ndid three\n";
-  /** Non-blank lines of the source Log, in order, found in order in the output (indent and heading or bullet markers aside). */
+
   function inOrder(sourceLog:string,out:string){const want=sourceLog.split('\n').filter((l)=>l.trim()).map(bare);const got=out.split('\n').map(bare);let i=0;for(const line of got){if(i<want.length&&line===want[i])i+=1;}return want.slice(i);}
 
   it('f8: a heading-looking line inside a code fence is never a heading and never rewritten, and the text stays in order',()=>{
@@ -181,7 +172,7 @@ describe('Heading Log review round 1 (FW1, FW2)',()=>{
     expect(live[2]).toBe('- 2026-09-01 first\n\n    Ran:\n\n    ```md\n    ### not a heading, markdown sample\n    - nor a bullet\n    ```');
     expect(log).not.toContain('- not a heading');
     expect(parseProjectDoc(p.document).sections.map((s)=>s.title)).toEqual(['Proj','What & Why','Current Status','Log','Decisions']);
-    // The pre-fix import's content, in source order within the one entry that holds it.
+
     const firstEntry=f8.slice(f8.indexOf('### 2026-09-01'),f8.indexOf('### 2026-09-02'));
     expect(inOrder(firstEntry,live[2]!)).toEqual([]);
     const v=vault();v.importProject(p);expect(allTextPresent(f8,rows(v,'f8'))).toEqual([]);v.close();

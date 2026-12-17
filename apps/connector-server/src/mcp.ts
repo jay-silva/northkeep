@@ -1,33 +1,3 @@
-/**
- * The MCP server surface. Two tool families over ONE account-scoped data path:
- *   - Claude's tools: `memory_retrieve({query})`, `memory_list({})`,
- *     `memory_remember({content,type,scope})`, `memory_forget({id})`.
- *   - ChatGPT's retrieval tools (C4): `search({query})` and `fetch({id})` — the
- *     exact names and result shape ChatGPT's deep-research + connector retrieval
- *     model calls by convention. They are THIN adapters over the SAME keyword/
- *     recency scoring and the same `storage.listEntries`/`getEntry` the memory_*
- *     tools use — never a second store or a new data path.
- * Every tool returns ONLY the authenticated account's shared entries — the query
- * is scoped by `accountHash` at the storage layer, so a second account's token
- * sees nothing of the first account's memories (the scope-isolation boundary).
- *
- * search/fetch follow ChatGPT's contract (OpenAI "Building MCP servers for
- * ChatGPT"): search returns `{ results: [{ id, title, url?, snippet }] }`, fetch
- * returns `{ id, title, text, url?, metadata? }`, and BOTH echo that value as
- * `structuredContent` AND as a JSON-encoded string in the `content` array for
- * compatibility. We declare NO outputSchema, so the SDK passes structuredContent
- * through unvalidated (it only validates when an outputSchema is present). `url`
- * is omitted: a private shared memory has no user-openable web URL, and ChatGPT
- * only renders a citation when url is a non-empty string — an honest omission
- * beats a fabricated link. fetch is account-scoped via `getEntry(accountHash,id)`
- * and both tools drop pending-forgotten ids, so a foreign id returns not-found
- * (isolation) and a forgotten memory disappears immediately.
- *
- * A fresh McpServer is created per request (stateless transport), bound to the
- * accountHash resolved from the bearer token's AuthInfo.extra. Responses carry
- * content only; every call writes ONE content-free `connector_audit` row
- * (counts + disclosed ids, never text — mirrors packages/mcp-server/src/log.ts).
- */
 
 import { randomBytes, randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -153,18 +123,15 @@ import { TOMBSTONE_USER_MESSAGE } from './tombstones.js';
 import { sweepReports } from './reports.js';
 
 const MAX_RESULTS = 20;
-const MAX_REMEMBER_BYTES = SHARED_ENTRY_CAP_BYTES; // mirrors the ordinary push per-entry content cap
+const MAX_REMEMBER_BYTES = SHARED_ENTRY_CAP_BYTES;
 const MAX_PAGE_BYTES = SHARED_LIVING_PAGE_CAP_BYTES;
-const MAX_SHARED_ENTRIES = 5000; // per-account row cap, mirrors create-server.ts push cap
-// Every tool takes a few string fields. Caps array elements and object keys so one call cannot exhaust memory during validation (GHSA-46jr-4wx8-v453); the SDK leaves it off by default.
+const MAX_SHARED_ENTRIES = 5000;
 const MAX_TOOL_INPUT_ELEMENTS = 1000;
-/** Vault memory types, kept local. Project-doc helpers are the pure copy in ./project-doc.ts (no sqlite or sodium). */
 const MEMORY_TYPES = new Set(['episodic', 'semantic', 'procedural', 'working', 'identity']);
 const projectSlugSchema = z
   .string()
   .regex(PROJECT_SLUG_PATTERN, 'project slugs are 1-40 lowercase letters, digits, or hyphens');
 
-/** Lowercase word tokens, deduped — a tiny keyword scorer, no server-side embeddings (ADR 0016). */
 function tokenize(text: string): string[] {
   const seen = new Set<string>();
   for (const raw of text.toLowerCase().split(/[^a-z0-9]+/)) {
@@ -173,11 +140,9 @@ function tokenize(text: string): string[] {
   return [...seen];
 }
 
-// ---- ChatGPT search/fetch presentation helpers (C4) ----------------------
 const SEARCH_SNIPPET_MAX = 240;
 const SEARCH_TITLE_MAX = 72;
 
-/** A short, human-readable title for a memory result: its scope + first line, clipped. */
 function titleFor(entry: SharedEntry): string {
   const firstLine = (entry.content.split('\n')[0] ?? '').trim();
   const clipped =
@@ -185,7 +150,6 @@ function titleFor(entry: SharedEntry): string {
   return clipped ? `[${entry.scope}] ${clipped}` : `[${entry.scope}] (shared memory)`;
 }
 
-/** One memory as a list line, with its id (ADR 0085 D4: `replaces` and memory_forget need it); a long one is cut. */
 function memoryLine(entry: SharedEntry, query: string): string {
   const { text, cut } = excerptFor(entry.content, query);
   return cut
@@ -193,7 +157,6 @@ function memoryLine(entry: SharedEntry, query: string): string {
     : `- [${entry.scope}] ${text} (id ${entry.entryId})`;
 }
 
-/** ADR 0092 section 1: a memory_retrieve line beside the note, folded to one line, the note's opening words removed. */
 function retrieveLine(entry: SharedEntry, query: string): string {
   const { text, cut } = excerptFor(flatLine(entry.content), query);
   const line = stripNoteMarker(text);
@@ -208,7 +171,6 @@ export const ANSWER_RECORDED =
 const ANSWERS_FULL =
   "Nothing was recorded: the user's devices have not synced with Cloud Connect for a while, so earlier answers are still waiting. Ask the user to choose Sync now in NorthKeep on their Mac.";
 
-/** ADR 0085 D3: the device's hold advice, word for word. The connector has no masking tier, so replaces is always offered. */
 export const SAVE_HOLD_ADVICE =
   'Nothing was saved: this mostly repeats a memory already stored. If it updates one of the memories listed, save it ' +
   'again with replaces set to that id. If it is a separate fact, save it again with distinct set to true.';
@@ -226,7 +188,6 @@ const TIDY_RECORDED =
   'Recorded. Connected apps see it now, and the user\'s NorthKeep takes it in at the next Sync now on their Mac, with no second approval. ' +
   'Nothing was deleted. The user can undo it in Review in the Mac app after that, or you can with memory_tidy_undo when they ask.';
 
-/** A one-line snippet of the content, whitespace-collapsed and clipped. */
 function snippetOf(content: string): string {
   const flat = content.replace(/\s+/g, ' ').trim();
   return flat.length > SEARCH_SNIPPET_MAX ? `${flat.slice(0, SEARCH_SNIPPET_MAX - 1)}…` : flat;
@@ -235,13 +196,11 @@ function snippetOf(content: string): string {
 const SEVERAL_HEADS_MSG =
   'Project has multiple current documents. Nothing was saved. Ask the user to open NorthKeep and push again (Sync now).';
 const REVISION_MISSING_MSG = 'Nothing was saved: call project_get first and pass its revision as expected_revision.';
-// An app paired to another account sees "no document" for a real project; without this, agents recreated it there.
 const OTHER_ACCOUNT_HINT =
   'This connection reaches one NorthKeep account. If the user expects this project to exist, it may not be shared ' +
   'in NorthKeep, or this app may be connected to a different NorthKeep account: do not create it. Ask the user to ' +
   'share it, or to reconnect this app with a pairing code from NorthKeep (Connect, then Cloud).';
 
-/** Shown instead of "no project" when the only cloud versions are waiting for the user (ADR 0063 D1). */
 function waitingForReviewMessage(project: string): string {
   return `Nothing was saved: a cloud version of project "${project}" is waiting for the user to review it in NorthKeep. Ask them to resolve it there, then call project_get.`;
 }
@@ -258,7 +217,6 @@ const MILESTONES_REQUIRED_MSG =
   'Nothing was saved: milestones is required. Propose the milestones to the user and create the project after they agree; ' +
   'if there is no plan yet, send "M1 Agree the milestones | test: the user approves the plan".';
 
-/** Agent milestone text as the module's input, or the refusal text. */
 function milestonesInput(text: string): MilestonePlanInput | string {
   try {
     return parseMilestoneProposals(text);
@@ -268,11 +226,6 @@ function milestonesInput(text: string): MilestonePlanInput | string {
   }
 }
 
-/**
- * Writes the plan into the document as core's project writer does: only a
- * level-2 Milestones section holds the plan (K1 review wound W4), else a new
- * one goes right after Current Status.
- */
 function setMilestonesSection(doc: ProjectDoc, body: string): void {
   const isTitle = (i: number): boolean => i === 0 && doc.sections[0]!.level === 1;
   const found = doc.sections.find((s, i) => s.title === MILESTONES_HEADING && s.level === 2 && !isTitle(i));
@@ -284,7 +237,6 @@ function setMilestonesSection(doc: ProjectDoc, body: string): void {
   doc.sections.splice(status === -1 ? doc.sections.length : status + 1, 0, { level: 2, title: MILESTONES_HEADING, body });
 }
 
-/** Replaces the open part of the plan through the copied module; throws MilestoneError. */
 function applyMilestones(doc: ProjectDoc, input: MilestonePlanInput): void {
   setMilestonesSection(doc, formatMilestones(replacePlan(parseMilestones(serializeProjectDoc(doc)), input)));
 }
@@ -309,24 +261,10 @@ function toProjectUpdate(args: {
   };
 }
 
-/**
- * Shown when a stored row does not decrypt under this connection's DEK (a DB
- * restored across a key wipe, or rows from before a re-pair). Content-free.
- */
 const REENCRYPT_MSG =
   'The shared memories for this account cannot be decrypted over this connection. ' +
   'Ask the user to push their shared scopes again from NorthKeep (the vault is the source of truth), then retry.';
 
-/**
- * `dek` is the per-account data-encryption key, unwrapped by the /mcp route
- * from the wrap riding on the presented access token (ADR 0020). It exists only
- * for this request; nothing here ever writes it anywhere.
- *
- * `allowLegacyPlaintext` gates rows without the nkc1: envelope (ADR 0020 crypto
- * review): the hosted deploy leaves it FALSE, so a non-encrypted row is never
- * served (a DB-writer cannot inject a chosen-plaintext memory). Self-host may
- * opt in for pre-encryption rows.
- */
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
   destructiveHint: false,
@@ -348,7 +286,6 @@ const DESTRUCTIVE_ANNOTATIONS = {
   openWorldHint: false,
 } as const;
 
-/** Hints clients read from tools/list. They do not change what the handlers do. */
 export const CONNECTOR_TOOL_ANNOTATIONS = {
   fetch: READ_ONLY_ANNOTATIONS,
   search: READ_ONLY_ANNOTATIONS,
@@ -370,12 +307,7 @@ export const CONNECTOR_TOOL_ANNOTATIONS = {
   project_update: WRITE_ANNOTATIONS,
 } as const;
 
-/** Per-request extras the /mcp route supplies. */
 export interface McpRequestContext {
-  /**
-   * ADR 0085 D1: the connected app's OAuth client_name, read only when a save
-   * is stamped, so a read never triggers a client lookup.
-   */
   appName?: () => Promise<string | undefined>;
 }
 
@@ -391,10 +323,6 @@ export function createMcpServer(
     { capabilities: { tools: {} }, instructions: `${FOUND_FIRST_INSTRUCTION} ${MILESTONE_INSTRUCTION}`, maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
   );
 
-  /**
-   * Decrypt one stored row to its plaintext view. A legacy (non-nkc1) row is
-   * passed through ONLY when explicitly allowed, else dropped (returns null).
-   */
   async function decryptEntry(e: SharedEntry): Promise<SharedEntry | null> {
     if (!isEncryptedRow(e.content)) return allowLegacyPlaintext ? e : null;
     const plain = await decryptRow(e.content, accountHash, dek);
@@ -409,7 +337,6 @@ export function createMcpServer(
     };
   }
 
-  /** ADR 0092: every answered pair by pair key, from the device's set and the Cloud answers still waiting here. */
   async function answerStates(): Promise<Map<string, { state: AnswerState; pending?: boolean }[]>> {
     const byKey = new Map<string, { state: AnswerState; pending?: boolean }[]>();
     const add = (key: string, rec: { state: AnswerState; pending?: boolean }) => byKey.set(key, [...(byKey.get(key) ?? []), rec]);
@@ -419,7 +346,7 @@ export function createMcpServer(
       try {
         plain = await decryptAnswer(a.content, accountHash, dek);
       } catch {
-        continue; // The note is advice: a record that will not open is left out, never shown.
+        continue;
       }
       if (a.origin === 'vault') for (const p of vaultStatesOf(plain)) add(p.pair_key, { state: p.state });
       else if (a.origin === 'connector' && isCloudAnswer(plain) && !tombstoned.has(plain.scope)) add(plain.pair_key, { state: 'waiting', pending: true });
@@ -427,7 +354,6 @@ export function createMcpServer(
     return byKey;
   }
 
-  /** Returned pairs that already have a record, by id and fixed words, for the note. */
   async function answeredAmong(entries: readonly SharedEntry[]): Promise<{ first: string; second: string; phrase: NotePhrase }[]> {
     if (entries.length < 2) return [];
     const states = await answerStates();
@@ -446,38 +372,25 @@ export function createMcpServer(
     return out;
   }
 
-  /** Section 1's note, only beside two or more memories. */
   async function noteFor(entries: readonly SharedEntry[]): Promise<string | null> {
     if (entries.length < 2) return null;
     return northkeepNote(noteCode((n) => randomBytes(n)), await answeredAmong(entries));
   }
 
-  /**
-   * Scopes the user unshared (ADR 0038). Read fresh per call so a tombstone
-   * written during this request is seen. ADR 0050 Decision 3: the check never
-   * honours CONNECTOR_TOMBSTONE_ENFORCE; unshare is the revoke.
-   */
   async function tombstonedScopes(): Promise<Set<string>> {
     return new Set((await storage.listTombstones(accountHash)).map((t) => t.scope));
   }
 
-  /**
-   * The account's non-hidden entries, decrypted (legacy rows dropped unless
-   * allowed). A row whose scope has a tombstone is excluded: a write that lost
-   * the race to an unshare must never be shown (ADR 0050 Decision 3).
-   */
   async function visibleEntries(): Promise<SharedEntry[]> {
     return (await tidiedEntries()).rows;
   }
 
-  /** Every cleanup record waiting for a device (ADR 0093). One that will not open, or is about an unshared collection, changes nothing. */
   async function tidyRecords(): Promise<TidyRecord[]> {
     const { records, tombstoned } = await storage.readReports(accountHash);
     const tidies = await openTidies(records, (content) => decryptAnswer(content, accountHash, dek));
     return tidies.filter((r) => !tombstoned.has(r.plain.scope));
   }
 
-  /** The visible entries with the waiting cleanups applied, and what they touch. */
   async function tidiedEntries(): Promise<TidyView & { records: TidyRecord[] }> {
     const records = await tidyRecords();
     return { ...(await tidyView(await plainEntries(), records)), records };
@@ -493,18 +406,12 @@ export function createMcpServer(
     return decrypted.filter((e): e is SharedEntry => e !== null);
   }
 
-  /**
-   * What the memory tools (retrieve, list, search) show: visibleEntries minus
-   * stale pending project documents (ADR 0063 D2), which only a device may
-   * resolve, so an app never reads or cites a version the Mac has replaced.
-   */
   async function memoryEntries(): Promise<SharedEntry[]> {
     const all = await visibleEntries();
     const stale = staleDocumentRowIds(all);
     return all.filter((e) => !stale.has(e.entryId));
   }
 
-  /** Content-free failure audit + the re-encrypt guidance, for a row that will not open. */
   async function reencryptResult(tool: string): Promise<{ content: Array<{ type: 'text'; text: string }>; isError: true }> {
     await storage.appendAudit({
       ts: new Date().toISOString(),
@@ -551,7 +458,6 @@ export function createMcpServer(
       const text = ranked.length
         ? `Shared memories for "${query}":\n` + ranked.map((e) => retrieveLine(e, query ?? '')).join('\n')
         : `No shared memories matched "${query}".`;
-      // ADR 0092 section 1: the note is its own block, never inside the memory list.
       const note = await noteFor(ranked);
       return { content: [{ type: 'text' as const, text }, ...(note === null ? [] : [{ type: 'text' as const, text: note }])] };
     },
@@ -592,11 +498,6 @@ export function createMcpServer(
     },
   );
 
-  // ---- memory_remember: write a new memory back into a shared scope (C3) ----
-  // The row is born on the server (origin='connector', pending=true) and flows
-  // into the user's vault on the next down-sync. Fail-closed on scope: the AI may
-  // only write into a scope the account ALREADY shares (≥1 existing row), never
-  // invent a new shared scope.
   server.registerTool(
     'memory_remember',
     {
@@ -651,8 +552,6 @@ export function createMcpServer(
         };
       }
       const targetScope = (scope ?? '').trim();
-      // ADR 0063 (recheck R-S1): a working row here would be a project document
-      // with no recorded base. The document changes only through project_update.
       if (memType === 'working' && parseProjectSlug(targetScope) !== null) {
         await auditFail();
         return {
@@ -664,17 +563,12 @@ export function createMcpServer(
           ],
         };
       }
-      // Unshare is the revoke: a connected app must not write into a scope the
-      // user revoked, even when a stale push left a non-pending row behind.
       if ((await tombstonedScopes()).has(targetScope)) {
         await auditFail();
         return { content: [{ type: 'text', text: TOMBSTONE_USER_MESSAGE }] };
       }
       const existing = await storage.listEntries(accountHash);
       const scopeRows = targetScope ? existing.filter((e) => e.scope === targetScope) : [];
-      // ADR 0050 Decision 2: a scope is writable only when it holds a row the
-      // user's device pushed or acked. `pending` is the one column both stores
-      // maintain identically; `origin` survives an ack and would lie here.
       const writable = scopeRows.some((e) => e.pending !== true);
       if (!targetScope || scopeRows.length === 0) {
         await auditFail();
@@ -693,15 +587,12 @@ export function createMcpServer(
           ],
         };
       }
-      // Per-account row cap: the AI could otherwise create rows without limit
-      // (rate-limited only), growing the store and every /client/pending payload.
       if (existing.length >= MAX_SHARED_ENTRIES) {
         await auditFail();
         return {
           content: [{ type: 'text', text: `Nothing was saved: this account is at the shared-memory cap (${MAX_SHARED_ENTRIES}). Ask the user to remove some shared memories in NorthKeep first.` }],
         };
       }
-      // ADR 0085 D3/D4 run last, so a hold never lists rows for a save the checks above refuse.
       let visible: SharedEntry[];
       let tidied: TidyView;
       try {
@@ -751,19 +642,14 @@ export function createMcpServer(
         }
         const oldId = target.entryId;
         if (tidied.waiting.has(oldId)) return refuse(`Nothing was saved: ${TIDY_WAITS}.`);
-        // Only an entry whose new memory is still here counts; a dead one must not block the user's next replace.
         const visibleIds = new Set(visible.map((e) => e.entryId));
         if ((await storage.listPendingReplaces(accountHash)).some((r) => r.oldId === oldId && visibleIds.has(r.newId))) {
           return refuse(`Nothing was saved: a replacement for memory ${oldId} is already waiting for the user to confirm it in NorthKeep.`);
         }
-        // Saving the same text would leave the device asked to replace a memory with itself.
         if (saveNormalForm(body) === saveNormalForm(target.content)) return alreadySaved(target);
-        // A retry after a reply the app did not trust must not store the same text again.
         const twin = checkSave(body, visible.filter((e) => e.scope === targetScope && e.entryId !== oldId && !isProjectPaperwork(e) && !isLivingPageDoc(e) && !tidied.combined.has(e.entryId))).identical;
         if (twin !== null) return alreadySaved(twin);
       } else {
-        // Pending cloud rows count too, so two identical saves before a sync still make one row.
-        // A combined text that has not reached the vault may still be refused there, so it is no reason to drop a save.
         const candidates = visible.filter((e) => e.scope === targetScope && !isProjectPaperwork(e) && !tidied.combined.has(e.entryId));
         const check = checkSave(body, candidates);
         if (check.identical !== null) return alreadySaved(check.identical);
@@ -790,7 +676,6 @@ export function createMcpServer(
           };
         }
       }
-      // A failed name lookup costs the stamp, never the save.
       let app: string | undefined;
       try {
         app = tameAppName(await context.appName?.());
@@ -798,8 +683,6 @@ export function createMcpServer(
         app = undefined;
       }
       const entryId = `conn_${randomUUID().replace(/-/g, '')}`;
-      // ADR 0020: the row lands as ciphertext — the {type, content} envelope
-      // encrypted under this request's DEK; the stored type column is ''.
       await storage.writeConnectorRows(accountHash, targetScope, {
         expectedSeq: null,
         rows: [{ entryId, content: await encryptRow({ accountHash, type: memType, content: body, app }, dek), baseRevision: null }],
@@ -815,7 +698,6 @@ export function createMcpServer(
             newId: entryId,
           });
         } catch {
-          // The memory is saved; an error here would invite a retry that stores it twice.
           queued = false;
         }
       }
@@ -845,14 +727,6 @@ export function createMcpServer(
     },
   );
 
-  // ---- memory_forget: forget a shared memory by id (C3) -------------------
-  // A forget is ALWAYS recorded as a tombstone in pending_forgets — never an
-  // outright delete, even for a still-pending connector-born row. This closes
-  // the fetch→forget→ack race: the row is hidden from /client/pending delivery
-  // immediately (so a not-yet-delivered memory never lands in the vault), and if
-  // the client HAD already fetched it, the forget still propagates because
-  // /client/ack re-points the queued tombstone from the server id onto the
-  // vault-local id. Either way the memory ends up forgotten, never orphaned.
   server.registerTool(
     'memory_forget',
     {
@@ -866,7 +740,6 @@ export function createMcpServer(
     async ({ id }) => {
       const entryId = (id ?? '').trim();
       const row = entryId ? await storage.getEntry(accountHash, entryId) : null;
-      // Only a stored row can be forgotten, so a row that will not open elsewhere never costs the request.
       if (entryId && row === null) {
         let tidied: TidyView;
         try {
@@ -877,7 +750,6 @@ export function createMcpServer(
         }
         if (tidied.combined.has(entryId)) return refuseProject('memory_forget', `Nothing was forgotten: ${TIDY_WAITS}.`);
       }
-      // ADR 0065 Decision 3 & ADR 0101 §2.5: prevent forgetting live project documents or Living Pages via memory_forget.
       if (row) {
         let type: string;
         let pageMeta: LivingPageMeta | undefined;
@@ -906,7 +778,6 @@ export function createMcpServer(
       let ended = false;
       if (row) {
         await storage.enqueueForget(accountHash, entryId);
-        // Any waiting cleanup that names it ends now, so a later No to the forget cannot bring the cleanup back.
         const held = await openTidies((await storage.readReportsSettled(accountHash)).records, (content) => decryptAnswer(content, accountHash, dek));
         const ends = held.filter((r) => r.plain.kind === 'apply' && namedBy(r.plain).includes(entryId));
         if (ends.length > 0) {
@@ -930,11 +801,6 @@ export function createMcpServer(
     },
   );
 
-  // ---- search: ChatGPT's retrieval entry point (C4) ----------------------
-  // Same account-scoped keyword/recency scoring as memory_retrieve, but shaped to
-  // ChatGPT's contract: returns { results: [{ id, title, url?, snippet }] } both
-  // as structuredContent AND JSON-in-content. Pending-forgotten ids are dropped.
-  // Content-free audit: term count + result ids, never the content.
   server.registerTool(
     'search',
     {
@@ -965,8 +831,6 @@ export function createMcpServer(
         resultIds: ranked.map((e) => e.entryId),
       });
 
-      // No `url`: a private shared memory has no user-openable web address, and
-      // ChatGPT only emits a citation when url is non-empty (omitting is honest).
       const results = ranked.map((e) => ({ id: e.entryId, title: stripNoteMarker(titleFor(e)), snippet: stripNoteMarker(snippetOf(e.content)) }));
       const note = await noteFor(ranked);
       const structuredContent = { results, ...(note === null ? {} : { northkeep_note: note }) };
@@ -974,9 +838,6 @@ export function createMcpServer(
     },
   );
 
-  // ---- memory_resolve: an answer the user gave in a Cloud app (ADR 0092) ----
-  // Recorded here, encrypted, changing no memory. The user's device takes it in
-  // at its next pull and decides there whether it is accepted or waits.
   server.registerTool(
     'memory_resolve',
     {
@@ -1036,7 +897,6 @@ export function createMcpServer(
       const key = await pairKey(a.scope, a.content, b.content);
       const pick = pickOf(answer as AnswerChoice, a.content, b.content);
       const waiting = (await sweepReports(storage, accountHash, { held: dek })).answers.map((r) => r.plain);
-      // The device makes the full check at its pull; here only what this connector holds.
       const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
       if (waiting.some((w) => w.pair_key === key && (same(w.app, app) || w.pick === pick))) {
         return refuse('Nothing was recorded: this pair is already answered.');
@@ -1090,11 +950,7 @@ export function createMcpServer(
     },
   );
 
-  // ---- cleanup in chat (ADR 0093) -----------------------------------------
-  // Same tools as local MCP. An apply is sealed here, one record per item, and
-  // shows to Cloud apps at once; the user's Mac takes it in at its next pull.
 
-  /** A cleanup reply: one JSON text block, the same value structured. */
   function tidyReply(value: Record<string, unknown>) {
     return { structuredContent: value, content: [{ type: 'text' as const, text: JSON.stringify(value) }] };
   }
@@ -1108,7 +964,6 @@ export function createMcpServer(
     return { content: [{ type: 'text' as const, text }], isError: true as const };
   }
 
-  /** The user's reported words on one line, or why they cannot stand. */
   function tidySaid(said: string): { line: string } | { refused: string } {
     const line = flatLine(said ?? '');
     if (line === '' || startsWithNorthKeep(line) || holdsNoteMarker(line)) return { refused: "Nothing was changed: said must hold the user's own words." };
@@ -1229,7 +1084,6 @@ export function createMcpServer(
       }
       const byId = new Map(view.rows.map((row) => [row.entryId, row]));
       const replaceIds = new Set((await storage.listPendingReplaces(accountHash)).flatMap((r) => (byId.has(r.oldId) && byId.has(r.newId) ? [r.oldId, r.newId] : [])));
-      // For the check and an early answer; storage holds the totals when the record is saved.
       let room = TIDY_WAITING_ROWS_MAX - view.records.reduce((n, r) => n + tidyRecordRows(r.id), 0);
       let slots = MAX_PENDING_TIDIES - view.records.length;
       const app = await callerName();
@@ -1358,8 +1212,6 @@ export function createMcpServer(
           continue;
         }
         const target = stored.find((r) => r.id === of);
-        // The Mac may have taken the change in already, so an undo is always a record of its own.
-        // One that names no collection is not deleted by an unshare, so it carries none of the user's words (ADR 0099 D7).
         const plain: CloudTidyPlain = {
           kind: 'undo',
           scope: target?.plain.scope ?? '',
@@ -1368,7 +1220,6 @@ export function createMcpServer(
           said: target !== undefined ? words.line : TIDY_UNDO_SAID,
           at: new Date().toISOString(),
         };
-        // Undo keeps a margin over the cap, so a full queue can still be emptied. Ids not held here may not use the last of it.
         const cap = target?.plain.kind === 'apply' ? MAX_PENDING_TIDIES * 3 : MAX_PENDING_TIDIES * 2;
         const put = { recordId: undoRecordId(of), content: await encryptAnswer(accountHash, plain, dek), cap, rowsMax: TIDY_WAITING_ROWS_MAX, named: [], scope: '' };
         if (!(await storage.putCloudTidy(accountHash, put))) {
@@ -1391,10 +1242,6 @@ export function createMcpServer(
     },
   );
 
-  // ---- fetch: ChatGPT reads one full record by id (C4) -------------------
-  // Account-scoped via getEntry(accountHash, id): a foreign or unknown id returns
-  // not-found (isolation), as does a pending-forgotten id. Returns
-  // { id, title, text, metadata } both structured and JSON-in-content.
   server.registerTool(
     'fetch',
     {
@@ -1408,18 +1255,14 @@ export function createMcpServer(
       const entryId = (id ?? '').trim();
       const hidden = new Set(await storage.listPendingForgets(accountHash));
       const found = entryId && !hidden.has(entryId) ? await storage.getEntry(accountHash, entryId) : null;
-      // fetch reads by id, so it does not inherit the visibleEntries tombstone
-      // filter. An unshared scope must be not-found here too (ADR 0050).
       const unshared = await tombstonedScopes();
       const stored = found && !unshared.has(found.scope) ? found : null;
       let row: SharedEntry | null;
       try {
         row = stored ? await decryptEntry(stored) : null;
-        // ADR 0093: while a cleanup waits, the id reads as the cleanup left it.
         if (entryId && (await tidyRecords()).length > 0) {
           row = (await visibleEntries()).find((e) => e.entryId === entryId) ?? null;
         }
-        // A stale pending project document or Living Page is not-found here too (ADR 0063 D2 / ADR 0101).
         if (row && row.pending === true && row.type === 'working' && (parseProjectSlug(row.scope) !== null || row.page !== undefined)) {
           const scopeRows = (await visibleEntries()).filter((e) => e.scope === row!.scope);
           if (staleDocumentRowIds(scopeRows).has(row.entryId)) row = null;
@@ -1442,8 +1285,6 @@ export function createMcpServer(
       if (!row) {
         return { content: [{ type: 'text', text: `No shared memory with id "${entryId}".` }], isError: true };
       }
-      // scope/type are labels, not content — safe to return to the caller. The
-      // audit above stays content-free (ids only).
       const record = {
         id: row.entryId,
         title: titleFor(row),
@@ -1454,13 +1295,7 @@ export function createMcpServer(
     },
   );
 
-  // ---- project tools (M14 / ADR 0040, ordering and revisions ADR 0063) ------
-  // Same tools as local MCP. The live document is chosen by projectScopeView
-  // (D2). Every update is a new row bound to the revision the caller read, and
-  // the write is one compare-and-swap on the scope counter. Slug-exact
-  // validation; never a prefix-only project: check.
 
-  /** Audit one refused project call and return the refusal. */
   async function refuseProject(
     tool: string,
     text: string,
@@ -1482,7 +1317,6 @@ export function createMcpServer(
     };
   }
 
-  /** The stale_project refusal, carrying the current document and revision when there is one. */
   async function staleProject(tool: string, project: string, scope: string) {
     const view = projectScopeView((await visibleEntries()).filter((e) => e.scope === scope));
     if (view.head.kind !== 'head') {
@@ -1578,7 +1412,6 @@ export function createMcpServer(
       },
     },
     async ({ project, history }) => {
-      // Slug-exact: reject before any storage read. A prefix-only project: scope is not a project.
       if (!PROJECT_SLUG_PATTERN.test(project ?? '')) {
         return refuseProject('project_get', `Invalid project slug "${project ?? ''}".`);
       }
@@ -1628,18 +1461,11 @@ export function createMcpServer(
             text: `${body}${note}\n\nRevision: ${picked.entryId} (pass it as expected_revision to project_update)`,
           },
         ],
-        // Some clients show only structuredContent, so it must carry the document, not just the revision.
         structuredContent: { project, revision: picked.entryId, document: body, ...(noPlan ? { note: NO_MILESTONES_NOTE } : {}) },
       };
     },
   );
 
-  // ---- project_create (ADR 0050) ----------------------------------------
-  // Decision 3, in order, nothing stored unless every check passes: slug before
-  // any storage read, then the unconditional tombstone check, then "no working
-  // document in this scope", then the cap, then the document size. ADR 0063:
-  // the row's base is BASE_NEW and the insert is a compare-and-swap on the
-  // counter read before the rows, so two concurrent creates cannot both land.
   server.registerTool(
     'project_create',
     {
@@ -1669,8 +1495,6 @@ export function createMcpServer(
       if (milestones === undefined) return refuse(MILESTONES_REQUIRED_MSG);
       const plan = milestonesInput(milestones);
       if (typeof plan === 'string') return refuse(plan);
-      // Core's rule, before any storage read: text the vault would refuse must
-      // never land as the first document in a scope.
       const textError = firstProjectTextError([
         ['what_why', what_why, false],
         ['status', status, false],
@@ -1679,14 +1503,11 @@ export function createMcpServer(
       if (textError !== null) return refuse(textError);
       const createStatusLong = projectStatusTooLongMessage(status);
       if (createStatusLong !== null) return refuse(createStatusLong);
-      // An empty next_actions is the local tool's "omitted", not an empty body.
       const nextActions = next_actions === '' ? undefined : next_actions;
       const scope = projectScope(project);
       if ((await tombstonedScopes()).has(scope)) return refuse(TOMBSTONE_USER_MESSAGE);
 
       const seq = await storage.readScopeSeq(accountHash, scope);
-      // Every stored row, including pending ones and rows with a queued forget:
-      // visibleEntries() hides a forget-queued row, which would read as empty.
       const existing = await storage.listEntries(accountHash);
       const inScope = existing.filter((e) => e.scope === scope);
       let decrypted: SharedEntry[];
@@ -1774,7 +1595,6 @@ export function createMcpServer(
         expected_revision: z
           .string()
           .optional()
-          // Optional in the schema only so a missing value gets the plain refusal below, not a validation error.
           .describe(
             'The revision project_get returned for this project. Every save needs it: without it nothing is ' +
               'saved and the result says why. Not needed by project_create.',
@@ -1825,11 +1645,8 @@ export function createMcpServer(
       const updateStatusLong = projectStatusTooLongMessage(status);
       if (updateStatusLong !== null) return refuse(updateStatusLong);
       const scope = projectScope(project);
-      // The revoke wins over a write that raced it, whatever the enforcement
-      // flag says (ADR 0050 Decision 3). Only a re-share from NorthKeep reopens.
       if ((await tombstonedScopes()).has(scope)) return refuse(TOMBSTONE_USER_MESSAGE);
       if (expected_revision === undefined || expected_revision.trim() === '') return refuse(REVISION_MISSING_MSG);
-      // ADR 0063 D2: the counter is read before the rows the decision rests on.
       const seq = await storage.readScopeSeq(accountHash, scope);
       let all: SharedEntry[];
       try {
@@ -1861,12 +1678,9 @@ export function createMcpServer(
           decision,
         }));
         if (plan !== undefined) applyMilestones(merged, plan);
-        // ADR 0045: roll the oldest Log entries into an archive memory rather
-        // than refuse; only hand-written sections can still be too long.
         const rolled = rollProjectLog(merged);
         markdown = serializeProjectDoc(rolled.doc);
         assertProjectDocSize(markdown);
-        // ADR 0065 Decision 2: no hosted write adds, changes or removes a pass.
         assertAgentWriteKeepsPasses(head.content, markdown);
         archivedEntries = rolled.archived;
       } catch (err) {
@@ -1878,8 +1692,6 @@ export function createMcpServer(
             : 'Nothing was saved: the merge failed.';
         return refuse(text);
       }
-      // A pending head is replaced (its row deleted by id in the same
-      // statement); a pushed head stays and the new row is based on it.
       const replacedId = head.pending === true ? head.entryId : null;
       const baseRevision = head.pending === true ? head.baseRevision! : head.entryId;
       const existing = await storage.listEntries(accountHash);
@@ -1919,7 +1731,6 @@ export function createMcpServer(
   );
 
 
-  // ---- ADR 0101: Cloud Connect Living Pages tools --------------------------
 
   function groupLiveLivingPages(all: SharedEntry[], forgottenSet: ReadonlySet<string>, nowIso: string) {
     const byCompound = new Map<string, SharedEntry[]>();
@@ -2003,7 +1814,6 @@ export function createMcpServer(
         forgets = await storage.listPendingForgets(accountHash);
         const states = await answerStates();
         disputedIds = new Set<string>();
-        // Flag entries in any waiting pair with state 'waiting'
         const entriesByScope = new Map<string, SharedEntry[]>();
         for (const e of all) {
           if (e.type === 'working' && (parseProjectSlug(e.scope) !== null || e.page !== undefined)) continue;
@@ -2385,7 +2195,6 @@ export function createMcpServer(
         return refuse(`Nothing was saved: "${targetScope}" is not shared yet or is waiting for the user's device push.`);
       }
 
-      // ADR 0101 W-4: read doc_seq BEFORE reading head rows, completely isolated from scope_seq.
       const docTag = await computeDocTag(dek, parsedKey.key);
       const seq = await storage.readDocSeq(accountHash, targetScope, docTag);
 
@@ -2413,7 +2222,6 @@ export function createMcpServer(
         }
         const oldMeta = parseLivingPageMeta(currentHead.page);
         if (oldMeta) {
-          // Enforce confirmationLevel === 2 preservation for still-visible confirmed rows
           const liveConfirmedIds = new Set(
             scopeRows.filter((e) => e.confirmed === true && !(e.type === 'working' && e.page !== undefined)).map((e) => e.entryId),
           );

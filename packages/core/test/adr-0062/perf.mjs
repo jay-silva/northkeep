@@ -1,7 +1,3 @@
-// ADR 0062 perf gates. MODE=shared: both cores open copies of one head-built fixture (C14).
-// MODE=separate: each core builds its own vault (C15). Prints one result line and exits 3 on a breach
-// (REL_LIMIT_PCT, default 20; ABS_LIMIT_MS, default 2). A limit that is not a number exits 2.
-//   NEW=<this checkout> OLD=<v0.22.0 checkout> MODE=shared|separate MEMS=<n> node perf.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadCore, requireTempHome } from './temp-home.mjs';

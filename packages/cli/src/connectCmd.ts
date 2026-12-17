@@ -11,16 +11,6 @@ import {
   type ConnectTarget,
 } from '@northkeep/mcp-server';
 
-/**
- * `northkeep connect` — M8 one-click Connect (ADR 0013, ChatGPT ADR 0021,
- * Cursor ADR 0041). Registers the MCP server that ships inside NorthKeep with
- * Claude Desktop, Claude Code, ChatGPT, or Cursor, under a scope preset the
- * user chooses. The writers live in @northkeep/mcp-server; this is just the
- * CLI skin.
- *
- * Connect hands that app your OWNED, portable memory under the scope you pick.
- * It does NOT redact what you type into that app.
- */
 
 const TARGET_LABEL: Record<ConnectTarget, string> = {
   'claude-desktop': 'Claude Desktop',
@@ -63,7 +53,6 @@ function disconnectRestartHint(target: ConnectTarget): string | null {
   }
 }
 
-/** Commander collector: `--scope a,b --scope c` → ['a','b','c']. */
 export function collectScopes(value: string, previous: string[]): string[] {
   return previous.concat(value.split(',').map((s) => s.trim()).filter((s) => s.length > 0));
 }

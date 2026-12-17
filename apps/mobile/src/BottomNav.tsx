@@ -16,14 +16,9 @@ type Tab = {
   activeIcon: keyof typeof Ionicons.glyphMap;
 };
 
-/**
- * The main sections, mirroring the desktop GUI's section nav. Kept in one place
- * so the "which routes show the bar" check and the tabs stay in lock-step.
- */
 const TABS: Tab[] = [
   { route: '/projects', label: 'Projects', icon: 'folder-open-outline', activeIcon: 'folder-open' },
   { route: '/memories', label: 'Memories', icon: 'albums-outline', activeIcon: 'albums' },
-  // ADR 0095: what needs a yes, with a red count.
   { route: '/review', label: 'Review', icon: 'checkmark-circle-outline', activeIcon: 'checkmark-circle' },
   { route: '/brain', label: 'Brain', accessibilityLabel: 'Second Brain', icon: 'bulb-outline', activeIcon: 'bulb' },
   { route: '/settings', label: 'Settings', icon: 'settings-outline', activeIcon: 'settings' },
@@ -33,14 +28,6 @@ function isActive(pathname: string, route: string): boolean {
   return pathname === route || pathname.startsWith(route + '/');
 }
 
-/**
- * Persistent bottom section nav — the mobile analog of the desktop app's
- * clickable, stays-highlighted section headers. Rendered once by the root
- * layout; it shows only on the main section routes and hides itself during
- * onboarding / unlock / link and on pushed detail/compose screens, so those
- * flows stay full-bleed. Tapping a section replaces (not pushes) so the back
- * stack never fills up with tab switches.
- */
 export function BottomNav() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
@@ -117,6 +104,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  // White on the danger red is 4.6:1; the 12pt floor is the type scale's minimum.
   badgeText: { fontSize: 12, lineHeight: 16, fontWeight: '700', color: '#ffffff' },
 });

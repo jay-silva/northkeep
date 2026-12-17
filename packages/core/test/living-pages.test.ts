@@ -44,7 +44,7 @@ describe('Vault Living Pages (ADR 0101)', () => {
       expect(created.revision).toBeTruthy();
       expect(created.citation_status).toEqual([{ id: m1.id, status: 'live' }]);
 
-      // Stale CAS fails
+
       expect(() =>
         vault.updateLivingPage({
           key: 'person:riley-vale',
@@ -56,7 +56,7 @@ describe('Vault Living Pages (ADR 0101)', () => {
         }),
       ).toThrow(/changed/i);
 
-      // Update with valid revision succeeds
+
       const updated = vault.updateLivingPage({
         key: 'person:riley-vale',
         scope: 'personal',
@@ -67,7 +67,7 @@ describe('Vault Living Pages (ADR 0101)', () => {
       });
       expect(updated.revisions?.length).toBe(2);
 
-      // Owner confirmationLevel===2 fact cannot be silently dropped by an agent update
+
       expect(() =>
         vault.updateLivingPage({
           key: 'person:riley-vale',
@@ -79,7 +79,7 @@ describe('Vault Living Pages (ADR 0101)', () => {
         }),
       ).toThrow(/user-confirmed citation/i);
 
-      // Owner edits set user_edited_at, blocking silent agent section overwrites
+
       const ownerEdited = vault.updateLivingPage({
         key: 'person:riley-vale',
         scope: 'personal',
@@ -101,7 +101,7 @@ describe('Vault Living Pages (ADR 0101)', () => {
         }),
       ).toThrow(/edited by the owner/i);
 
-      // Appending to Recent Updates while preserving owner sections succeeds
+
       const appended = vault.updateLivingPage({
         key: 'person:riley-vale',
         scope: 'personal',
@@ -258,10 +258,10 @@ describe('Vault Living Pages (ADR 0101)', () => {
       }
 
       expect(vault.getLivingPage({ key: 'me', scope: 'personal' }, { history: true }).revisions?.length).toBe(PROJECT_COMPACT_DEFAULT_KEEP + 1);
-      // Unrelated Living Page in client:secret still exists untouched
+
       expect(vault.getLivingPage({ key: 'topic:secret', scope: 'client:secret' }).title).toBe('Secret Topic');
 
-      // brain_brief respects allowedScopes isolation (One-Scope & grant boundary)
+
       const briefPersonalOnly = vault.buildBrainBriefData({ allowedScopes: ['personal'] });
       expect(briefPersonalOnly).toContain('Lives in Portland.');
       expect(briefPersonalOnly).not.toContain('Secret NDA client codename');

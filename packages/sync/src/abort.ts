@@ -22,7 +22,6 @@ const hasTimeout = (): boolean =>
   typeof (AbortSignal as { timeout?: unknown }).timeout === 'function';
 const hasAny = (): boolean => typeof (AbortSignal as { any?: unknown }).any === 'function';
 
-/** A signal that aborts after `ms`, on any engine. */
 export function timeoutSignal(ms: number): AbortSignal {
   if (hasTimeout()) return AbortSignal.timeout(ms);
   const controller = new AbortController();

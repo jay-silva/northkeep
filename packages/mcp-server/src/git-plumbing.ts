@@ -63,7 +63,6 @@ export function tempIndexPath(home: string, repoReal: string): string {
   return path.join(home, 'export', `${repoKey(repoReal)}.index`);
 }
 
-/** A temp index no other run can name: repository key, pid, random nonce. */
 export function runIndexPath(home: string, repoReal: string): string {
   return path.join(home, 'export', `${repoKey(repoReal)}.${process.pid}.${crypto.randomBytes(8).toString('hex')}.index`);
 }
@@ -170,7 +169,6 @@ export function assertAllowedGitArgs(args: readonly string[]): void {
 type GitObserver = (verb: string, args: readonly string[]) => void;
 let observer: GitObserver | null = null;
 
-/** Test seam: records every spawned invocation. */
 export function setGitSpawnObserver(fn: GitObserver | null): void {
   observer = fn;
 }
@@ -236,7 +234,6 @@ export function ensureGitHome(home: string): void {
   if ((st.mode & 0o777) !== 0o700) fs.chmodSync(exp, 0o700);
 }
 
-/** core's withFileLock writes `<pid> <iso> <nonce>`; our pid there means we hold the vault. */
 function assertVaultLockNotHeld(vaultPath: string): void {
   let token: string;
   try {
@@ -320,7 +317,6 @@ export async function headBlob(ctx: GitContext, rel: string): Promise<string | n
   return r.exitCode === 0 ? line(r) : null;
 }
 
-/** Blob id of a file on disk, with no filter applied. */
 export async function hashFile(ctx: GitContext, abs: string): Promise<string> {
   return out(ctx, ['hash-object', '--no-filters', '--', abs]);
 }
@@ -330,12 +326,10 @@ export async function hashObjectWrite(ctx: GitContext, bytes: Uint8Array): Promi
   return out(ctx, ['hash-object', '-w', '--no-filters', '--stdin'], { input: bytes });
 }
 
-/** Blob id of bytes without storing them (verify). */
 export async function hashBytes(ctx: GitContext, bytes: Uint8Array): Promise<string> {
   return out(ctx, ['hash-object', '--no-filters', '--stdin'], { input: bytes });
 }
 
-// ---- repository preflight (Decisions 2 and 4) ---------------------------------------------
 
 export const MARKER_FILE = '.northkeep-mirror';
 const MIRROR_PATH = /^(?:INDEX\.md|\.northkeep-mirror|projects\/[a-z0-9-]{1,40}(?:\.log(?:\.[1-9][0-9]{0,3})?)?\.md)$/;
@@ -364,7 +358,6 @@ export interface PreflightInput {
   home: string;
   vaultPath: string;
   vaultId: string;
-  /** core's parseMirrorHeader, injected so this module does not depend on the renderer. */
   parseMarker: (bytes: Uint8Array) => MarkerHeader | null;
 }
 
@@ -407,7 +400,6 @@ export function assertNoIndexLock(gitDir: string): void {
   }
 }
 
-/** Refuses when HEAD's branch is checked out in another worktree. */
 export async function assertBranchNotElsewhere(ctx: GitContext): Promise<void> {
   const text = await out(ctx, ['worktree', 'list', '--porcelain']);
   const entries: { path: string; branch: string | null }[] = [];
@@ -456,9 +448,6 @@ export function checkOwnedFolder(
 ): 'fresh' | 'owned' {
   const bytes = readMarkerBytes(repo);
   if (bytes === null) {
-    // A killed first export leaves only its own temps beside .git; they must not wedge the folder.
-    // Nor must Finder's .DS_Store, which appears as soon as the folder is opened. Neither is
-    // ever committed: the commit carries mirror paths only.
     const names = fs.readdirSync(repo).filter((n) => {
       if (!MIRROR_TEMP_PATTERN.test(n) && n !== '.DS_Store') return true;
       const st = lstatOrNull(path.join(repo, n));
@@ -480,7 +469,6 @@ export function checkOwnedFolder(
   return 'owned';
 }
 
-/** Every Decision 2 and 4 check that refuses the whole run, before any write. */
 export async function preflightRepository(input: PreflightInput): Promise<{ ctx: GitContext; info: RepoInfo }> {
   let repo: string;
   try {
@@ -516,7 +504,6 @@ export async function preflightRepository(input: PreflightInput): Promise<{ ctx:
   return { ctx, info: { repo, gitDir, commonDir, head, ownership } };
 }
 
-// ---- per-target containment (Decision 2) --------------------------------------------------
 
 /**
  * Refuses one target, not the run: a symlink in any component, a non-regular
@@ -568,9 +555,7 @@ export async function checkTargetContainment(ctx: GitContext, rel: string, head:
   }
 }
 
-// ---- identity, remotes, commit (Decisions 2, 7 and 9) -------------------------------------
 
-/** For a command shown to the user, never executed. */
 function shellQuote(p: string): string {
   return `'${p.replace(/'/g, `'\\''`)}'`;
 }
@@ -582,8 +567,6 @@ export async function requireCommitIdentity(ctx: GitContext): Promise<void> {
     if (r.exitCode !== 0) {
       throw new ExportRefusal(
         'no_identity',
-        // Export runs git with the global config ignored, so a global identity
-        // does not count and the message has to say where to set one.
         'This mirror has no commit identity of its own. NorthKeep ignores your global git settings, ' +
           `so set one inside the mirror: git -C ${shellQuote(ctx.repo)} config user.name "Your Name" ` +
           `and git -C ${shellQuote(ctx.repo)} config user.email "you@example.com"`,
@@ -667,7 +650,6 @@ export async function plumbingCommit(ctx: GitContext, info: RepoInfo, input: Com
     let commit: string | null = null;
     if (!parent || tree !== (await out(run, ['rev-parse', `${parent}^{tree}`]))) {
       if (parent) {
-        // The a5 invariant, checked directly: whatever happened to the index, no file NorthKeep did not remove may go.
         const have = await treePaths(run, tree);
         const removing = new Set(remove);
         for (const p of await treePaths(run, parent)) {

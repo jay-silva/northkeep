@@ -6,7 +6,6 @@ import {
   parseManualSecret,
 } from '../src/lib/link-url.js';
 
-// A fixed 32-byte secret for round-trip assertions.
 const SECRET = Buffer.from(
   '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff',
   'hex',

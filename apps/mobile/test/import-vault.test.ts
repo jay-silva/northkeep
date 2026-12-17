@@ -1,28 +1,7 @@
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-/**
- * ADR 0044, SEVENTH REVIEW KILL SHOT: a hand-imported vault was a write that
- * left no trace. `importVaultFile` called writeAtomic outside the gate with no
- * dirty flag and no baseline change, which is byte-for-byte the shape the sixth
- * review's repair branch treats as a torn baseline: bytes moved, nothing dirty.
- * The next wake decided 'repair' and fast-forwarded the server's copy over the
- * import while the pill read Synced.
- *
- * Two levels here, because the bug lived between them:
- *   (a) the DECISION, with the exact inputs runWake's `gather` builds, so the
- *       proof is that the wake pushes and never repairs or pulls;
- *   (b) the REAL import module, over a faked keychain and a faked filesystem
- *       (the pattern in secure-store-baseline.test.ts): the flag is actually
- *       set, it is set BEFORE the bytes land, and the write happens with the
- *       vault gate HELD.
- *
- * The Expo modules and the native platform seam are faked because they are
- * native; import-vault.ts, secure-store.ts, sync-flow.ts and vault-gate.ts are
- * the real modules.
- */
 
-// --- the faked keychain (same shape as secure-store-baseline.test.ts) --------
 const keychain = new Map<string, string>();
 vi.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'when-unlocked-this-device-only',
@@ -35,7 +14,6 @@ vi.mock('expo-secure-store', () => ({
   },
 }));
 
-// --- the faked filesystem ---------------------------------------------------
 const files = new Map<string, Buffer>();
 const DOCUMENT_DIR = '/doc';
 const CACHE_DIR = '/cache';
@@ -59,16 +37,12 @@ vi.mock('expo-file-system', () => {
   return { File, Paths: { document: DOCUMENT_DIR, cache: CACHE_DIR } };
 });
 
-// --- the faked document picker ----------------------------------------------
 let picked: { canceled: boolean; assets: { uri: string }[] } = { canceled: true, assets: [] };
 vi.mock('expo-document-picker', () => ({
   getDocumentAsync: async () => picked,
 }));
 
-// --- the faked platform seam ------------------------------------------------
-/** Order of the calls import-vault makes, so "dirty BEFORE the write" is provable. */
 const calls: string[] = [];
-/** True when writeAtomic ran while the vault gate was held. */
 let wroteUnderGate: boolean | null = null;
 
 vi.mock('@northkeep/core', () => ({
@@ -79,7 +53,6 @@ vi.mock('@northkeep/core', () => ({
       exists: (path: string) => files.has(path),
       readBytes: (path: string) => files.get(path)!,
       writeAtomic: (path: string, bytes: Buffer) => {
-        // The storage seam contract: the displaced image goes to `${path}.bak`.
         const existing = files.get(path);
         if (existing) files.set(`${path}.bak`, existing);
         files.set(path, Buffer.from(bytes));
@@ -101,7 +74,6 @@ type WakeInput = Parameters<typeof decideWakeAction>[0];
 const VAULT_PATH = `${DOCUMENT_DIR}/vault.nkv`;
 const PICKED_URI = `${CACHE_DIR}/AirDropped.nkv`;
 
-/** A minimally well-formed .nkv: the "NKV1" magic import-vault checks for. */
 function nkv(tag: string, size = 128): Buffer {
   const blob = Buffer.alloc(size, 0);
   blob.write('NKV1', 0, 'ascii');
@@ -121,11 +93,6 @@ beforeEach(() => {
   picked = { canceled: true, assets: [] };
 });
 
-/**
- * Exactly what runWake's `gather` builds, from the two persisted values and the
- * hash of the file on disk. Nothing is invented here: if this and gather ever
- * disagree, the disagreement is the bug.
- */
 async function gatherWakeInput(remoteVersion: number | null): Promise<WakeInput> {
   const baseline = await loadSyncBaseline();
   const lastSha = baseline?.sha ?? null;
@@ -144,21 +111,16 @@ async function gatherWakeInput(remoteVersion: number | null): Promise<WakeInput>
 
 describe('an import is a user write: the next wake PUSHES it', () => {
   it('phone with a synced vault: import then wake decides retry-push, never repair or pull', async () => {
-    // A vault that is exactly what the server holds: synced, clean, baseline known.
     const synced = nkv('synced');
     files.set(VAULT_PATH, synced);
     await saveSyncBaseline({ version: 7, sha: sha256Hex(synced), generation: 3, pendingStampSha: null });
     await saveLocalDirty(false);
-    // Before the fix this shape decided 'repair', and repair fast-forwarded the
-    // server's copy straight over the imported vault.
     expect(decideWakeAction(await gatherWakeInput(7))).toBe('none');
 
     files.set(PICKED_URI, nkv('imported'));
     picked = { canceled: false, assets: [{ uri: PICKED_URI }] };
     expect(await importVaultFile()).toEqual({ ok: true, bytes: 128, keptCopyAt: `${VAULT_PATH}.pre-import.bak` });
 
-    // The server is at the version we last synced: nothing is "ahead", and the
-    // bytes on disk are not the ones the baseline names.
     const action = decideWakeAction(await gatherWakeInput(7));
     expect(action).toBe('retry-push');
     expect(action).not.toBe('repair');
@@ -181,8 +143,6 @@ describe('an import is a user write: the next wake PUSHES it', () => {
     picked = { canceled: false, assets: [{ uri: PICKED_URI }] };
     await importVaultFile();
 
-    // baselineKnown is false here, but dirty is checked FIRST, so the unknown
-    // baseline never routes this to 'needs-pull' or an establish-with-no-bytes.
     const input = await gatherWakeInput(null);
     expect(input.baselineKnown).toBe(false);
     expect(decideWakeAction(input)).toBe('retry-push');
@@ -198,28 +158,22 @@ describe('an import is a user write: the next wake PUSHES it', () => {
     await importVaultFile();
 
     const baseline = await loadSyncBaseline();
-    expect(baseline?.version).toBe(7); // the push's X-Base-Version
-    expect(baseline?.generation).toBe(3); // nextPushGeneration stamps 4, above what we synced
-    expect(baseline?.sha).toBe(sha256Hex(synced)); // names the DISPLACED bytes: "moved"
+    expect(baseline?.version).toBe(7);
+    expect(baseline?.generation).toBe(3);
+    expect(baseline?.sha).toBe(sha256Hex(synced));
   });
 
   it('REGRESSION: the pre-fix import (bytes, no dirty flag) is what decided repair', async () => {
-    // The shape the kill shot exploited, reproduced by hand: writeAtomic with
-    // no flag. If this ever stops reading 'repair', the fix above is being
-    // tested against a decision rule that no longer punishes a silent write,
-    // and the test below stops meaning anything.
     const synced = nkv('synced');
     files.set(VAULT_PATH, synced);
     await saveSyncBaseline({ version: 7, sha: sha256Hex(synced), generation: 3, pendingStampSha: null });
     await saveLocalDirty(false);
-    files.set(VAULT_PATH, nkv('imported')); // the old ungated, unflagged write
+    files.set(VAULT_PATH, nkv('imported'));
 
     expect(decideWakeAction(await gatherWakeInput(7))).toBe('repair');
   });
 
   it('an import whose bytes the server already holds pushes nothing (clear-dirty)', async () => {
-    // Not a hole: the imported file hashes to the baseline, so the server holds
-    // exactly these bytes and there is nothing to push.
     const same = nkv('same');
     files.set(VAULT_PATH, same);
     await saveSyncBaseline({ version: 7, sha: sha256Hex(same), generation: 3, pendingStampSha: null });
@@ -240,8 +194,6 @@ describe('importVaultFile, through the real secure-store', () => {
     await importVaultFile();
 
     expect(await loadLocalDirty()).toBe(true);
-    // If the write landed first and the flag write then failed, the phone would
-    // be back in the kill shot's state: moved bytes, nothing dirty.
     expect(calls).toEqual([`write:${VAULT_PATH}`]);
     expect(keychain.get('nk.sync_local_dirty')).toBe('1');
   });
@@ -253,9 +205,8 @@ describe('importVaultFile, through the real secure-store', () => {
     await importVaultFile();
 
     expect(wroteUnderGate).toBe(true);
-    expect(vaultGate.held).toBe(false); // and released afterwards
+    expect(vaultGate.held).toBe(false);
     expect(files.get(VAULT_PATH)!.subarray(8, 16).toString('ascii').replace(/\0+$/, '')).toBe('imported');
-    // writeAtomic's rolling copy still catches a bad import of the right shape.
     expect(files.get(`${VAULT_PATH}.bak`)!.subarray(8, 16).toString('ascii').replace(/\0+$/, '')).toBe('old');
   });
 
@@ -297,7 +248,6 @@ describe('the import keeps the replaced vault at its own path (tenth review)', (
     if (!result.ok) return;
     expect(result.keptCopyAt).toBe(`${VAULT_PATH}.pre-import.bak`);
     expect(files.get(`${VAULT_PATH}.pre-import.bak`)!.equals(nkv('OLD-VAULT'))).toBe(true);
-    // The next wake's generation stamp saves the vault, which rewrites the rolling .bak.
     const platform = (await import('@northkeep/core')).getPlatform();
     platform.storage.writeAtomic(VAULT_PATH, nkv('IMPORTED-STAMPED'));
     expect(files.get(`${VAULT_PATH}.bak`)!.equals(nkv('IMPORTED'))).toBe(true);

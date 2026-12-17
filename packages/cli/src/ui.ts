@@ -1,16 +1,7 @@
-/**
- * Shared terminal styling for the NorthKeep CLI (M9a). One home for the ANSI
- * codes (previously duplicated in converseCmd.ts), the brand palette, and the
- * ASCII keep logo used by the launcher.
- *
- * Colors degrade gracefully: when stdout isn't a TTY or NO_COLOR is set, every
- * helper returns the plain string, so piped/redirected output stays clean.
- */
 
 const useColor = (): boolean =>
   process.env.NO_COLOR === undefined && process.env.TERM !== 'dumb' && process.stdout.isTTY === true;
 
-// Basic ANSI (kept for compatibility with existing call sites).
 export const DIM = '\x1b[2m';
 export const BOLD = '\x1b[1m';
 export const GREEN = '\x1b[32m';
@@ -18,13 +9,11 @@ export const YELLOW = '\x1b[33m';
 export const RED = '\x1b[31m';
 export const RESET = '\x1b[0m';
 
-// Brand palette (256-color; Meridian pine + gold + cream).
 const PINE = '\x1b[38;5;29m';
 const GOLD = '\x1b[38;5;179m';
 const CREAM = '\x1b[38;5;230m';
 const MUTED = '\x1b[38;5;245m';
 
-/** Wrap `s` in `code` … RESET, or return it plain when color is off. */
 function paint(code: string, s: string): string {
   return useColor() ? `${code}${s}${RESET}` : s;
 }
@@ -41,11 +30,6 @@ export const c = {
   muted: (s: string) => paint(MUTED, s),
 };
 
-/**
- * The NorthKeep keep: a crenellated tower (merlons on top, tapering banner
- * base) with the N, in pine + gold — a text echo of the app icon. Full blocks
- * render in every monospace terminal.
- */
 export function logo(): string {
   const g = (s: string) => paint(PINE, s);
   const gold = (s: string) => paint(GOLD, s);
@@ -62,12 +46,6 @@ export function logo(): string {
   return lines.join('\n');
 }
 
-/**
- * A single-line braille spinner for "the model is thinking" waits. TTY-only:
- * when stdout is piped (e2e, scripts) start() is a no-op, so captured output
- * stays byte-identical to the pre-spinner CLI. stop() clears the spinner line;
- * both are idempotent, so call sites can stop/restart around any output.
- */
 export function createSpinner(label = 'thinking'): { start: () => void; stop: () => void } {
   const frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
   let timer: NodeJS.Timeout | null = null;
@@ -91,12 +69,10 @@ export function createSpinner(label = 'thinking'): { start: () => void; stop: ()
   };
 }
 
-/** A labeled status row: "  label  value" with a dim label. */
 export function statusRow(label: string, value: string): string {
   return `  ${c.muted(label.padEnd(11))}${value}`;
 }
 
-/** Privacy dot for an endpoint tier. */
 export function tierDot(tier: 'private' | 'bounded'): string {
   return tier === 'private' ? c.green('● private') : c.yellow('● bounded');
 }

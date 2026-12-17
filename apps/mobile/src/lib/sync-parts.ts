@@ -1,15 +1,7 @@
 import { MAX_BLOB_BYTES, SINGLE_REQUEST_MAX, SubscriptionRequiredError, UploadReplacedError, effectiveCap, throwIfDeleted } from '@northkeep/sync';
 import type { DeadlineScope } from './deadline';
 
-/**
- * ADR 0078 on the phone: a vault over 4 MB moves in parts of up to 3 MB, the
- * same wire contract as packages/sync/src/client.ts pullParts / pushParts.
- * Kept free of expo imports so Node tests drive it against the real server
- * handler; sync.ts passes in expo/fetch and a fresh deadline for each request,
- * so one stalled part fails without the whole transfer sharing one timer.
- */
 
-/** The parts of a Response this module reads; expo/fetch and Node fetch both satisfy it. */
 export interface PartsResponse {
   status: number;
   ok: boolean;
@@ -23,7 +15,6 @@ export interface PartsTransport {
   sha256Hex(bytes: Buffer): Promise<string>;
 }
 
-/** What GET /api/status says about a vault in parts. */
 export interface PartsStatus {
   version: number;
   sha256: string;
@@ -49,7 +40,6 @@ async function request<T>(
   }
 }
 
-/** Reads the parts fields of a status body; null when the vault is a single blob. */
 export function partsStatusOf(body: Record<string, unknown>): PartsStatus | null {
   if (body.upload_id === undefined || body.upload_id === null) return null;
   const uploadId = String(body.upload_id);
@@ -58,7 +48,6 @@ export function partsStatusOf(body: Record<string, unknown>): PartsStatus | null
   if (!UPLOAD_ID.test(uploadId) || !Number.isInteger(parts) || parts < 1 || !Number.isInteger(size)) {
     throw new Error('Sync server reported a malformed vault. Nothing was changed.');
   }
-  // Refuse before downloading anything this build could not hold (ADR 0078 D2).
   if (size > MAX_BLOB_BYTES) {
     throw new Error(`The server copy is over this app's ${MAX_BLOB_BYTES / 1024 / 1024} MB limit. Update NorthKeep to sync it.`);
   }
@@ -67,7 +56,6 @@ export function partsStatusOf(body: Record<string, unknown>): PartsStatus | null
   return { version, sha256, size, uploadId, parts };
 }
 
-/** Downloads every part of one upload. Null when the server no longer keeps it (410), so the caller starts over. */
 export async function pullPartsMobile(
   t: PartsTransport,
   serverUrl: string,
@@ -106,7 +94,6 @@ function overLimit(bytes: number, cap: number): Error {
   return new Error(`Vault is ${(bytes / 1024 / 1024).toFixed(1)} MB, over the ${cap / 1024 / 1024} MB sync limit.`);
 }
 
-/** Opens an upload, sends each part, then commits at the base version (ADR 0078 D1). */
 export async function pushPartsMobile(
   t: PartsTransport,
   serverUrl: string,
@@ -136,7 +123,6 @@ export async function pushPartsMobile(
 
   const parts = Math.ceil(body.length / partBytes);
   for (let n = 0; n < parts; n++) {
-    // A fresh plain Uint8Array per part: expo/fetch needs a TypedArray body (see sync.ts sha256Hex).
     const part = new Uint8Array(body.subarray(n * partBytes, (n + 1) * partBytes));
     await request(
       t,

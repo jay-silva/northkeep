@@ -46,7 +46,6 @@ function projectMarkdown(status: string): string {
   );
 }
 
-/** Rows default to base `new`, as a post-ADR 0063 hosted create writes them. */
 function withBase<T extends { base_revision?: string | null }>(rows: T[]): T[] {
   return rows.map((r) => ('base_revision' in r ? r : { ...r, base_revision: 'new' }));
 }
@@ -56,7 +55,6 @@ function stubPending(entries: Array<{ server_id: string; scope: string; type: st
     'fetch',
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      // ?v=3 is ADR 0085's queue-reading version; these rows carry no queued replaces.
       if (/\/client\/pending\?v=[3456]/.test(url)) {
         return new Response(JSON.stringify({ entries: withBase(entries), forgets: [], replaces: [] }), { status: 200 });
       }
@@ -76,8 +74,6 @@ describe('applyDownSync project fold (M14)', () => {
     const vault = makeVault();
     const local = projectMarkdown('Local status.');
     const head = plantWorkingRow(vault, { content: local, type: 'working', scope: 'project:northkeep' });
-    // ADR 0050 holds hosted rows for an UNSHARED project scope, so the M14
-    // supersede path is only reachable in a scope the user shared.
     vault.setScopeShared('project:northkeep', true);
     const incoming = projectMarkdown('Cloud status.');
     stubPending([
@@ -197,11 +193,6 @@ describe('applyDownSync project fold (M14)', () => {
   });
 });
 
-/**
- * ADR 0050 Decision 4 fold. Every test here distinguishes three outcomes:
- * applied (a live vault entry), marked (the scope in sharedScopes()), and
- * acked (the server_id in the ack body). A held row is none of the three.
- */
 
 interface PendingRow {
   server_id: string;
@@ -212,16 +203,13 @@ interface PendingRow {
 }
 
 interface FoldStub {
-  /** Bodies of every POST /client/ack, in order. */
   acks: Array<{ acked: Array<{ server_id: string; local_entry_id: string }>; forgets: string[] }>;
-  /** Bodies of every PUT /client/entries, raw. */
   pushes: string[];
 }
 
 function stubServer(opts: {
   entries: PendingRow[];
   forgets?: Array<{ entry_id: string }>;
-  /** Fail the first ack with a 500, so the caller sees a post-save fault. */
   failFirstAck?: boolean;
 }): FoldStub {
   const stub: FoldStub = { acks: [], pushes: [] };
@@ -313,10 +301,8 @@ describe('applyDownSync hosted create fold (ADR 0050 Decision 4)', () => {
     expect(result.held_scopes).toEqual(['project:northkeep']);
     expect(result.added).toBe(0);
     expect(result.deduped).toBe(0);
-    // Not applied: the scope still holds only the local memory.
     expect(vault.list({ scope: 'project:northkeep' })).toHaveLength(1);
     expect(vault.list({ scope: 'project:northkeep', type: 'working' })).toHaveLength(0);
-    // Not marked, and not acked, so the server keeps offering the row.
     expect(vault.sharedScopes()).toEqual([]);
     expect(ackedIds(stub)).toEqual([]);
 
@@ -454,8 +440,6 @@ describe('applyDownSync hosted create fold (ADR 0050 Decision 4)', () => {
     await expect(fold(vault)).rejects.toThrow(/HTTP 500/);
     vault.close();
 
-    // Reopened from disk: the mark and the document were in the save that ran
-    // before the ack, so the fault cannot have lost them.
     const reopened = Vault.open({
       path: vaultPath,
       passphrase: 'test passphrase',
@@ -511,11 +495,6 @@ describe('holdMessage', () => {
   });
 });
 
-/**
- * ADR 0050 fix round, item 2. The fold is the enforcement point: a hostile or
- * buggy server may pad a scope or invent a type, and neither may reach past
- * the hold or abort the fold.
- */
 describe('applyDownSync scope and type normalisation (ADR 0050 fix round)', () => {
   it.each([[' project:plan'], ['project:plan '], ['project:plan\n'], ['\tproject:plan']])(
     'holds a padded scope %j instead of landing a second document in a private project',

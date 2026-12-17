@@ -10,7 +10,6 @@ import {
 import { confirmPassInDocument } from '@northkeep/core/project-milestones-owner';
 import type { WithVault } from './shareCmd.js';
 
-/** `northkeep projects milestones <slug>` (ADR 0065): the plan as text. Read only. */
 export async function projectsMilestonesCmd(
   slug: string,
   withVault: WithVault,
@@ -63,19 +62,12 @@ function itemLines(slug: string, item: Milestone, current: boolean): string[] {
 export interface PassDeps {
   withVault: WithVault;
   fail: (m: string) => never;
-  /** True only when stdin is a terminal. There is deliberately no flag or environment variable that skips the question. */
   isTTY: () => boolean;
-  /** Asks one question on the terminal. */
   ask: (question: string) => Promise<string>;
   now?: () => Date;
   out?: (line: string) => void;
 }
 
-/**
- * `northkeep projects pass <slug> <id>` (ADR 0065 Decision 3): the user
- * confirms a milestone after typing yes. The write is pinned to the revision
- * shown, so a change made while the question was open refuses the confirm.
- */
 export async function projectsPassCmd(slug: string, id: string, deps: PassDeps): Promise<void> {
   const out = deps.out ?? ((line: string) => console.log(line));
   const now = deps.now ?? (() => new Date());
@@ -130,11 +122,6 @@ export interface McpConfirmToggleDeps {
   out?: (line: string) => void;
 }
 
-/**
- * `northkeep projects mcp-confirm <on|off|status>` (ADR 0106): toggle the
- * opt-in vault setting letting local MCP apps confirm milestones as `(you)`.
- * Turning on requires typing yes in an interactive terminal.
- */
 export async function projectsMcpConfirmCmd(
   mode: string,
   deps: McpConfirmToggleDeps,

@@ -1,11 +1,5 @@
 import type { NeonQueryFunction } from '@neondatabase/serverless';
 
-/**
- * Accounts whose hosted data was deleted (ADR 0107). Closing writes one row and
- * nothing else, and every request for a closed account is refused from then on.
- * The erase runs an hour later, when no request that began before the close can
- * still be writing. A row is never removed. All times are the database's.
- */
 
 export const CLOSED_SCHEMA = `CREATE TABLE IF NOT EXISTS closed_accounts (
   token_hash text PRIMARY KEY,
@@ -15,14 +9,12 @@ export const CLOSED_SCHEMA = `CREATE TABLE IF NOT EXISTS closed_accounts (
   failures   integer NOT NULL DEFAULT 0
 )`;
 
-/** The written token in health checks from before this release. It is public, so nobody may close it. */
 export const OLD_PROBE_TOKEN = 'probe-token-not-a-real-account-0000';
 
 const LOOK_EVERY_MS = 60_000;
 const LOOK_LIMIT_MS = 10_000;
 const DUE = `closed_at < now() - interval '1 hour' AND purged_at IS NULL`;
 
-/** Every table with an account_hash. A test compares this with the tables themselves. */
 export const ACCOUNT_TABLES: readonly string[] = [
   'entitlement_nonces',
   'pairing_codes',
@@ -39,7 +31,6 @@ export const ACCOUNT_TABLES: readonly string[] = [
   'connector_accounts',
 ];
 
-/** What AI apps saved that no device has taken in yet. */
 export interface Waiting {
   entries: number;
   page_edits: number;
@@ -72,7 +63,6 @@ export class ClosedAccounts {
     return (await this.sql`SELECT 1 FROM closed_accounts WHERE token_hash = ${accountHash}`).length > 0;
   }
 
-  /** A repeat keeps the first time. */
   async close(accountHash: string): Promise<void> {
     await this.ensureSchema();
     const held = ACCOUNT_TABLES.map((t) => `EXISTS (SELECT 1 FROM ${t} WHERE account_hash = $1)`).join(' OR ');
@@ -82,11 +72,9 @@ export class ClosedAccounts {
     );
   }
 
-  /** Erases the account first if it is due, so opening the app is enough to finish. */
   async status(accountHash: string): Promise<ClosedStatus> {
     await this.ensureSchema();
     await this.erase(accountHash).catch(() => false);
-    // An unshared scope's rows are never delivered, so they are not waiting.
     const rows = (await this.sql`
       WITH saved AS (
         SELECT base_revision FROM shared_entries e
@@ -115,10 +103,6 @@ export class ClosedAccounts {
     };
   }
 
-  /**
-   * Erase what is due, at most once a minute per process. Never throws: it runs
-   * at the start of other people's requests.
-   */
   async look(): Promise<void> {
     const start = this.now();
     if (start - this.lastLook < LOOK_EVERY_MS) return;
@@ -134,13 +118,10 @@ export class ClosedAccounts {
         await this.erase(accountHash).catch(() => false);
       }
     } catch {
-      // The next look tries again.
     }
   }
 
-  /** True if this call erased the account. All of it goes, or none of it does. */
   async erase(accountHash: string): Promise<boolean> {
-    // Counted before it starts, so a process that dies in the middle counts too.
     const due = await this.sql(
       `UPDATE closed_accounts SET failures = failures + 1 WHERE token_hash = $1 AND ${DUE} RETURNING 1`,
       [accountHash],
@@ -150,7 +131,6 @@ export class ClosedAccounts {
       `UPDATE closed_accounts SET purged_at = now() WHERE token_hash = (
          SELECT token_hash FROM closed_accounts WHERE token_hash = $1 AND ${DUE} FOR UPDATE SKIP LOCKED
        ) RETURNING token_hash`,
-      // Inside one transaction now() is constant, so this names the row claimed above.
       ...ACCOUNT_TABLES.map(
         (t) => `DELETE FROM ${t} WHERE account_hash = $1
           AND EXISTS (SELECT 1 FROM closed_accounts WHERE token_hash = $1 AND purged_at = now())`,

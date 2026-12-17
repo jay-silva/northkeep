@@ -298,10 +298,8 @@ type CurationMetadata = ConsolidationMetadata | RestoreMetadata;
 export type VaultSaveListener = (vaultPath: string) => void;
 const saveListeners = new Set<VaultSaveListener>();
 
-/** The source stamped on a memory restored from a consolidation. */
 export const RESTORED_COPY_SOURCE = 'northkeep:consolidation-recovery';
 
-/** ADR 0095 D5: why a replaced mark could not be cleared. `reason` completes "This can't be undone here: ". */
 export class ClearReplacedError extends Error {
   constructor(readonly reason: string) {
     super(`This can't be undone here: ${reason}.`);
@@ -309,7 +307,6 @@ export class ClearReplacedError extends Error {
   }
 }
 
-/** ADR 0092 section 2: an answer refused with nothing recorded. The message is fixed NorthKeep text. */
 export class AnswerRefusedError extends Error {
   constructor(message: string) {
     super(message);
@@ -317,7 +314,6 @@ export class AnswerRefusedError extends Error {
   }
 }
 
-/** ADR 0092 section 9: why an answer could not be undone or marked. `reason` completes "This can't be undone here: ". */
 export class UndoAnswerError extends Error {
   constructor(readonly reason: string) {
     super(`This can't be undone here: ${reason}.`);
@@ -325,33 +321,31 @@ export class UndoAnswerError extends Error {
   }
 }
 
-/** The input of one answer an app on this device reports. */
 export interface ResolveAnswerInput {
   first: string;
   second: string;
   answer: AnswerChoice;
   said: string;
   correct?: string | null;
-  /** The reporting app in stored source form, such as "mcp:client-b". */
+
   app: string;
-  /** True while returned text is masked (privacy Tier 1): the answer is recorded and waits. */
+
   masked?: boolean;
   allowedScopes?: string[];
   now?: Date;
 }
 
-/** ADR 0092 section 4: one answer a Cloud app reported, as the connector's pending route delivers it. */
 export interface CloudAnswerIn {
   answer_id: string;
   scope: string;
-  /** Connector or vault ids, as the Cloud app named them. */
+
   first_id: string;
   second_id: string;
   answer: string;
   said: string;
   correct: string | null;
   correct_id: string | null;
-  /** The Cloud app's reported name, tamed to one line. */
+
   app: string;
   at: string;
   /** Sealed by the connector from the words the app was shown; the vault checks them against its own words. */
@@ -361,10 +355,10 @@ export interface CloudAnswerIn {
 
 /** What one pull knows that the vault does not yet: the rows it deduplicated or added, and the waiting replaces. */
 export interface CloudAnswerContext {
-  /** Connector id to vault id. */
+
   deduped: ReadonlyMap<string, string>;
   added: ReadonlyMap<string, string>;
-  /** Ids a waiting Cloud replace names, connector or vault form. */
+
   replacementIds: ReadonlySet<string>;
   now?: Date;
 }
@@ -372,7 +366,7 @@ export interface CloudAnswerContext {
 export interface CloudAnswerTakeIn {
   /** Connector record ids to acknowledge once the save, and with vault sync the push, has landed. */
   acks: string[];
-  /** The records written or changed by this pull. */
+
   records: QuestionRecord[];
 }
 
@@ -384,9 +378,9 @@ export interface ResolveAnswerResult {
   record: QuestionRecord;
   accepted: boolean;
   reason: WaitReason | null;
-  /** The winner as re-saved with the chat mark, when accepted. */
+
   stored: MemoryEntry | null;
-  /** The memory saved from `correct`, for "neither". */
+
   correctEntry: MemoryEntry | null;
 }
 
@@ -410,7 +404,6 @@ export function isRestoredCopy(row: { id: string; metadata?: Record<string, unkn
   return kind === 'restore' && resultId === row.id;
 }
 
-/** Register a save listener; returns the unsubscribe function. */
 export function onVaultSave(listener: VaultSaveListener): () => void {
   saveListeners.add(listener);
   return () => {
@@ -437,7 +430,6 @@ export interface ProjectCompactionResult {
   bytes_freed: number;
 }
 
-/** What the last write compacted automatically (ADR 0051 Decision 4). */
 export interface AutoCompaction {
   project: string;
   blanked: number;
@@ -452,13 +444,13 @@ export class Vault {
   private readonly platform: Platform;
   readonly path: string;
   private closed = false;
-  /** ADR 0097 D3: the nonce of the file this handle opened or last wrote; null when it expects no file yet. */
+
   private fileNonce: Buffer | null;
   private autoCompaction: AutoCompaction | null = null;
   private hasSchema06Cache: boolean | null = null;
   private hasSchema10Cache: boolean | null = null;
   private inSidecarBatchPurge = false;
-  /** ADR 0067 D1: vectors live in RAM for this handle only, never in the image. */
+
   private readonly vectors = new Map<string, Float32Array>();
 
   private constructor(
@@ -487,19 +479,19 @@ export class Vault {
     const kdf = options.kdf ?? KDF_MODERATE;
     const salt = randomBytes(SALT_BYTES, platform.crypto);
     const key = deriveMasterKey(options.passphrase, options.deviceSecret, salt, kdf, platform.crypto);
-    // From here the derived master key is live: if any step below throws, zero
-    // it (and close the db) before rethrowing, matching openDecrypting's
-    // discipline so a failed create never leaves key material for GC.
+
+
+
     let db: SqliteDb | null = null;
     try {
       db = platform.sqlite.createEmpty();
       db.pragma('foreign_keys = ON');
-      // Zeroize freed pages on delete/overwrite (defense-in-depth for forget();
-      // the vault image is already encrypted). Set at the same seam as the other
-      // PRAGMAs, on create and on every open (openDecrypting).
+
+
+
       db.pragma('secure_delete = ON');
       db.exec(SCHEMA_DDL);
-      // A phone that makes no schema step creates the vault an older Mac can still open.
+
       const holds = platform.makeSchemaSteps === false;
       if (!holds) {
         db.exec(QUESTIONS_DDL);
@@ -531,7 +523,7 @@ export class Vault {
     try {
       file = platform.storage.readBytes(vaultPath);
     } catch (err) {
-      // Keep the read's own reason: on the phone a failed read of a file that exists was reported as "no vault".
+
       const cause = err instanceof Error ? err.message : String(err);
       if (!platform.storage.exists(vaultPath)) {
         throw new Error(`No vault found at ${vaultPath}. Run "northkeep init" first.`);
@@ -583,7 +575,7 @@ export class Vault {
     try {
       header = Vault.readHeader(vaultPath, platform);
     } catch (err) {
-      memzero(masterKey, platform.crypto); // ownership promise holds even pre-decrypt
+      memzero(masterKey, platform.crypto);
       throw err;
     }
     return Vault.openDecrypting(vaultPath, masterKey, header, platform);
@@ -604,15 +596,15 @@ export class Vault {
       memzero(key, platform.crypto);
       throw err;
     }
-    // (The image buffer itself is left to GC — RAM-resident plaintext while
-    // unlocked is an accepted, documented limit.)
+
+
     let db: SqliteDb | null = null;
     try {
       db = platform.sqlite.openFromImage(image);
       db.pragma('foreign_keys = ON');
-      // Zeroize freed pages on delete/overwrite (defense-in-depth for forget()).
+
       db.pragma('secure_delete = ON');
-      // The nonce read at open, before migrate() saves: that save must find the file it read.
+
       const vault = new Vault(vaultPath, db, key, header.salt, header.kdf, platform, header.nonce);
       vault.migrate();
       return vault;
@@ -658,20 +650,15 @@ export class Vault {
     }
   }
 
-  /**
-   * In-place schema upgrades for vaults created by older releases. Steps apply
-   * SEQUENTIALLY — a 0.1 vault walks 0.1 → 0.2 → 0.3 → 0.4 in one open — and each
-   * step stamps its version before the single save() at the end, so a
-   * mid-migration crash re-runs from the last stamped version on next open.
-   */
+
   private migrate(forceSchemaSteps = false, persist = true): void {
     let version = this.getMeta('schema_version');
     if (version === SCHEMA_VERSION) return;
     const from = version;
     if (version === '0.1') {
-      // 0.1 → 0.2: add the forgotten_at tombstone column, and rehash the
-      // chain under the 0.2 rule (mutable bookkeeping fields left out of the
-      // hash input). Pre-release rule change — see SPEC/memory-schema.md.
+
+
+
       this.db.exec('ALTER TABLE memories ADD COLUMN forgotten_at TEXT');
       const rows = this.db.prepare('SELECT * FROM memories ORDER BY rowid ASC').all() as EntryRow[];
       const update = this.db.prepare(
@@ -690,9 +677,9 @@ export class Vault {
       version = '0.2';
     }
     if (version === '0.2') {
-      // 0.2 → 0.3: per-scope sharing state (ADR 0038). The table is created
-      // EMPTY — migration must never mark anything shared; existing sidecar
-      // shares are folded in explicitly by @northkeep/sync, not here.
+
+
+
       this.db.exec(`CREATE TABLE IF NOT EXISTS scopes (
         scope     TEXT PRIMARY KEY,
         shared    INTEGER NOT NULL DEFAULT 0 CHECK (shared IN (0, 1)),
@@ -702,8 +689,8 @@ export class Vault {
       version = '0.3';
     }
     if (version === '0.3') {
-      // 0.3 → 0.4: seal a monotonic sync_generation inside the vault (ADR 0038
-      // addendum). Seed 0 if missing. Never increment here or in save().
+
+
       if (this.getMetaOptional('sync_generation') === undefined) {
         this.setMeta('sync_generation', '0');
       }
@@ -711,18 +698,18 @@ export class Vault {
       version = '0.4';
     }
     if (version === '0.4') {
-      // ADR 0092: the phone reads 0.4 and 0.5 and leaves the step to a Mac.
+
       if (!forceSchemaSteps && this.platform.makeSchemaSteps === false) {
         if (from !== '0.4') this.save();
         return;
       }
-      // 0.4 → 0.5: the questions table (ADR 0092), created empty.
+
       this.db.exec(QUESTIONS_DDL);
       this.setMeta('schema_version', '0.5');
       version = '0.5';
     }
     if (version === '0.5') {
-      // ADR 0102 KS-5: mobile builds with makeSchemaSteps === false keep 0.5 intact until Mac migrates.
+
       if (!forceSchemaSteps && this.platform.makeSchemaSteps === false) {
         if (from !== '0.5') this.save();
         return;
@@ -775,7 +762,7 @@ export class Vault {
     this.migrate(true, persist);
   }
 
-  /** True while the image still holds the pre-ADR 0067 embeddings table. */
+
   hasLegacyEmbeddingsTable(): boolean {
     this.assertOpen();
     const row = this.db
@@ -802,7 +789,7 @@ export class Vault {
     if (vacuum) this.db.exec('VACUUM');
   }
 
-  /** Serialize → encrypt with a fresh nonce → atomic replace, keeping the previous file as .bak. */
+
   save(): void {
     this.assertOpen();
     // Invariant (ADR 0067 D3): core never saves inside a transaction. VACUUM
@@ -822,15 +809,15 @@ export class Vault {
     nonce.copy(header, MAGIC.length + SALT_BYTES + 8);
     const ciphertext = encryptWithNonce(image, this.key, nonce, header, this.platform.crypto);
     this.assertFileUnchanged();
-    // Atomic replace (temp + fsync + rename + .bak) lives behind the storage seam.
+
     try {
       this.platform.storage.writeAtomic(this.path, Buffer.concat([header, ciphertext]));
     } catch (err) {
-      // A write can fail after the new file is in place (the directory fsync): then it is ours.
+
       try {
         if (this.diskNonce()?.equals(nonce) === true) this.fileNonce = nonce;
       } catch {
-        // The caller needs the write's own error, not this read's.
+
       }
       throw err;
     }
@@ -839,16 +826,12 @@ export class Vault {
       try {
         listener(this.path);
       } catch {
-        // An observer must never turn a completed save into a failure.
+
       }
     }
   }
 
-  /**
-   * ADR 0097 D3: refuse to write over a file someone else wrote. Every save
-   * stamps a fresh nonce in the header, so a different one, or a file that
-   * appeared or vanished, means another writer.
-   */
+
   private assertFileUnchanged(): void {
     if (this.platform.checkFileBeforeSave === false) return;
     const onDisk = this.diskNonce();
@@ -856,7 +839,7 @@ export class Vault {
     if (!same) throw new VaultChangedError();
   }
 
-  /** The nonce in the file's header now: null with no file, empty when the file is too short to be a vault. */
+
   private diskNonce(): Buffer | null {
     const storage = this.platform.storage;
     if (!storage.exists(this.path)) return null;
@@ -869,7 +852,7 @@ export class Vault {
     this.assertOpen();
     const targetScope = input.scope?.trim() || 'personal';
     this.assertNotReservedScope(targetScope);
-    // Projects are created only by the project writes, which check the document (ADR 0065).
+
     assertNotNewProjectWorkingMemory(null, { type: input.type, scope: targetScope });
     if (!input.content || input.content.trim().length === 0) {
       throw new Error('Memory content must not be empty.');
@@ -943,8 +926,8 @@ export class Vault {
     if (!/^[0-9a-f-]{4,36}$/i.test(prefix)) {
       throw new Error('Memory ids contain only hex characters and dashes.');
     }
-    // Scope the id lookup to the grant so out-of-grant entries don't even
-    // affect the match count (no cross-scope existence/count oracle).
+
+
     let sql = "SELECT * FROM memories WHERE id LIKE ? || '%' AND forgotten_at IS NULL";
     const args: string[] = [prefix];
     if (allowedScopes !== undefined) {
@@ -1017,9 +1000,9 @@ export class Vault {
     const scope = newScope.trim();
     if (scope.length === 0) throw new Error('New scope must not be empty.');
     this.assertNotReservedScope(scope);
-    // Capability: a scoped connection cannot move a memory into a scope outside
-    // its grant (that would carry it past the allowlist). resolveEditable
-    // enforces the read side — it can only touch entries it can see.
+
+
+
     if (allowedScopes !== undefined && !allowedScopes.includes(scope)) {
       throw new Error(`Scope "${scope}" is outside this connection's grant.`);
     }
@@ -1028,7 +1011,7 @@ export class Vault {
     if (isLivingPageProposal(old)) {
       throw new Error('Pending Living Page proposals cannot be moved across scopes.');
     }
-    if (old.scope === scope) return old; // already there — nothing to do
+    if (old.scope === scope) return old;
     if (this.isSharedBrainScope(old.scope) || this.isSharedBrainScope(scope)) {
       throw new Error('Cannot rescope directly across personal and Shared Brain boundaries; copy explicitly instead.');
     }
@@ -1075,7 +1058,7 @@ export class Vault {
       const s = patch.scope.trim();
       if (s.length === 0) throw new Error('Scope must not be empty.');
       this.assertNotReservedScope(s);
-      // Same capability guard as rescope: can't move into an ungranted scope.
+
       if (allowedScopes !== undefined && !allowedScopes.includes(s)) {
         throw new Error(`Scope "${s}" is outside this connection's grant.`);
       }
@@ -1110,7 +1093,7 @@ export class Vault {
       (changes.due_at !== undefined && changes.due_at !== (old.due_at ?? null)) ||
       (changes.expires_at !== undefined && changes.expires_at !== (old.expires_at ?? null)) ||
       (changes.review_after !== undefined && changes.review_after !== (old.review_after ?? null));
-    if (!wouldChange) return old; // nothing actually differs
+    if (!wouldChange) return old;
     const after = { type: changes.type ?? old.type, scope: changes.scope ?? old.scope, content: changes.content ?? old.content };
     if (isLiveLivingPageDoc(old) || isLivingPageDoc({ ...after, metadata: old.metadata })) {
       throw new Error(LIVING_PAGE_REPLACE_MESSAGE);
@@ -1123,7 +1106,7 @@ export class Vault {
       throw new Error(PROJECT_DOCUMENT_RETYPE_MESSAGE);
     }
     assertNotNewProjectWorkingMemory(old, after);
-    // An assistant can shorten its own text; an oversize shared row would block every later push.
+
     if (actor === 'agent' && changes.content !== undefined && this.sharedScopes().includes(after.scope)) {
       const tooLarge = sharedEntryTooLargeMessage(after.scope, after.content);
       if (tooLarge !== null) throw new Error(tooLarge);
@@ -1133,7 +1116,7 @@ export class Vault {
         const problem = projectDocProblem(after.content);
         if (problem !== null) throw new Error(`${problem} Nothing was saved.`);
         if (actor === 'agent') assertAgentWriteKeepsPasses(wasDocument ? old.content : null, after.content);
-        // The same summary limit as project_update, so a raw edit cannot route around it.
+
         if (actor === 'agent') {
           const status = getProjectSection(parseProjectDoc(after.content), 'Current Status') ?? '';
           const before = wasDocument ? getProjectSection(parseProjectDoc(old.content), 'Current Status') ?? '' : null;
@@ -1165,18 +1148,14 @@ export class Vault {
     if (input.scope !== undefined && (input.scope.trim() || 'personal') !== old.scope) {
       throw new Error(`The memory to replace is in the "${old.scope}" scope, not "${input.scope.trim() || 'personal'}". Nothing was saved.`);
     }
-    // The same text, give or take outer whitespace and one closing full stop, is not a new version.
+
     if (saveNormalForm(input.content) === saveNormalForm(old.content) && input.type === old.type) return { entry: old, changed: false };
     const entry = this.editMemory(old.id, { content: input.content, type: input.type }, options, allowedScopes);
-    // Said by identity: the caller must not guess from an id prefix or a clock whether a row was written.
+
     return { entry, changed: entry.id !== old.id };
   }
 
-  /**
-   * ADR 0085 D4: mark one live memory as replaced by another that already
-   * exists, for a replace a cloud app asked for and the user confirmed.
-   * supersedeEntry cannot do this: it always writes a new row.
-   */
+
   markReplaced(oldId: string, newId: string): MemoryEntry {
     this.assertOpen();
     const old = this.resolveEditable(oldId);
@@ -1186,7 +1165,7 @@ export class Vault {
     if (isLivingPageDoc(old) || isLivingPageDoc(next)) throw new Error(LIVING_PAGE_REPLACE_MESSAGE);
     if (isLivingPageProposal(old) || isLivingPageProposal(next)) throw new Error('Pending Living Page proposals cannot be replaced directly.');
     if (old.scope !== next.scope) throw new Error('A memory can only replace one in its own scope.');
-    // A restored copy's history check expects an edit, not a link to an older row: marking it breaks the consolidation screen.
+
     if (isRestoredCopy(old)) throw new Error('A memory restored from a consolidation cannot be replaced this way.');
     const now = new Date().toISOString();
     this.db.transaction(() => {
@@ -1210,14 +1189,14 @@ export class Vault {
     if (old.forgotten_at !== null) throw new ClearReplacedError('the memory was forgotten');
     if (next.forgotten_at !== null) throw new ClearReplacedError('the memory that replaced it was forgotten');
     if (old.superseded_by !== next.id) throw new ClearReplacedError('it was changed since');
-    // A combined memory or a restored copy: clearing its source would leave both live and break the restore.
+
     if (next.metadata && Object.hasOwn(next.metadata, CONSOLIDATION_METADATA_KEY)) throw new ClearReplacedError('it was combined with other memories');
     if (old.scope !== next.scope || isProjectPaperwork(old) || isProjectPaperwork(next)) throw new ClearReplacedError('it was not replaced this way');
     this.db.prepare('UPDATE memories SET superseded_at = NULL, superseded_by = NULL WHERE id = ? AND superseded_by = ?').run(old.id, next.id);
     return { ...old, superseded_at: null, superseded_by: null };
   }
 
-  // ------------------------------------------------------------ ADR 0092 answers
+
 
   /** False on a 0.4 vault a phone opened: the step to 0.5 is a Mac's. */
   hasQuestions(): boolean {
@@ -1268,7 +1247,7 @@ export class Vault {
     this.db.prepare(`UPDATE questions SET ${keys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run(values);
   }
 
-  /** Any row by exact id, live or not. */
+
   private rowById(id: string): MemoryEntry | null {
     const row = this.db.prepare('SELECT * FROM memories WHERE id = ?').get(id) as EntryRow | undefined;
     return row === undefined ? null : rowToEntry(row);
@@ -1288,17 +1267,13 @@ export class Vault {
     return row;
   }
 
-  /**
-   * The newest version of this very memory: edits, confirmations and marks only.
-   * Never a memory it was replaced by or combined into, even one with the same
-   * text. A replaced row returns itself, superseded.
-   */
+
   private ownHead(id: string): MemoryEntry | null {
     let row = this.rowById(id);
     const retired = new Set(this.tidyChanges().flatMap((c) => (c.kind !== 'set_aside' && c.undone_at === null ? c.from : [])));
     while (row !== null && row.superseded_by !== null && !retired.has(row.id)) {
       const next = this.rowById(row.superseded_by);
-      // An edit writes the new row at the moment it retires the old one; a link to a row already there is a replacement.
+
       if (next === null || next.created_at !== row.superseded_at || next.valid_from !== row.valid_from) break;
       if (next.metadata != null && Object.hasOwn(next.metadata, CONSOLIDATION_METADATA_KEY)) break;
       row = next;
@@ -1311,11 +1286,7 @@ export class Vault {
     return this.questionRecords({ pairKey: pairKey(scope, textA, textB, this.platform.crypto) });
   }
 
-  /**
-   * Section 1: the pair's earlier records, matched by its current texts or by
-   * the rows each side was edited from, so an Undo or No outlives a changed
-   * word. Picks are restated against the current texts.
-   */
+
   private pairHistory(first: MemoryEntry, second: MemoryEntry, key: string, exclude?: string): PriorRecord[] {
     const back = new Map<string, string[]>();
     const links = this.db.prepare('SELECT id, superseded_by FROM memories WHERE superseded_by IS NOT NULL').all() as { id: string; superseded_by: string }[];
@@ -1448,11 +1419,7 @@ export class Vault {
     })();
   }
 
-  /**
-   * Section 4, both surfaces: the winner is re-saved with the chat mark and the
-   * other memory marked replaced, never forgotten; "both" changes no memory.
-   * Counts toward the day. The caller writes the returned fields.
-   */
+
   private applyChatAnswer(
     record: QuestionRecord,
     winner: MemoryEntry | null,
@@ -1507,7 +1474,7 @@ export class Vault {
     })();
   }
 
-  /** A new Cloud record; void at once when its words fail the device's own checks. */
+
   private cloudRecord(answer: CloudAnswerIn, now: Date): QuestionRecord {
     const at = now.toISOString();
     const app = tameOneLine(typeof answer.app === 'string' ? answer.app : '', 200) || 'a Cloud app';
@@ -1529,7 +1496,7 @@ export class Vault {
     return {
       id: `q_${randomBytes(8, this.platform.crypto).toString('hex')}`,
       kind: 'pair',
-      // Until it settles, the pair key and pick are the connector's; settling compares them with this vault's own.
+
       pair_key: typeof answer.pair_key === 'string' && /^[0-9a-f]{64}$/.test(answer.pair_key) ? answer.pair_key : null,
       scope: typeof answer.scope === 'string' ? answer.scope.trim() : '',
       first_id: String(answer.first_id ?? ''),
@@ -1553,7 +1520,7 @@ export class Vault {
     };
   }
 
-  /** The earliest row carrying each connector id: an edit copies the id, so a later row means the memory changed. */
+
   private rowsByServerId(): Map<string, string> {
     const out = new Map<string, string>();
     const rows = this.db.prepare("SELECT id, metadata FROM memories WHERE metadata LIKE '%server_id%' ORDER BY rowid ASC").all() as { id: string; metadata: string }[];
@@ -1569,12 +1536,12 @@ export class Vault {
     return out;
   }
 
-  /** Section 4 step 2, in order: deduplicated this pull, a vault row, a pulled row's connector id, added this pull. */
+
   private mapConnectorId(id: string, ctx: CloudAnswerContext, byServerId: ReadonlyMap<string, string>): string | null {
     return ctx.deduped.get(id) ?? (this.rowById(id) !== null ? id : null) ?? byServerId.get(id) ?? ctx.added.get(id) ?? null;
   }
 
-  /** Section 4 steps 2 to 6 for one Cloud record. */
+
   private settleCloudAnswer(rec: QuestionRecord, ctx: CloudAnswerContext, byServerId: ReadonlyMap<string, string>, now: Date): QuestionRecord {
     const at = now.toISOString();
     const write = (fields: Partial<Omit<QuestionRecord, 'id'>>): QuestionRecord => {
@@ -1599,7 +1566,7 @@ export class Vault {
     const second = this.liveHead(secondId);
     if (first === null || second === null || first.forgotten_at !== null || second.forgotten_at !== null) return voided('gone', ids);
     if (first.id === second.id) return voided('same_row', ids);
-    // A Cloud app reaches Shared collections only; the claim is checked here, not taken from the connector.
+
     if (first.scope !== rec.scope || !this.sharedScopes().includes(first.scope)) return voided('refused', ids);
     try {
       assertSettleable(first, second);
@@ -1611,7 +1578,7 @@ export class Vault {
     const pick = pickOf(rec.answer, first.content, second.content);
     const keyed = { ...ids, pair_key: key, pick };
     if (first.id !== firstId || second.id !== secondId) return write({ ...keyed, state: 'waiting', reason: 'changed' });
-    // Same two texts on opposite ids: the app was shown a swapped pair, so the answer means the other memory.
+
     if (rec.pair_key === key && rec.pick !== pick) return voided('mismatch', keyed);
     const seenHere = rec.pair_key === key;
     const prior = this.pairHistory(first, second, key, rec.id);
@@ -1635,14 +1602,14 @@ export class Vault {
       acceptedToday: this.acceptedToday(today),
     });
     const settled = { ...keyed, winner_writer: writer === null ? null : writerLabel(writer) };
-    // Other words than this vault's for these ids, or none sealed: the phone shows the user this vault's words.
+
     if (!seenHere) return write({ ...settled, state: 'waiting', reason: 'changed' });
     if (!decision.accept) return write({ ...settled, state: 'waiting', reason: decision.reason });
     const done = this.applyChatAnswer({ ...rec, ...settled }, winner, loser, at, today);
     return write({ ...settled, ...done.fields, reason: null });
   }
 
-  // ------------------------------------------------------------ ADR 0093 cleanup in chat
+
 
   /** One page of the memories a cleanup may touch. A cursor names the last row seen; it may have been retired since. */
   tidyScan(options: { scope?: string; cursor?: string; allowedScopes?: string[]; now?: Date } = {}): { rows: TidyRow[]; next_cursor: string | null; total: number } {
@@ -1660,7 +1627,7 @@ export class Vault {
       const found = all.findIndex((row) => row.id === cursor);
       if (found !== -1) start = found + 1;
       else {
-        // Retired, set aside or made paperwork since: its old place, worked out among the rows that are left.
+
         const order = tidyRows([...live, { ...at, superseded_at: null, superseded_by: null, metadata: null }], shared, now);
         const place = order.findIndex((row) => row.id === cursor);
         start = place === -1 ? 0 : place;
@@ -1689,7 +1656,7 @@ export class Vault {
     return Math.max(0, TIDY_DAY_MAX - (tidiedOn(this.getMetaOptional(TIDY_DAY_KEY), localDay(now)) ?? TIDY_DAY_MAX));
   }
 
-  /** A damaged count is a full day, written back so the next day is open again. True when the caller has to save. */
+
   private repairTidyDay(now: Date): boolean {
     const day = localDay(now);
     if (tidiedOn(this.getMetaOptional(TIDY_DAY_KEY), day) !== null) return false;
@@ -1702,7 +1669,7 @@ export class Vault {
     this.setMeta(TIDY_DAY_KEY, JSON.stringify({ day, n: (tidiedOn(this.getMetaOptional(TIDY_DAY_KEY), day) ?? TIDY_DAY_MAX) + n }));
   }
 
-  /** The rules about the rows themselves, both routes. */
+
   private tidyProblem(shape: TidyShape, changed: MemoryEntry[], keep: MemoryEntry | null, alone: boolean, masked: boolean): string | null {
     const rows = tidyRowsProblem(shape, changed, keep);
     if (rows !== null) return rows;
@@ -1777,7 +1744,7 @@ export class Vault {
     return { results, left_today: room, wrote };
   }
 
-  /** The writes of one checked item, its change row and its share of the day. Call inside a transaction. */
+
   private writeTidy(
     shape: TidyShape,
     changed: MemoryEntry[],
@@ -1830,7 +1797,7 @@ export class Vault {
     return change;
   }
 
-  /** ADR 0092 questions waiting on these rows: a Yes on an old card would now act on another memory. */
+
   private closeQuestionsAbout(ids: ReadonlySet<string>, at: string): TidyChange['questions'] {
     const closed: TidyChange['questions'] = [];
     for (const rec of this.questionRecords()) {
@@ -1906,9 +1873,9 @@ export class Vault {
       }
       const head = this.ownHead(marked.id);
       if (head === null || head.forgotten_at !== null || head.superseded_at !== null) return;
-      // Moved since: that collection may be outside the app's grant, so only the user's own button follows it there.
+
       if (by === 'chat' && head.scope !== change.scope) return;
-      // Edited or confirmed since: the newest text stays and only this mark goes, never one the user set.
+
       const mark = head.metadata?.[ARCHIVE_METADATA_KEY] as { by?: unknown } | undefined;
       if (mark?.by !== 'chat') return;
       restored.push(this.supersedeEntry(head, {}, 'owner', null, {}, [ARCHIVE_METADATA_KEY]).id);
@@ -1983,7 +1950,7 @@ export class Vault {
           if (walked.has(version.id)) continue;
           walked.add(version.id);
           frontier.push(version.id);
-          // A combined text the user confirmed is theirs now; it stays, as an edited one does.
+
           if (confirmationLevel(version.metadata) < 2) combined.set(version.id, version);
         }
       }
@@ -2011,7 +1978,7 @@ export class Vault {
         try {
           this.undoTidy(change, { by: 'owner' });
         } catch (err) {
-          // Nothing of that change can come back; the forget still stands.
+
           if (!(err instanceof TidyRefusedError)) throw err;
         }
       }
@@ -2046,7 +2013,7 @@ export class Vault {
           continue;
         }
         const target = this.tidyChanges().find((c) => c.cloud_id === rec.of);
-        // The undo is about the collection its change is in, whatever scope the record claims.
+
         if (target !== undefined && target.state === 'applied' && target.undone_at === null && this.sharedScopes().includes(target.scope)) {
           try {
             this.undoTidy(target.id, { by: 'chat', said: rec.said, now });
@@ -2065,7 +2032,7 @@ export class Vault {
     })();
   }
 
-  /** A Cloud Undo the Mac cannot do is listed with its reason, once per change and reason. */
+
   private refuseCloudUndo(rec: Extract<CloudTidyIn, { kind: 'undo' }>, target: TidyChange, why: string, now: Date, out: CloudTidyTakeIn): void {
     if (this.tidyChanges().some((c) => c.undo_of === target.id && c.refused === why)) return;
     let said = '';
@@ -2214,7 +2181,7 @@ export class Vault {
     return out;
   }
 
-  /** A live memory by its exact id, inside the caller's grant. */
+
   private liveReadable(id: string, allowedScopes?: string[]): MemoryEntry {
     const row = typeof id === 'string' ? this.rowById(id.trim()) : null;
     if (row === null || row.forgotten_at !== null || row.superseded_at !== null) throw new AnswerRefusedError(NOT_LIVE);
@@ -2222,11 +2189,7 @@ export class Vault {
     return row;
   }
 
-  /**
-   * ADR 0092 section 9: re-saves the live head of `id` without its mark, by an
-   * owner write. Refuses unless the mark is `expected`; with `question`, only
-   * the mark that answer wrote.
-   */
+
   removeMark(id: string, expected: 'chat' | 'user', question?: string): MemoryEntry {
     this.assertOpen();
     const head = this.liveHead(this.rowById(id.trim())?.id ?? this.resolveEditable(id).id);
@@ -2239,7 +2202,7 @@ export class Vault {
       throw new UndoAnswerError('a later answer marked this memory');
     }
     const next = this.db.transaction(() => this.supersedeEntry(head, {}, 'owner', null, {}, [CONFIRMED_METADATA_KEY]))();
-    // ADR 0094: a matching record of one fact to confirm is undone with its mark.
+
     if (this.hasQuestions()) {
       this.db
         .prepare("UPDATE questions SET state = 'undone', decided_at = ? WHERE kind = 'confirm' AND state = 'applied' AND first_id = ?")
@@ -2248,11 +2211,7 @@ export class Vault {
     return next;
   }
 
-  /**
-   * ADR 0092 section 9: reverses what an accepted answer wrote. The retired
-   * memory comes back with its id, text, dates and source; the mark goes. Once
-   * undone, no later answer about the pair settles in chat.
-   */
+
   undoAnswer(recordId: string): QuestionRecord {
     this.assertOpen();
     this.requireQuestions();
@@ -2261,18 +2220,18 @@ export class Vault {
     return this.db.transaction((): QuestionRecord => {
       const applied = rec.applied;
       if (rec.state === 'applied' && applied !== null) {
-        // Reading through to the survivor would take the user's mark off another memory.
+
         if ([applied.winner_new, ...applied.marked].some((id) => id !== null && this.tidyRetired(id))) {
           throw new UndoAnswerError('a cleanup replaced the memory it marked; undo that cleanup first');
         }
         const winnerNew = applied.winner_new;
         if (winnerNew !== null && applied.retired.length > 0) {
           const head = this.liveHead(winnerNew);
-          // Bringing the old memory back would undo the user's own forget.
+
           if (head === null || head.forgotten_at !== null) throw new UndoAnswerError('the memory that replaced it was forgotten');
           for (const retired of applied.retired) {
             const row = this.rowById(retired);
-            // A retired memory forgotten since stays forgotten; the mark still goes.
+
             if (row === null || row.forgotten_at !== null) continue;
             if (row.superseded_by !== winnerNew) throw new UndoAnswerError('it was changed since');
             this.clearReplaced(retired, winnerNew);
@@ -2287,14 +2246,14 @@ export class Vault {
     })();
   }
 
-  /** True when a cleanup still in effect replaced this memory by another one. */
+
   private tidyRetired(id: string): boolean {
     const head = this.ownHead(id);
     if (head === null || head.superseded_by === null) return false;
     return this.tidyChanges().some((c) => c.state === 'applied' && c.kind !== 'set_aside' && c.undone_at === null && c.from.includes(head.id) && c.to[0] === head.superseded_by);
   }
 
-  /** An app's edit already dropped a chat mark: then there is nothing to remove. */
+
   private removeMarkIfThere(id: string, mark: 'chat' | 'user', question: string): void {
     const head = this.ownHead(id);
     const current = head?.metadata?.[CONFIRMED_METADATA_KEY] as { by?: unknown; question?: unknown } | undefined;
@@ -2304,7 +2263,7 @@ export class Vault {
     this.removeMark(head.id, mark);
   }
 
-  /** ADR 0092 section 1: returned pairs that already have a record, by id and fixed words, for the note. */
+
   answeredAmong(entries: readonly MemoryEntry[]): { first: string; second: string; phrase: NotePhrase }[] {
     if (entries.length < 2 || !this.hasQuestions()) return [];
     const byKey = new Map<string, QuestionRecord[]>();
@@ -2327,7 +2286,7 @@ export class Vault {
     return out;
   }
 
-  /** ADR 0092 section 11: waiting pairs whose two sides still reach two live memories. */
+
   waitingQuestions(): WaitingQuestion[] {
     const out: WaitingQuestion[] = [];
     for (const record of this.questionRecords()) {
@@ -2377,11 +2336,11 @@ export class Vault {
         const loser = rec.answer === 'first' ? item.second : item.first;
         const after = confirmFresh(winner);
         this.markReplaced(loser.id, after.id);
-        // A mark the user gave before stays when this is undone.
+
         applied = { mark: 'user', mark_written: after.id !== winner.id, retired: [loser.id], winner: winner.id, winner_new: after.id, marked: [] };
       }
       this.updateQuestion(rec.id, { state, applied, applied_at: at, decided_at: at });
-      // Each other waiting report on this pair is settled by this Yes.
+
       if (rec.pair_key !== null) {
         this.db
           .prepare("UPDATE questions SET state = 'declined', decided_at = ? WHERE pair_key = ? AND state = 'waiting' AND reason IS NOT 'unmapped' AND id != ?")
@@ -2402,11 +2361,7 @@ export class Vault {
     return { ...rec, state: 'declined', decided_at: at };
   }
 
-  /**
-   * ADR 0084 D4/D7: the user vouches for a memory. Supersedes it with the same
-   * content plus the confirmed marker; a no-op if it is already confirmed.
-   * Only the app and CLI call this; no agent tool reaches it.
-   */
+
   confirmMemory(idOrPrefix: string): MemoryEntry {
     this.assertOpen();
     const old = this.resolveEditable(idOrPrefix);
@@ -2417,11 +2372,7 @@ export class Vault {
     return this.supersedeEntry(old, {}, 'owner', { [CONFIRMED_METADATA_KEY]: { by: 'user', at: new Date().toISOString() } });
   }
 
-  /**
-   * ADR 0084 D3: marks old project paperwork saved as an ordinary memory (such
-   * as Decisions moved out of a full project document) so search skips it.
-   * The row stays readable by id and in exports. CLI and app only.
-   */
+
   markArchive(idOrPrefix: string): MemoryEntry {
     this.assertOpen();
     const old = this.resolveEditable(idOrPrefix);
@@ -2429,7 +2380,7 @@ export class Vault {
     return this.supersedeEntry(old, {}, 'owner', { [ARCHIVE_METADATA_KEY]: { by: 'user', at: new Date().toISOString() } });
   }
 
-  /** Atomic revision-bound project update used by the legacy local project tool. */
+
   updateProject(request: ProjectUpdateRequest, options: WriteActorOptions, allowedScopes?: string[]): ProjectView {
     this.assertOpen();
     return this.writeProject(request, writeActor(options), allowedScopes, null).current;
@@ -2459,7 +2410,7 @@ export class Vault {
       if (old === null && request.expected_revision !== null) throw new ProjectHandoffError('stale_project', 'Project changed after it was read.');
       if (old !== null && request.expected_revision !== old.id) {
         let current: ProjectView | undefined;
-        try { current = getProjectView(this, request.project, allowedScopes); } catch { /* report without it */ }
+        try { current = getProjectView(this, request.project, allowedScopes); } catch { }
         throw new ProjectHandoffError('stale_project', 'Project changed after it was read.', current);
       }
       const problem = projectDocProblem(request.content);
@@ -2478,18 +2429,14 @@ export class Vault {
         auto = this.autoCompactScope(scope);
       }
       this.setMeta('chain_head', head.entry_hash);
-      // A document the reader cannot parse must not become the head; this rolls the write back.
+
       getProjectView(this, request.project, allowedScopes);
     })();
     this.finishAutoCompaction(auto);
     return getProjectView(this, request.project, allowedScopes, { history: true });
   }
 
-  /**
-   * ADR 0063 D4: writes a superseded revision's exact text back as a new
-   * head. Refuses a stale head, the current head, and a revision whose text
-   * compaction blanked. The Log is not edited, so the restore is exact.
-   */
+
   restoreProjectRevision(request: { project: string; revision: string; expected_revision: string; writer?: ProjectWriter }, allowedScopes?: string[]): ProjectView {
     this.assertOpen();
     let scope: string;
@@ -2498,7 +2445,7 @@ export class Vault {
     if (!row) throw new ProjectHandoffError('not_found', 'That version of the project was not found.');
     if (row.forgotten_at !== null) throw new ProjectHandoffError('not_found', PROJECT_RESTORE_BLANKED_MESSAGE);
     if (row.superseded_at === null) throw new ProjectHandoffError('invalid_request', 'That version is already the current document.');
-    // Restore is the user's action on the desktop or in the CLI; it may undo a pass (ADR 0065 Decision 3).
+
     return this.replaceProjectContent({
       project: request.project,
       expected_revision: request.expected_revision,
@@ -2509,7 +2456,7 @@ export class Vault {
     }, { actor: 'owner' }, allowedScopes);
   }
 
-  // ---- ADR 0101: Living Pages ----
+
 
   private allLiveLivingPages(allowedScopes?: string[]): Array<{ entry: MemoryEntry; meta: LivingPageMeta }> {
     const out: Array<{ entry: MemoryEntry; meta: LivingPageMeta }> = [];
@@ -2732,7 +2679,7 @@ export class Vault {
       for (const r of confRows) {
         try {
           if (confirmationLevel(JSON.parse(r.metadata) as Record<string, unknown>) === 2) liveConfirmed.add(r.id);
-        } catch { /* ignore */ }
+        } catch { }
       }
 
       assertLivingPageAuthorityPreserved({
@@ -2861,7 +2808,7 @@ export class Vault {
     return this.getLivingPage({ key: parsedKey.key, scope: input.scope }, { allowedScopes, history: true });
   }
 
-  // ---- ADR 0105: Agent-as-Gardener refresh proposals ----
+
 
   private toProposalView(entry: MemoryEntry, meta: LivingPageProposalMeta): LivingPageProposalView {
     return {
@@ -2939,7 +2886,7 @@ export class Vault {
       for (const r of confRows) {
         try {
           if (confirmationLevel(JSON.parse(r.metadata) as Record<string, unknown>) === 2) liveConfirmed.add(r.id);
-        } catch { /* ignore */ }
+        } catch { }
       }
 
       assertLivingPageAuthorityPreserved({
@@ -3130,7 +3077,7 @@ export class Vault {
     });
   }
 
-  /** Collect all lineage ids (edits, set_aside aliases, combines) derived from `rootId`. */
+
   private collectForgetLineage(rootId: string): Set<string> {
     const lineage = new Set<string>([rootId]);
     const queue = [rootId];
@@ -3169,10 +3116,7 @@ export class Vault {
     return lineage;
   }
 
-  /**
-   * ADR 0101 §7.3 (W-2): scrub any live Living Page referencing forgotten ids.
-   * Runs inside the caller's transaction.
-   */
+
   private scrubLivingPagesForForgotten(lineageIds: ReadonlySet<string>, nowIso: string): AutoCompaction | null {
     if (lineageIds.size === 0) return null;
     let lastAuto: AutoCompaction | null = null;
@@ -3204,7 +3148,7 @@ export class Vault {
     return lastAuto;
   }
 
-  /** Mark any live Living Page citing any of `affectedIds` dirty for recompile. Runs inside caller tx. */
+
   private markLivingPagesDirtyForIds(affectedIds: readonly string[], nowIso: string): void {
     if (affectedIds.length === 0) return;
     const affected = new Set(affectedIds);
@@ -3244,7 +3188,7 @@ export class Vault {
         if (parseLivingPageMeta(parsed?.page)?.key === pageKey) {
           candidates.push({ id: row.id, content: row.content });
         }
-      } catch { /* ignore */ }
+      } catch { }
     }
     const beyond = candidates.slice(PROJECT_COMPACT_DEFAULT_KEEP);
     if (beyond.length === 0) return null;
@@ -3316,7 +3260,7 @@ export class Vault {
     try {
       this.db.transaction(() => {
         const entries = this.list({ scope, includeSuperseded: true, allowedScopes });
-        // Archives or overflow left after the document was forgotten still block import, so they must be deletable.
+
         if (!entries.some((e) => !e.forgotten_at)) throw new ProjectHandoffError('not_found', 'Project was not found.');
         for (const entry of entries) {
           if (entry.forgotten_at) continue;
@@ -3381,8 +3325,8 @@ export class Vault {
     };
     if (options.dryRun === true || doomed.length === 0) return result;
 
-    // Check the chain BEFORE mutating: a vault that was already broken must
-    // say so and keep its rows, so the post-VACUUM check below is meaningful.
+
+
     const before = this.verifyChain();
     if (!before.ok) throw new Error(`Nothing was compacted: this vault's chain does not verify (${before.error}).`);
 
@@ -3399,14 +3343,7 @@ export class Vault {
     return result;
   }
 
-  /**
-   * Picks the superseded project revisions this scope may lose: everything past
-   * the newest `keep`, minus any a handoff receipt on a surviving row still
-   * names. Pure selection, so both the manual operation and the automatic path
-   * share one rule. Only survivors' receipts count: every checkpoint names its
-   * base, so letting a protected row's own receipt protect in turn would chain
-   * back through the whole history and nothing would ever be blanked.
-   */
+
   private planScopeCompaction(scope: string, keep: number): { ids: string[]; bytes: number; candidates: number } {
     const candidates = this.db
       .prepare(
@@ -3422,13 +3359,7 @@ export class Vault {
     return { ids: blanking.map((row) => row.id), bytes, candidates: candidates.length };
   }
 
-  /**
-   * Tombstones the named rows the way forget() does, with one exception: the
-   * writer block survives the text. Who wrote a revision is the record ADR 0052
-   * publishes, and compacting history must not silently delete it. Every other
-   * key, the handoff receipt included, still goes. Runs in the caller's
-   * transaction.
-   */
+
   private blankRevisions(ids: string[], forgottenAt: string): void {
     if (ids.length === 0) return;
     const has06 = this.hasSchema06Support();
@@ -3447,11 +3378,7 @@ export class Vault {
     this.bumpMutationCounter();
   }
 
-  /**
-   * ADR 0051 Decision 4: history stays bounded at every write. Runs inside the
-   * caller's transaction, and deliberately skips verifyChain, which is too slow
-   * for a write path; the manual operation keeps those checks.
-   */
+
   private autoCompactScope(scope: string): AutoCompaction | null {
     const project = parseProjectSlug(scope);
     if (project === null) return null;
@@ -3461,11 +3388,7 @@ export class Vault {
     return { project, blanked: plan.ids.length, bytes_freed: plan.bytes };
   }
 
-  /**
-   * Publishes what was blanked, once the supersession has actually committed, and
-   * reclaims the pages. A rolled-back write never reaches here, so the report can
-   * never name rows that still hold content.
-   */
+
   private finishAutoCompaction(report: AutoCompaction | null): void {
     if (report === null) return;
     this.autoCompaction = report;
@@ -3477,11 +3400,7 @@ export class Vault {
     return this.autoCompaction;
   }
 
-  /**
-   * Revision ids a handoff receipt in this scope still names (base, result,
-   * archives), read only from rows outside `skip`: the rows compaction may
-   * blank do not get to protect anything.
-   */
+
   private receiptReferences(scope: string, skip: Set<string>): Set<string> {
     const referenced = new Set<string>();
     const rows = this.db
@@ -3532,7 +3451,7 @@ export class Vault {
       ...(request.evidence !== undefined ? { evidence: request.evidence } : {}),
     };
     const fingerprint = blake2bHex(exactCanonicalJson(logical), this.platform.crypto);
-    // draft:false is derived from the mode, so replay rebuilds the same content.
+
     const update:ProjectUpdateRequest={project:request.project,expected_revision:request.expected_revision,status:request.status,next_actions:request.next_actions,log_entry:`${request.mode==='checkpoint'?'Checkpoint':'Wrap up'}: ${request.completed}${request.evidence!==undefined?`\n  Evidence for ${request.milestone_passed}: ${request.evidence}`:''}`,...(request.decision!==undefined?{decision:request.decision}:{}),...(request.open_questions!==undefined?{open_questions:request.open_questions}:{}),...(request.agent_detail!==undefined?{agent_detail:request.agent_detail}:{}),...(request.files!==undefined?{files:request.files}:{}),...(request.mode==='wrap'?{draft:false}:{}),...(request.writer!==undefined?{writer:request.writer}:{}),...(request.milestone_passed!==undefined?{milestone_passed:request.milestone_passed}:{})};
     const matches: Array<{entry:MemoryEntry;meta:ProjectHandoffMetadata}> = []; const copied:Array<{entry:MemoryEntry;raw:Record<string,unknown>}>=[];
     const ledgerHits:Array<{scope:string;fingerprint:string}>=[]; let malformedLedger=false;
@@ -3556,8 +3475,8 @@ export class Vault {
       if(meta.result_id!==entry.id||meta.project!==request.project||meta.base_revision!==request.expected_revision||meta.mode!==request.mode||meta.request_fingerprint!==fingerprint)throw new ProjectHandoffError('operation_conflict','Operation id was already used for a different project request.');
       if(entry.scope!==scope||entry.type!=='working'||entry.source!=='northkeep:project-handoff'||entry.forgotten_at!==null||entry.created_at!==meta.saved_at||computeEntryHash(entry,this.platform.crypto)!==entry.entry_hash)throw new ProjectHandoffError('operation_conflict','Persisted project handoff result is invalid.');
       const base=this.getEntry(meta.base_revision);if(!base||base.scope!==scope||base.superseded_by!==entry.id||base.superseded_at!==entry.created_at)throw new ProjectHandoffError('operation_conflict','Persisted project handoff lineage is invalid.');
-      // Compaction blanked the base, so the content can no longer be rebuilt and
-      // checked. The save did land; say so plainly instead of reporting a mismatch.
+
+
       if(base.forgotten_at!==null){let current:ProjectView|undefined;try{current=getProjectView(this,request.project,allowedScopes);}catch{}throw new ProjectHandoffError('stale_project','This save was already applied, and the version it started from has since been compacted, so it cannot be replayed. Read the project again; send any new save with a new operation id.',current);}
       const expected=applyProjectUpdate(base.content,update,new Date(meta.saved_at));
       if(entry.content!==expected.content||new Set(meta.archive_ids).size!==meta.archive_ids.length||meta.archive_ids.length!==(expected.archives.length?1:0))throw new ProjectHandoffError('operation_conflict','Persisted project handoff content does not match its request.');
@@ -3565,7 +3484,7 @@ export class Vault {
       const receipt={operation_id:meta.operation_id,project:meta.project,mode:meta.mode,base_revision:meta.base_revision,result_revision:meta.result_id,request_fingerprint:meta.request_fingerprint,archive_ids:[...meta.archive_ids],saved_at:meta.saved_at,local_only:true as const};
       return {receipt,current:getProjectView(this,request.project,allowedScopes),replayed:true};
     }
-    // ADR 0062 Decision 3: past the receipts, the ledgers on live heads answer, then copied receipts.
+
     const appliedAndCompacted=():never=>{let current:ProjectView|undefined;try{current=getProjectView(this,request.project,allowedScopes);}catch{}throw new ProjectHandoffError('stale_project','This save was already applied and has since been compacted, so it cannot be replayed. Read the project again; send any new save with a new operation id.',current);};
     if(malformedLedger)throw new ProjectHandoffError('operation_conflict','Malformed project operation record.');
     if(ledgerHits.length){
@@ -3599,7 +3518,7 @@ export class Vault {
       if(!old&&request.expected_revision!==null)throw new ProjectHandoffError('not_found','Project was not found.');
       if(old&&request.expected_revision!==old.id){let current:ProjectView|undefined;try{current=getProjectView(this,request.project,allowedScopes);}catch{}throw new ProjectHandoffError('stale_project','Project changed after it was read.',current);}
       if(!old&&request.expected_revision!==null)throw new ProjectHandoffError('stale_project','Project revision is stale.');
-      // One clock for the text and the row, so a replay from saved_at rebuilds the same bytes.
+
       const now=new Date().toISOString();
       const base=old?.content??serializeProjectDoc(emptyProjectDoc()); const merged=applyProjectUpdate(base,request,new Date(now));
       const problem=projectDocProblem(merged.content); if(problem!==null)throw new ProjectHandoffError('invalid_request',problem);
@@ -3607,12 +3526,12 @@ export class Vault {
       const insert=this.prepareEntryInsert(); const archiveIds:string[]=[]; let chain=this.getMeta('chain_head');
       if(merged.archives.length){const archive=this.makeProjectEntry('episodic',formatLogArchive(request.project,merged.archives,new Date(now)),scope,'northkeep:project-log-archive',null,chain,now);insert.run(this.entryParams(archive));chain=archive.entry_hash;archiveIds.push(archive.id);}
       const resultId=uuidv4(this.platform.crypto);
-      // Both reserved blocks are rebuilt from this write, never inherited.
+
       const built:Record<string,unknown>=old?.metadata?JSON.parse(JSON.stringify(old.metadata)) as Record<string,unknown>:{};
       delete built[PROJECT_HANDOFF_METADATA_KEY];delete built[PROJECT_PROVENANCE_METADATA_KEY];
       if(handoff){
         built[PROJECT_HANDOFF_METADATA_KEY]={version:PROJECT_HANDOFF_METADATA_VERSION,operation_id:handoff.operation_id,result_id:resultId,project:request.project,base_revision:request.expected_revision as string,mode:handoff.mode,request_fingerprint:handoff.fingerprint,archive_ids:archiveIds,saved_at:now};
-        // Malformed records and a non-array ledger are dropped here (ADR 0062 Decision 6); a plain update carries the ledger as is.
+
         built[PROJECT_OPERATIONS_METADATA_KEY]=[...readProjectOperations({metadata:built}).records,{operation_id:handoff.operation_id,request_fingerprint:handoff.fingerprint,saved_at:now}].slice(-PROJECT_OPERATIONS_LIMIT);
       }
       if(request.writer!==undefined)built[PROJECT_PROVENANCE_METADATA_KEY]=projectProvenanceBlock(request.writer,now);
@@ -4105,7 +4024,7 @@ export class Vault {
       if (!parent || byId.has(parent.id)) {
         throw new Error('Persisted restore first insertion link is invalid.');
       }
-      // Verify no cycle back into the restored set.
+
       const visited = new Set<string>(first.restored_ids);
       let cursorHash: string | null = entries[0]!.prev_hash;
       while (cursorHash && cursorHash !== GENESIS_HASH) {
@@ -4128,11 +4047,7 @@ export class Vault {
     }
   }
 
-  /**
-   * Resolves the single live, non-superseded entry named by a full id or an
-   * unambiguous prefix, honoring the read-side scope allowlist. Same id guards
-   * as forget(). Shared by the supersede-based edits (rescope, editMemory).
-   */
+
   private resolveEditable(idOrPrefix: string, allowedScopes?: string[]): MemoryEntry {
     const prefix = idOrPrefix.trim();
     if (prefix.length < 4) {
@@ -4157,12 +4072,7 @@ export class Vault {
     return rowToEntry(matches[0]!);
   }
 
-  /**
-   * Appends a replacement for `old` with `patch` applied and marks the original
-   * superseded_by it — the append-only edit primitive. The chain stays valid
-   * because superseded_* are excluded from the hash (like forgotten_at). Both
-   * writes run in one transaction so a crash can't leave two live copies.
-   */
+
   private supersedeEntry(
     old: MemoryEntry,
     patch: { content?: string; scope?: string; type?: MemoryType; due_at?: string | null; expires_at?: string | null; review_after?: string | null },
@@ -4173,7 +4083,7 @@ export class Vault {
   ): MemoryEntry {
     const has06 = this.hasSchema06Support();
     const now = new Date().toISOString();
-    // ADR 0085 D1: the row an AI app writes names that app, not the first writer.
+
     const stamped = actor === 'agent' && stamp.source !== undefined && stamp.source.trim() !== '';
     const dueAt = patch.due_at !== undefined ? patch.due_at : (old.due_at ?? null);
     const expiresAt = patch.expires_at !== undefined ? patch.expires_at : (old.expires_at ?? null);
@@ -4201,18 +4111,18 @@ export class Vault {
           ? null
           : (JSON.parse(JSON.stringify(old.metadata)) as Record<string, unknown>),
     };
-    // A generic edit is not the recorded writer, so the block never carries over.
+
     if (next.metadata !== null && PROJECT_PROVENANCE_METADATA_KEY in next.metadata) {
       delete next.metadata[PROJECT_PROVENANCE_METADATA_KEY];
       if (Object.keys(next.metadata).length === 0) next.metadata = null;
     }
-    // ADR 0084 D4: only the user can vouch for text; an agent's rewrite starts unconfirmed.
+
     if (actor === 'agent' && next.metadata !== null && CONFIRMED_METADATA_KEY in next.metadata) {
       delete next.metadata[CONFIRMED_METADATA_KEY];
       if (Object.keys(next.metadata).length === 0) next.metadata = null;
     }
     if (addMetadata !== null) next.metadata = { ...(next.metadata ?? {}), ...addMetadata };
-    // ADR 0092 removeMark: the owner path can take a key away, not only add one.
+
     if (next.metadata !== null && dropMetadata.length > 0) {
       for (const key of dropMetadata) delete next.metadata[key];
       if (Object.keys(next.metadata).length === 0) next.metadata = null;
@@ -4240,8 +4150,8 @@ export class Vault {
             .run(next.id, next.scope, old.id);
         }
       }
-      // The superseded row keeps the old scope and type, so a project document
-      // edited or moved away still leaves a revision behind in its project scope.
+
+
       if (old.type === 'working') {
         const pageMeta = extractLivingPageMeta(old);
         if (pageMeta) auto = this.autoCompactLivingPage(old.scope, pageMeta.key, now);
@@ -4305,7 +4215,7 @@ export class Vault {
     return this.deletedLivingPageTags().includes(this.livingPageTombstoneTag(scope, pageKey));
   }
 
-  /** Live rows a search ranks; with skipProjectPaperwork, project documents and archives are left out (ADR 0084 D3). */
+
   private searchCandidates(options: RetrieveOptions): MemoryEntry[] {
     return this.list({
       type: options.type,
@@ -4314,11 +4224,7 @@ export class Vault {
     }).filter((entry) => entry.superseded_at === null && !(options.skipProjectPaperwork === true && (isProjectPaperwork(entry) || isLivingPageDoc(entry) || isLivingPageProposal(entry))));
   }
 
-  /**
-   * Keyword retrieval: term overlap + recency + type priority. Honest about
-   * what it is — semantic (embedding) retrieval arrives with the local-model
-   * milestone. Excludes forgotten and superseded entries.
-   */
+
   retrieve(query: string, options: RetrieveOptions = {}): ScoredEntry[] {
     this.assertOpen();
     const limit = options.limit ?? 8;
@@ -4360,12 +4266,12 @@ export class Vault {
     options: RetrieveOptions = {},
   ): Promise<SemanticRetrieval> {
     this.assertOpen();
-    // Always compute the keyword baseline first: it's our guaranteed fallback
-    // and never worse than what retrieve() would have returned on its own.
+
+
     const keyword = this.retrieve(query, options);
     const queryTerms = searchTerms(query);
     if (queryTerms.size === 0) {
-      // Empty or stopword-only query — retrieve() already returns []; nothing to embed.
+
       return { results: keyword, mode: 'keyword', semanticAvailable: false, reason: 'empty query' };
     }
     let queryVec: Float32Array;
@@ -4392,7 +4298,7 @@ export class Vault {
       const results = await this.semanticRank(queryTerms, queryVec, embedder, options);
       return { results, mode: 'semantic', semanticAvailable: true };
     } catch (err) {
-      // A candidate embedding failed partway through — degrade loudly, don't throw.
+
       return {
         results: keyword,
         mode: 'keyword',
@@ -4402,9 +4308,7 @@ export class Vault {
     }
   }
 
-  /** Cosine-blended scoring over the candidate set. Assumes the query vector is
-   * in hand; may throw if a candidate embedding can't be produced (the caller
-   * turns that into a keyword fallback). */
+
   private async semanticRank(
     queryTerms: Set<string>,
     queryVec: Float32Array,
@@ -4425,12 +4329,12 @@ export class Vault {
         this.putCachedEmbedding(entry.id, embedder.model, vec);
       }
       const sem = Math.max(0, cosineSimilarity(queryVec, vec));
-      // Keyword component: the same match as retrieve(), which may be 0 here
-      // (a purely-semantic hit like "car" ~ "vehicle" contributes via `sem`).
+
+
       const match = keywordMatch(weights, entry, entryTerms);
-      // Relevance gate: keep an entry only if it shares a keyword OR is
-      // genuinely close in meaning, so a query that matches nothing doesn't
-      // drag in unrelated filler.
+
+
+
       if (match === 0 && sem < SEMANTIC_FLOOR) continue;
       scored.push({ entry, score: (SEMANTIC_WEIGHT * sem + match) * bonusFactor(entry, now) });
     }
@@ -4674,13 +4578,13 @@ export class Vault {
     this.db.exec('DROP TABLE IF EXISTS embeddings');
   }
 
-  /** Cached vector for (memory, model), or null on miss / dim mismatch. */
+
   private getCachedEmbedding(memoryId: string, model: string, expectedDim: number): Float32Array | null {
     const vec = this.vectors.get(vectorKey(memoryId, model));
     return vec !== undefined && vec.length === expectedDim ? vec : null;
   }
 
-  /** Caches a vector for (memory, model) in RAM. No hash, no chain, no disk. */
+
   private putCachedEmbedding(memoryId: string, model: string, vec: Float32Array): void {
     this.vectors.set(vectorKey(memoryId, model), vec);
   }
@@ -4703,8 +4607,8 @@ export class Vault {
     if (!filter.includeSuperseded) {
       clauses.push('superseded_at IS NULL');
     }
-    // Capability enforcement: an allowlist caps what's visible no matter what
-    // scope filter was requested. An empty allowlist sees nothing.
+
+
     if (filter.allowedScopes !== undefined) {
       if (filter.allowedScopes.length === 0) return [];
       const names = filter.allowedScopes.map((_, i) => `@as${i}`);
@@ -4795,9 +4699,9 @@ export class Vault {
     }
     const has10 = this.hasSchema10Support();
     if (shared) {
-      // N6 choke point: only stamp shared_at on a private→shared transition
-      // (no row or shared=0). An already-shared row keeps its timestamp unless
-      // the caller passes an explicit sharedAt (export rebuild).
+
+
+
       const existing = this.db
         .prepare('SELECT shared, shared_at FROM scopes WHERE scope = ?')
         .get(s) as { shared: number; shared_at: string | null } | undefined;
@@ -5172,10 +5076,7 @@ export class Vault {
     });
   }
 
-  /**
-   * Shared Brains keep an isolated hash chain rooted at GENESIS_HASH so no
-   * private personal `entry_hash` ever leaks into a Shared Brain collaborator's DAG.
-   */
+
   private creationPrevHashForScope(scope: string): string {
     if (this.hasSchema10Support() && this.getBrainByLocalScope(scope) !== null) {
       const tip = this.db
@@ -5328,7 +5229,7 @@ export class Vault {
     return { passed, current };
   }
 
-  // --- Schema 1.0 Op-Log Sync, LWW Registers & Shared Brains (ADR 0103) ---
+
 
   listOplogPending(targetId?: string): Array<{
     local_seq: number;
@@ -5921,7 +5822,7 @@ export class Vault {
                 value_state: nextEntry.id,
               });
             }
-            // Keep both E1 and E2 live; emit pair conflict record.
+
             pairConflictId = existingWinner;
             if (this.hasQuestions()) {
               const qid = uuidv4(this.platform.crypto);
@@ -5960,7 +5861,7 @@ export class Vault {
               .prepare('UPDATE memories SET superseded_at = ?, superseded_by = ? WHERE id = ?')
               .run(nextEntry.created_at, nextEntry.id, curHead.id);
           } else {
-            // Concurrent divergence: keep deterministic winner by HLC, preserve both revisions, record conflict.
+
             const prevReg = this.getLwwRegister('project_head', project);
             const wins =
               !prevReg ||
@@ -6026,7 +5927,7 @@ export class Vault {
           reg !== null &&
           incomingTuple.wall_ms === reg.hlc_wall_ms &&
           incomingTuple.logical === reg.hlc_logical;
-        // Fail closed: if concurrent equal (wall_ms, logical) disagrees on shared state, or remote explicitly wins with higher HLC, converge deterministically.
+
         if (sameWallLogical && reg && reg.value_state !== (sharedVal ? '1' : '0')) {
           this.setScopeShared(targetScope, false);
           const win = cmp > 0 ? incomingTuple : {
@@ -6100,9 +6001,7 @@ export class Vault {
     return [...heads].sort();
   }
 
-  /**
-   * Replays the hash chain / acyclic causal DAG over all entries (ADR 0103 Schema 1.0).
-   */
+
   verifyChain(): { ok: boolean; error?: string } {
     this.assertOpen();
     const rows = this.db
@@ -6142,7 +6041,7 @@ export class Vault {
       }
     }
 
-    // Cycle check across ancestor links.
+
     const state = new Map<string, 1 | 2>();
     for (const entry of entries) {
       if (state.get(entry.entry_hash) === 2) continue;
@@ -6212,12 +6111,12 @@ export class Vault {
         sync_generation: this.getSyncGeneration(),
       },
       memories,
-      // Sharing marks are user state, not derived cache, so invariant #4 says
-      // they survive a rebuild. Only shares are listed; absence = private.
+
+
       shared_scopes: this.sharedScopeRows().map((r) => ({ scope: r.scope, shared_at: r.shared_at })),
-      // ADR 0092: what apps reported and what became of it is user state too.
+
       ...(this.hasQuestions() ? { questions: this.questionRecords() } : {}),
-      // ADR 0093: what cleanups in chat changed, oldest first.
+
       ...(this.getMetaOptional(TIDY_CHANGES_KEY) === undefined ? {} : { tidy: this.tidyChanges().reverse() }),
       ...(projectStates.length > 0 ? { project_states: projectStates } : {}),
       ...(entityLinks.length > 0 ? { entity_links: entityLinks } : {}),
@@ -6286,23 +6185,14 @@ export function computeEntryHash(entry: MemoryEntry, provider?: CryptoProvider):
   );
 }
 
-/**
- * RFC 4122 v4 UUID built from platform random bytes — replaces node:crypto's
- * randomUUID so vault.ts carries no Node dependency (the ids are random; there is
- * no byte-exact contract to preserve, only the v4 shape).
- */
-/** The live project document: the one working row in a valid project scope. */
 const FORGOTTEN_CONNECTOR_IDS_KEY = 'forgotten_connector_ids';
-/** Enough for any backlog of unacknowledged rows; old ids fall off the front. */
 const FORGOTTEN_CONNECTOR_IDS_KEPT = 2000;
 const FORGOTTEN_LIVING_PAGES_KEY = 'forgotten_living_pages';
 const FORGOTTEN_LIVING_PAGES_KEPT = 200;
 const TIDY_CHANGES_KEY = 'tidy_changes';
 const TIDY_DAY_KEY = 'tidy_day';
-/** A combined text is an app's wording, so it starts a little below a saved fact. */
 const TIDY_COMBINED_CONFIDENCE = 0.9;
 
-/** The Cloud Connect row a memory was pulled from, if any. The id is random and says nothing about the memory. */
 function connectorRowId(metadata: Record<string, unknown> | null): string | null {
   const connector = metadata?.connector;
   const serverId = typeof connector === 'object' && connector !== null ? (connector as { server_id?: unknown }).server_id : undefined;
@@ -6313,7 +6203,6 @@ function isLiveProjectDocument(row: { type: string; scope: string; superseded_at
   return row.type === 'working' && parseProjectSlug(row.scope) !== null && row.superseded_at === null && row.forgotten_at === null;
 }
 
-/** The agent write rule refuses as a project refusal, so callers see invalid_request. */
 function agentRule(check: () => void): void {
   try {
     check();
@@ -6343,7 +6232,6 @@ function priorOf(r: QuestionRecord): PriorRecord {
   return { state: r.state as QuestionState, pick: r.pick, app: r.app };
 }
 
-/** ADR 0092 section 2: what markReplaced refuses, refused before anything is recorded. */
 function assertSettleable(first: MemoryEntry, second: MemoryEntry): void {
   if (first.id === second.id) throw new AnswerRefusedError('Nothing was recorded: both ids name the same memory.');
   if (first.scope !== second.scope) throw new AnswerRefusedError('Nothing was recorded: the two memories are in different collections.');
@@ -6361,7 +6249,6 @@ function assertSettleable(first: MemoryEntry, second: MemoryEntry): void {
   }
 }
 
-/** The user's words as one line; never text that reads as NorthKeep's own. */
 function checkSaid(said: unknown): string {
   const line = typeof said === 'string' ? flatLine(said) : '';
   if (line === '') throw new AnswerRefusedError("Nothing was recorded: said must hold the user's own words.");
@@ -6370,7 +6257,6 @@ function checkSaid(said: unknown): string {
   return line;
 }
 
-/** The same checks as an answer's words, in the cleanup's own wording. */
 function tidySaid(said: unknown): string {
   try {
     return checkSaid(said);
@@ -6428,11 +6314,6 @@ function rowToEntry(row: EntryRow): MemoryEntry {
   };
 }
 
-/**
- * The metadata a blanked revision keeps, serialized: a lone, well-formed writer
- * block, or null. A malformed block is dropped rather than kept, so a blanked
- * row can never carry something verifyChain would then reject.
- */
 function keptProvenanceMetadata(raw: string | null): string | null {
   if (raw === null) return null;
   let parsed: unknown;
@@ -6444,7 +6325,6 @@ function keptProvenanceMetadata(raw: string | null): string | null {
   return isProvenanceOnlyMetadata(only) ? JSON.stringify(only) : null;
 }
 
-/** Exactly one key, the writer block, and a block a reader accepts. */
 function isProvenanceOnlyMetadata(metadata: Record<string, unknown>): boolean {
   const keys = Object.keys(metadata);
   if (keys.length !== 1 || keys[0] !== PROJECT_PROVENANCE_METADATA_KEY) return false;
@@ -6455,24 +6335,15 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
-/**
- * ADR 0090 D3: a confirmed memory is not marked down for length. Cut, it lost
- * half its confirmed boost too and fell behind fresh notes that only repeated
- * the question.
- */
 function keywordMatch(weights: ReadonlyMap<string, number>, entry: MemoryEntry, entryTerms: ReadonlySet<string>): number {
   const share = weightedMatch(weights, entryTerms);
   return isConfirmed(entry.metadata) ? share : share * (1 - lengthPenalty(entryTerms.size));
 }
 
-/**
- * ADR 0090 D2: recency, type and the confirmed boost multiply the match. Added
- * to it, they outweighed it, and any row that touched the query could win.
- */
 function bonusFactor(entry: MemoryEntry, now: number): number {
   const ageDays = Math.max(0, now - Date.parse(entry.created_at)) / 86_400_000;
   const recency = 0.3 * Math.exp(-ageDays / 30);
-  // ADR 0092: an answer accepted in chat gets half the boost and keeps the length penalty.
+
   const level = confirmationLevel(entry.metadata);
   const boost = level === 2 ? CONFIRMED_BOOST : level === 1 ? CONFIRMED_BOOST / 2 : 0;
   return 1 + recency + (TYPE_PRIORITY[entry.type] ?? 0) + boost;
@@ -6484,11 +6355,7 @@ const TYPE_PRIORITY: Record<string, number> = {
   procedural: 0.05,
 };
 
-/** How strongly cosine similarity (0..1) counts relative to the keyword signal.
- * Keyword overlap tops out near 1.0, recency at 0.3, type at 0.15 — a weight of
- * 0.7 lets meaning meaningfully re-rank without steamrolling exact matches. */
 const SEMANTIC_WEIGHT = 0.7;
-/** Minimum cosine for a keyword-less entry to survive as a semantic-only hit. */
 const SEMANTIC_FLOOR = 0.6;
 
 /** Cosine similarity of two vectors; 0 on length mismatch or a zero vector. */
@@ -6536,7 +6403,6 @@ function vectorKey(memoryId: string, model: string): string {
   return `${model}\u0000${memoryId}`;
 }
 
-/** Reads a numeric PRAGMA as a row: both drivers return rows from prepare().get(). */
 function pragmaNumber(db: SqliteDb, name: string): number {
   const row = db.prepare(`PRAGMA ${name}`).get() as Record<string, unknown> | undefined | null;
   const value = row ? Object.values(row)[0] : undefined;

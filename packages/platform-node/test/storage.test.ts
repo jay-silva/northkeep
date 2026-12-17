@@ -4,13 +4,6 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { nodeVaultStorage } from '../src/storage.js';
 
-/**
- * writeAtomic writes THROUGH a symlink rather than over it (ADR 0044 sixth
- * review, hosts). A user whose ~/.northkeep/vault.nkv is a link into iCloud or
- * an external disk used to lose the link on the first save: the rename put a
- * regular file in its place, `isAutoSyncVault`'s realpath check then called it
- * "another vault", and automatic sync switched itself off in silence.
- */
 describe('nodeVaultStorage.writeAtomic through a symlink', () => {
   const storage = nodeVaultStorage();
   let dir: string;
@@ -54,8 +47,6 @@ describe('nodeVaultStorage.writeAtomic through a symlink', () => {
   });
 
   it('creates the file behind a dangling link without replacing the link', () => {
-    // A link pointing at a vault that has not been created yet: realpathSync
-    // throws here, and falling back to the link path would clobber it.
     fs.symlinkSync(target, link);
 
     storage.writeAtomic(link, Buffer.from('created through the link'));

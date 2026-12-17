@@ -22,57 +22,8 @@ import { loadDeviceSecretHex } from '../src/lib/secure-store';
 import { useVaultSession } from '../src/lib/vault-session';
 import { Button, ErrorNote, FieldLabel, colors, type } from '../src/ui';
 
-/**
- * Back up the recovery secret (Phase A of phone-first onboarding). A person
- * whose ONLY device is this phone loses the vault if the phone is lost before
- * this secret is saved somewhere else, so after create-vault this screen is
- * mandatory: no skip, and Continue requires an explicit "I saved it"
- * confirmation. The secret is shown in the exact 64-hex form the device-link
- * manual paste accepts (grouped for reading; the parser strips whitespace).
- *
- * Reached two ways:
- *  - Onboarding: immediately after vault creation. Decided EXCLUSIVELY by the
- *    session's one-shot justCreatedVault flag (set by createVault, consumed
- *    here when the backup confirm completes). Never by URL params: the
- *    northkeep:// scheme deep-links any route, so trusting ?from=create would
- *    let `northkeep://backup-secret?from=create` show the secret with no auth
- *    even with the vault locked. No auth prompt (the user typed the
- *    passphrase seconds ago), back disabled, confirm mandatory.
- *  - From Settings ("Back up recovery secret"), and any deep link: gated
- *    behind the OS local authentication prompt, with the same locked/unlinked
- *    redirects as the other screens.
- *
- * CONSUME POINT for the one-shot flag: the confirm buttons ("Turn on sync" /
- * "Not now"), NOT mount. Backgrounding mid-backup locks the vault
- * (LockOnBackground) and this screen resets on return; because the flag is
- * still set, the reset re-derives onboarding mode and re-reveals the secret
- * without a prompt, instead of locking a fresh creator out of their own
- * mandatory backup step. If the app is killed mid-backup the in-memory flag is
- * gone; the user unlocks normally and can re-view the secret from Settings
- * behind the auth gate.
- *
- * CLIPBOARD: expo-clipboard (build 18; replaced the deprecated RN core
- * Clipboard that Phase A used to avoid a native rebuild). Copying the secret
- * arms a ~60s timed clear: the clipboard is overwritten ONLY if it still
- * holds the secret (shouldClearClipboard), so anything the user copied since
- * is never clobbered. The timer is suspended while backgrounded (switching to
- * the password manager to paste IS a background transition, so background
- * must not clear immediately); instead the background/foreground transitions
- * and unmount re-check the deadline / attempt the conditional clear. Decision
- * logic is pure and tested in src/lib/clipboard-clear.ts; only the wiring
- * lives here. The secret Text stays selectable as a fallback.
- *
- * NEEDS ON-DEVICE VALIDATION: the LocalAuthentication prompt flow (including
- * the passcode-only and no-passcode paths), Clipboard.setStringAsync and the
- * timed clear on a real build, and whether the iOS app-switcher privacy cover
- * (root layout) masks this screen's secret.
- */
 export default function BackupSecret() {
   const session = useVaultSession();
-  // Onboarding mode is latched into screen state so consuming the flag on the
-  // confirm buttons does not flip the screen back into the auth gate during
-  // the navigation away. Re-derived from the session flag on every
-  // background -> foreground return (see the AppState effect).
   const [onboarding, setOnboarding] = useState(session.justCreatedVault);
   const [secretHex, setSecretHex] = useState<string | null>(null);
   const [state, setState] = useState<'checking' | 'ready' | 'denied' | 'missing' | 'error'>(
@@ -82,18 +33,11 @@ export default function BackupSecret() {
   const [copied, setCopied] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
 
-  // Refs so reveal() and the AppState listener always see current values
-  // without being re-created (re-creating reveal would re-run the mount
-  // effect and re-prompt mid-session).
   const onboardingRef = useRef(onboarding);
   onboardingRef.current = onboarding;
   const sessionRef = useRef(session);
   sessionRef.current = session;
 
-  // Timed clipboard clear (see module doc). The ref records what was copied
-  // and when; the timer/AppState wiring below decides when to attempt the
-  // conditional clear. Cleared to null once an attempt runs, so at most one
-  // attempt per copy.
   const copiedSecretRef = useRef<{ secret: string; at: number } | null>(null);
   const clearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -107,21 +51,12 @@ export default function BackupSecret() {
       clearTimerRef.current = null;
     }
     try {
-      // Only overwrite if the clipboard still holds the secret; never clobber
-      // something else the user copied since.
       const current = await Clipboard.getStringAsync();
       if (shouldClearClipboard(current, copied.secret)) await Clipboard.setStringAsync('');
     } catch {
-      // Best effort: a clipboard read/write failure must never crash the screen.
     }
   }, []);
 
-  // Clipboard-clear wiring: while foregrounded the armed timer fires at the
-  // deadline. Background suspends JS timers, so on EVERY background/foreground
-  // transition re-check the deadline (onlyIfDue keeps the just-copied secret
-  // pasteable in the password manager the user switched to). On unmount,
-  // attempt the conditional clear unconditionally: leaving this screen means
-  // the backup step is done.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
       if (next === 'background' || next === 'active') {
@@ -140,12 +75,6 @@ export default function BackupSecret() {
     setNoDeviceAuth(false);
     try {
       if (!onboardingRef.current) {
-        // Re-view path: require the OS auth prompt before showing the secret.
-        // getEnrolledLevelAsync also detects passcode-only devices
-        // (SecurityLevel.SECRET); the old hasHardwareAsync + isEnrolledAsync
-        // pair skipped the prompt on an iPhone with a passcode but no
-        // biometrics enrolled. authenticateAsync falls back to the device
-        // passcode by default, so the prompt works on those devices too.
         const level = await LocalAuthentication.getEnrolledLevelAsync();
         if (level !== LocalAuthentication.SecurityLevel.NONE) {
           const result = await LocalAuthentication.authenticateAsync({
@@ -156,8 +85,6 @@ export default function BackupSecret() {
             return;
           }
         } else {
-          // The OS truly has no passcode and no biometrics: there is nothing
-          // to gate with. Proceed, but say so instead of pretending a check ran.
           setNoDeviceAuth(true);
         }
       }
@@ -169,8 +96,6 @@ export default function BackupSecret() {
       setSecretHex(hex);
       setState('ready');
     } catch {
-      // A SecureStore or LocalAuthentication throw must not strand the screen
-      // on "Preparing..." with back disabled; show a Retry instead.
       setState('error');
     }
   }, []);
@@ -179,13 +104,6 @@ export default function BackupSecret() {
     void reveal();
   }, [reveal]);
 
-  // Background -> foreground: never keep a revealed secret on screen across a
-  // trip through the app switcher. Clear it and re-run the auth-or-flag check.
-  // LockOnBackground locks the VAULT on background, but this mounted screen
-  // would otherwise still be showing the secret on return. In onboarding mode
-  // the one-shot flag is still set (consumed on confirm, not on mount), so the
-  // reset re-reveals without a prompt; on the re-view path the OS auth prompt
-  // runs again.
   useEffect(() => {
     let wentBackground = false;
     const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
@@ -205,10 +123,6 @@ export default function BackupSecret() {
     return () => sub.remove();
   }, [reveal]);
 
-  // Re-view path only: match the other screens' session-status redirects, so a
-  // deep link can never land here with the vault locked or the phone unlinked.
-  // Onboarding is exempt on purpose: lock-on-background flips status to
-  // 'locked' mid-backup, and the secret comes from SecureStore, not the vault.
   if (!onboarding) {
     if (session.status === 'locked') return <Redirect href="/unlock" />;
     if (session.status === 'unlinked') return <Redirect href="/onboarding" />;
@@ -219,14 +133,11 @@ export default function BackupSecret() {
     const secret = secretHex;
     void (async () => {
       try {
-        // Copy the RAW 64-hex form (no spaces): guaranteed to paste cleanly into
-        // the device-link screen and into password-manager fields.
         await Clipboard.setStringAsync(secret);
       } catch {
-        return; // copy failed: do not claim "Copied", do not arm the clear
+        return;
       }
       setCopied(true);
-      // Arm (or re-arm) the timed clear for this copy.
       copiedSecretRef.current = { secret, at: Date.now() };
       if (clearTimerRef.current) clearTimeout(clearTimerRef.current);
       clearTimerRef.current = setTimeout(() => {
@@ -237,8 +148,6 @@ export default function BackupSecret() {
   }
 
   function finishOnboarding(to: 'sync' | 'memories') {
-    // Consume the one-shot flag only now, when the backup confirm completes,
-    // so backgrounding mid-backup kept onboarding mode alive (see module doc).
     session.consumeJustCreatedVault();
     if (to === 'sync') {
       router.replace({ pathname: '/sync-setup', params: { from: 'onboarding' } });
@@ -249,7 +158,6 @@ export default function BackupSecret() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      {/* First run is a one-way door: no back-swipe out of the backup step. */}
       <Stack.Screen options={{ headerBackVisible: !onboarding, gestureEnabled: !onboarding }} />
 
       <Text style={styles.title}>Save your recovery secret</Text>
@@ -356,8 +264,6 @@ const styles = StyleSheet.create({
     padding: 14,
     marginBottom: 12,
   },
-  // BESPOKE: the recovery secret must render in exact 64-hex monospace, so this
-  // keeps its fixed size/leading/tracking rather than joining the prose scale.
   secretText: {
     color: colors.text,
     fontSize: 16,

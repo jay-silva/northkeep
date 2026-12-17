@@ -52,13 +52,6 @@ function mem(partial: Partial<MemoryEntry> & Pick<MemoryEntry, 'id' | 'content'>
   };
 }
 
-/**
- * Shape mirrored from a live Ollama generateJson call on 2026-08-27 with
- * qwen2.5:14b (~18s, planted coffee-black pair, no real vault content).
- * The model returns {proposals:[{kind,entry_ids,quotes,explanation,
- * target_entry_id,proposed_content}]}. It sometimes truncates ids; those
- * are dropped as dead_id. This fixture uses full snapshot ids.
- */
 const LIVE_14B_DUPLICATE_SHAPE = {
   proposals: [
     {
@@ -815,8 +808,6 @@ describe('hasOllamaModel + resolveReviewModel', () => {
   }
 
   it('accepts the implicit :latest form of a bare tag, exact tags stay exact', async () => {
-    // Ollama 0.31 reports an untagged pull as "nomic-embed-text:latest"; the
-    // review pass used to read that as "model missing" and skip every memory.
     const server = await tagsServer(['nomic-embed-text:latest', 'qwen2.5:14b']);
     process.env.NORTHKEEP_OLLAMA_URL = `http://127.0.0.1:${server.port}`;
     try {

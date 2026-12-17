@@ -4,21 +4,11 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-/**
- * No em dash (U+2014) in any string that can reach a user: CLI output, the
- * desktop web UI and its API messages, the phone app, and every package whose
- * messages, prompts or tool descriptions surface through them. Only comments
- * are exempt, so sources are parsed rather than grepped, and every spelling
- * counts: the character, a \u2014 or \u{2014} escape, an HTML entity
- * (&mdash; &#8212; &#x2014;) and a CSS \2014 escape.
- */
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
-/** Every way an em dash can be spelled in source that renders it. */
 export const EM_DASH_FORMS = /\u2014|\\u2014|\\u\{0*2014\}|&mdash;|&#0*8212;|&#x0*2014;|\\0*2014(?![0-9a-f])/i;
 
-/** Source roots whose strings reach users. apps/connector-server belongs to another unit and is not scanned yet. */
 const TS_ROOTS = [
   'packages/cli/src',
   'packages/core/src',
@@ -52,7 +42,6 @@ function isStringNode(n: ts.Node): n is ts.StringLiteral | ts.NoSubstitutionTemp
   );
 }
 
-/** Strings, templates and JSX text in one source, checked both as written and as cooked. */
 export function scriptHits(label: string, text: string, kind: ts.ScriptKind, lineOffset = 0): string[] {
   const sf = ts.createSourceFile(label, text, ts.ScriptTarget.Latest, true, kind);
   const hits: string[] = [];
@@ -82,12 +71,11 @@ function lineHits(label: string, text: string): string[] {
   return hits;
 }
 
-/** Markup, inline styles and scripts of one HTML page; HTML, CSS and JS comments are exempt. */
 export function htmlHits(label: string, html: string): string[] {
   const hits: string[] = [];
   let rest = html.replace(/<!--[\s\S]*?-->/g, blank);
   rest = rest.replace(/(<style[^>]*>)([\s\S]*?)(<\/style>)/g, (_all, open: string, css: string, close: string) => {
-    return open + css.replace(/\/\*[\s\S]*?\*\//g, blank) + close; // CSS stays in place, minus comments
+    return open + css.replace(/\/\*[\s\S]*?\*\//g, blank) + close;
   });
   rest = rest.replace(/(<script[^>]*>)([\s\S]*?)(<\/script>)/g, (_all, open: string, body: string, close: string, offset: number) => {
     const lineOffset = rest.slice(0, offset + open.length).split('\n').length - 1;

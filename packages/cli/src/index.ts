@@ -138,8 +138,6 @@ import {
   brainSyncCmd,
 } from './brainCmd.js';
 
-// Register the Node platform adapters (crypto/sqlite/storage) exactly once,
-// before any vault or crypto operation runs (ADR 0018 platform seam).
 setPlatform(nodePlatform());
 
 const cliPackagePath = path.resolve(
@@ -155,7 +153,6 @@ program
   .description('NorthKeep: your AI memory, in a vault you own.')
   .version(cliVersion)
   .option('--vault <path>', 'vault file path', defaultVaultPath())
-  // Bare `northkeep` (no subcommand) opens the branded launcher (M9a).
   .action(async () => {
     await runLauncher(vaultPathOpt());
   });
@@ -207,9 +204,6 @@ program
     const header = Vault.readHeader(vaultPath);
     const key = deriveMasterKey(passphrase, loadDeviceSecret(), header.salt, header.kdf);
     try {
-      // Verify against the real vault before storing anything (openWithKey
-      // consumes the buffer it is given, so hand it a copy). Under the file
-      // lock: opening can trigger a schema migration, which writes.
       await withFileLock(vaultPath, () => {
         Vault.openWithKey(vaultPath, Buffer.from(key)).close();
       });
@@ -289,7 +283,7 @@ program
     await withVault(async (vault) => {
       const entry = vault.remember({
         content,
-        type: options.type as MemoryType, // validated inside remember()
+        type: options.type as MemoryType,
         scope: options.scope,
         source: options.source,
         sourceModel: options.sourceModel ?? null,
@@ -389,7 +383,7 @@ program
       const patch: { content?: string; scope?: string; type?: MemoryType } = {};
       if (options.content !== undefined) patch.content = options.content;
       if (options.scope !== undefined) patch.scope = options.scope;
-      if (options.type !== undefined) patch.type = options.type as MemoryType; // validated in editMemory
+      if (options.type !== undefined) patch.type = options.type as MemoryType;
       const edited = vault.editMemory(id, patch, { actor: 'owner' });
       vault.save();
       console.log(`✓ Edited → [${edited.type} / ${edited.scope}] ${edited.id}`);
@@ -437,7 +431,6 @@ program
         limit: options.limit,
         skipProjectPaperwork: true,
       });
-      // Degrade loudly (invariant #6): say plainly when semantic wasn't available.
       console.log(
         r.mode === 'semantic'
           ? '✦ semantic search (ranked by meaning)'
@@ -484,15 +477,12 @@ program
       console.log(PASTE_PROMPT);
       return;
     }
-    // Phase 1: brief locked read to snapshot existing entries for dedupe.
     let existing: MemoryEntry[] = [];
     await withVault((vault) => {
       existing = vault.list({ includeForgotten: true });
     });
-    // Phases 2–3: parse, extract (minutes), review (human time) — UNLOCKED.
     const outcome = await prepareImport(source, file, existing, options);
     if (outcome === null) return;
-    // Phase 4: short locked write.
     await withVault((vault) => {
       const written = writeApproved(vault, outcome, options.scope);
       console.log(`✓ Imported ${written} memories into scope "${options.scope}".`);
@@ -511,7 +501,6 @@ program
   .action(async (text: string | undefined, options: { tier: string; map?: string }) => {
     const input = text ?? (await readStdin());
     if (!input.trim()) fail('Nothing to redact. Pass text or pipe it in.');
-    // A tier that is not 1 to 3 is refused, never read as 1 (invariant 6).
     if (!['1', '2', '3'].includes(options.tier)) fail(`--tier ${options.tier} is not 1, 2 or 3.`);
     const tier = Number(options.tier) as 1 | 2 | 3;
     const result = await redact(input, { tier });
@@ -523,10 +512,6 @@ program
     }
     process.stdout.write(result.redacted + (result.redacted.endsWith('\n') ? '' : '\n'));
     if (options.map) {
-      // ONLY restorable (Tier-2 pseudonym) entries go to the map. Tier-1 secrets
-      // (SSN/card/API-key/JWT) are one-way and restore() never reads them, so
-      // writing them would leak real plaintext secrets to disk for nothing
-      // (code review 2026-07-21; never write secrets to files).
       const restorable = result.replacements.filter((r) => r.restorable);
       fs.writeFileSync(path.resolve(options.map), JSON.stringify(restorable, null, 2), { mode: 0o600 });
       console.error(`✓ Restore map written to ${options.map} (${restorable.length} pseudonyms, tier ${result.tierApplied}).`);
@@ -592,8 +577,6 @@ program
             (t.result_bytes !== undefined ? ` · ${t.result_bytes} B` : '') +
             (t.outcome === 'unknown' ? ' · outcome unknown (cancelled while running)' : ''),
         );
-        // Screen flags get their own line — an exfil block should not be
-        // easy to miss when auditing (content-free descriptors only).
         if (t.screen !== undefined && t.screen.length > 0) {
           console.log(`      ⚠ screened: ${t.screen.join('  ')}`);
         }
@@ -648,7 +631,7 @@ program
     const vaultPath = vaultPathOpt();
     if (opts.hook) {
       let stdin = '';
-      try { stdin = fs.readFileSync(0, 'utf8'); } catch { /* no input: print nothing */ }
+      try { stdin = fs.readFileSync(0, 'utf8'); } catch { }
       const interval = opts.minInterval === undefined ? undefined : Number(opts.minInterval);
       const out = runNotesHook({
         vaultPath, project: opts.project, host: opts.host, stdin,
@@ -664,7 +647,6 @@ program
       return;
     }
     try {
-      // Prove the key against the vault before reading the notes file.
       Vault.openWithKey(vaultPath, Buffer.from(resolved.key)).close();
       console.log(opts.release
         ? notesOwnerRelease(vaultPath, opts.project, opts.release, resolved.key)
@@ -936,7 +918,6 @@ projects
   .argument('<slug>', 'project slug')
   .argument('<id>', 'the milestone id, such as M2, from "northkeep projects milestones"')
   .action(async (slug: string, id: string) => {
-    // One key for the read and the write, so the passphrase is asked once.
     const { deps, opened } = mirrorDeps();
     const vaultPath = vaultPathOpt();
     const once: WithVault = async (fn) => (await deps.vaultRunner())(fn);
@@ -970,7 +951,6 @@ projects
     }
   });
 
-/** launchd needs the real script, not the npm bin symlink. */
 function cliEntryPath(): string {
   const entry = process.argv[1] ?? '';
   try {
@@ -980,14 +960,12 @@ function cliEntryPath(): string {
   }
 }
 
-/** One key per command, so neither the export lock nor import waits on repeated prompts. */
 function mirrorDeps(): { deps: MirrorDeps; opened: () => Awaited<ReturnType<typeof promptOnceRunner>> | null } {
   let opened: Awaited<ReturnType<typeof promptOnceRunner>> | null = null;
   const deps: MirrorDeps = {
     home: northkeepHome(),
     vaultPath: vaultPathOpt(),
     vaultRunner: async () => (opened ??= await promptOnceRunner(vaultPathOpt(), getPassphrase)).runner,
-    // Test only: NORTHKEEP_LAUNCH_AGENTS_DIR keeps a test's plist out of ~/Library/LaunchAgents.
     schedule: { cliEntry: cliEntryPath(), ...(process.env.NORTHKEEP_LAUNCH_AGENTS_DIR ? { plistDir: process.env.NORTHKEEP_LAUNCH_AGENTS_DIR } : {}) },
   };
   return { deps, opened: () => opened };
@@ -1003,7 +981,6 @@ projects
   .option('--at <HH:MM>', 'with --schedule daily: the local time to run (default 03:00)')
   .option('--json', 'print the raw result as JSON')
   .addOption(new Option('--scheduled', 'run by the launchd job; never prompts').hideHelp())
-  // Test only, with NORTHKEEP_LAUNCH_AGENTS_DIR: --schedule writes the plist but never runs launchctl.
   .addOption(new Option('--skip-launchctl', 'test only: do not load or unload the launchd job').hideHelp())
   .action(async (options: ExportCmdOptions) => {
     const { deps, opened } = mirrorDeps();
@@ -1022,7 +999,6 @@ projects
   .option('--yes', 'delete without asking (scripting)')
   .action(async (slug: string, options: { yes?: boolean }) => {
     const yes = options.yes === true || process.env.NORTHKEEP_ASSUME_YES === '1';
-    // One key for the count and the delete, so the passphrase is asked once.
     const { deps, opened } = mirrorDeps();
     const vaultPath = vaultPathOpt();
     const once: WithVault = async (fn) => (await deps.vaultRunner())(fn);
@@ -1030,7 +1006,6 @@ projects
       const { saved } = await trackSaves(vaultPath, () =>
         projectsDeleteCmd(slug, { yes }, { withVault: once, fail, ask: askOnTerminal, unshare: unshareOnConnector }),
       );
-      // ADR 0044: a command that saved pushes once, when its key came without a prompt.
       await autoPushAfterWrite({ vaultPath, masterKey: opened()?.keyForPush ?? null, saved });
     } finally {
       opened()?.dispose();
@@ -1050,7 +1025,6 @@ projects
     try {
       const { result, saved } = await trackSaves(vaultPath, () => projectsImportCmd(options, deps));
       process.exitCode = result;
-      // ADR 0044: a command that saved pushes once, when its key came without a prompt.
       await autoPushAfterWrite({ vaultPath, masterKey: opened()?.keyForPush ?? null, saved });
     } finally {
       opened()?.dispose();
@@ -1545,24 +1519,16 @@ function vaultPathOpt(): string {
   return program.opts<{ vault: string }>().vault;
 }
 
-/** A y/N question on a terminal; null when stdin is not one, so callers refuse rather than guess. */
 async function askOnTerminal(question: string): Promise<string | null> {
   return process.stdin.isTTY ? promptLine(question) : null;
 }
 
-/** R-S2: delete a shared project's scope from the connector before the local delete. */
 async function unshareOnConnector(scope: string): Promise<void> {
   const cfg = loadConnectorConfig();
-  // A scope marked shared with no server configured here has nothing this device can reach.
   if (cfg === null) return;
   await unshareScope({ server: cfg.server, deviceSecret: loadDeviceSecret(), scope });
 }
 
-/**
- * Share commands open the vault more than once (preview, apply, push) and
- * may need the key for the vault push, so the key is resolved once, with at
- * most one passphrase prompt, and zeroed at the end.
- */
 async function withShareDeps(fn: (deps: ShareDeps) => Promise<void>): Promise<void> {
   const vaultPath = vaultPathOpt();
   const held: { opened: Awaited<ReturnType<typeof promptOnceRunner>> | null } = { opened: null };
@@ -1586,20 +1552,10 @@ function parseConfidence(raw: string): number {
   return value;
 }
 
-/**
- * Opens the vault under the file lock, preferring an already-derived key
- * (env or Keychain after `northkeep unlock`) and falling back to a
- * passphrase prompt.
- */
 async function withVault<T>(fn: (vault: Vault) => Promise<T> | T): Promise<T> {
   const vaultPath = vaultPathOpt();
   const resolved = resolveMasterKey(vaultPath);
-  // Prompt BEFORE taking the file lock — a human typing must never hold the
-  // lock (a concurrent MCP call would time out waiting on it).
   const passphrase = resolved === null ? await getPassphrase('Passphrase: ') : null;
-  // ADR 0044: a command that saves the vault pushes once before it returns,
-  // when a key was at hand without prompting. The key copy is taken here
-  // because openWithKey takes ownership of (and zeroes) the resolved buffer.
   const keyForPush = resolved !== null ? Buffer.from(resolved.key) : null;
   const { result, saved } = await trackSaves(vaultPath, () => withFileLock(vaultPath, async () => {
     let vault: Vault;

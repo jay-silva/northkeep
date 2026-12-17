@@ -1,29 +1,3 @@
-/**
- * Global polyfills. Loaded first from index.js, before expo-router (and
- * therefore before any @northkeep/core import evaluates).
- *
- * Buffer: the vault/crypto/sync code is written against Node's Buffer and the
- * plan keeps it that way (Metro `buffer` polyfill; do NOT refactor desktop
- * code to Uint8Array). The npm `buffer` package covers what core uses:
- * from/alloc/concat, equals, readUInt32LE/writeUInt32LE, toString('hex'|'base64').
- *
- * TWO EXCEPTIONS, both found by running this on a device:
- *
- * 1. `subarray()` does NOT give you a Buffer here. buffer@6.0.3 overrides
- *    `slice` but never defines `subarray`, so it is inherited from
- *    Uint8Array.prototype. Under Node that still yields a Buffer (species
- *    resolves to the Buffer constructor), which is why this comment used to
- *    claim it was safe and why every Node test agreed — but Hermes returns a
- *    PLAIN Uint8Array, with no .equals/.readUInt32LE/.toString('hex'). Use the
- *    static `Buffer.compare(a, b)`, or re-wrap with `Buffer.from(x.subarray(…))`
- *    before calling a Buffer method. Enforced by
- *    packages/sync/test/hermes-buffer-guard.test.ts.
- *
- * 2. A Buffer (or a raw ArrayBuffer) is not a valid argument to every native
- *    module. ExpoModulesCore's TypedArray conversion rejects an ArrayBuffer
- *    outright, and the Metro Buffer subclass breaks JSI argument conversion.
- *    Pass a plain `new Uint8Array(...)` across any native boundary.
- */
 import { Buffer } from 'buffer';
 
 declare const global: { Buffer?: typeof Buffer };
@@ -32,11 +6,6 @@ if (typeof global.Buffer === 'undefined') {
   global.Buffer = Buffer;
 }
 
-/**
- * Guards for newer JS built-ins that bundled deps can touch and Hermes may
- * not ship yet. Each is a no-op when
- * the engine already has the real thing.
- */
 
 type WithResolvers<T> = {
   promise: Promise<T>;
@@ -59,8 +28,6 @@ if (typeof P.withResolvers !== 'function') {
 
 const g = globalThis as unknown as { structuredClone?: (value: unknown) => unknown };
 if (typeof g.structuredClone !== 'function') {
-  // Covers the shapes pdf.js actually clones (plain data, arrays, typed
-  // arrays, Map/Set, Date). Not a full spec implementation.
   const clone = (value: unknown, seen: Map<object, unknown>): unknown => {
     if (value === null || typeof value !== 'object') return value;
     const obj = value as object;

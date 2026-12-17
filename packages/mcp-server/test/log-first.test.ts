@@ -4,11 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Vault } from '@northkeep/core';
 import { createHarness, logRows, text, type Harness } from './harness-0060.js';
 
-/**
- * ADR 0060 Decision 5 (D7, Jay: "Log before writing"). A pending row is
- * written before a tool runs; no row, no call. The done row with the same
- * call_id carries the outcome.
- */
 
 let h: Harness;
 afterEach(async () => {
@@ -49,7 +44,6 @@ describe('ADR 0060 D7: log before acting', () => {
     const mcp = await h.connect();
     const real = fs.appendFileSync;
     let appends = 0;
-    // Let the pending row through, then fail the completion row.
     vi.spyOn(fs, 'appendFileSync').mockImplementation(((...args: Parameters<typeof fs.appendFileSync>) => {
       appends += 1;
       if (appends % 2 === 0) throw new Error('disk full');

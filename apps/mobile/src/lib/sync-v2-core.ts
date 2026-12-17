@@ -1,8 +1,3 @@
-/**
- * Pure Hermes-safe Delta Sync (v2) orchestration for mobile.
- * Has zero React Native / Expo imports so it executes verbatim both on iOS/Hermes
- * and in Node Vitest against the real sync server.
- */
 import {
   deriveMasterKey,
   derivePersonalScopeKey,
@@ -207,7 +202,6 @@ export async function syncMobileV2OnVault(params: {
           brainSyncedCount += 1;
         }
       } catch {
-        // Shared Brain sync failure (e.g., offline single brain) must not discard personal v2 sync.
       }
     }
     if (brains.length > 0) {

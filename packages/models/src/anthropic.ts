@@ -8,14 +8,6 @@ import type {
   ToolCallRequest,
 } from './provider.js';
 
-/**
- * Native Anthropic provider (ADR 0008): true streaming, structured outputs,
- * and adaptive thinking via @anthropic-ai/sdk.
- *
- * Error hygiene: messages surfaced from here carry status/type only — never
- * response bodies (which can echo prompt content) and never the API key.
- */
-
 export const DEFAULT_ANTHROPIC_MODEL = 'claude-sonnet-5-5';
 const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
 const DEFAULT_MAX_TOKENS = 64_000;
@@ -29,11 +21,9 @@ function supportsAdaptiveThinking(model: string): boolean {
 
 export interface AnthropicProviderConfig {
   apiKey: string;
-  /** Override for tests/fakes only; defaults to the real API (bounded tier). */
   baseUrl?: string;
 }
 
-/** One outbound message in the Anthropic Messages API shape. */
 type AnthropicTurn = {
   role: 'user' | 'assistant';
   content:
@@ -45,10 +35,6 @@ type AnthropicTurn = {
       >;
 };
 
-/**
- * Map internal ChatMessages onto Anthropic turns (ADR 0027). Exported for tests;
- * not part of the package's public surface.
- */
 export function toAnthropicTurns(messages: ChatMessage[]): AnthropicTurn[] {
   const turns: AnthropicTurn[] = [];
   for (const m of messages) {
@@ -188,7 +174,6 @@ export function createAnthropicProvider(config: AnthropicProviderConfig): ModelP
   return provider;
 }
 
-/** Status/type only — no response bodies, no key material. */
 function sanitizeError(err: unknown): Error {
   if (err instanceof Anthropic.APIError) {
     return new Error(`Anthropic API error (HTTP ${err.status ?? 'unknown'}).`);

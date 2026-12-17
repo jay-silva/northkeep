@@ -1,4 +1,3 @@
-// ADR 0081: an entitlement attestation entitles only the first account that presents it.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import crypto from 'node:crypto';
 import type { Server } from 'node:http';

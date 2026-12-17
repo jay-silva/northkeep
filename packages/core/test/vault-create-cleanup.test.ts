@@ -6,16 +6,13 @@ import { KDF_INTERACTIVE, generateDeviceSecret } from '../src/crypto.js';
 import { getPlatform, type Platform } from '../src/platform-context.js';
 import { Vault } from '../src/vault.js';
 
-// Finding 9: if save()/init throws mid-create(), the derived master key must be
-// memzero'd and the db closed before the error propagates — matching
-// openDecrypting's discipline, so a failed create leaves no key material for GC.
 describe('Vault.create failure cleanup', () => {
   it('zeroizes the derived master key and closes the db when save() throws', () => {
     const base = getPlatform();
 
-    // Capture the exact derived-key buffer so we can prove THAT buffer was zeroed
-    // (deriveMasterKey also zeroes its own scratch buffers, so a bare call count
-    // would not be decisive).
+
+
+
     let derivedKey: Uint8Array | undefined;
     const generichashSecure = (a: Buffer, b: Buffer): Buffer => {
       const k = base.crypto.generichashSecure(a, b);
@@ -24,7 +21,7 @@ describe('Vault.create failure cleanup', () => {
     };
     const secureZero = vi.fn((buf: Uint8Array) => base.crypto.secureZero(buf));
 
-    // Spy on the created db's close().
+
     let dbClose: ReturnType<typeof vi.fn> | undefined;
 
     const platform: Platform = {
@@ -39,7 +36,7 @@ describe('Vault.create failure cleanup', () => {
           return db;
         },
       },
-      // Force save() to throw after the key is derived and the db is populated.
+
       storage: {
         ...base.storage,
         writeAtomic: () => {
@@ -62,12 +59,12 @@ describe('Vault.create failure cleanup', () => {
         }),
       ).toThrow(/disk full/);
 
-      // The db opened during create() was closed on the error path.
+
       expect(dbClose).toHaveBeenCalledTimes(1);
-      // The exact derived master key was zeroed (not just some scratch buffer).
+
       expect(derivedKey).toBeDefined();
       expect(secureZero.mock.calls.some(([buf]) => buf === derivedKey)).toBe(true);
-      // Nothing partial on disk (writeAtomic threw before writing anything).
+
       expect(fs.existsSync(vaultPath)).toBe(false);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

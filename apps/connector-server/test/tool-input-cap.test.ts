@@ -5,11 +5,6 @@ import { createMcpServer } from '../src/mcp.js';
 import { InMemoryConnectorStorage } from '../src/storage.js';
 import { testAccountDek } from './helpers.js';
 
-/**
- * GHSA-46jr-4wx8-v453: the SDK validates every array element and object key in
- * a tool call's arguments, so one large call could exhaust the server's memory.
- * The connector caps the count; ordinary calls are unaffected.
- */
 
 let storage: InMemoryConnectorStorage;
 

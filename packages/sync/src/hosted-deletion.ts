@@ -20,13 +20,10 @@ import {
   type TookIn,
 } from './hosted-account.js';
 
-/** The steps of "Delete my hosted data" (ADR 0107 section 6). Each app supplies its storage and its vault. */
 export interface DeletionPorts {
   device: 'phone' | 'computer';
   deviceSecret(): Promise<Buffer>;
-  /** The addresses saved now. Null when none is. */
   saved(): Promise<{ cloud: string | null; sync: string | null }>;
-  /** True when this device uses NorthKeep's Cloud Connect without a saved address. Decides who is asked, never what is turned off. */
   usesDefaultCloud?(): Promise<boolean>;
   loadRecord(): Promise<HostedRecord>;
   saveRecord(record: HostedRecord): Promise<void>;
@@ -40,7 +37,6 @@ export interface DeletionPorts {
 
 export interface DeletionPrompt {
   notice: DeletionNotice;
-  /** Sent with the close, so the server can tell when more has arrived since. */
   waiting: number;
 }
 
@@ -55,7 +51,6 @@ async function inUseNow(ports: DeletionPorts): Promise<Saved> {
   return byDefault ? { ...saved, cloud: NORTHKEEP_SERVERS.find((s) => s.service === 'cloud')!.url } : saved;
 }
 
-/** Asks only the servers in use that are still open. The rest hear from this device after the person confirms. */
 export async function prepareDeletion(ports: DeletionPorts): Promise<DeletionPrompt> {
   const secret = await ports.deviceSecret();
   const saved = await inUseNow(ports);
@@ -76,7 +71,6 @@ export async function prepareDeletion(ports: DeletionPorts): Promise<DeletionPro
 
 export interface DeletionRun {
   results: CloseResult[];
-  /** Both of NorthKeep's services confirmed, so sync and sharing are off here. */
   done: boolean;
 }
 
@@ -88,7 +82,6 @@ export async function runDeletion(ports: DeletionPorts, shown: number | 'any'): 
   const results = await closeHosted({ servers, deviceSecret: secret, shown, countedAt });
   const record = recordResults(recordFor(await ports.loadRecord(), secret), results);
   const done = hostedDone(record);
-  // The record first: if this stops here, the next look at the progress turns the rest off.
   await ports.saveRecord(done ? { ...keepUnclosed(record, servers), turning_off: true } : record);
   if (done) await finishTurningOff(ports, SERVICES);
   return { results, done };
@@ -100,13 +93,11 @@ async function finishTurningOff(ports: DeletionPorts, services: readonly HostedS
   if (wasOn) await ports.saveRecord(rest);
 }
 
-/** A server in use that did not confirm goes on the list the person can come back to. */
 function keepUnclosed(record: HostedRecord, servers: readonly HostedServer[]): HostedRecord {
   const left = servers.filter((s) => ![...record.closed, ...record.moved_from].some((k) => sameServer(k, s)));
   return left.length === 0 ? record : { ...record, moved_from: [...record.moved_from, ...left] };
 }
 
-/** One server from the remembered list, only when the person picks it. */
 export async function deleteRemembered(ports: DeletionPorts, server: HostedServer, shown: number | 'any'): Promise<CloseResult> {
   const secret = await ports.deviceSecret();
   const [result] = await closeHosted({ servers: [server], deviceSecret: secret, shown });
@@ -121,17 +112,14 @@ export async function removeRemembered(ports: DeletionPorts, server: HostedServe
 export interface DeletionProgress {
   done: boolean;
   closed: Array<ClosedServer & { answered: boolean }>;
-  /** Servers used before, offered once both of NorthKeep's are closed. */
   remembered: HostedServer[];
 }
 
-/** Asks every closed server how far it is. Nothing is sent when nothing was closed. */
 export async function deletionProgress(ports: DeletionPorts): Promise<DeletionProgress> {
   if ((await ports.loadRecord()).closed.length === 0) return { done: false, closed: [], remembered: [] };
   const secret = await ports.deviceSecret();
   const before = recordFor(await ports.loadRecord(), secret);
   const { record: answers, unanswered } = await refreshClosed(before, secret);
-  // A deletion may have finished while the servers were answering, so the answers go onto the record as it is now.
   const now = recordFor(await ports.loadRecord(), secret);
   const record: HostedRecord = {
     ...now,
@@ -149,7 +137,6 @@ export async function deletionProgress(ports: DeletionPorts): Promise<DeletionPr
       const url = saved[service];
       if (url === null) return record.turning_off === true;
       const server = { service, url };
-      // A server of the person's own, set after the deletion, is theirs to keep.
       return includes(record.closed, server) || (record.turning_off === true && includes(record.moved_from, server));
     });
     if (off.length > 0) await finishTurningOff(ports, off);

@@ -56,7 +56,6 @@ export default function CaptureScreen() {
         }
       }
     } catch {
-      /* ignore */
     }
     return base;
   }, [session.entries]);

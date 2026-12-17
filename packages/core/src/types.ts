@@ -130,7 +130,6 @@ export interface ExportedMemory {
   metadata: Record<string, unknown> | null;
 }
 
-/** ADR 0102: Explicit project lifecycle status (schema 0.6). */
 export const PROJECT_LIFECYCLE_STATUSES = ['active', 'waiting', 'paused', 'done', 'archived'] as const;
 export type ProjectLifecycleStatus = (typeof PROJECT_LIFECYCLE_STATUSES)[number];
 
@@ -141,7 +140,6 @@ export interface ProjectStateRecord {
   updated_by: string;
 }
 
-/** ADR 0102: Typed 1-hop entity relationship predicates (schema 0.6). */
 export const ENTITY_LINK_PREDICATES = [
   'owns',
   'manages',
@@ -184,7 +182,7 @@ export interface VaultExport {
     vault_id: string;
     exported_at: string;
     chain_head: string;
-    /** ADR 0103 (1.0): sorted tip hashes of the causal memory DAG. */
+
     chain_heads?: string[];
     /**
      * Monotonic counter sealed inside the vault (ADR 0038 addendum). Missing
@@ -213,7 +211,6 @@ export interface VaultExport {
   entity_links?: EntityLink[];
 }
 
-/** ADR 0092 section 8: one answer an app reported, or (ADR 0094) one fact to confirm. */
 export interface QuestionRecord {
   id: string;
   kind: 'pair' | 'confirm';
@@ -246,9 +243,9 @@ export interface QuestionApplied {
   mark: 'chat' | 'user';
   /** False when the winner already carried the user's mark, which then stays on undo. */
   mark_written: boolean;
-  /** Memories marked replaced, each by `winner_new`. */
+
   retired: string[];
-  /** The favoured memory as it was, and the row the mark was written on. */
+
   winner: string | null;
   winner_new: string | null;
   /** Rows given the user's mark by a phone Yes on "both". */

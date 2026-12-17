@@ -3,17 +3,12 @@ import { join } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-// platform-mobile compiles against hand-written Expo declarations (rn-modules.d.ts)
-// because it cannot depend on Expo. Those drifted once: SDK 57 made File.move
-// async while the copy still said void. This checks the copy against the real
-// packages this app installs.
 
 const appDir = join(__dirname, '..');
 const shimPath = join(appDir, '../../packages/platform-mobile/src/rn-modules.d.ts');
 const MODULES = ['expo-file-system', 'expo-sqlite', 'expo-secure-store'];
 
 interface ShimType {
-  /** The name with `unknown` for each type parameter, e.g. `SQLiteExecuteSyncResult<unknown>`. */
   ref: string;
   name: string;
   members: string[];
@@ -23,11 +18,9 @@ interface Shimmed {
   module: string;
   body: string;
   types: ShimType[];
-  /** Exported functions and constants. */
   values: string[];
 }
 
-/** The body and exported names of each shimmed module, read from the shim. */
 function readShim(text: string): Shimmed[] {
   const file = ts.createSourceFile(shimPath, text, ts.ScriptTarget.Latest, true);
   const out: Shimmed[] = [];
@@ -52,11 +45,6 @@ function readShim(text: string): Shimmed[] {
   return out;
 }
 
-/**
- * One check per shim member, so a failure names it. Each member must exist
- * on the real export, and what the real one returns must fit what the shim
- * promises: a real Promise never fits a shim `void`. Parameters are not compared.
- */
 function contractSource(shims: Shimmed[]): string {
   const lines = [
     'type Fits<R, S> = [R] extends [S] ? true : false;',
@@ -85,7 +73,6 @@ function contractSource(shims: Shimmed[]): string {
   return lines.join('\n');
 }
 
-/** Type errors in the generated contract, compiled where the real Expo packages resolve. */
 function compile(source: string): string[] {
   const configPath = join(appDir, 'tsconfig.json');
   const config = ts.getParsedCommandLineOfConfigFile(configPath, {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} });
@@ -115,7 +102,6 @@ describe('hand-written Expo types match the installed Expo packages', () => {
   }, 60_000);
 
   it('names each member the shim calls synchronous when Expo made it async', () => {
-    // The pre-SDK-57 shim: copy and move declared void.
     const broken = shims.map((s) => ({ ...s, body: s.body.replace(/(copy|move)\(destination: File\): Promise<void>;/g, '$1(destination: File): void;') }));
     expect(broken.find((s) => s.module === 'expo-file-system')!.body).toContain('move(destination: File): void;');
     const errors = compile(contractSource(broken));

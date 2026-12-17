@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import * as core from '@northkeep/core';
-// @ts-expect-error plain Node script without type declarations
 import { checkSharedDomainSync } from '../../../scripts/sync-shared-domain.mjs';
 import * as conn from '../src/answers.js';
 import { flatLine } from '../src/generated/text-safe.js';
@@ -11,11 +10,6 @@ import { InMemoryConnectorStorage, VAULT_ANSWERS_ID, type ConnectorStorage } fro
 import { NeonConnectorStorage } from '../src/neon-storage.js';
 import { pgliteAsNeon } from './adr0061-support.js';
 
-/**
- * ADR 0092: the connector cannot import core, so answers.ts copies the note,
- * the pair key and the pick. These samples keep the copies giving core's
- * answers, and both stores keeping the 20-answer cap. Fictional text only.
- */
 
 const TEXTS = [
   'The harbor office is on Bay Street.',

@@ -4,12 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import type { GitContext } from '../src/git-plumbing.js';
 
-/**
- * Fixture git for the ADR 0053 tests. Setup runs git with an isolated
- * environment (its own HOME, no system or global config) so the developer's
- * ~/.gitconfig, signing or hooks never reach a fixture. Every repository lives
- * under a mkdtemp directory the test owns and removes.
- */
 export interface Lab {
   root: string;
   home: string;
@@ -35,11 +29,6 @@ export function makeLab(prefix = 'nk-git-'): Lab {
   };
 }
 
-/**
- * `git commit` starts `git maintenance run --auto --detach`, which holds
- * objects/maintenance.lock (and may repack) after commit returns. That
- * daemon raced verifyReadOnly's snapshot in CI, so fixture git never runs it.
- */
 const NO_AUTO_MAINTENANCE = ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0'];
 
 export function fx(lab: Lab, cwd: string, args: string[], input?: string): string {
@@ -56,7 +45,6 @@ export function fx(lab: Lab, cwd: string, args: string[], input?: string): strin
   }).replace(/\n$/, '');
 }
 
-/** An empty repository with an identity and an unborn HEAD. */
 export function initRepo(lab: Lab, name = 'mirror', identity = true): string {
   const dir = path.join(lab.root, name);
   fs.mkdirSync(dir, { recursive: true });
@@ -72,7 +60,6 @@ export function ctxFor(lab: Lab, repo: string): GitContext {
   return { repo: fs.realpathSync(repo), home: lab.home, vaultPath: lab.vaultPath };
 }
 
-/** Stand-in for core's parseMirrorHeader: `<!-- northkeep: vault <id> ... kind <kind>`. */
 export function parseMarkerStub(bytes: Uint8Array): { vaultId: string; kind: string } | null {
   const m = /^<!-- northkeep: vault (\S+) .*?kind (\S+)/.exec(Buffer.from(bytes).toString('utf8'));
   return m ? { vaultId: m[1] as string, kind: m[2] as string } : null;

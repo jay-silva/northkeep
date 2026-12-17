@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { projectScopeView, staleProjectRowIds } from '../src/project-head.js';
 import type { SharedEntry } from '../src/storage.js';
 
-/** ADR 0063 D2 over decrypted rows: which document is served, which are stale. */
 
 function r(entryId: string, extra: Partial<SharedEntry>): SharedEntry {
   return { entryId, scope: 'project:a', type: 'working', content: entryId, createdAt: '2026-09-30T00:00:00.000Z', ...extra };

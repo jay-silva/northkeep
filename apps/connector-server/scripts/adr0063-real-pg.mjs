@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-/**
- * ADR 0063 concurrency proof on a real Postgres (RULES Engineering #3). PGlite
- * runs one connection, so it proves the SQL's logic but not its locking. This
- * script creates a throwaway cluster in the directory you name, listening on
- * 127.0.0.1 only, captures the exact statements NeonConnectorStorage sends
- * (a recording driver, no network), and races two psql sessions:
- *   1. two cloud updates at the same counter value: exactly one lands and the
- *      held stale row survives;
- *   2. two pushes with vault versions 5 and 6, in both orders: the older one
- *      writes nothing;
- *   3. two first reads of a scope's counter at once: the one whose insert
- *      loses still gets the counter (its follow-up read sees the commit).
- * Needs initdb, pg_ctl and psql on PATH and a built dist (pnpm -r build).
- * Usage: node apps/connector-server/scripts/adr0063-real-pg.mjs <empty-dir>
- * It never reads DATABASE_URL and never connects anywhere but its own cluster.
- */
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -30,7 +14,6 @@ if (!dir || !fs.existsSync(dir) || fs.readdirSync(dir).length > 0) {
   process.exit(2);
 }
 
-// ---- a recording driver: captures {text, values}, runs nothing ----------
 function recorder() {
   const log = [];
   const q = (strings, ...values) => {
@@ -67,24 +50,20 @@ async function capture(fn) {
   return r.log.at(-1).map(inline);
 }
 
-/** Every statement a call sends, in order, including one after an error. */
 async function captureAll(fn) {
   const r = recorder();
   try {
     await fn(new NeonConnectorStorage('postgres://unused', r.sql));
   } catch {
-    // The recorder answers every read with no rows; only the statements matter.
   }
   return r.log.flat().map(inline);
 }
 
-// ---- the throwaway cluster ---------------------------------------------
 const port = await new Promise((resolve) => {
   const s = net.createServer();
   s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
 });
 const data = path.join(dir, 'data');
-// macOS postmaster refuses to start without a valid locale in the environment.
 const pgEnv = { ...process.env, LC_ALL: 'C' };
 execFileSync('initdb', ['-D', data, '-A', 'trust', '-U', 'nk', '--no-sync'], { stdio: 'ignore', env: pgEnv });
 execFileSync('pg_ctl', ['-D', data, '-l', path.join(dir, 'pg.log'), '-w', 'start', '-o',
@@ -115,7 +94,6 @@ try {
   const A = 'acct';
   const S = 'project:x';
 
-  // ---- 1. the D2 compare-and-swap ---------------------------------------
   psql(`
     INSERT INTO connector_accounts (account_hash) VALUES ('${A}');
     INSERT INTO scope_seq VALUES ('${A}', '${S}', 2);
@@ -139,10 +117,7 @@ try {
   check('CAS: pending rows are the held stale row and the winner', pendingRows === 'conn_stale_held,conn_t1', pendingRows);
   check('CAS: the counter moved once', seq === '3', seq);
 
-  // ---- 2. the D5 vault-order guard, both orders --------------------------
   const entry = (id) => ({ entryId: id, scope: 'project:g', type: '', content: `nkc1:${id}`, entryHash: '', createdAt: new Date().toISOString() });
-  // Both push paths: the route tries the accepting path first and falls back
-  // to the plain replace when enforcement is off.
   const claimFor = (version) => ({ server: 's'.repeat(16), version, reset: false });
   const paths = {
     replaceScopes: (id, version) => capture((st) => st.replaceScopes('g', ['project:g'], [entry(id)], claimFor(version))),
@@ -170,7 +145,6 @@ try {
     check(`${pathName} v${first} then v${second}: the counter moved only for accepted pushes`, gseq === expectSeq, gseq);
   }
 
-  // ---- 3. readScopeSeq when two requests create a counter at once ---------
   const [readFirst, readAgain] = await captureAll((st) => st.readScopeSeq('r', 'project:new'));
   check('readScopeSeq sends a follow-up read when the insert returns no row', typeof readAgain === 'string' && /^\s*SELECT seq FROM scope_seq/.test(readAgain));
   const winner = session(`BEGIN;\n${readFirst};\nSELECT pg_sleep(2);\nCOMMIT;\n`);

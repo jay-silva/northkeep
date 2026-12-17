@@ -25,7 +25,6 @@ const COLUMNS = [
   'privacy',
   'created_ids',
   'route_reason',
-  // Appended, never inserted: an auditor's saved column positions must hold.
   'session_id',
   'phase',
   'call_id',
@@ -68,14 +67,6 @@ export function auditAsCsv(lastN?: number): string {
   return lines.join('\n') + '\n';
 }
 
-/**
- * CSV cell rendering that is safe to open in a spreadsheet. Two concerns:
- *  - RFC-4180 quoting for commas/quotes/newlines;
- *  - formula injection: a cell starting with = + - @ (or tab/CR) is executed
- *    as a formula by Excel/Sheets. The audit CSV is opened by an auditor and
- *    the provider field is attacker-controlled, so any such cell is neutered
- *    with a leading apostrophe and force-quoted.
- */
 function csvCell(value: string | number): string {
   let s = String(value);
   if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;

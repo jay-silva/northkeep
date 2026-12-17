@@ -1,16 +1,3 @@
-/**
- * The local git mirror's renderer (ADR 0053 M-A1, Decisions 1, 3, 7 and 9).
- * Pure: it takes project views and summaries and returns file bytes, the
- * header, the INDEX table, the one-line staleness summary and the commit
- * message. No filesystem, no git, no clock except the `now` a caller passes to
- * summarizeMirror. The same vault state renders the same bytes: no generation
- * timestamp, dates from stored created_at as YYYY-MM-DD UTC, the document's
- * own section order, plain code-unit slug order, LF endings and one trailing
- * newline. The git layer in packages/mcp-server owns writing, hashing,
- * journaling and committing; this module never decides ownership, it only
- * prints the header that classifyTarget reads back. No node:* import, so core
- * stays usable on mobile.
- */
 import { firstNonEmptyLine, splitLogEntries } from './project-doc.js';
 import {
   ProjectHandoffError,
@@ -47,7 +34,7 @@ export interface MirrorHeader {
   kind: MirrorHeaderKind;
   /** The marker's own id, so a moved mirror is still recognised; null for other kinds and for markers written before it existed. */
   mirrorId: string | null;
-  /** UTF-16 length of the header text including its final newline, for slicing it off. */
+
   length: number;
 }
 
@@ -69,7 +56,6 @@ const HEADER_RE = new RegExp(
   `^<!-- northkeep: vault (${UUID})(?: project ([a-z0-9-]{1,40}) revision (${UUID}))? kind (document|log|index|marker)(?: mirror (${UUID}))?\\n` +
     `${HEADER_SECOND_LINE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`,
 );
-/** Built per call, never at import time, so loading core needs no TextEncoder. */
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 /** Code-unit order, so the output does not depend on the host's locale collation. */
@@ -129,7 +115,6 @@ export function parseMirrorHeader(text: string): MirrorHeader | null {
   return { vaultId: match[1]!, slug, revision, kind, mirrorId, length: match[0].length };
 }
 
-/** ADR 0053's name for the same parser. */
 export const parseExportHeader = parseMirrorHeader;
 
 function withHeader(header: string, body: string): Uint8Array {
@@ -202,7 +187,6 @@ export function renderLogFile(view: ProjectView): MirrorFile[] {
 
 const UNSAFE_CELL_CHARS = /[\p{Cc}\p{Cf}\u2028\u2029]+/gu;
 
-/** One table cell: controls and line breaks become a space, then pipes are escaped. */
 function cell(text: string): string {
   return text.replace(UNSAFE_CELL_CHARS, ' ').replace(/\|/g, '\\|');
 }
@@ -273,7 +257,6 @@ export function renderMirror(vault: ProjectVaultReader, allowedScopes?: string[]
   return files;
 }
 
-/** The Decision 7 state file, as far as the summary reads it. Field names are the ADR's. */
 export interface MirrorState {
   last_success?: { at: string; commit?: string } | null;
   last_failure?: { at: string; code?: string } | null;

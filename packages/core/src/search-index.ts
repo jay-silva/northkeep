@@ -9,7 +9,7 @@ import type { VaultStorage } from './vault-storage.js';
 
 export const NKX_MAGIC = Buffer.from('NKX1', 'ascii');
 export const NKX_VAULT_ID_BYTES = 36;
-export const NKX_HEADER_LENGTH = NKX_MAGIC.length + NKX_VAULT_ID_BYTES + NONCE_BYTES; // 64 bytes
+export const NKX_HEADER_LENGTH = NKX_MAGIC.length + NKX_VAULT_ID_BYTES + NONCE_BYTES;
 export const NKX_VERSION = '1';
 
 export type VectorCoverage = 'complete' | 'partial' | 'none';
@@ -147,7 +147,7 @@ export function readVaultDiskNonceHex(vaultPath: string, platform: Platform = ge
   const storage = platform.storage;
   if (!storage.exists(vaultPath)) return null;
   const nonceOffset = 4 + 16 + 8; // MAGIC(4) + SALT(16) + KDF ops/mem(8) = 28
-  const headerLen = nonceOffset + NONCE_BYTES; // 52
+  const headerLen = nonceOffset + NONCE_BYTES;
   const head = storage.readHead ? storage.readHead(vaultPath, headerLen) : storage.readBytes(vaultPath);
   if (head.length < headerLen) return null;
   return Buffer.from(head.subarray(nonceOffset, nonceOffset + NONCE_BYTES)).toString('hex');
@@ -651,7 +651,6 @@ export function purgeSearchIndexMemoryIdsSync(options: PurgeSearchIndexOptions):
   }
 }
 
-/** Async KS-1 erasure path matching `purgeSearchIndexMemoryIdsSync`. */
 export async function purgeSearchIndexMemoryIds(options: PurgeSearchIndexOptions): Promise<{
   purged: boolean;
   unlinkedCorrupt: boolean;

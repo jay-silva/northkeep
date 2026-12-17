@@ -1,7 +1,3 @@
-/**
- * Memory review pass (ADR 0043). The model sees a MemoryEntry[] snapshot
- * only. No Vault handle, no tools, no writes (P1).
- */
 import { isProjectScope, type MemoryEntry } from '@northkeep/core';
 import type { OllamaClient } from './ollama.js';
 import { REVIEW_MODEL_PREFERRED } from './ollama.js';
@@ -45,10 +41,6 @@ Rules:
 
 const NULLABLE_STRING = { anyOf: [{ type: 'string' }, { type: 'null' }] };
 
-/**
- * The reply shape SYSTEM_INSTRUCTIONS asks for, as a JSON schema for providers
- * that can enforce it. Validation in reviewSchema.ts still runs on every reply.
- */
 export const REVIEW_OUTPUT_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
@@ -87,23 +79,16 @@ export interface ReviewPassResult {
   drops: Record<string, number>;
   model: string;
   batches: number;
-  /** Batches with no usable reply after a retry (a provider error, a timeout, or unparseable output). */
   failedBatches: number;
   coverage: {
     selected: number;
     compared: number;
     skipped: number;
     failed: number;
-    /** Processing completed without unavailable, skipped, or failed review work. */
     complete: boolean;
   };
 }
 
-/**
- * Where a review pass is, for a progress bar. Counts only: a phase never
- * carries memory text, scope names, or ids. `batch.done` is the number of
- * batches finished, so the batch being worked on is `done + 1`.
- */
 export type ReviewPassPhase =
   | { phase: 'comparing'; done: number; total: number }
   | { phase: 'masking' }
@@ -118,7 +103,6 @@ export interface ReviewPassOptions {
   embed?: (text: string) => Promise<ArrayLike<number>>;
 }
 
-/** Live entries only (caller uses vault.list()). Drop project: docs. Shared stays in. */
 export function selectReviewEntries(entries: MemoryEntry[]): MemoryEntry[] {
   return entries.filter((e) => !isProjectScope(e.scope));
 }
@@ -130,11 +114,6 @@ function formatDataSection(entries: MemoryEntry[]): string {
   return `${DATA_BEGIN}\n${blocks.join('\n---\n')}\n${DATA_END}`;
 }
 
-/**
- * The pinned review prompt. With `placeholderTag` (the cloud path only, ADR
- * 0060 1.4 amending P3) one sentence is added; its example uses number 0,
- * which a session never issues, so the example is never a real token.
- */
 export function formatReviewPrompt(entries: MemoryEntry[], opts?: { placeholderTag?: string }): string {
   const rule = opts?.placeholderTag === undefined
     ? ''
@@ -146,11 +125,6 @@ function reviewPrompt(entries: MemoryEntry[]): string {
   return formatReviewPrompt(entries);
 }
 
-/**
- * The cloud path (ADR 0060 1.2). `prepare` masks every pack before the first
- * send and returns handles; `send` builds the prompt itself from what a handle
- * holds. runReviewPass never formats a prompt for this path.
- */
 export interface ReviewOutbound {
   prepare(packs: MemoryEntry[][]): Promise<ReviewPackHandle[]>;
   send(handle: ReviewPackHandle, opts: { model: string; timeoutMs: number }): Promise<string>;
@@ -209,12 +183,6 @@ async function embedSingletons(
   return { embeddings: map, failed };
 }
 
-/**
- * Run the review pass over a snapshot. Does not write the vault. Does not
- * write the report (the caller saves). Cluster-first: exact hash emits
- * duplicates with no model; cosine packs (when embed is provided) are the
- * only generateJson inputs.
- */
 export async function runReviewPass(
   entries: MemoryEntry[],
   ollama: Pick<OllamaClient, 'generateJson'> | ReviewOutbound,
@@ -325,7 +293,6 @@ export async function runReviewPass(
     opts?.onStatus?.('Some related memories required separate review packs and are counted as incomplete comparisons.');
   }
 
-  // Every pack is masked before the first send, so a refusal leaves nothing sent.
   if (isOutbound(ollama)) opts?.onPhase?.({ phase: 'masking' });
   const handles = isOutbound(ollama) ? await ollama.prepare(modelPacks) : null;
 

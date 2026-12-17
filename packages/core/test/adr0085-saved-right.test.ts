@@ -6,7 +6,6 @@ import { KDF_INTERACTIVE, generateDeviceSecret } from '../src/crypto.js';
 import { checkSave, saveNormalForm } from '../src/search-rules.js';
 import { Vault } from '../src/vault.js';
 
-// ADR 0085. Every fact here is fictional.
 
 const rows = (...contents: string[]): Array<{ content: string }> => contents.map((content) => ({ content }));
 const held = (save: string, ...memories: string[]): string[] => checkSave(save, rows(...memories)).held.map((row) => row.content);
@@ -84,7 +83,7 @@ describe('ADR 0085 D3: the save check', () => {
 
   it('weighs a word no memory holds above a word many hold', () => {
     const crowd = Array.from({ length: 30 }, (_, n) => `Harbor office note ${n + 100}`);
-    // Two shared words that every memory holds carry little; the three new words carry the save.
+
     expect(held('Harbor office gets a green awning in spring', ...crowd)).toEqual([]);
   });
 

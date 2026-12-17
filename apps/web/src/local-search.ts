@@ -219,6 +219,8 @@ export function createLocalSearchHandler(
     };
     let pulling: Promise<void>;
     try {
+      // Keep this invocation synchronous with the lock recheck above. The
+      // injected/default client may throw before returning a Promise.
       pulling = deps.pullModel(deps.model, (progress) => {
         job.status = 'downloading';
         if (typeof progress.completedBytes === 'number' && Number.isFinite(progress.completedBytes)) {

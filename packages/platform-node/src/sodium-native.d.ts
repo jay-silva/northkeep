@@ -1,12 +1,9 @@
 /**
- * Minimal type declarations for the subset of sodium-native v5 that the Node
- * crypto adapter uses. sodium-native ships no types; the DefinitelyTyped package
- * targets an older major. Keep this in lockstep with crypto.ts — adding a sodium
- * call means adding its declaration here.
+ * sodium-native ships no types; the DefinitelyTyped package
+ * targets an older major.
  */
 declare module 'sodium-native' {
   const sodium: {
-    // constants
     readonly crypto_pwhash_SALTBYTES: number;
     readonly crypto_pwhash_OPSLIMIT_MIN: number;
     readonly crypto_pwhash_MEMLIMIT_MIN: number;
@@ -24,12 +21,10 @@ declare module 'sodium-native' {
     readonly crypto_sign_SECRETKEYBYTES: number;
     readonly crypto_sign_BYTES: number;
 
-    // randomness & memory
     randombytes_buf(buf: Buffer): void;
     sodium_malloc(size: number): Buffer;
     sodium_memzero(buf: Buffer): void;
 
-    // password hashing (Argon2id)
     crypto_pwhash(
       out: Buffer,
       password: Buffer,
@@ -39,10 +34,8 @@ declare module 'sodium-native' {
       algorithm: number,
     ): void;
 
-    // BLAKE2b (optionally keyed)
     crypto_generichash(out: Buffer, input: Buffer, key?: Buffer): void;
 
-    // XChaCha20-Poly1305 AEAD
     crypto_aead_xchacha20poly1305_ietf_encrypt(
       ciphertext: Buffer,
       message: Buffer,
@@ -60,7 +53,6 @@ declare module 'sodium-native' {
       key: Buffer,
     ): number;
 
-    // X25519 & Ed25519 (ADR 0103 Shared Brains)
     crypto_box_keypair(pk: Buffer, sk: Buffer): void;
     crypto_scalarmult(q: Buffer, n: Buffer, p: Buffer): void;
     crypto_sign_keypair(pk: Buffer, sk: Buffer): void;

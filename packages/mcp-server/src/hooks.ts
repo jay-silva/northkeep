@@ -253,7 +253,6 @@ export interface OrientHookOptions {
 export async function runOrientHook(options: OrientHookOptions): Promise<string> {
   try {
     const tier = parseReturnRedactionTier();
-    // Never emit unmasked vault data when any redaction tier is active or invalid.
     if (!tier.ok || tier.tier !== 0) return '';
 
     const vaultPath = options.vaultPath ?? defaultVaultPath();
@@ -323,7 +322,6 @@ export async function runOrientHook(options: OrientHookOptions): Promise<string>
         );
         if (recent) return '';
       } catch {
-        // Proceed with gentle reminder if call log isn't readable.
       }
       const reminder = `NorthKeep reminder: if this session modified project "${ctxResult.matched_project.project}" (${scope}), save a handoff with project_wrap before ending.`;
       return formatHostHookOutput(options.host, event, reminder);

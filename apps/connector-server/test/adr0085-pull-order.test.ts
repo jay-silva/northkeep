@@ -7,10 +7,6 @@ import { NeonConnectorStorage } from '../src/neon-storage.js';
 import { InMemoryConnectorStorage, type ConnectorStorage } from '../src/storage.js';
 import { TEST_PEPPER_B64, connectMcpApp, pgliteAsNeon, startServer } from './adr0061-support.js';
 
-/**
- * Pulls that meet a change from another device or an app, over HTTP on both stores.
- * The change lands in every gap between the pull's storage calls. Fictional facts only.
- */
 
 process.env.CONNECTOR_KEK_PEPPER = TEST_PEPPER_B64;
 type Replace = { replace_id: string; scope: string; old_id: string; new_id: string };
@@ -23,7 +19,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       if (kind === 'pglite') await real.ensureSchema();
     }, 60_000);
 
-    /** A new account sharing harbor and boats, with one app. While counting, `hook.run` fires once, at storage call `hook.at`. */
     async function world(opts: { enforce: boolean } = { enforce: true }) {
       const hook = { counting: false, at: -1, when: 'before' as 'before' | 'after', run: async () => {}, fired: false, calls: [] as string[] };
       const fire = async () => {
@@ -70,7 +65,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       await share('harbor', 'boats');
       const pairing = (await (await fetch(`${base}/pair/start`, { method: 'POST', headers, body: '{}' })).json()) as { pairing_code: string };
       const app = await connectMcpApp(base, pairing.pairing_code);
-      /** The app saves a replacement and is told it waits for the user. Returns the new memory's id. */
       const replace = async (scope: string): Promise<string> => {
         const r = await app('memory_remember', { content: `The ${scope} office is on Quay Street now.`, type: 'semantic', scope, replaces: `${scope}-old` });
         expect(r.text).toContain(`It replaces memory ${scope}-old once the user confirms it`);
@@ -85,7 +79,6 @@ for (const kind of ['memory', 'pglite'] as const) {
     }
     type World = Awaited<ReturnType<typeof world>>;
 
-    /** One pull per gap, each in its own account. Returns the gaps that went wrong. */
     async function everyGap(
       v: number,
       gaps: { afterLastCall: boolean },
@@ -154,7 +147,6 @@ for (const kind of ['memory', 'pglite'] as const) {
         expect(found).toEqual([]);
       });
 
-      // After its last read a pull has decided, so a later change counts as one that follows the pull.
       for (const again of [false, true]) {
         it(`v${v}: an unshare${again ? ' and a re-share' : ''} before the last read: its replacement is not sent, another's is`, async () => {
           const found = await everyGap(
@@ -183,7 +175,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       const w = await world({ enforce: false });
       try {
         await w.unshare('harbor');
-        // The app's save had passed its checks when the unshare landed.
         await real.enqueueReplace(w.account, { replaceId: 'rep_late', scope: 'harbor', oldId: 'harbor-old', newId: 'harbor-new' });
         await w.push(['harbor'], ['old', 'new']);
         expect(await w.unshared()).toEqual(['harbor']);

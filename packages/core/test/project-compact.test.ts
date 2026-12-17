@@ -22,7 +22,6 @@ function vault(): Vault {
   return Vault.create({ path: vaultPath, passphrase: PASS, deviceSecret: secret, kdf: KDF_INTERACTIVE });
 }
 
-/** Seeds a project and revises it `revisions` times, each body `size` characters. */
 function seedProject(v: Vault, project: string, revisions: number, size = 64): string {
   let revision = v.updateProject({ project, expected_revision: null, what_why: 'Why.', status: 'x'.repeat(size), next_actions: '- [ ] Begin' }, { actor: 'owner' }).revision;
   for (let i = 0; i < revisions; i += 1) {
@@ -42,7 +41,7 @@ describe('compactProjectHistory', () => {
     const v = vault();
     seedProject(v, 'demo', 12);
     const before = liveRevisions(v, 'demo');
-    expect(before).toHaveLength(5); // automatic compaction already bounded it
+    expect(before).toHaveLength(5);
     const result = v.compactProjectHistory({ keep: 2 });
     expect(result.projects).toEqual([{ project: 'demo', candidates: 5, kept: 2, blanked: 3, bytes_freed: expect.any(Number) }]);
     expect(result.blanked).toBe(3);
@@ -50,7 +49,7 @@ describe('compactProjectHistory', () => {
     const after = liveRevisions(v, 'demo');
     expect(after).toEqual(before.slice(3));
     const blanked = v.list({ scope: 'project:demo', includeSuperseded: true, includeForgotten: true }).filter((e) => e.forgotten_at !== null);
-    expect(blanked).toHaveLength(10); // seven blanked automatically, three by hand
+    expect(blanked).toHaveLength(10);
     for (const entry of blanked) expect(entry.content).toBe('');
     expect(v.verifyChain().ok).toBe(true);
     v.close();
@@ -78,12 +77,12 @@ describe('compactProjectHistory', () => {
     }, { actor: 'owner' }).receipt;
     revision = v.updateProject({ project: 'demo', expected_revision: receipt.result_revision, status: 'Later.' }, { actor: 'owner' }).revision;
     const first = v.compactProjectHistory({ keep: 1 });
-    expect(first.projects[0]!.kept).toBe(2); // the kept result, plus the base its receipt names
+    expect(first.projects[0]!.kept).toBe(2);
     expect(liveRevisions(v, 'demo')).toEqual(expect.arrayContaining([receipt.base_revision, receipt.result_revision]));
 
     for (let i = 0; i < 10; i += 1) revision = v.updateProject({ project: 'demo', expected_revision: revision, status: `Later ${i}.` }, { actor: 'owner' }).revision;
     const second = v.compactProjectHistory({ keep: 1 });
-    expect(second.projects[0]!.kept).toBe(1); // the receipt sits on a blanked row now, so it keeps nothing
+    expect(second.projects[0]!.kept).toBe(1);
     const survivors = liveRevisions(v, 'demo');
     expect(survivors).not.toContain(receipt.base_revision);
     expect(survivors).not.toContain(receipt.result_revision);
@@ -101,7 +100,7 @@ describe('compactProjectHistory', () => {
     const before = v.export().memories.filter((m) => m.id !== oldest);
 
     const result = v.compactProjectHistory({ keep: 2 });
-    expect(result.blanked).toBe(2); // five superseded survive automatic compaction, one was forgotten
+    expect(result.blanked).toBe(2);
 
     const after = new Map(v.export().memories.map((m) => [m.id, m]));
     expect(after.get(live)!.content.length).toBeGreaterThan(0);
@@ -140,7 +139,7 @@ describe('compactProjectHistory', () => {
 
     const exported = v.export().memories;
     const forgotten = exported.filter((m) => m.validity.forgotten_at !== null);
-    expect(forgotten).toHaveLength(19); // fifteen automatic, four by hand
+    expect(forgotten).toHaveLength(19);
     for (const entry of forgotten) {
       expect(entry.content).toBe('');
       expect(entry.metadata).toBeNull();
@@ -180,7 +179,6 @@ describe('compactProjectHistory', () => {
   });
 });
 
-/** Superseded working revisions in a scope that still hold their content. */
 function survivingRevisions(v: Vault, scope: string): string[] {
   return v.list({ scope, includeSuperseded: true })
     .filter((e) => e.type === 'working' && e.superseded_at !== null && e.content.length > 0)
@@ -218,10 +216,10 @@ describe('automatic compaction (ADR 0051 Decision 4)', () => {
         status: `Status ${i}.`, completed: `Did ${i}.`, next_actions: `Next ${i}.`,
       }, { actor: 'owner' }).receipt.result_revision;
     }
-    // The newest five, plus the base the fifth one's receipt names (a memory
-    // edit copies a receipt forward, which can add one more). Before the fix
-    // every one of the twenty kept its text, because each receipt protected a
-    // row whose own receipt protected the next.
+
+
+
+
     expect(survivingRevisions(v, 'project:demo')).toHaveLength(6);
     expect(v.compactProjectHistory({ project: 'demo' }).blanked).toBe(0);
     expect(v.verifyChain().ok).toBe(true);
@@ -314,7 +312,7 @@ describe('automatic compaction (ADR 0051 Decision 4)', () => {
     const v = vault();
     let revision = v.updateProject({ project: 'demo', expected_revision: null, what_why: 'Why.', status: 'Start.', next_actions: 'Go' }, { actor: 'owner' }).revision;
     for (let i = 0; i < 5; i += 1) revision = v.updateProject({ project: 'demo', expected_revision: revision, status: `Revision ${i}.` }, { actor: 'owner' }).revision;
-    expect(v.lastAutoCompaction()).toBeNull(); // five superseded revisions, nothing past the keep
+    expect(v.lastAutoCompaction()).toBeNull();
 
     revision = v.updateProject({ project: 'demo', expected_revision: revision, status: 'Sixth.' }, { actor: 'owner' }).revision;
     const report = v.lastAutoCompaction();
@@ -322,7 +320,7 @@ describe('automatic compaction (ADR 0051 Decision 4)', () => {
     expect(report!.bytes_freed).toBeGreaterThan(0);
 
     v.updateProject({ project: 'other', expected_revision: null, what_why: 'Why.', status: 'Start.', next_actions: 'Go' }, { actor: 'owner' });
-    expect(v.lastAutoCompaction()).toBeNull(); // a creation supersedes nothing
+    expect(v.lastAutoCompaction()).toBeNull();
     v.close();
   });
 
@@ -332,8 +330,8 @@ describe('automatic compaction (ADR 0051 Decision 4)', () => {
     const before = survivingRevisions(v, 'project:demo');
     expect(before).toHaveLength(5);
 
-    // The blanking runs inside the supersession transaction, so a failure after
-    // it must undo both. Injected at setMeta, the last step of the write.
+
+
     const internals = v as unknown as { setMeta: (key: string, value: string) => void };
     const original = internals.setMeta.bind(internals);
     internals.setMeta = (key, value) => { throw new Error(`injected failure at ${key}=${value.slice(0, 8)}`); };
@@ -368,7 +366,7 @@ describe('automatic compaction (ADR 0051 Decision 4)', () => {
 describe('compaction keeps the writer block (ADR 0051 addendum, ADR 0052)', () => {
   const WRITER = { host: 'claude-code', host_version: '0.24.0', session_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' };
 
-  /** Every row of this project, blanked ones included. */
+
   function rows(v: Vault): MemoryEntry[] {
     return v.list({ scope: 'project:demo', includeSuperseded: true, includeForgotten: true })
       .filter((e) => e.type === 'working');
@@ -430,12 +428,12 @@ describe('compaction keeps the writer block (ADR 0051 addendum, ADR 0052)', () =
     let revision = seedWithWriter(v, 5);
     const oldest = v.list({ scope: 'project:demo', includeSuperseded: true })
       .filter((e) => e.type === 'working' && e.superseded_at !== null)[0]!;
-    // Raw SQL: no supported write leaves a receipt on a compactable revision,
-    // because a receipt names its own row and receiptReferences then keeps it.
+
+
     const db = (v as unknown as { db: import('better-sqlite3').Database }).db;
     const planted = { ...oldest.metadata, leftover: { note: 'should not survive' } };
     db.prepare('UPDATE memories SET metadata = ? WHERE id = ?').run(JSON.stringify(planted), oldest.id);
-    // One more write pushes that row past the automatic keep of five.
+
     revision = v.updateProject({ project: 'demo', expected_revision: revision, status: 'One more.', writer: WRITER }, { actor: 'owner' }).revision;
     const after = rows(v).find((e) => e.id === oldest.id)!;
     expect(after.forgotten_at).not.toBeNull();
@@ -525,7 +523,7 @@ describe('operation ids survive compaction (ADR 0062)', () => {
   function create(v: Vault, project: string): string {
     return v.updateProject({ project, expected_revision: null, what_why: 'Why.', status: 'Start.', next_actions: '- [ ] Begin' }, { actor: 'owner' }).revision;
   }
-  /** Checkpoint X on a fresh project, then twelve updates, which blank X's revision. */
+
   function compactedCheckpoint(v: Vault, project = 'demo') {
     const x = request(v, project, X, create(v, project));
     const result = v.checkpointProject(x, { actor: 'owner' }).receipt.result_revision;
@@ -600,7 +598,7 @@ describe('operation ids survive compaction (ADR 0062)', () => {
     v.close();
   });
 
-  /** The v0.22.0-written fixture, copied to the temp dir, after five updates by this code: X's original blanked, its copy live. */
+
   function openFixture() {
     const fixtures = path.join(__dirname, 'fixtures');
     const spec = JSON.parse(fs.readFileSync(path.join(fixtures, 'v0220-carry-forward.json'), 'utf8')) as {
@@ -753,7 +751,7 @@ describe('operation ids survive compaction (ADR 0062)', () => {
       expect(ledgerIds(head(v, project))).toEqual([id]);
     }
 
-    // A malformed record guards its id only until the next checkpoint drops it (Decision 2).
+
     const other = ids(6);
     expect(attempt(() => v.checkpointProject(request(v, 'm2', other, bareString), { actor: 'owner' }))).toBe('written');
     expect(ledgerIds(head(v, 'm2'))).toEqual([other]);
@@ -770,7 +768,7 @@ describe('operation ids survive compaction (ADR 0062)', () => {
     expect(attempt(() => v.checkpointProject(xb, { actor: 'owner' }, ['project:b']))).toBe('written');
     expect(didCount(v, 'b', 'Did X.')).toBe(1);
 
-    // Hits on both projects, one of them the request's own with its fingerprint, still refuse.
+
     updates(v, 'b', 12);
     expect(attempt(() => v.checkpointProject(xb, { actor: 'owner' }))).toEqual({ code: 'operation_conflict', message: DIFFERENT, current: false });
     v.close();

@@ -1,9 +1,3 @@
-/**
- * The vault nests transactions (an answer's Undo removes a mark inside its own
- * transaction). On the phone each Yes and Undo of an answer failed with
- * "cannot rollback - no transaction is active". The fake below is expo-sqlite's
- * sync API over sql.js, with expo's own withTransactionSync.
- */
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';

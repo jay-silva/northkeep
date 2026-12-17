@@ -1,22 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Embedder } from '@northkeep/core';
 
-/**
- * Process-local memo around an Embedder. The vault's own embedding table is
- * disposable cache that lives inside an open vault handle; the web server and
- * MCP server open the vault fresh on every request, so that table never
- * survives between searches and every query re-embeds every candidate
- * (measured: ~20 s for 859 memories). This wrapper keeps vectors in RAM keyed
- * by model + content hash, so the second search after launch is instant.
- *
- * Boundaries: nothing touches disk, the vault file, or the network beyond the
- * inner embedder's own loopback call. Vectors are derived from vault
- * plaintext, so callers clear() the cache when the vault locks. Bounded LRU.
- */
 export interface CachedEmbedder extends Embedder {
-  /** Drop every cached vector (call on vault lock). */
   clear(): void;
-  /** Number of cached vectors, for tests and diagnostics. */
   readonly size: number;
 }
 

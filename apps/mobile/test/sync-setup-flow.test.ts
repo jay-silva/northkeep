@@ -12,13 +12,6 @@ import {
 } from '../src/lib/sync-setup-flow.js';
 import type { SyncEvent } from '../src/lib/sync-flow.js';
 
-/**
- * Phase A enable-sync decision flow. Accounts are implicit (ADR 0009), so the
- * whole sequence is: save URL, first push, classify the outcome. The contract
- * under test: the URL is saved BEFORE the push and KEPT on every failure
- * (that persistence is what makes sync activate automatically later), and the
- * 402 outcome carries only the neutral activation copy.
- */
 
 const URL = 'https://sync.example.test';
 
@@ -68,9 +61,7 @@ describe('runEnableSync', () => {
       message: SUBSCRIPTION_REQUIRED_MESSAGE,
       hint: SUBSCRIPTION_ACTIVATION_HINT,
     });
-    // The server's CLI copy never leaks into the outcome.
     expect(JSON.stringify(outcome)).not.toMatch(/\$10|northkeep sync subscribe/);
-    // The URL stays saved: activation is automatic once the subscription is live.
     expect(ports.saveServerUrl).toHaveBeenCalledWith(URL);
   });
 

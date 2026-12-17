@@ -1,4 +1,4 @@
-// ADR 0081: one attestation nonce per subscriber per day, keyed by a sync-only secret.
+
 import { afterEach, describe, expect, it } from 'vitest';
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';

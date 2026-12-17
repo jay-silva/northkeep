@@ -3,16 +3,6 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Button, ErrorNote, WarningBanner, colors } from '../src/ui';
 import { runOnDeviceRedactionEval, type OnDeviceRedactionEval } from '../src/lib/local-eval';
 
-/**
- * On-device redaction eval (M6-4 GATE, ADR 0025). Runs the seeded corpus through
- * the SHIPPED Tier-3 pipeline (deterministic dictionary floor + the NLTagger
- * name net) on THIS phone. The headline is the Tier-3 no-leak rate (production
- * truth), shown next to the dictionary-only floor so the NER net's contribution
- * is legible, plus the floor-monotonicity safety metric that must always read
- * zero. The Tier-2 model-in-isolation recall is kept below, clearly labeled as a
- * diagnostic, NOT the shipped posture. Numbers are produced on this device;
- * there is no baked-in result.
- */
 
 export default function ModelEval() {
   const [busy, setBusy] = useState(false);
@@ -91,7 +81,6 @@ function Report({ result }: { result: Extract<OnDeviceRedactionEval, { status: '
 
   return (
     <View style={styles.report}>
-      {/* ---- Production truth: Tier-3 pipeline ---- */}
       <Text style={styles.sectionTag}>Tier-3 pipeline (shipped)</Text>
       <View style={styles.headline}>
         <Text style={styles.recall}>{fullPct}%</Text>
@@ -104,7 +93,6 @@ function Report({ result }: { result: Extract<OnDeviceRedactionEval, { status: '
       <Row label="Person names scored" value={`${tier3.personNames}`} />
       <Row label="Cases" value={`${tier3.cases}`} />
 
-      {/* ---- The safety metric, loud ---- */}
       {monotonicityOk ? (
         <View style={styles.okBanner}>
           <Text style={styles.okBannerText}>
@@ -137,7 +125,6 @@ function Report({ result }: { result: Extract<OnDeviceRedactionEval, { status: '
         </View>
       ) : null}
 
-      {/* ---- Diagnostic: NER model in isolation (NOT the shipped number) ---- */}
       <View style={styles.diagBlock}>
         <Text style={styles.sectionTag}>Diagnostic only: NER model in isolation</Text>
         <Text style={styles.diagNote}>

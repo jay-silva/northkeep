@@ -2,12 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { createHarness, text, type Harness } from './harness-0060.js';
 
-/**
- * An assistant's save is refused where it can still shorten the text: a
- * shared memory over the connector's byte cap, or a Current Status too long
- * to read as the project summary. Before this, both saved and later broke a
- * push or a page.
- */
 
 let h: Harness;
 afterEach(async () => { await h.close(); });
@@ -28,7 +22,6 @@ function share(scope: string): void {
   vault.close();
 }
 
-// 3,000 characters, 9,000 bytes: under the old character limit, over the connector's.
 const WIDE = '€'.repeat(3000);
 
 describe('shared memories are checked in bytes at save time', () => {

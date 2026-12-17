@@ -16,7 +16,6 @@ import {
   type TidyItem,
 } from '../src/index.js';
 
-/** ADR 0093: cleanup an app walks the user through in chat. Temp files and fictional facts only. */
 
 let dir = '';
 let vault: Vault;

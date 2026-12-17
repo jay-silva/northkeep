@@ -2,10 +2,6 @@ import { thisDevicePhrase } from '@northkeep/core';
 import { timeoutSignal } from './abort.js';
 import { deriveConnectorToken, deriveSyncCreds, hostedRecordMark } from './creds.js';
 
-/**
- * Deleting hosted data (ADR 0107), shared by the phone and the Mac. Closes the
- * account on each service; each server erases it about an hour later.
- */
 
 export type HostedService = 'cloud' | 'sync';
 export interface HostedServer {
@@ -13,12 +9,10 @@ export interface HostedServer {
   url: string;
 }
 
-/** NorthKeep's own two services are always closed, whatever address is saved now. */
 export const NORTHKEEP_SERVERS: readonly HostedServer[] = [
   { service: 'cloud', url: 'https://northkeep-connector-server.vercel.app' },
   { service: 'sync', url: 'https://northkeep-sync-server.vercel.app' },
 ];
-/** Other names that reach the same two services. */
 const ALIASES: Record<string, string> = {
   'https://mcp.northkeep.ai': NORTHKEEP_SERVERS[0]!.url,
   'https://sync.northkeep.ai': NORTHKEEP_SERVERS[1]!.url,
@@ -34,9 +28,7 @@ export interface HostedStatus {
   state: 'open' | 'closing' | 'deleted';
   closed_at: string | null;
   deleted_at: string | null;
-  /** Sync only. */
   brains_owned: number;
-  /** Cloud Connect only. */
   waiting: Waiting;
 }
 
@@ -44,18 +36,13 @@ export interface ClosedServer extends HostedServer {
   closed_at: string;
   deleted_at: string | null;
 }
-/** What this device remembers. Addresses and times only, never a secret. */
 export interface HostedRecord {
-  /** Servers this device was moved away from, which may still hold its data. */
   moved_from: HostedServer[];
   closed: ClosedServer[];
-  /** Whose record this is: a short one-way mark of the vault's identity. */
   account?: string;
-  /** Set until sync and sharing are fully off here, so a run cut short can finish. */
   turning_off?: boolean;
 }
 
-/** A record made under another identity says nothing about this one, so it starts again empty. */
 export function recordFor(record: HostedRecord, deviceSecret: Buffer): HostedRecord {
   const account = hostedRecordMark(deviceSecret);
   if (record.account === account) return record;
@@ -65,7 +52,6 @@ export function recordFor(record: HostedRecord, deviceSecret: Buffer): HostedRec
 
 const TIMEOUT_MS = 30_000;
 
-/** What every surface says when a server answers that the account was deleted. */
 export function hostedDataDeletedMessage(): string {
   return `Your hosted data was deleted, so syncing has stopped. Everything on ${thisDevicePhrase()} is still here.`;
 }
@@ -77,7 +63,6 @@ export class HostedDataDeletedError extends Error {
   }
 }
 
-/** Throws if this refusal says the account was deleted. Any other refusal is the caller's to report. */
 export async function throwIfDeleted(res: { status: number; json(): Promise<unknown> }): Promise<void> {
   if (res.status !== 403) return;
   const body = await res.json().catch(() => null);
@@ -86,14 +71,12 @@ export async function throwIfDeleted(res: { status: number; json(): Promise<unkn
 
 export const waitingTotal = (w: Waiting): number => w.entries + w.page_edits + w.answers + w.replaces;
 
-/** One spelling per server, so two names for NorthKeep are never shown as two servers. */
 export function canonicalServer(url: string): string {
   let plain = url.trim().replace(/\/+$/, '');
   try {
     const u = new URL(plain);
     plain = `${u.protocol}//${u.host}${u.pathname}`.replace(/\/+$/, '');
   } catch {
-    // Not a URL: compared as typed.
   }
   return ALIASES[plain] ?? plain;
 }
@@ -135,7 +118,6 @@ function serversIn(value: unknown): HostedServer[] {
   );
 }
 
-/** Call when a saved address changes. NorthKeep's own are always closed, so they need no remembering. */
 export function rememberMove(record: HostedRecord, from: HostedServer, to: string | null): HostedRecord {
   if (isNorthKeeps(from) || (to !== null && sameServer(from, { service: from.service, url: to }))) return record;
   if (record.moved_from.some((s) => sameServer(s, from)) || record.closed.some((s) => sameServer(s, from))) return record;
@@ -147,7 +129,6 @@ export const forgetServer = (record: HostedRecord, server: HostedServer): Hosted
   moved_from: record.moved_from.filter((s) => !sameServer(s, server)),
 });
 
-/** What one tap closes: NorthKeep's two, then the saved servers when they are others. */
 export function serversToClose(saved: { cloud: string | null; sync: string | null }): HostedServer[] {
   const out = [...NORTHKEEP_SERVERS];
   for (const service of ['cloud', 'sync'] as const) {
@@ -178,7 +159,6 @@ function waitingIn(value: unknown): Waiting {
   return { entries: count(w.entries), page_edits: count(w.page_edits), answers: count(w.answers), replaces: count(w.replaces) };
 }
 
-/** Null unless the server plainly said what state the account is in. */
 function statusIn(body: Record<string, unknown>): HostedStatus | null {
   const closedAt = time(body.closed_at);
   const deletedAt = time(body.deleted_at);
@@ -194,7 +174,6 @@ function statusIn(body: Record<string, unknown>): HostedStatus | null {
   };
 }
 
-/** Null when the server could not be asked, or does not offer deletion. */
 export async function hostedStatus(server: HostedServer, deviceSecret: Buffer): Promise<HostedStatus | null> {
   try {
     const reply = await call(server, deviceSecret, 'GET');
@@ -207,16 +186,10 @@ export async function hostedStatus(server: HostedServer, deviceSecret: Buffer): 
 export type CloseResult = HostedServer &
   (
     | { outcome: 'closed'; closed_at: string; deleted_at: string | null }
-    /** More saves are waiting than the person was shown. Nothing was closed here. */
     | { outcome: 'waiting'; waiting: Waiting }
     | { outcome: 'failed'; reason: 'unreachable' | 'unsupported' | 'refused' }
   );
 
-/**
- * Close each account in order. `shown` is the number of waiting saves the person
- * was shown for `countedAt`, or for every server without it; 'any' once asked
- * twice. A server that counts more stops the run before anything else closes.
- */
 export async function closeHosted(opts: {
   servers: readonly HostedServer[];
   deviceSecret: Buffer;
@@ -267,10 +240,8 @@ export function recordResults(record: HostedRecord, results: readonly CloseResul
   return next;
 }
 
-/** True once both of NorthKeep's services have confirmed, which is when the device turns sync and sharing off. */
 export const hostedDone = (record: HostedRecord): boolean => NORTHKEEP_SERVERS.every((n) => record.closed.some((c) => sameServer(c, n)));
 
-/** Ask every closed server how far it is. A server that says open belongs to an older vault, so it is dropped. */
 export async function refreshClosed(record: HostedRecord, deviceSecret: Buffer): Promise<{ record: HostedRecord; unanswered: HostedServer[] }> {
   const unanswered: HostedServer[] = [];
   const closed: ClosedServer[] = [];
@@ -289,12 +260,10 @@ export async function refreshClosed(record: HostedRecord, deviceSecret: Buffer):
 
 export interface HostedPreview {
   servers: HostedServer[];
-  /** Null when a server could not be asked. */
   brains_owned: number | null;
   waiting: Waiting | null;
 }
 
-/** What closing these servers would end, read before the person is asked. */
 export async function previewClose(servers: readonly HostedServer[], deviceSecret: Buffer): Promise<HostedPreview> {
   const answers = await Promise.all(servers.map((s) => hostedStatus(s, deviceSecret)));
   let brains: number | null = 0;
@@ -314,11 +283,9 @@ const addWaiting = (a: Waiting, b: Waiting): Waiting => ({
   replaces: a.replaces + b.replaces,
 });
 
-// --- the words both screens show ---
 
 const many = (n: number, one: string, more = `${one}s`): string => `${n} ${n === 1 ? one : more}`;
 
-/** "2 memories and 1 page edit" */
 export function waitingWords(w: Waiting): string {
   const parts = [
     ...(w.entries > 0 ? [many(w.entries, 'memory', 'memories')] : []),
@@ -329,7 +296,6 @@ export function waitingWords(w: Waiting): string {
   return parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
-/** How bringing in what AI apps saved went, just before the person is asked. */
 export type TookIn = 'done' | 'lapsed' | 'failed';
 
 export interface NoticeOptions {
@@ -337,14 +303,12 @@ export interface NoticeOptions {
   tookIn: TookIn;
   /** The synced copy holds changes this device does not have. Null when it could not be checked. */
   behind: boolean | null;
-  /** NorthKeep's services this device does not use now. Nothing is sent to them until the person confirms. */
   unasked?: readonly HostedServer[];
 }
 
 export interface DeletionNotice {
   goes: string[];
   stays: string[];
-  /** Read before confirming. The ones that lose something come first. */
   warnings: string[];
   closes: string[];
 }
@@ -388,7 +352,6 @@ export function deletionNotice(preview: HostedPreview, opts: NoticeOptions): Del
   };
 }
 
-/** The way to keep what is still waiting, if there is one. */
 function keepHint(w: Waiting, opts: NoticeOptions): string {
   const them = waitingTotal(w) === 1 ? 'it' : 'them';
   if (opts.tookIn === 'lapsed') return `${them === 'it' ? 'It' : 'They'} can only be brought in with an active subscription.`;
@@ -397,7 +360,6 @@ function keepHint(w: Waiting, opts: NoticeOptions): string {
   return `Bringing ${them} in did not work just now. Try again in a minute to keep ${them}.`;
 }
 
-/** One line per closed server, as the screen shows it afterwards. */
 export function closedLine(server: ClosedServer, now: Date = new Date()): string {
   const started = new Date(server.closed_at);
   const day = (d: Date): string => d.toLocaleDateString(undefined, { day: 'numeric', month: 'long' });

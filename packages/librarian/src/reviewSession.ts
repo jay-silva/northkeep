@@ -63,7 +63,6 @@ function markCommitted(report: ReviewReport, receipt: ReviewReceipt, vaultPath: 
   return receipt;
 }
 
-/** Caller holds the vault lock. Close a failed action's vault handle; do not reuse it. */
 export function reconcileReviewOperations(vault: Vault, report: ReviewReport, vaultPath: string): void {
   assertReportVault(report, vaultPath, vault.getVaultId());
   const live = currentById(vault);
@@ -91,7 +90,6 @@ export function reconcileReviewOperations(vault: Vault, report: ReviewReport, va
         proposal.status = receipt.proposal_before.status;
         proposal.member_decisions = receipt.proposal_before.member_decisions ? { ...receipt.proposal_before.member_decisions } : undefined;
       }
-      // Retain the request binding without stranding a browser that lost its retry ID.
       receipt.status = 'aborted';
       delete receipt.committed_at;
       dirty = true;
@@ -103,7 +101,6 @@ export function reconcileReviewOperations(vault: Vault, report: ReviewReport, va
 }
 function saveMutation(vault: Vault, report: ReviewReport, vaultPath: string, receipt: ReviewReceipt, existing?: ReviewReceipt): ReviewReceipt {
   if (!existing) report.operations.push(receipt);
-  // Durable intent, encrypted vault, then success receipt. Never reverse this order.
   saveReviewReport(report, vaultPath);
   vault.save();
   return markCommitted(report, receipt, vaultPath);
@@ -140,9 +137,6 @@ export function applyReviewAction(
   } else {
     if (proposal.kind !== 'duplicate') throw new Error('Only duplicate proposals can forget a member.');
     if (!req.entry_id || !proposal.entry_ids.includes(req.entry_id)) throw new Error('entry_id must name a duplicate member.');
-    // survivor_id is optional: "Remove all" (owner request 2026-09-13) forgets
-    // every member one receipt at a time, so the last one has no survivor.
-    // When given it must still be a different, live member of the group.
     if (req.survivor_id !== undefined && (req.survivor_id === req.entry_id || !proposal.entry_ids.includes(req.survivor_id))) {
       throw new Error('survivor_id must name a different duplicate member.');
     }
@@ -166,7 +160,6 @@ export function applyReviewAction(
   return saveMutation(vault, report, vaultPath, receipt, existing);
 }
 
-/** Report-only decisions use one atomic report write and never save the vault. */
 export function recordReviewDecision(
   vault: Vault, report: ReviewReport, vaultPath: string, vaultId: string,
   proposalId: string, action: 'reject' | 'keep' | 'unresolved', req: ReviewActionRequest,
@@ -183,7 +176,7 @@ export function recordReviewDecision(
     assertSources(report, vault, [req.entry_id]);
     keepDuplicateMember(report, proposalId, req.entry_id);
   } else if (action === 'reject') rejectProposal(report, proposalId);
-  else proposal.status = 'resolved'; // Deferred for this report, without permanent suppression.
+  else proposal.status = 'resolved';
   const now = new Date().toISOString();
   const receipt: ReviewReceipt = {
     receipt_id: randomUUID(), operation_id: req.operation_id, request_fingerprint: fingerprint, proposal_id: proposalId,

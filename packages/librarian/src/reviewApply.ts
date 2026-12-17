@@ -1,7 +1,3 @@
-/**
- * Apply helpers for a memory review pass (ADR 0043). The model never calls these.
- * Report-only transformations. Vault mutations must use reviewSession (ADR 0046).
- */
 import type { Vault } from '@northkeep/core';
 import { findProposal, proposalFingerprint, type ReviewReport } from './reviewReport.js';
 import type { ReviewKind, ReviewProposal } from './reviewSchema.js';
@@ -54,7 +50,6 @@ export function rejectProposal(report: ReviewReport, proposalId: string): Review
   return proposal;
 }
 
-/** Vault no-op: reject every pending proposal. Returns how many were dismissed. */
 export function rejectRemaining(report: ReviewReport): number {
   const pending = report.proposals.filter((p) => p.status === 'pending').map((p) => p.id);
   for (const id of pending) rejectProposal(report, id);

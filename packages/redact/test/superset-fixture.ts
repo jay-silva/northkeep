@@ -1,9 +1,5 @@
 import type { OllamaClient } from '@northkeep/librarian';
 
-/**
- * Shared inputs for the ADR 0060 W2 property (Tier 3 masks everything Tier 2
- * masks), used by the redact, chat, cloud review and MCP tests.
- */
 export const SUPERSET_INPUTS = [
   'Meet Dana at First National Bank on Tuesday.',
   'Call Zorblax Quintavius at Acme Widgets, 774-555-0134.',

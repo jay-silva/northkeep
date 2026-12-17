@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSpinner } from '../src/ui.js';
 
-/** Everything written to stdout, ANSI-stripped, since the last reset. */
 let writes: string[] = [];
-// eslint-disable-next-line no-control-regex
 const stripAnsi = (s: string): string => s.replace(/\x1b\[[0-9;]*m/g, '');
 
 const originalIsTTY = process.stdout.isTTY;
@@ -56,10 +54,10 @@ describe('createSpinner', () => {
     spinner.stop();
     expect(writes.at(-1)).toBe('\r\x1b[2K');
     const count = writes.length;
-    spinner.stop(); // second stop: nothing more written
-    vi.advanceTimersByTime(500); // and the interval is really gone
+    spinner.stop();
+    vi.advanceTimersByTime(500);
     expect(writes.length).toBe(count);
-    spinner.start(); // restart draws again
+    spinner.start();
     expect(stripAnsi(writes.at(-1)!)).toMatch(/thinking…$/);
     spinner.stop();
   });

@@ -91,7 +91,6 @@ describe.each(backends)('ADR 0103 v2 op-log & Shared Brains server (%s)', (_name
     });
     expect(mig.status).toBe(200);
 
-    // Concurrent/duplicate migration race returns 409.
     const dup = await call('POST', '/api/v2/migrate-from-v1', TOKEN_OWNER, {
       account_id: ACCOUNT_ID,
       snapshot_id: 'snap-gen-0b',
@@ -103,7 +102,6 @@ describe.each(backends)('ADR 0103 v2 op-log & Shared Brains server (%s)', (_name
     });
     expect(dup.status).toBe(409);
 
-    // All 7 v1 routes must return 426 Upgrade Required.
     const fakeUploadId = '0123456789abcdef0123456789abcdef';
     const routes: Array<[string, string, Buffer | null, number | null]> = [
       ['GET', '/api/status', null, null],
@@ -129,7 +127,7 @@ describe.each(backends)('ADR 0103 v2 op-log & Shared Brains server (%s)', (_name
     const badExp = await call('POST', '/api/v2/migrate-from-v1', TOKEN_OWNER, {
       account_id: ACCOUNT_ID,
       snapshot_id: 'gen-1',
-      expected_v1_version: 0, // wrong, current v1 version is 1
+      expected_v1_version: 0,
       snapshot_sha256: sha256(genBytes),
       snapshot_size_bytes: genBytes.length,
       snapshot_b64: genBytes.toString('base64'),
@@ -146,16 +144,14 @@ describe.each(backends)('ADR 0103 v2 op-log & Shared Brains server (%s)', (_name
     });
     expect(okMig.status).toBe(200);
 
-    // Cross-account access returns 403.
     const forbidden = await call('POST', '/api/v2/ops', TOKEN_OTHER, {
       target_id: ACCOUNT_ID,
       client_cursor: 0,
       ops: [],
     });
-    // TOKEN_OTHER lacks billing unless allowlisted; verify 402/403 refusal.
+
     expect([402, 403]).toContain(forbidden.status);
 
-    // Concurrent pushes serialize cleanly without losing sequence numbers.
     const opA = { op_id: 'op-a', scope_id: SCOPE_ID, epoch: 1, device_id: 'd1', device_seq: 1, envelope_json: '{"canary":"SECRET_PRE_FORGET"}' };
     const opB = { op_id: 'op-b', scope_id: SCOPE_ID, epoch: 1, device_id: 'd2', device_seq: 1, envelope_json: '{"canary":"SECOND"}' };
     const [p1, p2] = await Promise.all([
@@ -165,13 +161,11 @@ describe.each(backends)('ADR 0103 v2 op-log & Shared Brains server (%s)', (_name
     expect(p1.status).toBe(200);
     expect(p2.status).toBe(200);
 
-    // Retry of opA is idempotent and does not inflate latest_seq.
     const retry = await call('POST', '/api/v2/ops', TOKEN_OWNER, { target_id: ACCOUNT_ID, client_cursor: 0, ops: [opA] });
     expect(retry.status).toBe(200);
     const statusBefore = await call('GET', `/api/v2/status?target_id=${ACCOUNT_ID}`, TOKEN_OWNER);
     expect((statusBefore.body as any).latest_seq).toBe(2);
 
-    // Commit compaction snapshot at seq 2 -> deletes sync_v2_ops <= 2 (genesis snapshot remains intact).
     const compactBytes = Buffer.from('post-forget-snapshot');
     const up = await call('POST', '/api/v2/snapshots/uploads', TOKEN_OWNER, {
       snapshot_id: 'snap-2',
@@ -199,7 +193,6 @@ describe.each(backends)('ADR 0103 v2 op-log & Shared Brains server (%s)', (_name
       expect((genStillThere.rows[0] as any).state).toBe('committed');
     }
 
-    // Stale GET and POST return 410 CompactionRequired.
     const stalePull = await call('GET', `/api/v2/ops?target_id=${ACCOUNT_ID}&since=0`, TOKEN_OWNER);
     expect(stalePull.status).toBe(410);
     expect((stalePull.body as any).latest_snapshot_id).toBe('snap-2');
@@ -224,7 +217,6 @@ describe.each(backends)('ADR 0103 v2 op-log & Shared Brains server (%s)', (_name
     });
     expect(createRes.status).toBe(200);
 
-    // Pair & add Ryan.
     const pair = await call('POST', `/api/v2/brains/${BRAIN_ID}/pairing`, TOKEN_OWNER, {
       pairing_id: 'pair-1',
       initiator_signing_pk: 'jay-sign-pk',
@@ -251,7 +243,6 @@ describe.each(backends)('ADR 0103 v2 op-log & Shared Brains server (%s)', (_name
     });
     expect(addRyan.status).toBe(200);
 
-    // Ryan can push an op at epoch 1 under owner's active allowlist.
     const ryanOp = await call('POST', '/api/v2/ops', TOKEN_RYAN, {
       target_id: BRAIN_ID,
       client_cursor: 0,
@@ -259,7 +250,6 @@ describe.each(backends)('ADR 0103 v2 op-log & Shared Brains server (%s)', (_name
     });
     expect(ryanOp.status).toBe(200);
 
-    // Non-owner (Ryan) cannot rotate/revoke (403).
     const ryanRevokeSelf = await call('POST', `/api/v2/brains/${BRAIN_ID}/revoke`, TOKEN_RYAN, {
       expected_epoch: 1,
       revoke_member_ids: ['jay'],
@@ -268,7 +258,6 @@ describe.each(backends)('ADR 0103 v2 op-log & Shared Brains server (%s)', (_name
     });
     expect(ryanRevokeSelf.status).toBe(403);
 
-    // Owner revokes Ryan & rotates to epoch 2.
     const epoch2Snap = Buffer.from('epoch-2-live-snapshot');
     const revokeRes = await call('POST', `/api/v2/brains/${BRAIN_ID}/revoke`, TOKEN_OWNER, {
       expected_epoch: 1,
@@ -282,7 +271,6 @@ describe.each(backends)('ADR 0103 v2 op-log & Shared Brains server (%s)', (_name
     expect(revokeRes.status).toBe(200);
     expect((revokeRes.body as any).min_active_epoch).toBe(2);
 
-    // Stale expected_epoch CAS on second rotation returns 409.
     const staleCas = await call('POST', `/api/v2/brains/${BRAIN_ID}/rotate`, TOKEN_OWNER, {
       expected_epoch: 1,
       revoke_member_ids: [],
@@ -291,7 +279,6 @@ describe.each(backends)('ADR 0103 v2 op-log & Shared Brains server (%s)', (_name
     });
     expect(staleCas.status).toBe(409);
 
-    // Revoked Ryan immediately gets 403 on ops and control.
     const ryanBlocked = await call('POST', '/api/v2/ops', TOKEN_RYAN, {
       target_id: BRAIN_ID,
       client_cursor: 1,
@@ -301,7 +288,6 @@ describe.each(backends)('ADR 0103 v2 op-log & Shared Brains server (%s)', (_name
     const ryanCtrlBlocked = await call('GET', `/api/v2/brains/${BRAIN_ID}/control`, TOKEN_RYAN);
     expect(ryanCtrlBlocked.status).toBe(403);
 
-    // Active owner device pushing stale epoch 1 receives 409 EpochStale.
     const jayStale = await call('POST', '/api/v2/ops', TOKEN_OWNER, {
       target_id: BRAIN_ID,
       client_cursor: 1,

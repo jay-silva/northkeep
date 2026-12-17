@@ -4,11 +4,6 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '../src/server.js';
 import { createHarness, text, type Harness } from './harness-0060.js';
 
-/**
- * ADR 0085: a save that repeats a memory is not stored twice, a save that
- * mostly repeats one is held until the app says "replaces" or "distinct",
- * and every row names the app that wrote it.
- */
 
 let h: Harness;
 const open: Client[] = [];
@@ -46,7 +41,7 @@ async function save(mcp: Client, args: Record<string, unknown>): Promise<Reply> 
   const r = await mcp.callTool({ name: 'memory_remember', arguments: { type: 'semantic', ...args } });
   const body = text(r);
   let json: Reply['json'] = {};
-  try { json = JSON.parse(body) as Reply['json']; } catch { /* an error reply is plain text */ }
+  try { json = JSON.parse(body) as Reply['json']; } catch {   }
   return { isError: r.isError === true, text: body, json };
 }
 

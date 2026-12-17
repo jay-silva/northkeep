@@ -16,13 +16,11 @@ import { resolveMasterKey } from './key.js';
 
 export interface StandaloneAutoSync {
   auto: AutoSync;
-  /** ADR 0063 D5: keeps Cloud Connect current once this vault is current. */
   connector: ConnectorAutoPush;
   /** Detach the save hook. Idempotent. */
   dispose(): void;
 }
 
-/** Said once at startup when this server was pointed at something other than the account's default vault. */
 export const OTHER_VAULT_NOTICE =
   'northkeep MCP server: automatic sync applies to the default vault only; this vault syncs by hand';
 
@@ -30,12 +28,7 @@ export function createStandaloneAutoSync(
   vaultPath: string,
   log: (line: string) => void = (line) => console.error(line),
 ): StandaloneAutoSync {
-  // The engine refuses a non-default vault on its own, but silently: a session
-  // launched with --vault then never syncs and says nothing about it (sixth
-  // review, hosts). One line, at startup, so the reason is in the log.
   if (!isAutoSyncVault(vaultPath)) log(OTHER_VAULT_NOTICE);
-  // resolveMasterKey returns a fresh Buffer per call (documented in key.ts),
-  // so each engine may zero it after each operation.
   const getMasterKey = () => resolveMasterKey(vaultPath)?.key ?? null;
   let auto: AutoSync | null = null;
   const connector = new ConnectorAutoPush({
@@ -53,7 +46,6 @@ export function createStandaloneAutoSync(
     },
   });
   const off = onVaultSave((savedPath) => {
-    // The engines guard this too; stated here so this file reads on its own.
     if (savedPath !== vaultPath) return;
     auto!.notifyWrite(savedPath);
     connector.notifyWrite(savedPath);
@@ -84,14 +76,12 @@ export function describeConnectorEvent(event: ConnectorAutoPushEvent): string {
   }
 }
 
-/** Why a paused engine is paused, in the wording the event line already uses. */
 function pauseReasonText(reason: 'subscription' | 'private' | 'upgrade' | 'deleted'): string {
   if (reason === 'upgrade') return 'upgrade required (v2 delta sync)';
   if (reason === 'deleted') return 'hosted data was deleted';
   return reason === 'subscription' ? 'subscription required' : 'private server';
 }
 
-/** One stderr line per engine event, in the server's existing voice. */
 export function describeEvent(event: AutoSyncEvent): string {
   switch (event.type) {
     case 'pushed':
@@ -111,7 +101,6 @@ export function describeEvent(event: AutoSyncEvent): string {
   }
 }
 
-/** How a bounded shutdown flush ended. */
 export type FlushOutcome = 'flushed' | 'failed' | 'timeout';
 
 /**
@@ -132,20 +121,8 @@ export async function flushBounded(
   budgetMs: number,
   log: (line: string) => void = (line) => console.error(line),
 ): Promise<FlushOutcome> {
-  // Whether there was anything to push at all, captured before the flush
-  // changes it. A timeout with nothing pending means a wake (a status call or
-  // a pull) was still running, and saying "a push still pending" there told
-  // the user a write of theirs was stranded when none was (ADR 0044 fourth
-  // review).
-  // A debounced push that has already started uploading reads 'syncing', not
-  // 'pending', so ask the engine whether a write is still unpushed rather
-  // than reading the phase (fifth review, M2).
   const before = auto.status();
   const pushWasPending = before.pushPending;
-  // A paused engine's flush returns at once without uploading anything, so
-  // without this the session ends with an unpushed write and no line at all
-  // (sixth review, MCP kill shot: the exit notice was suppressed on exactly
-  // the path that stranded the write).
   const pausedReason = before.pausedReason;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const timeout = new Promise<FlushOutcome>((resolve) => {

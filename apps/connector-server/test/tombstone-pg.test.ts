@@ -4,11 +4,6 @@ import { PGlite } from '@electric-sql/pglite';
 import { NeonConnectorStorage } from '../src/neon-storage.js';
 import { TombstoneConflictError } from '../src/tombstones.js';
 
-/**
- * Postgres proof of deleteScope → check → conditional tombstone delete
- * (ADR 0038 addendum N11). Runs the real NeonConnectorStorage SQL against
- * PGlite so a green in-memory suite is not the only evidence.
- */
 
 type PendingQuery = Promise<unknown[]> & { text: string; values: unknown[] };
 
@@ -19,8 +14,6 @@ function pgliteAsNeon(db: PGlite): NeonQueryFunction<false, false> {
   };
 
   const pending = (text: string, values: unknown[]): PendingQuery => {
-    // Lazy: transaction reads .text/.values without executing. Awaiting
-    // still runs the query (ensureSchema, listTombstones, putEntry).
     let started: Promise<unknown[]> | undefined;
     const run = (): Promise<unknown[]> => {
       started ??= exec(text, values);

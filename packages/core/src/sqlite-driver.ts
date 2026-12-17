@@ -19,7 +19,6 @@ export interface SqliteStatement {
   all(...params: unknown[]): unknown[];
 }
 
-/** An open in-memory database. */
 export interface SqliteDb {
   prepare(sql: string): SqliteStatement;
   exec(sql: string): void;
@@ -33,10 +32,10 @@ export interface SqliteDb {
 }
 
 export interface SqliteDriver {
-  /** Open a database from a serialized SQLite image (the decrypted vault payload). */
+
   openFromImage(bytes: Uint8Array): SqliteDb;
-  /** Create a fresh empty in-memory database (a new vault). */
+
   createEmpty(): SqliteDb;
-  /** Serialize a database back to a SQLite image for encryption + save. */
+
   serialize(db: SqliteDb): Uint8Array;
 }

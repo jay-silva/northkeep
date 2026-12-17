@@ -1,12 +1,3 @@
-/**
- * The ADR 0061 maintenance step: client-secret migration, OAuth code and token
- * cleanup, and the legacy plaintext purge. It runs only on explicit flags,
- * never on environment inference: Jay sets them in the connector's Vercel
- * Production environment only, so a preview built from a stray branch push
- * cannot rewrite or delete production rows (ADR 0061, Deploy safety). The
- * purge also needs its own flag and never runs while legacy passthrough is on.
- * Logs are counts and reasons only (invariant #5).
- */
 
 import { migrateClientSecrets, type ClientSecretMigrationResult } from './client-secrets.js';
 import type { ConnectorStorage, OAuthGcResult } from './storage.js';
@@ -20,7 +11,6 @@ const OFF_VALUES = new Set(['', 'off', 'false', '0', 'no']);
 
 export type FlagValue = 'on' | 'off' | 'unrecognized';
 
-/** Trim, ignore case. on|true|1|yes is on; absent, empty, off|false|0|no is off; anything else is unrecognized (treated as off). */
 export function parseFlag(raw: string | undefined): FlagValue {
   if (raw === undefined) return 'off';
   const v = raw.trim().toLowerCase();
@@ -32,7 +22,6 @@ export function parseFlag(raw: string | undefined): FlagValue {
 export interface MaintenanceConfig {
   run: boolean;
   purge: boolean;
-  /** Content-free reasons, by flag name only, for the log line. */
   notes: string[];
 }
 
@@ -65,7 +54,6 @@ function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'error';
 }
 
-/** Run the enabled parts independently; one failing part never stops another. */
 export async function runMaintenance(
   storage: ConnectorStorage,
   cfg: MaintenanceConfig,

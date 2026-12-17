@@ -6,7 +6,6 @@ import { KDF_INTERACTIVE, Vault, generateDeviceSecret, type Vault as VaultType }
 import { LAPSED_UNSHARE_HINT, UNSHARE_FAILED_MESSAGE, UNSHARE_LOCAL_SAVE_FAILED_MESSAGE, setConnectorServer } from '@northkeep/sync';
 import { sharePushCmd, shareRemoveCmd, type WithVault } from '../src/shareCmd.js';
 
-/** ADR 0061 claim 20 on the CLI. */
 
 const deviceSecret = generateDeviceSecret();
 const priorHome = process.env.NORTHKEEP_HOME;

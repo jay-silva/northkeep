@@ -80,11 +80,11 @@ describe('a working memory in a project scope', () => {
       expect.objectContaining({ project: 'orchard', title: 'Lantern Gazette', conflict: false }),
     ]);
 
-    // ADR 0065: remember() is no longer a way in, for a second head or a first one.
+
     expect(() => vault.remember({ content: 'A second head.', type: 'working', scope: 'project:orchard' })).toThrow(ProjectWorkingMemoryError);
     expect(() => vault.remember({ content: '## Current Status\n\nNew.', type: 'working', scope: ' project:fresh ' })).toThrow(ProjectWorkingMemoryError);
     expect(vault.remember({ content: 'Odd scope.', type: 'working', scope: 'project:Not_A_Slug' }).type).toBe('working');
-    // A second working row, from an older build or another device, is what makes the project a title-less conflict.
+
     plantWorkingRow(vault, { content: 'A second head.', type: 'working', scope: 'project:orchard' });
     expect(listProjectOverview(vault)).toEqual([
       expect.objectContaining({ project: 'orchard', title: null, conflict: true }),

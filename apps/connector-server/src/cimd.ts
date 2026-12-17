@@ -1,13 +1,3 @@
-/**
- * OAuth Client ID Metadata Documents (CIMD).
- *
- * A client may use an https URL as its client_id. We fetch that URL once and
- * treat the JSON as the client registration. This is a new outbound request,
- * so the URL is checked before any connection: https on port 443, no
- * credentials, no private or loopback address, and redirects are not followed.
- * The address check happens before the connection, so a name that changes
- * address in between is still possible. That residual is stated in KNOWN-LIMITS.
- */
 
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
@@ -84,8 +74,8 @@ function isBlockedV6(ip: string): boolean {
   if (!h) return true;
   const embedded = embeddedV4(h);
   if (embedded) return isBlockedV4(embedded);
-  if (h[0] === 0x64 && h[1] === 0xff9b) return true; // NAT64 local-use 64:ff9b:1::/48
-  if (h[0] === 0x2001 && h[1] === 0) return true; // Teredo tunnels to an embedded IPv4
+  if (h[0] === 0x64 && h[1] === 0xff9b) return true;
+  if (h[0] === 0x2001 && h[1] === 0) return true;
   const head = s.split(':')[0] ?? '';
   if (head.startsWith('fc') || head.startsWith('fd')) return true;
   if (/^fe[89ab]/.test(head) || head.startsWith('fec')) return true;
@@ -94,7 +84,6 @@ function isBlockedV6(ip: string): boolean {
   return false;
 }
 
-/** Eight hextets, with a dotted IPv4 tail folded into the last two; null if unparseable. */
 function expandV6(ip: string): number[] | null {
   const tail = /(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip);
   if (!tail) return hextets(ip);
@@ -104,7 +93,6 @@ function expandV6(ip: string): number[] | null {
   return hextets(ip.slice(0, tail.index) + hex);
 }
 
-/** The IPv4 address an IPv4-compatible (::/96), NAT64 (64:ff9b::/96) or 6to4 (2002::/16) address carries. */
 function embeddedV4(h: number[]): string | null {
   const v4 = (hi: number, lo: number) => `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
   const zeroHead = h.slice(0, 6).every((x) => x === 0);
@@ -131,7 +119,6 @@ function hostnameBlockedWithoutDns(hostname: string): boolean {
   return false;
 }
 
-/** True when `clientId` is an https URL we are willing to try to fetch. */
 export function isCimdClientId(clientId: string): boolean {
   if (clientId.length > 2048) return false;
   let url: URL;
@@ -173,8 +160,6 @@ function asClient(clientId: string, body: unknown): OAuthClientInformationFull {
   if (doc.token_endpoint_auth_method !== undefined && doc.token_endpoint_auth_method !== 'none') {
     throw new CimdError('Client metadata must use token_endpoint_auth_method none.');
   }
-  // A document may list grants we do not offer (Claude lists jwt-bearer). We keep only ours,
-  // and the token endpoint answers anything else with unsupported_grant_type.
   const listed = doc.grant_types === undefined ? ['authorization_code', 'refresh_token'] : doc.grant_types;
   if (!Array.isArray(listed) || listed.length > 16 || listed.some((g) => typeof g !== 'string')) {
     throw new CimdError('grant_types were refused.');
@@ -267,7 +252,6 @@ function defaultCimdDeps(): CimdDeps {
   };
 }
 
-/** Storage misses call this. A non-URL client id returns undefined without a fetch. */
 export async function resolveCimdClient(clientId: string, deps?: CimdDeps): Promise<OAuthClientInformationFull | undefined> {
   if (!isCimdClientId(clientId)) return undefined;
   try {

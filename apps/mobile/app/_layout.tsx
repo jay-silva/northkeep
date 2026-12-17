@@ -12,7 +12,6 @@ import { appStore } from '../src/lib/app-store';
 import { deliver, sendOwned } from '../src/lib/subscription-flow';
 import { subscriptionServer } from '../src/lib/subscription-server';
 
-// The light default theme showed as a gray strip above the header on the closed iPhone Duo.
 const theme = {
   ...DarkTheme,
   colors: { ...DarkTheme.colors, background: colors.bg, card: colors.bg, text: colors.text, border: colors.border, primary: colors.accent },
@@ -24,13 +23,6 @@ function LockOnBackground({ children }: { children: React.ReactNode }) {
   lockRef.current = session.lock;
 
   useEffect(() => {
-    // Vault locks when the app leaves the foreground (plan: lock-on-background,
-    // the mobile analog of the desktop's session posture). The biometric key
-    // cache in the keychain survives, so reopening is one Face ID prompt.
-    // 'background' only, not 'inactive': iOS fires 'inactive' for transient
-    // overlays (notification shade, system dialogs) where relocking would thrash.
-    // NEEDS ON-DEVICE VALIDATION: AppState transitions and the M6-5
-    // app-switcher snapshot blur are device-only behaviors.
     const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
       if (next === 'background') void lockRef.current();
     });
@@ -40,11 +32,6 @@ function LockOnBackground({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-/**
- * While the vault is unlocked, hands Apple's purchases to our server: one that
- * was cut off before it was stored, a renewal the server missed, or one that
- * was just approved. Silent, because the subscription screen shows the result.
- */
 function SendPurchases() {
   const { status, isDemo } = useVaultSession();
   const ready = status === 'unlocked' && !isDemo;
@@ -67,15 +54,6 @@ function SendPurchases() {
   return null;
 }
 
-/**
- * Privacy cover for the iOS app-switcher snapshot (M6-5 security). iOS captures a
- * snapshot of the app when it leaves the foreground and shows it in the
- * multitasking switcher; without a cover, unlocked vault plaintext would be
- * visible there. We paint an opaque NorthKeep screen whenever AppState is not
- * 'active' — the snapshot is taken during 'inactive', so it captures the cover,
- * not the memories. Complements lock-on-background (which zeroizes the key on
- * 'background'); this closes the brief 'inactive' window before that fires.
- */
 function PrivacyCover() {
   const [covered, setCovered] = useState(false);
   useEffect(() => {
@@ -167,7 +145,6 @@ export default function RootLayout() {
                 screenOptions={{
                   headerStyle: { backgroundColor: colors.bg },
                   headerTintColor: colors.text,
-                  // iPhone Duo open and sideways: a readable column, clear of side insets.
                   contentStyle: { backgroundColor: colors.bg, ...sides },
                 }}
               >
@@ -175,9 +152,6 @@ export default function RootLayout() {
                 <Stack.Screen name="onboarding" options={{ title: 'Back', headerShown: false }} />
                 <Stack.Screen name="device-link" options={{ title: 'Link your Mac' }} />
                 <Stack.Screen name="create-vault" options={{ title: 'Start a new vault' }} />
-                {/* Phase A phone-first onboarding: mandatory backup step after
-                    create-vault (the screen itself hides back on first run), then
-                    the optional enable-sync step. Both also reachable from Settings. */}
                 <Stack.Screen name="backup-secret" options={{ title: 'Recovery secret' }} />
                 <Stack.Screen name="sync-setup" options={{ title: 'Sync' }} />
                 <Stack.Screen name="subscription" options={{ title: 'Subscription' }} />
@@ -187,17 +161,12 @@ export default function RootLayout() {
                 <Stack.Screen name="memories" options={{ title: 'Memories', headerBackVisible: false }} />
                 <Stack.Screen name="memory/new" options={{ title: 'Add memory', presentation: 'modal' }} />
                 <Stack.Screen name="memory/[id]" options={{ title: 'Memory' }} />
-                {/* Section screens: no back arrow — the bottom nav switches between them. */}
                 <Stack.Screen name="projects" options={{ title: 'Projects', headerBackVisible: false }} />
                 <Stack.Screen name="project/[slug]" options={{ title: 'Project' }} />
-                {/* ADR 0095: what needs a yes. The screen draws its own "Review" heading. */}
                 <Stack.Screen name="review" options={{ title: REVIEW_TITLE, headerBackVisible: false }} />
                 <Stack.Screen name="brain" options={{ title: 'Second Brain', headerBackVisible: false }} />
                 <Stack.Screen name="settings" options={{ title: 'Settings', headerBackVisible: false }} />
                 <Stack.Screen name="model-eval" options={{ title: 'On-device model eval' }} />
-                {/* Phase B Cloud Connect (Wave 3): a hub that routes to focused
-                    sub-screens. Pushed from Settings; the journal guide deep-links
-                    straight to sharing/scopes. All keep the back arrow. */}
                 <Stack.Screen name="sharing/index" options={{ title: 'Cloud Connect' }} />
                 <Stack.Screen name="sharing/scopes" options={{ title: 'Manage sharing' }} />
                 <Stack.Screen name="sharing/pair" options={{ title: 'Pair an AI app' }} />

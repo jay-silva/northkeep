@@ -16,15 +16,9 @@ import {
   wrapDek,
 } from '../src/crypto.js';
 
-/**
- * ADR 0020 crypto module unit tests: round-trips, the failure modes that make
- * the ciphertext-only claim falsifiable (wrong KEK, wrong-account AAD, wrong
- * PEPPER), the versioned formats, and legacy-plaintext detection.
- */
 
 const ACCOUNT = 'a'.repeat(64);
 const OTHER_ACCOUNT = 'b'.repeat(64);
-// Two distinct fixed test peppers (obviously non-secret).
 const PEPPER_A = new Uint8Array(KEK_PEPPER_MIN_BYTES).fill(0x11);
 const PEPPER_B = new Uint8Array(KEK_PEPPER_MIN_BYTES).fill(0x22);
 
@@ -41,25 +35,20 @@ describe('ADR 0020 crypto module', () => {
     const dek = await generateDek();
     const kek = await deriveKek(KEK_LABEL_TOKEN, 'refresh-token-plaintext', PEPPER_A);
     const wrap = await wrapDek(dek, kek);
-    // Same label, different credential.
     const wrongCred = await deriveKek(KEK_LABEL_TOKEN, 'a-different-token', PEPPER_A);
     await expect(unwrapDek(wrap, wrongCred)).rejects.toBeInstanceOf(ConnectorCryptoError);
-    // Same credential, different credential-class label (domain separation).
     const wrongLabel = await deriveKek(KEK_LABEL_AUTH_CODE, 'refresh-token-plaintext', PEPPER_A);
     await expect(unwrapDek(wrap, wrongLabel)).rejects.toBeInstanceOf(ConnectorCryptoError);
   });
 
   it('KEK depends on the PEPPER: same credential + label, different pepper → wrap will not open', async () => {
     const dek = await generateDek();
-    // Wrap under pepper A; the exact same credential+label under pepper B must
-    // NOT unwrap it. This is the DB-only-theft defense: a thief lacking the
-    // server-environment pepper cannot rebuild the KEK even with the credential.
     const kekA = await deriveKek(KEK_LABEL_PAIRING_CODE, 'ABCD2345', PEPPER_A);
     const kekB = await deriveKek(KEK_LABEL_PAIRING_CODE, 'ABCD2345', PEPPER_B);
     expect(Buffer.from(kekA).toString('hex')).not.toBe(Buffer.from(kekB).toString('hex'));
     const wrap = await wrapDek(dek, kekA);
     await expect(unwrapDek(wrap, kekB)).rejects.toBeInstanceOf(ConnectorCryptoError);
-    expect(await unwrapDek(wrap, kekA)).toEqual(dek); // right pepper still works
+    expect(await unwrapDek(wrap, kekA)).toEqual(dek);
   });
 
   it('parseKekPepper: unset → null, too-short → throws, valid base64 → bytes', () => {
@@ -86,7 +75,6 @@ describe('ADR 0020 crypto module', () => {
     const stored = await encryptRow({ accountHash: ACCOUNT, type: 'semantic', content: 'the 0800 QA/QI review' }, dek);
     const plain = await decryptRow(stored, ACCOUNT, dek);
     expect(plain).toEqual({ type: 'semantic', content: 'the 0800 QA/QI review' });
-    // The stored string reveals nothing of the plaintext.
     expect(stored).not.toContain('QA/QI');
     expect(stored).not.toContain('semantic');
   });
@@ -99,7 +87,6 @@ describe('ADR 0020 crypto module', () => {
   it('AAD binds the row to its account: a cross-account ciphertext transplant fails', async () => {
     const dek = await generateDek();
     const stored = await encryptRow({ accountHash: ACCOUNT, type: 'fact', content: 'x' }, dek);
-    // Same DEK, different account in the AAD — the transplant that matters.
     await expect(decryptRow(stored, OTHER_ACCOUNT, dek)).rejects.toBeInstanceOf(ConnectorCryptoError);
   });
 
@@ -111,7 +98,7 @@ describe('ADR 0020 crypto module', () => {
     const row = await encryptRow({ accountHash: ACCOUNT, type: 't', content: 'c' }, dek);
     expect(row).toMatch(/^nkc1:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/);
     await expect(unwrapDek('not-a-wrap', kek)).rejects.toBeInstanceOf(ConnectorCryptoError);
-    await expect(unwrapDek(row, kek)).rejects.toBeInstanceOf(ConnectorCryptoError); // nkc1 is not nkw1
+    await expect(unwrapDek(row, kek)).rejects.toBeInstanceOf(ConnectorCryptoError);
     await expect(decryptRow('nkc1:only-two-parts', ACCOUNT, dek)).rejects.toBeInstanceOf(ConnectorCryptoError);
   });
 
@@ -120,7 +107,7 @@ describe('ADR 0020 crypto module', () => {
     expect(isEncryptedRow(await encryptRow({ accountHash: ACCOUNT, type: 't', content: 'c' }, dek))).toBe(true);
     expect(isEncryptedRow('The user chairs the Tuesday review.')).toBe(false);
     expect(isEncryptedRow('')).toBe(false);
-    expect(isEncryptedRow('nkw1:abc:def')).toBe(false); // a wrap is not a row
+    expect(isEncryptedRow('nkw1:abc:def')).toBe(false);
   });
 
   it('nonces are fresh: encrypting the same envelope twice yields different ciphertexts', async () => {

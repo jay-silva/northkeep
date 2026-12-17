@@ -24,7 +24,6 @@ function masterKeyFor(vPath: string, passphrase: string, deviceSecret: Buffer): 
   return deriveMasterKey(passphrase, deviceSecret, header.salt, header.kdf);
 }
 
-// ---------- credential derivation ----------
 
 describe('deriveSyncCreds', () => {
   it('is deterministic for the same device secret', () => {
@@ -62,7 +61,6 @@ describe('deriveSyncCreds', () => {
   });
 });
 
-// ---------- URL guard ----------
 
 describe('assertSyncUrl', () => {
   it('accepts https and loopback http, rejects public http', () => {
@@ -75,17 +73,7 @@ describe('assertSyncUrl', () => {
   });
 });
 
-// ---------- push / pull / status against a fake server + real vaults ----------
 
-/**
- * A minimal in-memory sync server that stores ONE ciphertext blob + version,
- * exercising the same wire contract the real server implements.
- *
- * @param omitSha simulate an older / third-party server that reports no sha256
- *   on /api/status and no x-sha256 on /api/blob. Our own server always sends
- *   both, but syncState must not conclude "the bytes differ" from a missing
- *   hash, and pullVault must not record '' as the untouched baseline.
- */
 function fakeServer(omitSha = false): { server: Server; url: () => string; stored: () => Buffer | null } {
   let blob: Buffer | null = null;
   let version = 0;
@@ -165,7 +153,6 @@ describe('lock scope (ADR 0044 review): the vault is free while bytes cross the 
       req.on('data', (c: Buffer) => chunks.push(c));
       req.on('end', () => {
         if (req.method === 'PUT') {
-          // Hold the upload until the test says so.
           releasePut = () => {
             blob = Buffer.concat(chunks);
             version += 1;
@@ -205,7 +192,7 @@ describe('lock scope (ADR 0044 review): the vault is free while bytes cross the 
     v.close();
     setSyncServer(url, deriveSyncCreds(deviceSecret).accountId);
     const push = pushVault({ vaultPath: vp(), deviceSecret, masterKey: key() });
-    await new Promise((r) => setTimeout(r, 200)); // the PUT is now parked server-side
+    await new Promise((r) => setTimeout(r, 200));
     const started = Date.now();
     await withFileLock(vp(), () => {
       const w = Vault.openWithKey(vp(), key());
@@ -213,11 +200,10 @@ describe('lock scope (ADR 0044 review): the vault is free while bytes cross the 
       w.save();
       w.close();
     });
-    expect(Date.now() - started).toBeLessThan(1000); // no 5 s lock wait, no failure
+    expect(Date.now() - started).toBeLessThan(1000);
     releasePut!();
     const result = await push;
     expect(result.ok).toBe(true);
-    // The upload carried the pre-write bytes; the write shows as ahead and goes next.
     expect((await syncState({ vaultPath: vp(), deviceSecret })).state).toBe('ahead');
   });
 
@@ -226,16 +212,14 @@ describe('lock scope (ADR 0044 review): the vault is free while bytes cross the 
     v.save();
     v.close();
     setSyncServer(url, deriveSyncCreds(deviceSecret).accountId);
-    // Orphaned sync lock: a pid no process can have on this box.
     fs.writeFileSync(`${vp()}.sync.lock`, `4194305 ${new Date().toISOString()} orphan\n`);
     const started = Date.now();
     const push = pushVault({ vaultPath: vp(), deviceSecret, masterKey: key(), syncLockWaitMs: 3_000 });
     await new Promise((r) => setTimeout(r, 150));
     expect(Date.now() - started).toBeLessThan(1000);
-    expect(fs.readFileSync(`${vp()}.sync.lock`, 'utf8')).not.toContain('orphan'); // stolen, ours now
+    expect(fs.readFileSync(`${vp()}.sync.lock`, 'utf8')).not.toContain('orphan');
     releasePut!();
     expect((await push).ok).toBe(true);
-    // A live holder: a second pusher with a 300 ms budget gives up with SyncBusyError, not a lock error.
     const slow = pushVault({ vaultPath: vp(), deviceSecret, masterKey: key() });
     await new Promise((r) => setTimeout(r, 100));
     await expect(
@@ -267,7 +251,6 @@ describe('lock scope (ADR 0044 review): the vault is free while bytes cross the 
     const still = Vault.openWithKey(vp(), key());
     expect(still.list().map((e) => e.content)).toContain('local edit');
     still.close();
-    // With the current hash the swap proceeds and the copy holds the displaced bytes.
     const current = fs.readFileSync(vp());
     const ok = await pullVault({ vaultPath: vp(), deviceSecret, masterKey: key(), expectLocalSha: sha(current), keepCopyAt: copy });
     expect(ok.ok).toBe(true);
@@ -281,7 +264,7 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
   let fake: ReturnType<typeof fakeServer>;
   const savedEnv = { ...process.env };
   const passphrase = 'shared sync passphrase';
-  const deviceSecret = Buffer.alloc(32, 42); // both machines share this
+  const deviceSecret = Buffer.alloc(32, 42);
 
   beforeEach(async () => {
     homeA = fs.mkdtempSync(path.join(os.tmpdir(), 'nk-syncA-'));
@@ -321,7 +304,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
   }
 
   it('A pushes; B (fresh, same device secret) pulls and opens the vault', async () => {
-    // Machine A: create + seed + configure + push.
     process.env.NORTHKEEP_HOME = homeA;
     createVault(homeA, 'The user sails a boat named Windfall.');
     const { accountId } = deriveSyncCreds(deviceSecret);
@@ -330,19 +312,16 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     expect(push.ok).toBe(true);
     expect(push.version).toBe(1);
 
-    // The server stored CIPHERTEXT only — NKV1 magic, none of the plaintext.
     const stored = fake.stored()!;
     expect(stored.subarray(0, 4).toString('ascii')).toBe('NKV1');
     expect(stored.toString('latin1')).not.toContain('Windfall');
 
-    // Machine B: no vault yet, same device secret, pull.
     process.env.NORTHKEEP_HOME = homeB;
     setSyncServer(fake.url(), accountId);
     expect(fs.existsSync(vaultPath(homeB))).toBe(false);
     const pull = await pullVault({ vaultPath: vaultPath(homeB), deviceSecret });
     expect(pull.ok).toBe(true);
 
-    // B opens the pulled vault with the shared passphrase + device secret.
     const opened = Vault.open({ path: vaultPath(homeB), passphrase, deviceSecret });
     const contents = opened.list().map((e) => e.content);
     opened.close();
@@ -352,25 +331,21 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
   it('rejects a second push from a stale base version (409 conflict)', async () => {
     const { accountId } = deriveSyncCreds(deviceSecret);
 
-    // A: create + push → v1.
     process.env.NORTHKEEP_HOME = homeA;
     createVault(homeA, 'first');
     setSyncServer(fake.url(), accountId);
-    expect((await pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) })).ok).toBe(true); // v1
+    expect((await pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) })).ok).toBe(true);
 
-    // B: fresh (no local vault), pull → now also at v1. Both machines synced.
     process.env.NORTHKEEP_HOME = homeB;
     setSyncServer(fake.url(), accountId);
-    expect((await pullVault({ vaultPath: vaultPath(homeB), deviceSecret })).ok).toBe(true); // v1
+    expect((await pullVault({ vaultPath: vaultPath(homeB), deviceSecret })).ok).toBe(true);
 
-    // B edits and pushes first → server advances to v2.
     const vb = Vault.open({ path: vaultPath(homeB), passphrase, deviceSecret });
     vb.remember({ content: 'change from B', type: 'semantic' });
     vb.save();
     vb.close();
-    expect((await pushVault({ vaultPath: vaultPath(homeB), deviceSecret, masterKey: keyFor(homeB) })).ok).toBe(true); // v2
+    expect((await pushVault({ vaultPath: vaultPath(homeB), deviceSecret, masterKey: keyFor(homeB) })).ok).toBe(true);
 
-    // A is still at lastVersion 1 → its push must 409 (someone moved ahead).
     process.env.NORTHKEEP_HOME = homeA;
     const conflict = await pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) });
     expect(conflict.ok).toBe(false);
@@ -379,26 +354,22 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
   });
 
   it('refuses to overwrite a good local vault with a garbage pull', async () => {
-    // A pushes a real vault.
     process.env.NORTHKEEP_HOME = homeA;
     createVault(homeA, 'precious data');
     const { accountId } = deriveSyncCreds(deviceSecret);
     setSyncServer(fake.url(), accountId);
     await pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) });
 
-    // B has its OWN good vault (different content) and points at the SAME
-    // account but a WRONG key (different passphrase → different master key).
     process.env.NORTHKEEP_HOME = homeB;
     createVault(homeB, 'B local precious');
     setSyncServer(fake.url(), accountId);
     const beforeBytes = fs.readFileSync(vaultPath(homeB));
-    const wrongKey = Buffer.alloc(32, 0xcd); // not the real master key
+    const wrongKey = Buffer.alloc(32, 0xcd);
 
     await expect(
       pullVault({ vaultPath: vaultPath(homeB), deviceSecret, masterKey: wrongKey }),
     ).rejects.toThrow(/does not open with your key/);
 
-    // The local vault is untouched (open-verify failed before swap).
     expect(fs.readFileSync(vaultPath(homeB)).equals(beforeBytes)).toBe(true);
     const stillThere = Vault.open({ path: vaultPath(homeB), passphrase, deviceSecret });
     expect(stillThere.list().map((e) => e.content)).toContain('B local precious');
@@ -440,7 +411,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     createVault(homeA, 'x');
     setSyncServer(fake.url(), deriveSyncCreds(deviceSecret).accountId);
     await pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) });
-    // A stamp that never landed, written by a build that still kept the table.
     const v = Vault.open({ path: vaultPath(homeA), passphrase, deviceSecret });
     v.setSyncGeneration(v.getSyncGeneration() + 1);
     const raw = (v as unknown as { db: { exec(sql: string): void } }).db;
@@ -465,12 +435,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     expect((await syncState({ vaultPath: vaultPath(homeA), deviceSecret })).state).toBe('in-sync');
   });
 
-  /**
-   * REGRESSION: "in sync" used to compare config.lastVersion against the
-   * server's version, so a vault edited-but-never-pushed still reported
-   * "✓ In sync" — indefinitely, over a vault weeks ahead of its only backup.
-   * It now compares the actual bytes.
-   */
   it('a local edit after a push is AHEAD, not in-sync', async () => {
     process.env.NORTHKEEP_HOME = homeA;
     createVault(homeA, 'x');
@@ -479,8 +443,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     await pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) });
     expect((await syncState({ vaultPath: vaultPath(homeA), deviceSecret })).state).toBe('in-sync');
 
-    // Edit locally and do NOT push. The version numbers still agree (local v1,
-    // server v1) — only the bytes disagree.
     const v = Vault.open({ path: vaultPath(homeA), passphrase, deviceSecret });
     v.remember({ content: 'added after the push', type: 'semantic' });
     v.save();
@@ -489,13 +451,9 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     const after = await syncState({ vaultPath: vaultPath(homeA), deviceSecret });
     expect(after.state).toBe('ahead');
     expect(after.localChanged).toBe(true);
-    expect(after.localVersion).toBe(after.remoteVersion); // versions agree; content does not
+    expect(after.localVersion).toBe(after.remoteVersion);
   });
 
-  /**
-   * A pulled vault is the untouched baseline, so the next status call must say
-   * in-sync — and if the server then advances, "behind", not "diverged".
-   */
   it('a pulled vault is the baseline: in-sync, then behind when the server advances', async () => {
     const { accountId } = deriveSyncCreds(deviceSecret);
     process.env.NORTHKEEP_HOME = homeA;
@@ -511,7 +469,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     );
     expect((await syncState({ vaultPath: vaultPath(homeB), deviceSecret })).state).toBe('in-sync');
 
-    // A edits and pushes; B has touched nothing, so B is behind, not diverged.
     process.env.NORTHKEEP_HOME = homeA;
     const v = Vault.open({ path: vaultPath(homeA), passphrase, deviceSecret });
     v.remember({ content: 'newer on A', type: 'semantic' });
@@ -534,7 +491,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     setSyncServer(fake.url(), accountId);
     await pullVault({ vaultPath: vaultPath(homeB), deviceSecret });
 
-    // A pushes something new…
     process.env.NORTHKEEP_HOME = homeA;
     const a = Vault.open({ path: vaultPath(homeA), passphrase, deviceSecret });
     a.remember({ content: 'A moved', type: 'semantic' });
@@ -542,7 +498,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     a.close();
     await pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) });
 
-    // …and B edits locally without pulling.
     process.env.NORTHKEEP_HOME = homeB;
     const b = Vault.open({ path: vaultPath(homeB), passphrase, deviceSecret });
     b.remember({ content: 'B moved too', type: 'semantic' });
@@ -551,12 +506,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     expect((await syncState({ vaultPath: vaultPath(homeB), deviceSecret })).state).toBe('diverged');
   });
 
-  /**
-   * The open-verify step before the rename can MIGRATE the vault, and migrate()
-   * calls save(), which re-encrypts with a fresh nonce. So the bytes that land
-   * on disk are not always the bytes that came over the wire — the baseline has
-   * to be the file itself, or the next status call reads "edited since sync".
-   */
   it('lastSha after a pull matches the file on disk, not the downloaded blob', async () => {
     const { accountId } = deriveSyncCreds(deviceSecret);
     process.env.NORTHKEEP_HOME = homeA;
@@ -570,7 +519,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
 
     const onDisk = createHash('sha256').update(fs.readFileSync(vaultPath(homeB))).digest('hex');
     expect(loadSyncConfig()?.lastSha).toBe(onDisk);
-    // And no scratch files are left behind next to the vault.
     expect(fs.existsSync(`${vaultPath(homeB)}.pulled.tmp`)).toBe(false);
     expect(fs.existsSync(`${vaultPath(homeB)}.pulled.tmp.bak`)).toBe(false);
   });
@@ -601,9 +549,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     vb.setSyncGeneration(5);
     vb.save();
     vb.close();
-    // What makes it a replay is that B ALREADY SYNCED generation 5: the check
-    // is against the last synced copy, not against the local file's stamp
-    // (ADR 0044 fourth review).
     const cfgPath = path.join(homeB, 'sync.json');
     const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
     fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg, lastGeneration: 5 }));
@@ -618,12 +563,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     still.close();
   });
 
-  /**
-   * A blob whose generation matches what we last synced is not a replay of
-   * something older, even when the local file's own stamp is higher because
-   * a push of ours never landed. Under the old rule (compare to the local
-   * stamp) this pull was refused and the machine had no way out.
-   */
   it('accepts a pulled blob at the generation this machine last synced, even when the local stamp is higher', async () => {
     process.env.NORTHKEEP_HOME = homeA;
     createVault(homeA, 'server copy');
@@ -635,7 +574,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     setSyncServer(fake.url(), accountId);
     await pullVault({ vaultPath: vaultPath(homeB), deviceSecret, masterKey: keyFor(homeA) });
     expect(loadSyncConfig()?.lastGeneration).toBe(1);
-    // A stamp from a push that never reached the server.
     const vb = Vault.open({ path: vaultPath(homeB), passphrase, deviceSecret, kdf: KDF_INTERACTIVE });
     vb.setSyncGeneration(4);
     vb.save();
@@ -647,11 +585,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     expect(loadSyncConfig()?.lastGeneration).toBe(1);
   });
 
-  /**
-   * One bump per LOGICAL push. A 409 keeps the stamp (ADR 0038), and the
-   * retry that follows must not add a second one, or a machine that cannot
-   * reach the server climbs out of range of every other device's copy.
-   */
   it('bumps the sync generation once per logical push, not once per attempt', async () => {
     const { accountId } = deriveSyncCreds(deviceSecret);
     process.env.NORTHKEEP_HOME = homeA;
@@ -660,7 +593,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     expect((await pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) })).ok).toBe(true);
     expect(loadSyncConfig()?.lastGeneration).toBe(1);
 
-    // Another device moves the server on, so A's pushes now 409.
     process.env.NORTHKEEP_HOME = homeB;
     setSyncServer(fake.url(), accountId);
     expect((await pullVault({ vaultPath: vaultPath(homeB), deviceSecret, masterKey: keyFor(homeA) })).ok).toBe(true);
@@ -681,11 +613,9 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
       expect(r.conflict).toBe(true);
     }
     expect(readGeneration(homeA)).toBe(genBefore + 1);
-    // Nothing landed, so the recorded baseline is still the last push's.
     expect(loadSyncConfig()?.lastGeneration).toBe(1);
   });
 
-  /** A vault restored from an older copy must not be stamped below the copy the server holds. */
   it('stamps above the last synced generation when the local file is behind it', async () => {
     const { accountId } = deriveSyncCreds(deviceSecret);
     process.env.NORTHKEEP_HOME = homeA;
@@ -700,7 +630,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     }
     expect(loadSyncConfig()?.lastGeneration).toBe(3);
 
-    // A restore from an older backup: the file's stamp is behind the server's.
     const restored = Vault.open({ path: vaultPath(homeA), passphrase, deviceSecret, kdf: KDF_INTERACTIVE });
     restored.setSyncGeneration(0);
     restored.save();
@@ -726,11 +655,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     opened.close();
   });
 
-  /**
-   * Behind pull onto a vault that already exists locally: A pushed twice
-   * (server generation 2+), B already holds generation 1, B pulls. The
-   * local file is replaced and a `.bak` is written beside it.
-   */
   it('accepts a behind pull onto an existing local vault and writes a .bak', async () => {
     const { accountId } = deriveSyncCreds(deviceSecret);
 
@@ -739,7 +663,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     setSyncServer(fake.url(), accountId);
     expect((await pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) })).ok).toBe(true);
 
-    // B already has a generation-1 local vault (A's first push).
     process.env.NORTHKEEP_HOME = homeB;
     setSyncServer(fake.url(), accountId);
     expect((await pullVault({ vaultPath: vaultPath(homeB), deviceSecret, masterKey: keyFor(homeA) })).ok).toBe(true);
@@ -770,10 +693,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
     expect(contents).toContain('A second push');
   });
 
-  /**
-   * A local remember+save must not bump sync_generation. If it did, a
-   * later pull of a newer server blob could be mistaken for a replay.
-   */
   it('accepts a pull of a newer server blob after a local edit that was never pushed', async () => {
     const { accountId } = deriveSyncCreds(deviceSecret);
 
@@ -810,12 +729,6 @@ describe('sync round-trip (two vaults, shared device secret)', () => {
   });
 });
 
-/**
- * Our own server always sends sha256 (apps/sync-server/src/handler.ts), but a
- * self-hosted or older one may not. Without a hash we cannot compare bytes, and
- * the wrong reading of "no hash" is "the bytes differ" — that would pin such a
- * server to ahead/diverged forever and never report in-sync again.
- */
 describe('sync against a server that reports no sha256', () => {
   let home: string;
   let fake: ReturnType<typeof fakeServer>;
@@ -826,7 +739,7 @@ describe('sync against a server that reports no sha256', () => {
 
   beforeEach(async () => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'nk-syncNoSha-'));
-    fake = fakeServer(true); // omit sha256 everywhere
+    fake = fakeServer(true);
     await new Promise<void>((r) => fake.server.listen(0, '127.0.0.1', r));
   });
   afterEach(async () => {
@@ -869,8 +782,6 @@ describe('sync against a server that reports no sha256', () => {
     edit.save();
     edit.close();
     expect((await syncState({ vaultPath: vaultPath(home), deviceSecret })).state).toBe('ahead');
-    // Another device moves the server on (a direct PUT from a stale base is
-    // what a second machine's push looks like to this one).
     const token = deriveSyncCreds(deviceSecret).token;
     const res = await fetch(`${fake.url()}/api/blob`, {
       method: 'PUT',
@@ -884,7 +795,6 @@ describe('sync against a server that reports no sha256', () => {
   });
 
   it('never stores an empty lastSha after a pull', async () => {
-    // Seed the server from a first home, then pull into a second.
     const seedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'nk-syncNoShaSeed-'));
     try {
       process.env.NORTHKEEP_HOME = seedHome;
@@ -935,11 +845,6 @@ describe('sync config', () => {
   });
 });
 
-/**
- * ADR 0044 fourth review: a symlinked or differently cased path to the
- * default vault IS the default vault. Comparing spellings made the engine
- * treat it as "another vault" and stop syncing it entirely, silently.
- */
 describe('isAutoSyncVault (real paths, not spellings)', () => {
   const savedEnv = { ...process.env };
   let home: string;
@@ -991,12 +896,6 @@ describe('isAutoSyncVault (real paths, not spellings)', () => {
   });
 });
 
-/**
- * ADR 0044 fourth review: sync.json was written in place, so a kill in the
- * middle left a truncated file that loadSyncConfig cannot parse, and every
- * command then said "Sync is not configured" with the server and the
- * baseline gone.
- */
 describe('saveSyncConfig is atomic', () => {
   const savedEnv = { ...process.env };
   let home: string;
@@ -1034,14 +933,9 @@ describe('saveSyncConfig is atomic', () => {
   });
 });
 
-/**
- * ADR 0044 fourth review: a foreign process that is alive but has held the
- * sync lock past the stale window is only stolen inside the wait loop, so a
- * wait shorter than the stale window meant such a lock was never stolen.
- */
 describe('sync lock windows', () => {
   it('waits longer than the stale window, by a clear margin', () => {
     expect(SYNC_LOCK_TIMEOUT_MS).toBeGreaterThanOrEqual(SYNC_LOCK_STALE_MS + 15_000);
-    expect(SYNC_LOCK_STALE_MS).toBeGreaterThan(120_000); // a full blob transfer is never stolen
+    expect(SYNC_LOCK_STALE_MS).toBeGreaterThan(120_000);
   });
 });

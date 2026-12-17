@@ -16,25 +16,6 @@ import { loadConnectorPairedAt } from '../../src/lib/secure-store';
 import { useVaultSession } from '../../src/lib/vault-session';
 import { Button, ErrorNote, FieldLabel, colors, type } from '../../src/ui';
 
-/**
- * Manage sharing (Wave 3): the per-scope Share toggles, the LOUD plaintext
- * confirmation (invariant #1: private by default, per-scope opt-in, honest about
- * plaintext leaving the phone, unshare deletes server-side), AND Sync
- * app-written memories.
- *
- * WHY SYNC LIVES HERE, not on its own screen: share, unshare, and sync share ONE
- * mutual-exclusion lock (`connectorBusy`). That single lock is invariant-#1
- * safety, not cosmetics -- independent busy flags once let an unshare complete
- * while a sync-now was mid-flight, and the sync's write-back push re-uploaded the
- * just-revoked scope's plaintext. Sync now no longer pushes (ADR 0063 D1), but a
- * share push racing an unshare is the same hazard. Keeping all three in one
- * component keeps the one lock intact (popping a screen does not abort an
- * in-flight push). All state transitions live in the pure, tested
- * src/lib/connect-flow.ts.
- *
- * Entry: /sharing/scopes, or /sharing/scopes?share=<scope> from the journal
- * guide, which preselects that scope's confirmation on entry.
- */
 export default function ManageScopes() {
   const session = useVaultSession();
   const params = useLocalSearchParams<{ share?: string }>();
@@ -44,8 +25,6 @@ export default function ManageScopes() {
 
   const [pendingShare, setPendingShare] = useState<string | null>(null);
   const [pendingUnshare, setPendingUnshare] = useState<string | null>(null);
-  // ONE mutual exclusion across share / unshare / sync-now, so a share push
-  // can never re-upload a scope an unshare is revoking (see the file header).
   const [connectorBusy, setConnectorBusy] = useState<'share' | 'unshare' | 'sync' | null>(null);
   const [scopeError, setScopeError] = useState<ConnectorFailure | null>(null);
   const [scopeNotice, setScopeNotice] = useState<string | null>(null);
@@ -53,9 +32,6 @@ export default function ManageScopes() {
   const [syncResult, setSyncResult] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<ConnectorFailure | null>(null);
 
-  // Bootstrap: shared list; then honor ?share=scope from the journal guide by
-  // preselecting that scope's confirmation. Runs once; params.share only
-  // preselects on entry.
   useEffect(() => {
     void (async () => {
       const scopes = await session.connectorScopeStore.load();
@@ -70,7 +46,6 @@ export default function ManageScopes() {
   if (session.status === 'unlinked') return <Redirect href="/onboarding" />;
 
   const rows = scopeRows(session.entries, sharedScopes);
-  // Vault-backed (ADR 0038): marks live in the vault and sync to every device.
   const store: SharedScopeStore = session.connectorScopeStore;
 
   function onConfirmShare(scope: string) {
@@ -97,7 +72,6 @@ export default function ManageScopes() {
           `"${outcome.scope}" is shared. ${outcome.pushed} ${outcome.pushed === 1 ? 'memory' : 'memories'} on the connector now match your vault.`,
         );
       } else {
-        // The local mark was rolled back by runShareScope; the row stays Private.
         setScopeError(outcome);
       }
     })();
@@ -119,7 +93,6 @@ export default function ManageScopes() {
         setSharedScopes(await store.load());
         setScopeNotice(`"${outcome.scope}" is private again. The server copies were deleted.`);
       } else {
-        // Each failure message says what is true about the server copies.
         setScopeError({ ...outcome, message: unshareFailureText(outcome) });
       }
     })();
@@ -185,7 +158,7 @@ export default function ManageScopes() {
               setScopeNotice(null);
               if (next) {
                 setPendingUnshare(null);
-                setPendingShare(row.scope); // the confirm card drives the real change
+                setPendingShare(row.scope);
               } else {
                 setPendingShare(null);
                 setPendingUnshare(row.scope);

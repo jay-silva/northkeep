@@ -13,11 +13,6 @@ import { formatReviewPrompt, runReviewPass, type ReviewOutbound } from '../src/r
 import { restoreReviewReply, type ReviewPackHandle } from '../src/reviewRestore.js';
 import { validateProposals } from '../src/reviewSchema.js';
 
-/**
- * ADR 0060 1.4: restoring a cloud review's reply. The packs are masked with
- * the real redaction session, so these tests run what the adapter sends.
- */
-
 const ID = (n: number) => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).repeat(3)}-8${String(n).repeat(3)}-${String(n).repeat(12)}`;
 
 function entry(n: number, content: string, scope = 'personal'): MemoryEntry {
@@ -28,7 +23,6 @@ function entry(n: number, content: string, scope = 'personal'): MemoryEntry {
   };
 }
 
-/** Mask a pack the way the adapter does and build the handle it would hand out. */
 async function prepare(session: RedactionSession, pack: MemoryEntry[], tier: 1 | 2 | 3 = 1): Promise<{ handle: ReviewPackHandle; wire: string[] }> {
   const tokens = new Set<string>();
   const wire: string[] = [];
@@ -113,7 +107,6 @@ describe('ADR 0060 1.4: quotes and restoration', () => {
   });
 
   it('C5c: restoration runs on parsed leaves, so an original with a quote mark and a backslash round-trips', async () => {
-    // Built at runtime and fake, never a committed key shape (ADR 0059 Decision 7).
     const fakeKey = ['sk', 'live', 'FakeTestKey0'.repeat(2)].join('_');
     const m = entry(1, `Key: "${fakeKey}" \\ end`);
     const session = createRedactionSession([m.content], () => 'k7q2');
@@ -134,11 +127,9 @@ describe('ADR 0060 F1, F2: literals, foreign tokens and cited originals', () => 
     const session = createRedactionSession([m1.content, m2.content], () => 'k7q2');
     const { handle, wire } = await prepare(session, [m1, m2]);
     expect(wire).toEqual([m1.content, "My therapist's email is [k7q2:EMAIL_1]."]);
-    // An honest copy of m1's own text keeps its literal placeholder.
     const honest = restoreReviewReply(reply([stale(m1, "Old note: [EMAIL_1] is my ex's address", "Old note: [EMAIL_1] is my ex's address; never reply.", [m1, m2])]), [m1, m2], handle);
     expect((honest.parsed as { proposals: Array<{ proposed_content: string }> }).proposals[0]!.proposed_content)
       .not.toContain('t.reyes');
-    // The real token, citing only m1, cannot bring m2's value in.
     const splice = restoreReviewReply(reply([stale(m1, "Old note: [EMAIL_1] is my ex's address", "Old note: [k7q2:EMAIL_1] is my ex's address.")]), [m1, m2], handle);
     expect(splice.drops).toEqual({ uncited_original: 1 });
   });
@@ -280,7 +271,6 @@ describe('ADR 0060 code review round 1', () => {
     const out = restoreReviewReply(reply([hostile]), [m1, m2], handle);
     expect(out.drops).toEqual({ uncited_original: 1 });
     expect(JSON.stringify(out.parsed)).not.toContain('therapist@clinic.example.com');
-    // An id listed in entry_ids without a validated quote lends nothing either.
     const listed = { ...hostile, entry_ids: [m2.id, m1.id], quotes: [hostile.quotes[0]] };
     expect(restoreReviewReply(reply([listed]), [m1, m2], handle).drops).toEqual({ uncited_original: 1 });
   });

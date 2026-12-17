@@ -12,8 +12,6 @@ function mem(n: number, scope: string, content: string): MemoryEntry {
   };
 }
 
-// Two collections of two related memories each: the pass compares within a
-// collection, so this is two review batches.
 const ENTRIES = [
   mem(1, 'alpha', 'Zyler Okonkwo keeps the spare key under the blue pot.'),
   mem(2, 'alpha', 'The spare key moved from the blue pot to the lockbox.'),
@@ -81,7 +79,6 @@ describe('runReviewPass progress phases', () => {
     const result = await runReviewPass(ENTRIES, {
       generateJson: async () => {
         calls += 1;
-        // Batch 1 (calls 1 and 2, the retry) fails; batch 2 succeeds.
         if (calls <= 2) throw new Error('HTTP 500 from provider');
         return '{"proposals":[]}';
       },

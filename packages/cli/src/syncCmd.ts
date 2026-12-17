@@ -35,12 +35,6 @@ const APPLE_PROBLEM = {
 const SUBSCRIBE_HINT =
   'This sync server requires a $10/month subscription. Run "northkeep sync subscribe" to start one.';
 
-/**
- * `northkeep sync` — client-side-encrypted vault sync (ADR 0009). The vault
- * travels as its own opaque `.nkv` ciphertext blob; the server never gets a
- * key. A second machine needs the SAME `device.secret` (copy it over) plus the
- * passphrase.
- */
 
 function deviceSecretOrFail(fail: (m: string) => never): Buffer {
   try {
@@ -68,7 +62,6 @@ export async function syncPush(vaultPath: string, fail: (m: string) => never): P
   if (!cfg) fail('Sync is not configured. Run: northkeep sync config --server <url>');
   if (!fs.existsSync(vaultPath)) fail('No local vault to push. Run "northkeep init" first.');
 
-  // Unlock-to-push (ADR 0038 addendum): same key resolution as syncPull.
   let masterKey: Buffer;
   const resolved = resolveMasterKey(vaultPath);
   if (resolved) {
@@ -110,7 +103,6 @@ export async function syncPush(vaultPath: string, fail: (m: string) => never): P
   }
 }
 
-/** D6: the manual report, in plain words. `vault.nkv.bak` keeps what drops out. */
 export function describeDropReport(report: PullDropReport): string[] {
   const lines: string[] = [];
   if (report.only_here.length > 0) {
@@ -141,15 +133,12 @@ export async function syncPull(
 
   try {
     if (!localExists) {
-      // A fresh machine has nothing to protect or report.
       const result = await pullVault({ vaultPath, deviceSecret });
       if (!result.ok) fail('Nothing to pull: no vault has been pushed to this sync server yet.');
       console.log(`✓ Pulled version ${result.version}. Your vault is up to date.`);
       console.log('  Open it with your passphrase: northkeep list');
       return;
     }
-    // Protect an existing local vault: prove the pulled blob opens with our key
-    // BEFORE it replaces the local file, and report what it would drop (D6).
     let masterKey: Buffer;
     const resolved = resolveMasterKey(vaultPath);
     if (resolved) {
@@ -212,12 +201,8 @@ export async function syncStatusCmd(vaultPath: string, fail: (m: string) => neve
   if (protocol === 'v2') {
     console.log('Protocol: Delta Sync (v2)');
   }
-  // ADR 0044: staleness is visible even when nothing has failed.
   console.log(`Last synced: ${syncAge(config.lastSyncedAt) ?? 'never'}`);
 
-  // Billing state, when this server bills. A server without Stripe returns a
-  // subscription payload that simply reports inactive/none; only mention it when
-  // there's something to say.
   try {
     const sub = await subscriptionStatus({ deviceSecret });
     if (sub.active) {
@@ -230,17 +215,12 @@ export async function syncStatusCmd(vaultPath: string, fail: (m: string) => neve
     } else if (sub.status && sub.status !== 'none') {
       console.log(`Subscription: ${sub.status} (inactive). Run: northkeep sync subscribe`);
     } else if (sub.billing) {
-      // Billing server, no subscription yet — allowlisted accounts sync free, so
-      // this only matters if a push/pull is refused; still, surface the option.
       console.log('Subscription: none. This server bills $10/month. Run: northkeep sync subscribe');
     }
     if (sub.twoSellers) console.log(TWO_SELLERS);
   } catch {
-    // Older servers (pre-billing) may not expose /api/subscription; stay quiet.
   }
 
-  // "In sync" means the bytes match, not just that the version numbers line up
-  // — see syncState(). Everything else names what to run next.
   const messages: Record<typeof state, string> =
     protocol === 'v2'
       ? {
@@ -256,8 +236,6 @@ export async function syncStatusCmd(vaultPath: string, fail: (m: string) => neve
           'in-sync': '✓ In sync: this vault and the server hold the same bytes.',
           behind: `↓ Behind: the server has newer changes (local v${localVersion}, server v${remoteVersion}). Run: northkeep sync pull`,
           ahead: `↑ Ahead: this vault has changes the server does not have (local v${localVersion}, server v${remoteVersion}). Run: northkeep sync push`,
-          // Without a recorded baseline we only know the bytes differ, not that BOTH
-          // sides moved — so don't claim they did. The advice is the same either way.
           diverged:
             (baselineKnown
               ? `⚠ Diverged: this vault differs from the server's newer copy (local v${localVersion}, server v${remoteVersion}).\n`
@@ -272,7 +250,6 @@ export async function syncStatusCmd(vaultPath: string, fail: (m: string) => neve
   if (size) printVaultSize(size);
 }
 
-/** ADR 0067 D4: size against the sync cap, with the remedy once it matters. */
 export function printVaultSize(size: VaultSizeReport): void {
   for (const line of describeVaultSize(size)) console.log(line);
   if (size.warning) {
@@ -284,7 +261,6 @@ export async function syncSubscribe(fail: (m: string) => never): Promise<void> {
   const deviceSecret = deviceSecretOrFail(fail);
   if (!loadSyncConfig()) fail('Sync is not configured. Run: northkeep sync config --server <url>');
 
-  // Already covered? Say so instead of opening a second checkout.
   try {
     const sub = await subscriptionStatus({ deviceSecret });
     if (sub.active) {
@@ -293,7 +269,6 @@ export async function syncSubscribe(fail: (m: string) => never): Promise<void> {
       return;
     }
   } catch {
-    // Fall through to checkout; a server that bills will accept the request.
   }
 
   let url: string;

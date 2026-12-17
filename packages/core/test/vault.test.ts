@@ -84,12 +84,12 @@ describe('vault lifecycle', () => {
   it('rejects absurd KDF params in a tampered header without doing the work', () => {
     createVault().close();
     const bytes = fs.readFileSync(vaultPath);
-    // Header layout: magic 4B | salt 16B | opslimit u32LE | memlimit u32LE | ...
-    bytes.writeUInt32LE(0xffffffff, 24); // ~4 TB memlimit — must be refused pre-KDF
+
+    bytes.writeUInt32LE(0xffffffff, 24);
     fs.writeFileSync(vaultPath, bytes);
     const start = Date.now();
     expect(() => openVault()).toThrow(VaultAuthError);
-    expect(Date.now() - start).toBeLessThan(1000); // rejected up front, not after Argon2id
+    expect(Date.now() - start).toBeLessThan(1000);
   });
 
   it('fails cleanly on a truncated file', () => {
@@ -99,7 +99,7 @@ describe('vault lifecycle', () => {
       fs.writeFileSync(vaultPath, bytes.subarray(0, length));
       expect(() => openVault()).toThrow(VaultAuthError);
     }
-    fs.writeFileSync(vaultPath, bytes.subarray(0, 52)); // header only, no ciphertext
+    fs.writeFileSync(vaultPath, bytes.subarray(0, 52));
     expect(() => openVault()).toThrow(VaultAuthError);
   });
 
@@ -188,7 +188,7 @@ describe('hash chain', () => {
   it('detects a silently edited entry', () => {
     const vault = createVault();
     vault.remember({ content: 'original', type: 'semantic' });
-    // Simulate tooling/malware editing content without re-hashing.
+
     (vault as unknown as { db: { prepare(sql: string): { run(): unknown } } }).db
       .prepare("UPDATE memories SET content = 'tampered'")
       .run();
@@ -226,7 +226,7 @@ describe('forget (tombstones)', () => {
     const target = vault.remember({ content: 'sensitive thing', type: 'episodic' });
     vault.remember({ content: 'also keep', type: 'working' });
 
-    const tombstone = vault.forget(target.id.slice(0, 8), { actor: 'owner' }); // unique prefix works
+    const tombstone = vault.forget(target.id.slice(0, 8), { actor: 'owner' });
     expect(tombstone.id).toBe(target.id);
     expect(tombstone.content).toBe('');
     expect(tombstone.forgotten_at).not.toBeNull();
@@ -249,11 +249,11 @@ describe('forget (tombstones)', () => {
     expect(() => vault.forget('ffffffff', { actor: 'owner' })).toThrow(/No memory found/);
     expect(() => vault.forget('', { actor: 'owner' })).toThrow(/at least 4 characters/);
     expect(() => vault.forget('ab', { actor: 'owner' })).toThrow(/at least 4 characters/);
-    // LIKE metacharacters must not act as wildcards (%%%%%%%% would match
-    // any entry and irreversibly forget it).
+
+
     expect(() => vault.forget('%%%%%%%%', { actor: 'owner' })).toThrow(/hex characters/);
     expect(() => vault.forget('a__a1111', { actor: 'owner' })).toThrow(/hex characters/);
-    expect(vault.list()).toHaveLength(1); // nothing was forgotten by the attempts
+    expect(vault.list()).toHaveLength(1);
     vault.close();
   });
 });
@@ -265,25 +265,25 @@ describe('rescope (edit scope by supersession)', () => {
     const target = vault.remember({ content: 'this is really a work fact', type: 'semantic' });
 
     const moved = vault.rescope(target.id.slice(0, 8), 'work');
-    expect(moved.id).not.toBe(target.id); // append-only: a NEW entry, not a mutation
+    expect(moved.id).not.toBe(target.id);
     expect(moved.scope).toBe('work');
     expect(moved.content).toBe('this is really a work fact');
-    expect(moved.prev_hash).toBe(target.entry_hash); // chained onto the head
+    expect(moved.prev_hash).toBe(target.entry_hash);
 
-    // list shows the memory once, in its new scope only.
+
     expect(vault.list({ scope: 'personal' }).map((e) => e.content)).toEqual(['keep this']);
     expect(vault.list({ scope: 'work' }).map((e) => e.content)).toEqual([
       'this is really a work fact',
     ]);
-    expect(vault.list()).toHaveLength(2); // not 3 — the superseded original is hidden
+    expect(vault.list()).toHaveLength(2);
 
-    // The original lingers as history: superseded, linked forward, chain valid.
+
     const withHistory = vault.list({ includeSuperseded: true });
     expect(withHistory).toHaveLength(3);
     const originalNow = withHistory.find((e) => e.id === target.id)!;
     expect(originalNow.superseded_at).not.toBeNull();
     expect(originalNow.superseded_by).toBe(moved.id);
-    expect(originalNow.scope).toBe('personal'); // its own hash is untouched
+    expect(originalNow.scope).toBe('personal');
     expect(vault.verifyChain().ok).toBe(true);
     vault.close();
   });
@@ -311,7 +311,7 @@ describe('rescope (edit scope by supersession)', () => {
     const t = vault.remember({ content: 'lone client note', type: 'semantic', scope: 'client:x' });
     expect(vault.scopes()).toContain('client:x');
     vault.rescope(t.id, 'work');
-    expect(vault.scopes()).not.toContain('client:x'); // no live memory left there
+    expect(vault.scopes()).not.toContain('client:x');
     expect(vault.scopes()).toContain('work');
     vault.close();
   });
@@ -332,16 +332,16 @@ describe('rescope (edit scope by supersession)', () => {
     expect(() => vault.rescope('ab', 'work')).toThrow(/at least 4 characters/);
     expect(() => vault.rescope('%%%%%%%%', 'work')).toThrow(/hex characters/);
     expect(() => vault.rescope(t.id, '   ')).toThrow(/must not be empty/);
-    expect(vault.list({ includeSuperseded: true })).toHaveLength(1); // nothing changed
+    expect(vault.list({ includeSuperseded: true })).toHaveLength(1);
     vault.close();
   });
 
   it('a scoped connection cannot move a memory outside its grant', () => {
     const vault = createVault();
     const t = vault.remember({ content: 'work thing', type: 'semantic', scope: 'work' });
-    // Grant covers work but not personal → cannot move it to personal.
+
     expect(() => vault.rescope(t.id, 'personal', ['work'])).toThrow(/outside this connection's grant/);
-    // Cannot touch an entry the grant can't even see.
+
     const p = vault.remember({ content: 'private', type: 'semantic', scope: 'personal' });
     expect(() => vault.rescope(p.id, 'work', ['work'])).toThrow(/No memory found/);
     vault.close();
@@ -355,18 +355,18 @@ describe('editMemory (edit content/type/scope by supersession)', () => {
     const target = vault.remember({ content: 'takes coffee with milk', type: 'semantic' });
 
     const edited = vault.editMemory(target.id.slice(0, 8), { content: 'takes coffee black' }, { actor: 'owner' });
-    expect(edited.id).not.toBe(target.id); // append-only: a NEW entry
+    expect(edited.id).not.toBe(target.id);
     expect(edited.content).toBe('takes coffee black');
-    expect(edited.type).toBe('semantic'); // unchanged fields carry over
+    expect(edited.type).toBe('semantic');
     expect(edited.prev_hash).toBe(target.entry_hash);
 
     expect(vault.list().map((e) => e.content)).toEqual(['keep this', 'takes coffee black']);
-    expect(vault.list()).toHaveLength(2); // superseded original hidden
+    expect(vault.list()).toHaveLength(2);
     const withHistory = vault.list({ includeSuperseded: true });
     expect(withHistory).toHaveLength(3);
     const originalNow = withHistory.find((e) => e.id === target.id)!;
     expect(originalNow.superseded_by).toBe(edited.id);
-    expect(originalNow.content).toBe('takes coffee with milk'); // its own hash untouched
+    expect(originalNow.content).toBe('takes coffee with milk');
     expect(vault.verifyChain().ok).toBe(true);
     vault.close();
   });
@@ -419,7 +419,7 @@ describe('editMemory (edit content/type/scope by supersession)', () => {
     expect(() => vault.editMemory('ffffffff', { content: 'x' }, { actor: 'owner' })).toThrow(/No memory found/);
     expect(() => vault.editMemory('ab', { content: 'x' }, { actor: 'owner' })).toThrow(/at least 4 characters/);
     expect(() => vault.editMemory('%%%%%%%%', { content: 'x' }, { actor: 'owner' })).toThrow(/hex characters/);
-    expect(vault.list({ includeSuperseded: true })).toHaveLength(1); // nothing changed
+    expect(vault.list({ includeSuperseded: true })).toHaveLength(1);
     vault.close();
   });
 
@@ -429,7 +429,7 @@ describe('editMemory (edit content/type/scope by supersession)', () => {
     expect(() => vault.editMemory(w.id, { scope: 'personal' }, { actor: 'owner' }, ['work'])).toThrow(/outside this connection's grant/);
     const p = vault.remember({ content: 'private', type: 'semantic', scope: 'personal' });
     expect(() => vault.editMemory(p.id, { content: 'x' }, { actor: 'owner' }, ['work'])).toThrow(/No memory found/);
-    // In-grant content edit is fine.
+
     const e = vault.editMemory(w.id, { content: 'work thing v2' }, { actor: 'owner' }, ['work']);
     expect(e.content).toBe('work thing v2');
     vault.close();
@@ -476,18 +476,18 @@ describe('scope enforcement (capability allowlist)', () => {
   it('list caps visibility to the allowlist regardless of scope filter', () => {
     const vault = seeded();
     expect(vault.list({ allowedScopes: ['personal', 'work'] })).toHaveLength(2);
-    // Asking for a scope OUTSIDE the grant returns nothing (not a leak).
+
     expect(vault.list({ scope: 'client:henderson', allowedScopes: ['personal'] })).toHaveLength(0);
-    // Empty allowlist = no access.
+
     expect(vault.list({ allowedScopes: [] })).toHaveLength(0);
-    // Undefined allowlist = full owner access.
+
     expect(vault.list()).toHaveLength(4);
     vault.close();
   });
 
   it('retrieve cannot cross a scope grant', () => {
     const vault = seeded();
-    // A connection granted only 'personal' cannot retrieve client matter.
+
     expect(vault.retrieve('matter detail', { allowedScopes: ['personal'] })).toHaveLength(0);
     expect(vault.retrieve('henderson', { allowedScopes: ['client:henderson'] })).toHaveLength(1);
     expect(vault.retrieve('matter detail', { allowedScopes: ['client:acme'] })[0]!.entry.scope).toBe('client:acme');
@@ -498,11 +498,11 @@ describe('scope enforcement (capability allowlist)', () => {
     const vault = seeded();
     const henderson = vault.list({ scope: 'client:henderson' })[0]!;
     expect(() => vault.forget(henderson.id, { actor: 'owner' }, ['personal'])).toThrow(/No memory found/);
-    // Still there — the denial did not delete it.
+
     expect(vault.list({ scope: 'client:henderson' })).toHaveLength(1);
-    // An empty grant can forget nothing.
+
     expect(() => vault.forget(henderson.id, { actor: 'owner' }, [])).toThrow(/No memory found/);
-    // With the right grant it works.
+
     expect(vault.forget(henderson.id, { actor: 'owner' }, ['client:henderson']).forgotten_at).not.toBeNull();
     vault.close();
   });
@@ -518,7 +518,7 @@ describe('schema migration', () => {
   it('walks a 0.1 vault all the way to current: tombstone column, rehashed chain, scopes table', () => {
     const vault = createVault();
     vault.remember({ content: 'pre-migration entry', type: 'semantic' });
-    // Downgrade the vault to look like a 0.1 file (no forgotten_at column, no scopes table).
+
     const db = (vault as unknown as { db: import('better-sqlite3').Database }).db;
     db.exec('DROP INDEX IF EXISTS idx_memories_temporal');
     db.exec('ALTER TABLE memories DROP COLUMN forgotten_at');
@@ -527,12 +527,12 @@ describe('schema migration', () => {
     vault.save();
     vault.close();
 
-    const reopened = openVault(); // migration runs inside open
+    const reopened = openVault();
     const exported = reopened.export();
     expect(exported.northkeep_export.schema_version).toBe('1.0');
     expect(reopened.verifyChain().ok).toBe(true);
     expect(reopened.list()[0]!.forgotten_at).toBeNull();
-    // ADR 0038 review item 1: migration must never invent a share.
+
     expect(reopened.sharedScopes()).toEqual([]);
     reopened.close();
   });
@@ -549,7 +549,7 @@ describe('schema migration', () => {
 
     const reopened = openVault();
     expect(reopened.export().northkeep_export.schema_version).toBe('1.0');
-    // 0.2 → 0.3 must not touch entries or the chain (unlike 0.1 → 0.2).
+
     expect(reopened.export().northkeep_export.chain_head).toBe(headBefore);
     expect(reopened.verifyChain().ok).toBe(true);
     expect(reopened.sharedScopes()).toEqual([]);
@@ -576,7 +576,7 @@ describe('export', () => {
     });
     expect(memory.provenance.entry_hash).toBe(doc.northkeep_export.chain_head);
     expect(memory.validity.superseded_at).toBeNull();
-    // The export must be fully JSON-serializable and human-readable.
+
     expect(() => JSON.stringify(doc, null, 2)).not.toThrow();
     vault.close();
   });
@@ -623,7 +623,7 @@ describe('scope sharing (ADR 0038)', () => {
     ]);
     vault.close();
 
-    // Rebuild: a fresh vault, entries re-added, shares restored from the export.
+
     fs.rmSync(vaultPath, { force: true });
     const rebuilt = createVault();
     for (const s of doc.shared_scopes) rebuilt.setScopeShared(s.scope, true, s.shared_at ?? undefined);
@@ -636,7 +636,7 @@ describe('scope sharing (ADR 0038)', () => {
     const vault = createVault();
     expect(() => vault.setScopeShared('  ', true)).toThrow(/empty/i);
     vault.setScopeShared('work', true);
-    vault.setScopeShared('work', true); // already shared, no explicit stamp: keep timestamp
+    vault.setScopeShared('work', true);
     expect(vault.sharedScopes()).toEqual(['work']);
     vault.close();
   });

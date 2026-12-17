@@ -1,8 +1,3 @@
-/**
- * Connector tombstone helpers (ADR 0038 addendum). Shared by the in-memory
- * store, Neon, and the PUT /client/entries route so route tests and Postgres
- * tests apply the same rules.
- */
 
 export const TOMBSTONE_USER_MESSAGE =
   'This scope was unshared. Re-share it deliberately if you want it back.';
@@ -16,22 +11,16 @@ export class TombstoneConflictError extends Error {
   }
 }
 
-/** True only when the env flag is an explicit on-value. Default is off. */
 export function isTombstoneEnforceOn(env: NodeJS.ProcessEnv = process.env): boolean {
   const v = env.CONNECTOR_TOMBSTONE_ENFORCE;
   return v === '1' || v === 'true';
 }
 
-/** Parse an ISO-8601 timestamp as a UTC instant. Invalid → null (fail closed). */
 export function parseUtcMs(iso: string): number | null {
   const ms = Date.parse(iso);
   return Number.isFinite(ms) ? ms : null;
 }
 
-/**
- * A pushed scope conflicts when a tombstone exists and the client shared_at
- * is missing, unparsable, or not strictly after unshared_at.
- */
 export function findTombstoneConflicts(
   tombstones: Array<{ scope: string; unsharedAt: string }>,
   scopes: string[],
@@ -66,7 +55,6 @@ export function findTombstoneConflicts(
   return conflicts.sort();
 }
 
-/** Keep a tombstone when unshared_at is strictly after the accepted shared_at (concurrent unshare). */
 export function shouldKeepTombstone(unsharedAt: string, acceptedSharedAt: string): boolean {
   const u = parseUtcMs(unsharedAt);
   const s = parseUtcMs(acceptedSharedAt);

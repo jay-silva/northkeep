@@ -12,11 +12,6 @@ import {
 import { TombstoneConflictError } from '../src/tombstones.js';
 import { pgliteAsNeon } from './adr0061-support.js';
 
-/**
- * ADR 0063 storage rules, asserted with the same literals on the in-memory
- * store and on the real Neon SQL over PGlite. The PGlite driver returns every
- * number as a string, the way Neon's HTTP driver returns int8.
- */
 
 const A = 'acct-0063';
 const S = 'project:demo';
@@ -117,7 +112,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect(await store.writeConnectorRows(A, S, { expectedSeq: 9, rows: [{ entryId: 'late', content: 'nkc1:l', baseRevision: 'P1' }], replacedId: prev })).toBeNull();
       const pending = (await store.listPendingEntries(A)).map((e) => e.entryId).sort();
       expect(pending).toEqual(['conn_held', 'conn_n8']);
-      // The delete refuses a non-pending id even when named.
       const s2 = await store.readScopeSeq(A, S);
       await store.writeConnectorRows(A, S, { expectedSeq: s2, rows: [{ entryId: 'conn_x', content: 'nkc1:x', baseRevision: 'P1' }], replacedId: 'P1' });
       expect(await byId(store, 'P1')).toEqual({ pending: false, base: undefined, seq: 1 });
@@ -199,7 +193,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect(results).toEqual(['ok', 'ok', '428', '428', 'ok', 'ok', 'ok', '428', 'ok', 'ok', 'ok']);
       expect(await store.getVaultOrder(A)).toEqual({ server: null, version: null });
       expect((await store.listEntries(A)).map((e) => e.entryId)).toEqual(['n2']);
-      // Eight accepted pushes moved the counter; the three refusals did not.
       expect(await store.readScopeSeq(A, S)).toBe(8);
       await push('x9', claim('aaaaaaaaaaaaaaaa', 9));
       expect(await store.getVaultOrder(A)).toEqual({ server: 'aaaaaaaaaaaaaaaa', version: 9 });
@@ -227,9 +220,6 @@ describe('ADR 0063 readScopeSeq under a concurrent first creation (Neon SQL on P
   it('reads the counter the other session created when its own insert returned no row', async () => {
     const real = pgliteAsNeon(new PGlite(), { numbersAsStrings: true });
     let lost = 0;
-    // The race on real Postgres: the insert conflicts with a row committed
-    // after this statement's snapshot, so the statement returns nothing.
-    // Here the insert runs and its answer is dropped, which is that result.
     const racing = ((strings: TemplateStringsArray, ...values: unknown[]) => {
       const q = real(strings, ...values);
       if (lost === 0 && typeof strings !== 'string' && strings.join('').includes('WITH ins AS')) {

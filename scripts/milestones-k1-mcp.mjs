@@ -1,6 +1,3 @@
-// Disposable MCP client for the ADR 0065 K1 acceptance script. It plays the
-// part of an AI app. It refuses to run unless NORTHKEEP_HOME is the acceptance
-// script's throwaway home, so it never opens the owner's vault.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -31,7 +28,6 @@ const key = deriveMasterKey(passphrase, secret, header.salt, header.kdf);
 secret.fill(0);
 
 if (action === 'working-guard') {
-  // Verify direct vault.remember cannot write a working row into a project scope.
   const vault = Vault.openWithKey(vaultPath, key);
   try {
     vault.remember({ content: '## Current Status\n\nDirect working write.', type: 'working', scope: `project:${slug}`, source: 'cli' });
@@ -56,7 +52,7 @@ const raw = async (name, args) => {
   const result = await client.callTool({ name, arguments: args });
   const text = result.content.filter((x) => x.type === 'text').map((x) => x.text).join('\n');
   let message = text;
-  try { message = JSON.parse(text).error?.message ?? text; } catch { /* plain text */ }
+  try { message = JSON.parse(text).error?.message ?? text; } catch {}
   return { isError: result.isError === true, text, message };
 };
 const call = async (name, args) => {

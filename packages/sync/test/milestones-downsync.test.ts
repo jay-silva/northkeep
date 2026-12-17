@@ -6,7 +6,6 @@ import { KDF_INTERACTIVE, Vault, generateDeviceSecret, getProjectView } from '@n
 import { applyDownSync, pushSharedScopes, resolveConflict } from '../src/connector-client.js';
 import { startFakeConnector, type FakeConnector } from './fake-connector.js';
 
-/** ADR 0065 K1: a cloud row is an AI app's write, so the agent write rule runs before it applies. */
 
 const deviceSecret = generateDeviceSecret();
 let home = '';

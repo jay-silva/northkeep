@@ -11,8 +11,6 @@ import { createSyncServer } from '../src/server.js';
 import { asNeon } from './pglite-neon.js';
 import { APP, DAY, makeSigner, month, notification } from './apple-signer.js';
 
-/** ADR 0107 on the sync server, on real Postgres. */
-
 const ANA = 'ana-token-'.padEnd(40, 'a');
 const BEN = 'ben-token-'.padEnd(40, 'b');
 const hash = (token: string): string => createHash('sha256').update(token, 'utf8').digest('hex');
@@ -61,14 +59,13 @@ async function call(token: string | null, method: string, path: string, body?: u
   return { status: res.status, body: (text.startsWith('{') ? JSON.parse(text) : text) as Record<string, unknown> };
 }
 const rows = async (text: string): Promise<any[]> => (await db.query(text)).rows;
-/** Times come from the database, so an hour passes by moving the close back. */
+
 const anHourLater = () => db.query(`UPDATE closed_accounts SET closed_at = closed_at - interval '61 minutes'`);
 const look = async () => {
   clock += 61_000;
   await closed.look();
 };
 
-/** One row in every table for this account: a vault, an owned brain with the other as member, uploads, billing. */
 async function fill(who: string, me: string, other: string, status = 'active'): Promise<void> {
   const [acct, brain, n] = [id(`${who}-acct`), id(`${who}-brain`), who];
   const op = (target: string, o: string) =>
@@ -93,7 +90,7 @@ async function fill(who: string, me: string, other: string, status = 'active'): 
 }
 
 const TABLES = `SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`;
-/** Every row of every table that mentions the account's hash or one of its made-up ids. */
+
 async function traces(needles: string[]): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   for (const { t } of await rows(TABLES)) {
@@ -179,7 +176,7 @@ describe('erasing', () => {
   it("removes everything of one account an hour later and nothing of the other's", async () => {
     await fill('ana', A, B, 'canceled');
     await fill('ben', B, A);
-    // Ana also uploaded a snapshot that stays in Ben's brain.
+
     expect((await rows(`SELECT uploader_token_hash AS u FROM sync_v2_snapshots WHERE snapshot_id = 'ben-s2'`))[0].u).toBe(A);
     const bens = async () => ({
       ops: await rows(`SELECT * FROM sync_v2_ops WHERE op_id LIKE 'ben-%' ORDER BY op_id`),

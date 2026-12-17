@@ -11,7 +11,6 @@ import { callLogPath } from '@northkeep/core';
 export interface CallLogEntry {
   ts: string;
   tool: string;
-  /** MCP client that made the call (from its initialize handshake). */
   provider?: string;
   /** One id per server process (ADR 0052), so a session that read a project
    * and never wrote back is derivable from these rows alone. */
@@ -41,7 +40,6 @@ export interface CallLogEntry {
     query_terms?: number;
     content_chars?: number;
     limit?: number;
-    /** project_board's stale window, as applied (ADR 0054 Decision 4). */
     stale_days?: number;
   };
   ok: boolean;
@@ -49,24 +47,19 @@ export interface CallLogEntry {
    * completed. Readers show it as unknown, not as a failure; ok stays false
    * only because older readers require the field. */
   outcome?: 'unknown';
-  /** True when the call was refused by a scope grant. */
   denied?: boolean;
   result_count?: number;
   result_id?: string;
   /** Exactly which vault entries were disclosed by this call — the
    * disclosure ledger (ids only, never content). */
   result_ids?: string[];
-  /** Distinct scopes of the disclosed entries. */
   disclosed_scopes?: string[];
   error?: string;
   /** Converse (M6): where the outbound call went — host only, never a full
    * URL with credentials, and never content. */
   endpoint_host?: string;
-  /** Converse (M6): model id the endpoint was asked for. */
   model?: string;
-  /** Converse (M6): privacy badge shown to the user for this turn. */
   privacy?: 'private' | 'bounded';
-  /** Converse (M6): vault entries distilled and stored by this turn. */
   created_ids?: string[];
   /** Concierge (M7b): how auto-routing chose the endpoint/model — task kind +
    * endpoint labels only, never content. */
@@ -77,7 +70,6 @@ export interface CallLogEntry {
    * against a value the user shows, never enough to recover it from the log. */
   tool_call?: {
     name: string;
-    /** Hostname the call egressed to (host only, like endpoint_host). */
     domain?: string;
     /** For an MCP tool call (M11, ADR 0033), the configured server id. Such a
      * call has no domain, and a row that named neither would not say WHAT ran.
@@ -128,7 +120,6 @@ export const IN_PROGRESS_MS = 5 * 60 * 1000;
  */
 export function foldCallLog(rows: CallLogEntry[], now: Date = new Date()): FoldedCallLogEntry[] {
   const finished = new Set<string>();
-  // The log is a plain local file: a row can be any JSON value, never assume an object.
   const isObject = (row: unknown): row is CallLogEntry => row !== null && typeof row === 'object';
   for (const row of rows) {
     if (isObject(row) && row.phase === 'done' && typeof row.call_id === 'string') finished.add(row.call_id);
@@ -184,7 +175,6 @@ function parseCallLog(raw: string): CallLogEntry[] {
     try {
       entries.push(JSON.parse(line) as CallLogEntry);
     } catch {
-      // a truncated line (crash mid-append) must not take the whole log down
     }
   }
   return entries;

@@ -6,8 +6,6 @@ import { KDF_INTERACTIVE, Vault, generateDeviceSecret } from '@northkeep/core';
 import { ConnectorOversizeError, pushSharedScopes } from '../src/connector-client.js';
 import { startFakeConnector, type FakeConnector } from './fake-connector.js';
 
-// The connector refuses a whole push over one oversize row and never says
-// which. The client must name the memory before anything is sent.
 
 const deviceSecret = generateDeviceSecret();
 let home = '';

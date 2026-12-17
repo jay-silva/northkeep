@@ -2,11 +2,6 @@ import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AutoSync, AutoSyncClock } from '../src/auto.js';
 
-/**
- * A fake ciphertext-only sync server (same wire contract as apps/sync-server)
- * and a manual clock for the AutoSync engine, shared by the ADR 0044 and ADR
- * 0063 suites.
- */
 
 export type Mode = 'ok' | 'subscription' | 'crash' | 'slow-blob' | 'garbage-blob' | 'slow-put' | 'slow-fail-put';
 
@@ -17,7 +12,6 @@ export function fakeServer(): {
   mode: (m: Mode) => void;
   omitSha: (v: boolean) => void;
   conflictOnce: () => void;
-  /** Answer POST /api/entitlement with this attestation; null (the default) answers 404, as a server with no bridge does. */
   entitle: (token: string | null) => void;
   parked: () => Promise<void>;
   release: () => void;
@@ -26,10 +20,8 @@ export function fakeServer(): {
   let version = 0;
   let mode: Mode = 'ok';
   let noSha = false;
-  /** Answer exactly one PUT with a 409 at the current version, then behave. */
   let conflictNext = false;
   let entitlement: string | null = null;
-  /** Responses a slow mode is holding back, and waiters for the next one to be held. */
   const held: (() => void)[] = [];
   const parkWaiters: (() => void)[] = [];
   const park = (respond: () => void) => {
@@ -86,8 +78,6 @@ export function fakeServer(): {
         return;
       }
       if (req.method === 'PUT' && req.url === '/api/blob') {
-        // A PUT that is parked and then fails: status and blob keep working,
-        // so a write can land while a manual push is in flight and losing.
         if (mode === 'slow-fail-put') {
           park(() => res.writeHead(500).end());
           return;
@@ -138,9 +128,7 @@ export function fakeServer(): {
     entitle: (token) => {
       entitlement = token;
     },
-    /** Resolves once a slow mode is holding a request. */
     parked: () => (held.length > 0 ? Promise.resolve() : new Promise<void>((r) => parkWaiters.push(r))),
-    /** Sends every held response. */
     release: () => {
       for (const respond of held.splice(0)) respond();
     },
@@ -151,11 +139,6 @@ export function sha(buf: Buffer): string {
   return createHash('sha256').update(buf).digest('hex');
 }
 
-/**
- * The engine's clock. Nothing fires until advance(), which fires each timer
- * that falls due in time order and waits for the engine to finish the work
- * that timer queued (real disk and HTTP) before firing the next.
- */
 export class ManualClock implements AutoSyncClock {
   private t = Date.now();
   private seq = 0;
@@ -172,11 +155,9 @@ export class ManualClock implements AutoSyncClock {
   clearTimeout(handle: unknown): void {
     this.timers.delete(handle as number);
   }
-  /** Timers still waiting to fire. */
   pending(): number {
     return this.timers.size;
   }
-  /** Fires the timers due within ms without waiting for what they start (for a request the server holds). */
   fire(ms: number): void {
     const end = this.t + ms;
     for (let next = this.nextDue(end); next; next = this.nextDue(end)) this.run(next);

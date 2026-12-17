@@ -33,17 +33,14 @@ export type HookHost = 'claude-code' | 'codex' | 'cursor';
 interface HookHostSpec {
   idField: 'session_id' | 'conversation_id';
   idGate: RegExp;
-  /** Accepted events; false where delivery is best effort, so printing there records nothing. */
   events: ReadonlyMap<string, boolean>;
   output: (event: string, context: string) => unknown;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Codex and Cursor do not document their id format, so the gate is a bounded character class. */
 const VENDOR_ID = /^[A-Za-z0-9_.:-]{4,128}$/;
 const hookSpecificOutput = (event: string, context: string) => ({ hookSpecificOutput: { hookEventName: event, additionalContext: context } });
 
-/** The design record's host table (docs/design/agent-conversations.md, Hooks). */
 const HOOK_HOSTS: ReadonlyMap<string, HookHostSpec> = new Map<HookHost, HookHostSpec>([
   ['claude-code', {
     idField: 'session_id', idGate: UUID, output: hookSpecificOutput,
@@ -55,12 +52,10 @@ const HOOK_HOSTS: ReadonlyMap<string, HookHostSpec> = new Map<HookHost, HookHost
   }],
   ['cursor', {
     idField: 'conversation_id', idGate: VENDOR_ID, output: (_event, context) => ({ additional_context: context }),
-    // Cursor's sessionStart is fire and forget; postToolUse is the delivery path.
     events: new Map([['sessionStart', false], ['postToolUse', true], ['postToolUseFailure', true]]),
   }],
 ]);
 
-/** One hook call that passed its host's gates. */
 export interface HookRequest {
   host: HookHost;
   event: string;
@@ -90,7 +85,6 @@ export function parseHookInput(host: string, stdin: string): HookRequest | null 
 }
 
 const ROOT_QUOTE_CHARS = 60;
-/** Per note in hook output, so ten claims and five notes stay under Codex's 2,500-token context limit; tool results keep full text. */
 const HOOK_TEXT_MAX_CHARS = 280;
 
 function clip(text: string): string {
@@ -103,7 +97,6 @@ function quoteRoot(text: string | undefined): string {
   return ` (re "${Array.from(text).slice(0, ROOT_QUOTE_CHARS).join('')}")`;
 }
 
-/** One line per note; `rootText` adds the thread root's opening words to a reply. */
 function line(n: NoteView, rootText?: string): string {
   if (n.kind === 'claim') return `- Claim: ${n.from} holds "${n.subject ?? ''}" until ${n.expires_at ?? ''}${n.text ? ` (${n.text})` : ''}`;
   if (n.kind === 'release') return `- ${n.from} released "${n.subject ?? ''}"${n.text ? ` (${n.text})` : ''}`;
@@ -152,7 +145,6 @@ function stampPath(readerKey: string): string {
   return path.join(northkeepHome(), 'notes-hook', name);
 }
 
-/** True when the last recorded check was recent enough to skip. The stamp holds no content. */
 function throttled(readerKey: string, seconds: number, now: Date): boolean {
   try {
     return now.getTime() - fs.statSync(stampPath(readerKey)).mtimeMs < seconds * 1000;
@@ -180,7 +172,6 @@ export function runNotesHook(options: NotesHookOptions): string {
 }
 
 function hookOutput(options: NotesHookOptions): string {
-  // Notes are not masked, so the hook stays silent under any redaction tier.
   const tier = parseReturnRedactionTier();
   if (!tier.ok || tier.tier !== 0) return '';
   const now = options.now ?? new Date();
@@ -205,9 +196,7 @@ function hookOutput(options: NotesHookOptions): string {
     const rows = notes.read(options.project);
     const { block } = notesForReader(rows, { readerKey, host, shown: notes.shownFor(readerKey, options.project) }, now);
     const { output, shown } = block === null ? { output: '', shown: [] } : renderHook(request, options.project, block, rootTexts(rows));
-    // Recorded before printing: if this write fails the hook prints nothing and the notes stay unseen.
     notes.markShown(options.project, readerKey, host, shown, now);
-    // A best-effort call must not throttle the call that actually delivers.
     if (options.minIntervalSeconds !== undefined && request.recordsShown) touchStamp(readerKey);
     if (block === null) return '';
     const printed = [...block.active_claims, ...block.notes];
@@ -225,13 +214,11 @@ function hookOutput(options: NotesHookOptions): string {
 
 const OWNER_VIEW_THREADS = 20;
 
-/** Claims are listed above with their ids and are never recorded as shown, so they carry no receipt. */
 function ownerLine(n: NoteView): string {
   const receipt = n.kind === 'claim' ? '' : n.seen_by?.length ? ` | seen by ${n.seen_by.join(', ')}` : ' | not seen yet';
   return `${n.created_at.slice(0, 16)} ${line(n)}${receipt}`;
 }
 
-/** The owner's view: active claims, then the newest threads with replies indented and receipts. */
 export function notesOwnerView(vaultPath: string, project: string, master: Buffer, now: Date = new Date()): string {
   const file = notesFilePath(vaultPath);
   if (file === null || !fs.existsSync(file)) return 'No notes on this machine yet.';
@@ -257,7 +244,6 @@ export function notesOwnerView(vaultPath: string, project: string, master: Buffe
   }
 }
 
-/** The owner releases any claim, for a claim whose app is gone. */
 export function notesOwnerRelease(vaultPath: string, project: string, claimId: string, master: Buffer, now: Date = new Date()): string {
   const file = notesFilePath(vaultPath);
   if (file === null || !fs.existsSync(file)) throw new Error('No notes on this machine yet.');

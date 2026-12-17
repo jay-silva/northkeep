@@ -24,10 +24,6 @@ import {
   type VaultPushOutcome,
 } from '../src/lib/review-flow';
 
-/**
- * ADR 0095 on the phone: the Review tab's decisions, with every port faked.
- * Fictional data only.
- */
 
 const item = (id: string, text = 'The harbor office is at Pier 4.'): NeedsYesItem => ({
   id,

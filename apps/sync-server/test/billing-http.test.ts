@@ -6,8 +6,6 @@ import type { BillingDeps, StripeGateway } from '../src/billing.js';
 import { createSyncServer } from '../src/server.js';
 import { InMemoryStorage } from '../src/storage.js';
 
-/** HTTP wiring for the billing routes: the status codes Stripe and clients act on. */
-
 const TOKEN = 'c'.repeat(64);
 const HASH = createHash('sha256').update(TOKEN, 'utf8').digest('hex');
 const nowSec = Math.floor(Date.now() / 1000);

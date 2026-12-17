@@ -12,16 +12,9 @@ import {
   type ProjectVaultReader,
 } from '@northkeep/core';
 
-/** The phone derives its overview from already-loaded live entries; it never reads connector state to draw a badge. */
 
 const HANDLED_FILTER_KEYS = new Set(['type', 'scope', 'allowedScopes', 'includeSuperseded', 'includeForgotten']);
 
-/**
- * A ProjectVaultReader over already-listed live entries. includeSuperseded and
- * includeForgotten are no-ops because the input holds no such rows. An unknown
- * filter key throws, so a new core filter fails a test instead of quietly
- * returning too much.
- */
 export function entriesReader(entries: readonly MemoryEntry[]): ProjectVaultReader {
   return {
     list(filter: ListFilter = {}) {
@@ -40,7 +33,6 @@ export function entriesReader(entries: readonly MemoryEntry[]): ProjectVaultRead
   };
 }
 
-/** "2 of 6 · M3 Underwrite top 5 listings" for a list row; null summary means no readable plan. */
 export function progressLine(summary: MilestoneSummary | null): string {
   if (summary === null) return 'No plan yet';
   const where = summary.current ? `${summary.current.id} ${summary.current.title}` : 'All passed';
@@ -50,25 +42,18 @@ export function progressLine(summary: MilestoneSummary | null): string {
 export interface ProjectRow {
   slug: string;
   name: string;
-  /** One cleaned line from Current Status, or a plain note when there is none. */
   statusLine: string;
-  /** ISO time of the newest save, or null for a project with conflicting documents. */
   updatedAt: string | null;
-  /** App name recorded with the newest save, when the save carried one. */
   appName: string | null;
-  /** Extra plain-language notes: draft, imported, conflicting copies. */
   notes: string[];
   nextAction: string;
   searchText: string;
   conflict: boolean;
   draft: boolean;
-  /** Milestone progress, or null when there is no readable plan. Always null for a conflict. */
   milestones: MilestoneSummary | null;
-  /** The progress line under the status, or null for a conflict, whose note already says what to do. */
   progress: string | null;
 }
 
-/** Conflicting projects first, since they need a choice; then newest update or name. */
 function compareRows(a: ProjectRow, b: ProjectRow, sort: 'recent' | 'name'): number {
   if (a.conflict !== b.conflict) return a.conflict ? -1 : 1;
   if (sort === 'name') return a.name.localeCompare(b.name) || a.slug.localeCompare(b.slug);
@@ -78,7 +63,6 @@ function compareRows(a: ProjectRow, b: ProjectRow, sort: 'recent' | 'name'): num
   return a.updatedAt < b.updatedAt ? 1 : -1;
 }
 
-/** Every project on this phone: conflicting projects first, then newest update first. */
 export function projectRows(entries: readonly MemoryEntry[]): ProjectRow[] {
   const rows = listProjectOverview(entriesReader(entries)).map((p): ProjectRow => {
     const notes: string[] = [];
@@ -109,7 +93,6 @@ export function filterProjectRows(rows: readonly ProjectRow[], query: string, fi
     (filter === 'all' || (filter === 'attention' ? row.conflict : row.draft))).sort((a, b) => compareRows(a, b, sort));
 }
 
-/** A section body split for display: bullet lines become items, other text stays a paragraph. */
 export type TextBlock = { kind: 'item'; text: string } | { kind: 'paragraph'; text: string };
 
 export function textBlocks(body: string): TextBlock[] {
@@ -128,7 +111,6 @@ export function textBlocks(body: string): TextBlock[] {
     } else if (line.trim().length === 0) {
       flush();
     } else if (paragraph.length === 0 && blocks.at(-1)?.kind === 'item' && /^\s+\S/.test(raw)) {
-      // An indented continuation line belongs to the item above it.
       const last = blocks.at(-1)!;
       last.text += '\n' + line.trim();
     } else {
@@ -139,20 +121,16 @@ export function textBlocks(body: string): TextBlock[] {
   return blocks;
 }
 
-/** How one milestone line is drawn: a solid check, an outlined check, the current dot, or an empty dot. */
 export type MilestoneMark = 'you' | 'agent' | 'current' | 'open';
 
 export interface MilestoneLine {
   id: string;
   title: string;
   mark: MilestoneMark;
-  /** The pass line for a passed milestone, the test for the current one, otherwise null. */
   sub: string | null;
-  /** What a screen reader says for the whole line. */
   label: string;
 }
 
-/** The phone's read-only view of a plan. The phone never writes milestones (ADR 0065 Decision 3). */
 export type MilestonesView =
   | { kind: 'absent' }
   | { kind: 'none'; reason: string }
@@ -161,7 +139,6 @@ export type MilestonesView =
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "Passed Sep 28 · you confirmed". The year shows only when it is not this year. */
 export function passedLine(on: string, by: 'you' | 'agent', thisYear: number): string {
   const [year, month, day] = on.split('-').map(Number) as [number, number, number];
   const date = `${MONTHS[month - 1]} ${day}${year === thisYear ? '' : `, ${year}`}`;
@@ -212,17 +189,14 @@ export interface ProjectDetail {
   nextActions: TextBlock[];
   decisions: TextBlock[];
   openQuestions: TextBlock[];
-  /** Log entries in stored order, which is newest first (core prepends). */
   log: string[];
   files: ProjectFileReference[];
-  /** The raw Files section when it is not NorthKeep's structured block. */
   filesText: string | null;
   milestones: MilestonesView;
 }
 
 export type ProjectDetailResult = { ok: true; detail: ProjectDetail } | { ok: false; message: string };
 
-/** Strip the "- " bullet from a log entry so the list reads as dated lines. */
 function logLine(entry: string): string {
   return entry.replace(/^- /, '');
 }
@@ -256,12 +230,10 @@ export function projectDetail(entries: readonly MemoryEntry[], slug: string, tod
     if (err instanceof ProjectHandoffError && err.code === 'invalid_request') {
       return { ok: false, message: 'This project document cannot be read here. Open it on your Mac to fix it.' };
     }
-    // not_found, and an invalid slug from a hand-typed route.
     return { ok: false, message: 'That project is not on this phone. Pull down on Memories to sync.' };
   }
 }
 
-/** "Updated 2026-09-30" style label; the day is enough on a phone list. */
 export function updatedLabel(iso: string | null): string {
   return iso === null ? 'Update time unknown' : `Updated ${iso.slice(0, 10)}`;
 }

@@ -2,21 +2,6 @@ import type { CryptoProvider } from './crypto-provider.js';
 import type { SqliteDriver } from './sqlite-driver.js';
 import type { VaultStorage } from './vault-storage.js';
 
-/**
- * The platform seam (ADR 0018). A Platform bundles the three swappable adapters
- * the vault/crypto/storage layer depends on. packages/core defines the interface
- * and holds a module-level default; each application ENTRY POINT registers a
- * concrete Platform exactly once at startup via setPlatform():
- *
- *   - packages/cli bin entry, apps/web startUiServer, packages/mcp-server
- *     startServer  → setPlatform(nodePlatform())  (from @northkeep/platform-node)
- *   - apps/mobile (future)                        → setPlatform(mobilePlatform())
- *   - tests                                       → a shared Vitest setup file
- *
- * core NEVER imports a concrete provider (that would be circular — the provider
- * packages import core for these types). Vault and the crypto helpers call
- * getPlatform() when no explicit platform is supplied.
- */
 export interface Platform {
   crypto: CryptoProvider;
   sqlite: SqliteDriver;

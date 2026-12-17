@@ -8,7 +8,6 @@ import { sha256hex } from '../src/hash.js';
 import { NeonConnectorStorage } from '../src/neon-storage.js';
 import { freePort, pgliteAsNeon } from './adr0061-support.js';
 
-/** ADR 0107 on the Cloud Connect server, on real Postgres. */
 
 const ANA = 'ana-connector-token-aaaaaaaaaaaa';
 const BEN = 'ben-connector-token-bbbbbbbbbbbb';
@@ -99,7 +98,6 @@ async function countAll(account: string): Promise<Record<string, number>> {
   return out;
 }
 
-/** The real sign-in: a pairing code, the consent page, then the code for tokens. */
 async function connectApp(token: string) {
   const client = (await call(null, 'POST', '/register', { redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none', client_name: 'App' })).body;
   const verifier = crypto.randomBytes(32).toString('base64url');
@@ -145,7 +143,7 @@ describe('closing', () => {
 
   it('closes for someone whose subscription lapsed, with a save still waiting', async () => {
     await fill(A, 'ana');
-    delete process.env.NORTHKEEP_CONNECTOR_OPEN; // The gate then admits nobody without a subscription.
+    delete process.env.NORTHKEEP_CONNECTOR_OPEN;
     const gated = createConnectorServer(new NeonConnectorStorage('postgres://unused', pgliteAsNeon(db)), { closed });
     const paid = await new Promise<Server>((resolve) => {
       const s = gated.listen(0, '127.0.0.1', () => resolve(s));
@@ -181,7 +179,6 @@ describe('closing', () => {
       expect([method, path, res.status, res.body.deleted]).toEqual([method, path, 403, true]);
     }
     expect(await countAll(A)).toEqual({});
-    // Every other route: none may read a device's token.
     expect(routes.map(([, p]) => p).filter((p) => !/^\/(client|pair)\//.test(p)).sort()).toEqual([
       '/', '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource',
       '/.well-known/oauth-protected-resource/mcp', '/consent', '/mcp', '/mcp', '/operator/reviewer-seed',

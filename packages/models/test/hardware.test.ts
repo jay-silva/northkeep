@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { detectHardware, recommendLocalModel, type HardwareProfile } from '../src/hardware.js';
 
-/** Hardware-matched local-model recommendation (M9c, ADR 0014). */
-
 const hw = (totalRamGB: number): HardwareProfile => ({ totalRamGB, chip: 'Apple M-test', arch: 'arm64' });
 
 describe('recommendLocalModel — RAM boundaries', () => {

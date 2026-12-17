@@ -15,15 +15,8 @@ import { InMemoryConnectorStorage } from '../src/storage.js';
 import { TOMBSTONE_USER_MESSAGE } from '../src/tombstones.js';
 import { decryptedEntries, seedEncryptedEntry } from './helpers.js';
 
-/** ADR 0065: hosted project_create requires the plan the user agreed. */
 const AGREED_PLAN = 'M1 Agree the milestones | test: the user approves the plan';
 
-/**
- * ADR 0050 claims that live in the connector: hosted project_create behind
- * fail-closed preconditions, memory_remember writability on the pending flag,
- * and the tombstone as an unconditional revoke across every hosted path.
- * Every refusal here also asserts that nothing was stored.
- */
 
 const storage = new InMemoryConnectorStorage();
 const deviceSecret = crypto.randomBytes(32);
@@ -155,7 +148,6 @@ async function rowsIn(scope: string) {
   return (await storage.listEntries(account)).filter((e) => e.scope === scope);
 }
 
-/** The id a successful create reports. ADR 0063 replaced the deterministic id with a compare-and-swap. */
 function createdId(text: string): string {
   const m = /^Created project "[a-z0-9-]+"\. It will sync into the vault\. \(id: (conn_[0-9a-f]{32})\) Revision: (conn_[0-9a-f]{32})\.$/.exec(text);
   expect(m?.[1]).toBeTruthy();
@@ -200,7 +192,6 @@ describe('ADR 0050 hosted project_create', () => {
     expect(create.description).toContain('only when the user asks');
     expect(create.description).toMatch(/Shared with this app/i);
     expect(create.description).not.toContain('\u2014');
-    // project_update no longer claims creation is impossible here.
     const update = tools.find((t) => t.name === 'project_update')!;
     expect(update.description).not.toMatch(/cannot create a project/i);
     expect(update.description).toContain('project_create');
@@ -222,12 +213,10 @@ describe('ADR 0050 hosted project_create', () => {
     const tools = (msg?.result?.tools || []) as Tool[];
     const update = tools.find((t) => t.name === 'project_update')!;
     const described = update.inputSchema.properties.expected_revision!.description!;
-    // Optional in the schema, so the text must not claim the schema rejects it; it says what the tool does.
     expect(update.inputSchema.required ?? []).not.toContain('expected_revision');
     expect(described).not.toMatch(/^Required\./);
     expect(described).toContain('Every save needs it');
     expect(described).toContain('Not needed by project_create');
-    // Earlier checks refuse first with their own message, so the text promises no particular one.
     expect(described).toContain('the result says why');
     expect(described).not.toMatch(/says to call project_get/);
     const create = tools.find((t) => t.name === 'project_create')!;
@@ -276,7 +265,6 @@ describe('ADR 0050 hosted project_create', () => {
     expect(plain.content).toContain(STATUS);
     expect(plain.content).toContain(NEXT);
 
-    // The created project is immediately readable and updatable by the app.
     const got = await mcpCall(token, 'project_get', { project: 'fresh' });
     expect(got.isError).toBeFalsy();
     expect(got.text).toContain(STATUS);
@@ -327,9 +315,7 @@ describe('ADR 0050 hosted project_create', () => {
       content: '## Current Status\n\nStill here.\n',
       createdAt: new Date().toISOString(),
     });
-    // ADR 0065: memory_forget now refuses a project document, so this is a forget queued before K4.
     await storage.enqueueForget(account, 'forgotten-doc');
-    // visibleEntries() hides it, so only a listEntries check can see it.
     const res = await mcpCall(token, 'project_create', { milestones: AGREED_PLAN,
       project: 'forgotten',
       what_why: 'why',
@@ -368,8 +354,6 @@ describe('ADR 0050 hosted project_create', () => {
       mcpCall(token, 'project_create', { milestones: AGREED_PLAN, project: 'racy', what_why: 'first', status: 'first' }),
       mcpCall(token, 'project_create', { milestones: AGREED_PLAN, project: 'racy', what_why: 'second', status: 'second' }),
     ]);
-    // ADR 0063: the insert is a compare-and-swap on the counter read before
-    // the rows, so the loser either sees the winner's row or loses the swap.
     const rows = await rowsIn('project:racy');
     expect(rows).toHaveLength(1);
     const winners = results.filter((r) => !r.isError);
@@ -402,8 +386,6 @@ describe('ADR 0050 hosted project_create', () => {
 
   it('refuses a create into a tombstoned scope whatever the enforcement flag says', async () => {
     const token = await connectAiApp();
-    // The server under test was built with no tombstoneEnforce override and the
-    // env flag unset, so this is the flag-OFF state.
     expect(process.env.CONNECTOR_TOMBSTONE_ENFORCE).toBeUndefined();
     const tombs = await storage.listTombstones(account);
     expect(tombs.some((t) => t.scope === 'project:shortlived')).toBe(true);
@@ -452,8 +434,6 @@ describe('ADR 0050 memory_remember writability', () => {
 
   it('accepts once the scope holds a non-pending row, including an acked connector row', async () => {
     const token = await connectAiApp();
-    // An acked connector row keeps origin='connector' forever; only `pending`
-    // distinguishes it, which is exactly what the check reads.
     await seedEncryptedEntry(storage, account, connToken, {
       entryId: 'acked-connector-row',
       scope: 'project:acked',
@@ -476,7 +456,6 @@ describe('ADR 0050 memory_remember writability', () => {
 describe('ADR 0050 the lost race to an unshare', () => {
   it('is invisible, unwritable, undeliverable, and drained', async () => {
     const token = await connectAiApp();
-    // Share a scope, let the app write into it, then unshare.
     await seedEncryptedEntry(storage, account, connToken, {
       entryId: 'vault-row-lostrace',
       scope: 'project:lostrace',
@@ -487,7 +466,6 @@ describe('ADR 0050 the lost race to an unshare', () => {
     expect((await mcpCall(token, 'project_get', { project: 'lostrace' })).isError).toBeFalsy();
     expect((await unshare('project:lostrace')).status).toBe(200);
 
-    // The write that lost the race lands after the tombstone.
     const LATE = 'ADR0050-LATE-CANARY';
     await seedEncryptedEntry(storage, account, connToken, {
       entryId: 'conn_late_lostrace',
@@ -500,7 +478,6 @@ describe('ADR 0050 the lost race to an unshare', () => {
     });
     expect(await rowsIn('project:lostrace')).toHaveLength(1);
 
-    // Invisible to every hosted read tool.
     const got = await mcpCall(token, 'project_get', { project: 'lostrace' });
     expect(got.isError).toBe(true);
     expect(got.text).toMatch(/no live project document/i);
@@ -509,23 +486,19 @@ describe('ADR 0050 the lost race to an unshare', () => {
     };
     expect(listed.projects.some((p) => p.project === 'lostrace')).toBe(false);
     expect((await mcpCall(token, 'memory_list', {})).text).not.toContain('project:lostrace');
-    // memory_retrieve and search echo the query, so assert on the results only.
     const retrieved = await mcpCall(token, 'memory_retrieve', { query: LATE });
     expect(retrieved.text).not.toContain('project:lostrace');
     const searched = await mcpCall(token, 'search', { query: LATE });
     expect(searched.text).not.toContain('project:lostrace');
     expect(searched.text).not.toContain('conn_late_lostrace');
-    // fetch reads by id and must not inherit visibility from the search result.
     const fetched = await mcpCall(token, 'fetch', { id: 'conn_late_lostrace' });
     expect(fetched.isError).toBe(true);
     expect(fetched.text).not.toContain(LATE);
 
-    // Unwritable.
     const upd = await mcpCall(token, 'project_update', { project: 'lostrace', status: 'still here?' });
     expect(upd.isError).toBe(true);
     expect(upd.text).toBe(TOMBSTONE_USER_MESSAGE);
 
-    // Undelivered, and the row is gone after the call.
     const pending = await fetch(`${base}/client/pending`, {
       headers: { authorization: `Bearer ${connToken}` },
     });
@@ -537,21 +510,12 @@ describe('ADR 0050 the lost race to an unshare', () => {
   });
 });
 
-/**
- * One token for the whole fix-round block: the connector rate-limits per
- * account, and a fresh OAuth dance per test exhausts the window.
- */
 let cachedToken: string | null = null;
 async function appToken(): Promise<string> {
   if (cachedToken === null) cachedToken = await connectAiApp();
   return cachedToken;
 }
 
-/**
- * Fix round item 1: the hosted tools mirror core's assertProjectText, so a
- * document that lands in the vault parses there. Every refusal stores nothing
- * and records an audit failure.
- */
 const HEADING = 'why\n\n## Current Status\n\nsmuggled';
 const HEADING_RULE = (field: string): string =>
   `${field} cannot contain a Markdown heading (a line starting with # and a space); it would split the project document.`;
@@ -663,8 +627,6 @@ describe('ADR 0050 memory_remember and the tombstone', () => {
   it('refuses a tombstoned scope even when it holds a non-pending row', async () => {
     const token = await appToken();
     const scope = 'project:revoked';
-    // Unshare first: it deletes every row in the scope and writes the
-    // tombstone. The row below is the flag-off stale push that reopened it.
     expect((await unshare(scope)).status).toBe(200);
     await seedEncryptedEntry(storage, account, connToken, {
       entryId: 'stale-push-revoked',

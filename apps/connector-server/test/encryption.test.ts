@@ -9,18 +9,6 @@ import { InMemoryConnectorStorage } from '../src/storage.js';
 import { DEV_KEK_PEPPER, KEK_LABEL_TOKEN, deriveKek, generateDek, wrapDek } from '../src/crypto.js';
 import { seedEncryptedEntry } from './helpers.js';
 
-/**
- * ADR 0020 acceptance — encryption at rest, end to end.
- *
- * Proves the full chain of custody: the DEK created at /pair/start travels
- * pairing code → consent → authorization code → token pair → /mcp, where the
- * AI app still receives PLAINTEXT; a refresh rotation re-wraps and custody
- * survives. Proves the atomic refresh consume: two CONCURRENT exchanges of the
- * same refresh token produce exactly one winner (the loser gets invalid_grant)
- * and the winner's tokens still decrypt. Proves the raw DB state never holds
- * the memory plaintext, and that an account whose wrap will not open gets the
- * 409 reencrypt_required refusal, not a 500 and not garbage.
- */
 
 const b64url = (buf: Buffer): string => buf.toString('base64url');
 const REDIRECT_URI = 'http://localhost:9999/callback';
@@ -101,7 +89,6 @@ async function retrieve(token: string, query: string): Promise<{ status: number;
   return { status: resp.status, text: msg?.result?.content?.[0]?.text || '' };
 }
 
-/** Full pair → DCR → authorize → consent → token exchange for `connToken`. */
 async function connect(): Promise<{ accessToken: string; refreshToken: string; clientId: string }> {
   const pair = await fetch(`${base}/pair/start`, {
     method: 'POST',
@@ -201,16 +188,12 @@ describe('ADR 0020 encryption at rest', () => {
   it('CUSTODY CHAIN: pair → consent → token → /mcp returns the PLAINTEXT; refresh re-wraps and still works', async () => {
     const { accessToken, refreshToken, clientId } = await connect();
 
-    // The AI app reads plaintext — decrypt-per-request under the token's DEK wrap.
     const first = await retrieve(accessToken, 'hose inventory recertification');
     expect(first.status).toBe(200);
     expect(first.text).toContain(PLAINTEXT_MEMORY);
 
-    // Even after the full OAuth chain, the raw storage still holds no plaintext
-    // and no unwrapped key material (only nkw1 wraps + sha256 hashes).
     expect(storage.dumpState()).not.toContain(PLAINTEXT_MEMORY);
 
-    // Refresh rotation: the DEK is re-wrapped for the new pair; custody survives.
     const rotated = await refreshExchange(clientId, refreshToken);
     expect(rotated.status).toBe(200);
     const nt = (await rotated.json()) as { access_token: string; refresh_token: string };
@@ -239,8 +222,6 @@ describe('ADR 0020 encryption at rest', () => {
   });
 
   it('REENCRYPT PATH: a wrap that will not open is a 409 reencrypt_required, never a 500', async () => {
-    // A different account whose stored wrap was made under the WRONG KEK — the
-    // state a DB restore across a key wipe would leave behind.
     const otherToken = deriveConnectorToken(crypto.randomBytes(32));
     const otherAccount = tokenHash(otherToken);
     await storage.upsertAccount(otherAccount);
@@ -267,7 +248,6 @@ describe('ADR 0020 encryption at rest', () => {
   });
 
   it('a pre-0020 access token row (no dek_wrap) is refused with 401, fail-closed', async () => {
-    // Simulate a legacy row: a valid sha256-only token record without a wrap.
     const legacyToken = 'legacy-access-token-value-123456';
     await storage.putToken(crypto.createHash('sha256').update(legacyToken, 'utf8').digest('hex'), {
       clientId: 'legacy-client',

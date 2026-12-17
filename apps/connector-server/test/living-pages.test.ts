@@ -116,7 +116,6 @@ describe('ADR 0101 Cloud Connect Living Pages & doc_seq CAS isolation', () => {
       try {
         json = JSON.parse(text);
       } catch {
-        /* plain text reply */
       }
       return { text, isError: call?.result?.isError === true || Boolean(call?.error), json, structured: call?.result?.structuredContent };
     };
@@ -155,7 +154,6 @@ describe('ADR 0101 Cloud Connect Living Pages & doc_seq CAS isolation', () => {
 
     await pushSharedScopes({ server: base, deviceSecret, scopes: ['personal'], vault });
 
-    // Plain memory > 8 KB in personal still returns 413 on PUT /client/entries
     const oversizePut = await fetch(`${base}/client/entries`, {
       method: 'PUT',
       headers: { Authorization: `Bearer ${connToken}`, 'Content-Type': 'application/json' },
@@ -176,7 +174,6 @@ describe('ADR 0101 Cloud Connect Living Pages & doc_seq CAS isolation', () => {
 
     const claude = await cloudApp('Claude Desktop');
 
-    // Concurrent reads, memory_remember, and independent page_updates in personal: doc_seq prevents spurious CAS collision
     const remembered = await claude('memory_remember', {
       scope: 'personal',
       type: 'semantic',
@@ -184,7 +181,6 @@ describe('ADR 0101 Cloud Connect Living Pages & doc_seq CAS isolation', () => {
     });
     expect(remembered.isError).toBe(false);
 
-    // Updating person:riley-vale WITHOUT bumping me's expected_revision must succeed
     const rileyUpdated = await claude('page_update', {
       key: 'person:riley-vale',
       scope: 'personal',
@@ -194,7 +190,6 @@ describe('ADR 0101 Cloud Connect Living Pages & doc_seq CAS isolation', () => {
     });
     expect(rileyUpdated.isError, rileyUpdated.text).toBe(false);
 
-    // Now updating `me` with `meView.revision` STILL succeeds even though BOTH memory_remember and person:riley-vale mutated `personal`!
     const meUpdated = await claude('page_update', {
       key: 'me',
       scope: 'personal',
@@ -204,7 +199,6 @@ describe('ADR 0101 Cloud Connect Living Pages & doc_seq CAS isolation', () => {
     });
     expect(meUpdated.isError, meUpdated.text).toBe(false);
 
-    // Concurrent write against stale meView.revision fails with stale_page
     const staleMe = await claude('page_update', {
       key: 'me',
       scope: 'personal',
@@ -214,8 +208,6 @@ describe('ADR 0101 Cloud Connect Living Pages & doc_seq CAS isolation', () => {
     });
     expect(staleMe.isError).toBe(true);
 
-    // Owner-edited protection & confirmed citation protection:
-    // Calling page_update on `me` trying to overwrite ## Summary (when me had user_edited_at set by owner) must be refused
     const meWithDroppedConfirmed = await claude('page_update', {
       key: 'me',
       scope: 'personal',
@@ -225,7 +217,6 @@ describe('ADR 0101 Cloud Connect Living Pages & doc_seq CAS isolation', () => {
     });
     expect(meWithDroppedConfirmed.isError).toBe(true);
 
-    // Dropping confirmedRiley while live must also fail
     const dropConfirmedRiley = await claude('page_update', {
       key: 'person:riley-vale',
       scope: 'personal',
@@ -235,7 +226,6 @@ describe('ADR 0101 Cloud Connect Living Pages & doc_seq CAS isolation', () => {
     });
     expect(dropConfirmedRiley.isError).toBe(true);
 
-    // ?v=2..5 omit Living Pages while ?v=6 delivers them with valid metadata
     for (const v of [2, 3, 4, 5]) {
       const snap = (await fetch(`${base}/client/pending?v=${v}`, {
         headers: { Authorization: `Bearer ${connToken}` },
@@ -245,7 +235,6 @@ describe('ADR 0101 Cloud Connect Living Pages & doc_seq CAS isolation', () => {
     const v6 = await fetchPending({ server: base, deviceSecret, replaces: true, answers: true, tidies: true, pages: true });
     expect(v6.entries.filter((e) => e.page !== undefined).map((e) => e.page!.key).sort()).toEqual(['me', 'person:riley-vale']);
 
-    // Cloud memory_forget of rileyFact immediately filters page_get & brain_brief and sets needs_rebuild
     const forgot = await claude('memory_forget', { id: rileyFact.id });
     expect(forgot.isError).toBe(false);
 
@@ -260,7 +249,6 @@ describe('ADR 0101 Cloud Connect Living Pages & doc_seq CAS isolation', () => {
     expect(brief.json.brief).toContain('<northkeep-data>');
     expect(brief.json.brief).toContain('Lives in Austin');
 
-    // Zero plaintext leaks in stored DB rows
     const storedRows = await storage.listEntries(accountHash);
     for (const row of storedRows) {
       expect(row.type).toBe('');
@@ -271,7 +259,6 @@ describe('ADR 0101 Cloud Connect Living Pages & doc_seq CAS isolation', () => {
       expect(row.content).not.toContain('person:riley-vale');
     }
 
-    // Down-sync fast-forwards Living Pages when approved
     const down = await applyDownSync({
       server: base,
       deviceSecret,

@@ -6,29 +6,17 @@ import { trySyncPersonalV2IfMigrated } from './v2/auto-v2.js';
 import { pushSharedScopes, type ManifestEntry, type PushSharedResult, type PushSource, type VaultStamp } from './connector-client.js';
 import { markConnectorPushed } from './connector-config.js';
 
-/**
- * ADR 0063 D5 on this device: every push to Cloud Connect says which
- * vault-sync copy it was taken from, and is sent only from a device that
- * holds the newest copy. Node-only (the phone does not push automatically).
- */
 
-/** The `vault.server` value: the first 16 hex of sha256 over the sync server URL exactly as sync.json stores it. */
 export function vaultServerHash(serverUrl: string): string {
   return createHash('sha256').update(serverUrl, 'utf8').digest('hex').slice(0, 16);
 }
 
-/**
- * Delta Sync (v2) counts from 1 again, so its versions never compare with v1's:
- * it stamps under its own name. The connector takes a new name as a new count
- * and still refuses an older version within it (ADR 0063 D5).
- */
 export function vaultStampFor(serverUrl: string, protocol: 'v1' | 'v2' | undefined, version: number): VaultStamp {
   return { server: vaultServerHash(protocol === 'v2' ? `${serverUrl}#v2` : serverUrl), version };
 }
 
 export type PushBlockedReason = 'behind' | 'diverged' | 'other-vault' | 'moved';
 
-/** Built per call: the phone cannot name its platform at module load. */
 function blockedMessage(reason: PushBlockedReason): string {
   const here = thisDevicePhrase();
   const Here = here.charAt(0).toUpperCase() + here.slice(1);
@@ -40,7 +28,6 @@ function blockedMessage(reason: PushBlockedReason): string {
   }
 }
 
-/** A manual push refused because this device may not hold the newest vault (D5). Nothing was sent. */
 export class ConnectorPushBlockedError extends Error {
   readonly reason: PushBlockedReason;
   constructor(reason: PushBlockedReason) {
@@ -50,11 +37,6 @@ export class ConnectorPushBlockedError extends Error {
   }
 }
 
-/**
- * Refuse before a down-sync or resolve writes anything when the push that
- * must follow it would be refused: a local write on a device that is behind
- * would only make it diverged. No vault sync configured: nothing to check.
- */
 export async function assertDeviceCanPush(opts: { vaultPath: string; deviceSecret: Buffer }): Promise<void> {
   if (loadSyncConfig() === null) return;
   if (!isAutoSyncVault(opts.vaultPath)) throw new ConnectorPushBlockedError('other-vault');
@@ -63,13 +45,6 @@ export async function assertDeviceCanPush(opts: { vaultPath: string; deviceSecre
   if (s.state === 'diverged') throw new ConnectorPushBlockedError('diverged');
 }
 
-/**
- * The stamp for a manual push (Sync now, share add, share push or sync).
- * In sync: the server's version. Ahead: push the vault first and use the
- * version the sync server returns. Behind or diverged: refuse. No vault sync:
- * no stamp. Runs with no vault lock held; `runVaultPush` lets a host route
- * the vault push through its AutoSync engine.
- */
 export async function manualVaultStamp(opts: {
   vaultPath: string;
   deviceSecret: Buffer;
@@ -78,7 +53,6 @@ export async function manualVaultStamp(opts: {
 }): Promise<VaultStamp | undefined> {
   const config = loadSyncConfig();
   if (config === null) return undefined;
-  // Pushing another vault file would overwrite the account's copy on the sync server.
   if (!isAutoSyncVault(opts.vaultPath)) throw new ConnectorPushBlockedError('other-vault');
   const s = await syncState({ vaultPath: opts.vaultPath, deviceSecret: opts.deviceSecret });
   if (s.state === 'in-sync' && s.remoteVersion !== null) return vaultStampFor(config.serverUrl, s.protocol, s.remoteVersion);
@@ -106,7 +80,6 @@ export async function manualVaultStamp(opts: {
   throw new ConnectorPushBlockedError(s.state === 'behind' ? 'behind' : 'diverged');
 }
 
-/** The shared scopes as they stood under the vault lock, so the upload itself holds no lock. */
 export interface SharedSnapshot {
   scopes: string[];
   fingerprint: string;
@@ -122,7 +95,6 @@ export function snapshotSharedScopes(vault: Vault): SharedSnapshot {
   for (const scope of scopes) {
     for (const e of byScope.get(scope) ?? []) hash.update(`\n${e.id} ${e.entry_hash}`);
   }
-  // ADR 0092: an answer's state can change with no entry changing ("both", a No on the phone), and still has to reach the note.
   if (answers !== null) hash.update(`\nanswers ${JSON.stringify(answers)}`);
   return {
     scopes,
@@ -135,13 +107,6 @@ export function snapshotSharedScopes(vault: Vault): SharedSnapshot {
   };
 }
 
-/**
- * Whether Cloud Connect already holds exactly this snapshot: the same entry
- * ids and hashes in each shared scope, ignoring undelivered cloud writes,
- * which a push keeps. A push is what makes the two equal, so a difference is
- * something to send even when this device wrote nothing: another device's
- * ack, or a vault version pulled from a device that does not push (D5).
- */
 export function connectorHoldsSnapshot(snapshot: SharedSnapshot, held: ManifestEntry[]): boolean {
   const key = (scope: string, id: string, hash: string) => `${scope}\n${id}\n${hash}`;
   const shared = new Set(snapshot.scopes);
@@ -150,7 +115,6 @@ export function connectorHoldsSnapshot(snapshot: SharedSnapshot, held: ManifestE
   return have.length === want.size && have.every((k) => want.has(k));
 }
 
-/** Push a snapshot; on acceptance record the time and fingerprint. */
 export async function pushSnapshot(opts: {
   server: string;
   deviceSecret: Buffer;
@@ -172,11 +136,6 @@ export async function pushSnapshot(opts: {
   return result;
 }
 
-/**
- * A whole manual push in its phases: stamp (maybe pushing the vault), then
- * snapshot under the vault lock, then upload with no lock. Null when nothing
- * is shared.
- */
 export async function manualConnectorPush(opts: {
   server: string;
   deviceSecret: Buffer;
@@ -186,12 +145,6 @@ export async function manualConnectorPush(opts: {
   reset?: boolean;
   withVault: <T>(fn: (vault: Vault) => T | Promise<T>) => Promise<T>;
   runVaultPush?: (push: () => Promise<PushResult>) => Promise<PushResult>;
-  /**
-   * ADR 0095 section 5: called once the vault is known to be on the sync
-   * server (pushed now, or already in sync), or at once with no sync server.
-   * A caller acknowledges held cloud replaces here. Its failure is ignored:
-   * an unacknowledged replace settles at the next sync.
-   */
   onVaultLanded?: () => Promise<void>;
 }): Promise<PushSharedResult | null> {
   const vaultStamp = await manualVaultStamp(opts);
@@ -199,7 +152,6 @@ export async function manualConnectorPush(opts: {
     try {
       await opts.onVaultLanded();
     } catch {
-      // Still queued on the connector; the next sync finds the mark and settles it.
     }
   }
   const snapshot = await opts.withVault((vault) => snapshotSharedScopes(vault));

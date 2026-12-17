@@ -1,10 +1,3 @@
-/**
- * ADR 0052 Decisions 1, 3 and 4 against a real vault: the provenance block and
- * its tamper evidence, the content-free revision summaries and archive counts,
- * one-revision reads, and draft documents. Mirrors project-handoff.test.ts:
- * one disposable encrypted vault per test, raw SQLite only where a forged or
- * pre-compaction row is the point.
- */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -133,8 +126,8 @@ describe('lighter project view (ADR 0052 Decision 3)',()=>{
   it('caps the summaries at twenty on a vault whose history predates compaction',()=>{
     const v=vault();let current=seed(v);
     for(let i=0;i<25;i++)current=v.updateProject({project:'demo',expected_revision:current.revision,status:`Revision ${i}.`}, { actor: 'owner' });
-    // Automatic compaction keeps five; un-forget the tombstones to stand in for a
-    // vault written before ADR 0051, which is the only way to reach the cap.
+
+
     rawDb(v).exec("UPDATE memories SET forgotten_at=NULL WHERE scope='project:demo' AND type='working' AND superseded_at IS NOT NULL");
     const view=getProjectView(v,'demo');
     expect(view.revisions).toHaveLength(20);

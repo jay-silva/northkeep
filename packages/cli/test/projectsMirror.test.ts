@@ -8,11 +8,6 @@ import { KDF_INTERACTIVE, Vault, deriveMasterKey, generateDeviceSecret, listProj
 import { ExportRefusal, readExportSettings, readExportState, type VaultRunner } from '@northkeep/mcp-server';
 import { describeMirrorError, localStamp, projectsDeleteCmd, projectsExportCmd, projectsImportCmd, type MirrorDeps } from '../src/projectsCmd.js';
 
-/**
- * ADR 0053 M-A1 on the CLI: export, verify, status, schedule, the launchd
- * run and import, each against a temp vault and a temp `git init` folder.
- * Nothing here reaches the Keychain, launchctl, ~/Library or the network.
- */
 
 const CLI_DIST = path.resolve(__dirname, '..', 'dist', 'index.js');
 const PASS = 'synthetic cli mirror passphrase';
@@ -26,10 +21,8 @@ let keyHex = '';
 let savedEnv: Record<string, string | undefined> = {};
 let out: string[] = [];
 let err: string[] = [];
-/** Every human-facing line from every test, for the wording check at the end. */
 const allPlain: string[] = [];
 
-/** Fixture git runs with its own HOME and no system or global config, so the developer's settings never apply. */
 function git(cwd: string, args: string[]): string {
   const fixtureHome = path.join(root, 'fixturehome');
   return execFileSync('/usr/bin/git', ['-C', cwd, ...args], {
@@ -104,7 +97,6 @@ function commitCount(dir: string): number {
   return Number(git(dir, ['rev-list', '--count', 'HEAD']));
 }
 
-/** Path, size and content hash of every file under a folder. */
 function snapshot(dir: string): string {
   const lines: string[] = [];
   const walk = (d: string) => {
@@ -406,7 +398,6 @@ describe('northkeep projects export --scheduled, refused at the lock', () => {
 });
 
 describe('northkeep projects import', () => {
-  /** Shaped like the command repo's projects folder: one file per project, plus a template. */
   function commandRepoCopy(): string {
     const dir = path.join(root, 'cr', 'projects');
     fs.mkdirSync(dir, { recursive: true });
@@ -430,7 +421,6 @@ describe('northkeep projects import', () => {
     const dry = await projectsImportCmd({ from: src }, { ...deps(), vaultRunner: async () => ((opened = true), runner) });
     allPlain.push(...out, ...err);
     expect(dry).toBe(0);
-    // Opened read only, to report taken slugs; the vault file is unchanged below.
     expect(opened).toBe(true);
     const alpha = out.findIndex((l) => l.startsWith('Would import alpha.md as alpha: '));
     expect(out[alpha]).toMatch(/bytes, 0 log archives, no overflow$/);
@@ -608,7 +598,6 @@ describe('the real CLI process', () => {
 });
 
 describe('wording', () => {
-  // Runs last in this file: every human-facing line above, checked for plain sentences.
   it('has no em dash and none of the internal words in normal output', () => {
     const text = allPlain.join('\n');
     expect(allPlain.length).toBeGreaterThan(50);

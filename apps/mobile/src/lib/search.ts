@@ -1,16 +1,4 @@
-/**
- * Keyword filter for the memories screen: browse + search reuse Vault.list()
- * (M6-1 scope). Pure TypeScript, no React Native imports, unit-tested under
- * Node (apps/mobile/test/search.test.ts).
- *
- * Tokenization mirrors packages/core/src/vault.ts tokenize(): lowercase, NFC,
- * alphanumeric runs of 2+ characters. The filter is an AND over query terms
- * matched as prefixes against content/scope/type tokens, so typing narrows
- * results the way the web GUI's search box feels. Scored retrieval
- * (Vault.retrieve) stays reserved for Converse context in M6-3.
- */
 
-/** The minimal shape the filter needs; MemoryEntry satisfies it. */
 export interface SearchableEntry {
   content: string;
   scope: string;
@@ -25,11 +13,6 @@ function tokenize(text: string): string[] {
   return terms;
 }
 
-/**
- * Returns the entries matching `scopeFilter` (if given) and every query term
- * (prefix match against any token of content, scope, or type), preserving input
- * order. An empty or token-less query returns all scope-filtered entries.
- */
 export function filterMemories<T extends SearchableEntry>(
   entries: readonly T[],
   query: string,
@@ -47,10 +30,6 @@ export function filterMemories<T extends SearchableEntry>(
 
 const PRIORITY_SCOPES = ['inbox', 'personal', 'work'] as const;
 
-/**
- * Returns up to `limit` scopes ordered by frequency, keeping `inbox`, `personal`,
- * and `work` near the front whenever present so quick filtering stays predictable.
- */
 export function topScopes(entries: readonly SearchableEntry[], limit = 6): string[] {
   const counts = new Map<string, number>();
   for (const entry of entries) {

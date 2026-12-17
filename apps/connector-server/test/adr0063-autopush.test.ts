@@ -27,14 +27,6 @@ import { connectMcpApp, pgliteAsNeon, startServer, TEST_PEPPER_B64, withEnv } fr
 import { fakeServer } from '../../../packages/sync/test/fake-sync-server.js';
 import { plantWorkingRow } from '../../../packages/core/test/support/plant-working-row.js';
 
-/**
- * ADR 0063 D5 against the real connector on both stores and the repo's fake
- * sync server. The build review's P1: the phone (additions-only down-sync, no
- * push to Cloud Connect) acks a cloud memory and later forgets it; the Mac,
- * asleep in between, pulls the newest vault and is exactly in sync with no
- * write of its own. Its automatic push must still take the memory off Cloud
- * Connect, because it compares with what the connector holds.
- */
 
 const passphrase = 'adr0063 autopush passphrase';
 

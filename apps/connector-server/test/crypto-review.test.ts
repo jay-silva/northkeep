@@ -8,16 +8,6 @@ import { createConnectorServer } from '../src/create-server.js';
 import { InMemoryConnectorStorage } from '../src/storage.js';
 import { NeonConnectorStorage } from '../src/neon-storage.js';
 
-/**
- * ADR 0020 crypto-review CRITICAL fixes:
- *   1. Production pepper guard: a real (Neon) database with no CONNECTOR_KEK_PEPPER
- *      refuses to start; InMemory runs on the DEV pepper.
- *   2. Delete-on-consume: a pairing row (and its stored KEK wrap) is GONE once
- *      consumed, and expired codes are refused and GC'd, so a consumed/expired
- *      code is no longer an offline brute-force oracle.
- *   3. Legacy plaintext passthrough is self-host-only: the hosted deploy drops a
- *      non-nkc1 row (never serves/syncs it); the opt-in env still serves it.
- */
 
 async function freePort(): Promise<number> {
   return new Promise((resolve) => {
@@ -29,7 +19,6 @@ async function freePort(): Promise<number> {
   });
 }
 
-// ---- Fix 1: production pepper guard ------------------------------------
 
 describe('ADR 0020 fix 1: production pepper guard', () => {
   const saved = process.env.CONNECTOR_KEK_PEPPER;
@@ -62,7 +51,6 @@ describe('ADR 0020 fix 1: production pepper guard', () => {
   });
 });
 
-// ---- Fix 2: delete-on-consume + expired refusal ------------------------
 
 describe('ADR 0020 fix 2: pairing codes deleted on consume + expiry', () => {
   it('a consumed pairing code is DELETED, not just flagged (no lingering oracle)', async () => {
@@ -71,9 +59,7 @@ describe('ADR 0020 fix 2: pairing codes deleted on consume + expiry', () => {
     await storage.putPairingCode('codehash', 'acct', Date.now() + 60_000, 'nkw1:wrap');
     const first = await storage.consumePairingCode('codehash');
     expect(first).toEqual({ accountHash: 'acct', dekWrap: 'nkw1:wrap' });
-    // Second consume finds nothing: the row (and its wrap) is gone.
     expect(await storage.consumePairingCode('codehash')).toBeNull();
-    // The dump no longer contains the wrap that a consumed code would have left.
     expect(storage.dumpState()).not.toContain('nkw1:wrap');
   });
 
@@ -82,14 +68,11 @@ describe('ADR 0020 fix 2: pairing codes deleted on consume + expiry', () => {
     await storage.upsertAccount('acct');
     await storage.putPairingCode('expired', 'acct', Date.now() - 1000, 'nkw1:stale');
     expect(await storage.consumePairingCode('expired')).toBeNull();
-    // GC removed the stale row + its wrap.
     expect(storage.dumpState()).not.toContain('nkw1:stale');
-    // A second, unrelated consume also does not resurrect it.
     expect(await storage.consumePairingCode('expired')).toBeNull();
   });
 });
 
-// ---- Fix 3: legacy plaintext passthrough is self-host-only -------------
 
 describe('ADR 0020 fix 3: legacy plaintext gated to an explicit opt-in', () => {
   const storage = new InMemoryConnectorStorage();
@@ -106,8 +89,6 @@ describe('ADR 0020 fix 3: legacy plaintext gated to an explicit opt-in', () => {
   const savedPublic = process.env.PUBLIC_URL;
 
   beforeAll(async () => {
-    // A legacy row: connector-born, pending, content NOT nkc1-encrypted — the
-    // shape a hostile DB-writer would inject to push a chosen memory into a vault.
     await storage.upsertAccount(account);
     await storage.putEntry(account, {
       entryId: 'legacy-1',
@@ -120,7 +101,6 @@ describe('ADR 0020 fix 3: legacy plaintext gated to an explicit opt-in', () => {
       createdAt: new Date().toISOString(),
     });
 
-    // Hosted server: env unset → legacy passthrough OFF.
     delete process.env.NORTHKEEP_CONNECTOR_ALLOW_LEGACY_PLAINTEXT;
     const hp = await freePort();
     process.env.PUBLIC_URL = `http://127.0.0.1:${hp}`;
@@ -129,7 +109,6 @@ describe('ADR 0020 fix 3: legacy plaintext gated to an explicit opt-in', () => {
     });
     hostedBase = `http://127.0.0.1:${hp}`;
 
-    // Self-host server: opt-in env → legacy passthrough ON.
     process.env.NORTHKEEP_CONNECTOR_ALLOW_LEGACY_PLAINTEXT = '1';
     const lp = await freePort();
     process.env.PUBLIC_URL = `http://127.0.0.1:${lp}`;

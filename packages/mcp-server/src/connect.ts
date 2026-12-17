@@ -72,14 +72,10 @@ export function resolveMcpCommand(): McpCommand {
   return { command: process.execPath, args: [entry] };
 }
 
-/** True when the entry path ends with the self-start suffix the server guards on. */
 export function mcpEntryLooksValid(entry: string): boolean {
   return entry.split(path.sep).join('/').endsWith('mcp-server/dist/index.js');
 }
 
-// ---------------------------------------------------------------------------
-// Claude Desktop — we hand-edit its JSON config, so the surgical rules apply.
-// ---------------------------------------------------------------------------
 
 /**
  * Path to Claude Desktop's config. `override` lets callers inject a path;
@@ -104,11 +100,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * Read an app config as a plain object, or `{}` if the file is absent/empty.
- * THROWS on a present-but-unparseable file — we must never clobber a config we
- * can't understand (ADR Decision 2).
- */
 function readConfig(file: string): Record<string, unknown> {
   if (!fs.existsSync(file)) return {};
   // P3: strip one leading UTF-8 BOM so an editor-saved file still parses.
@@ -125,12 +116,6 @@ function readConfig(file: string): Record<string, unknown> {
   return parsed;
 }
 
-/**
- * P1: `mcpServers` must be a plain object we can merge into. Absent → `{}`.
- * Present-but-not-an-object (array/string/number) THROWS — substituting `{}`
- * would silently destroy other servers' secrets. Callers invoke this BEFORE
- * `backupOnce`.
- */
 function mcpServersOrThrow(file: string, config: Record<string, unknown>): Record<string, unknown> {
   if (config.mcpServers === undefined) return {};
   if (!isObject(config.mcpServers)) {
@@ -153,15 +138,6 @@ function writeConfig(file: string, config: Record<string, unknown>): void {
   atomicWrite(file, `${JSON.stringify(config, null, 2)}\n`);
 }
 
-/**
- * Trim + drop empties. NOTE (deliberate asymmetry, adversarial review): when
- * the result is empty we OMIT `NORTHKEEP_SCOPES` entirely → owner/full access
- * ("no restriction requested"), whereas the server treats a *present-but-empty*
- * `NORTHKEEP_SCOPES=` as deny-all (fail-closed). No UI path reaches this — the
- * GUI's "Everything" sends `[]` intentionally and a real preset is never empty —
- * and the resulting access is surfaced honestly ("full access") in both the CLI
- * and GUI. So connect fails OPEN on empty only for an explicit "no scopes" ask.
- */
 function normalizeScopes(scopes?: string[]): string[] {
   return (scopes ?? []).map((s) => s.trim()).filter((s) => s.length > 0);
 }
@@ -172,8 +148,6 @@ export function claudeDesktopStatus(configPathOverride?: string): ConnectStatus 
   try {
     config = readConfig(file);
   } catch {
-    // An unparseable config is not "connected" for status purposes, and status
-    // must never throw. (Connect/disconnect still refuse it loudly.)
     return { connected: false };
   }
   const servers = isObject(config.mcpServers) ? config.mcpServers : undefined;
@@ -198,8 +172,8 @@ export function connectClaudeDesktop(
   configPathOverride?: string,
 ): ConnectResult {
   const file = claudeDesktopConfigPath(configPathOverride);
-  const config = readConfig(file); // throws on unparseable — never clobber
-  const servers = mcpServersOrThrow(file, config); // P1: refuse a non-object before backup
+  const config = readConfig(file);  
+  const servers = mcpServersOrThrow(file, config);  
   const { command, args } = resolveMcpCommand();
   const scopes = normalizeScopes(opts.scopes);
 
@@ -221,7 +195,7 @@ export function connectClaudeDesktop(
 export function disconnectClaudeDesktop(configPathOverride?: string): { removed: boolean } {
   const file = claudeDesktopConfigPath(configPathOverride);
   if (!fs.existsSync(file)) return { removed: false };
-  const config = readConfig(file); // throws on unparseable — never clobber
+  const config = readConfig(file);  
   const servers = isObject(config.mcpServers) ? config.mcpServers : undefined;
   if (!servers || !(SERVER_NAME in servers)) return { removed: false };
   backupOnce(file);
@@ -230,13 +204,7 @@ export function disconnectClaudeDesktop(configPathOverride?: string): { removed:
   return { removed: true };
 }
 
-// ---------------------------------------------------------------------------
-// Claude Code — registered through its own supported CLI, never hand-edited
-// (ADR Decision 2). No shell string; execFileSync with an args array = no
-// injection. NORTHKEEP_SCOPES is a capability allowlist, not a secret.
-// ---------------------------------------------------------------------------
 
-/** Is the `claude` CLI on PATH? */
 export function claudeCodeAvailable(): boolean {
   try {
     execFileSync('which', ['claude'], { stdio: 'ignore' });
@@ -265,19 +233,16 @@ export function claudeCodeStatus(): ConnectStatus {
 
 const STATUS_TIMEOUT_MS = 5000;
 
-/** Resolves to whether the command exited 0; a timeout or spawn failure counts as not. */
 function exitsCleanly(file: string, args: string[]): Promise<boolean> {
   return new Promise((resolve) => {
     execFile(file, args, { timeout: STATUS_TIMEOUT_MS }, (err) => resolve(!err));
   });
 }
 
-/** claudeCodeAvailable without blocking the event loop, for the app server. */
 export function claudeCodeAvailableAsync(): Promise<boolean> {
   return exitsCleanly('which', ['claude']);
 }
 
-/** claudeCodeStatus without blocking the event loop, for the app server. */
 export async function claudeCodeStatusAsync(): Promise<ConnectStatus> {
   if (!(await claudeCodeAvailableAsync())) return { connected: false };
   return { connected: await exitsCleanly('claude', ['mcp', 'get', SERVER_NAME]) };
@@ -298,11 +263,9 @@ export function connectClaudeCode(opts: { scopes?: string[] } = {}): ConnectResu
   const { command, args } = resolveMcpCommand();
   const scopes = normalizeScopes(opts.scopes);
 
-  // Idempotent: clear a prior user-scope entry (ignore "not found").
   try {
     claude(['mcp', 'remove', SERVER_NAME, '--scope', 'user']);
   } catch {
-    /* not previously registered — fine */
   }
 
   const addArgs = ['mcp', 'add', SERVER_NAME, '--scope', 'user'];
@@ -313,7 +276,6 @@ export function connectClaudeCode(opts: { scopes?: string[] } = {}): ConnectResu
   return { restartNeeded: true, command, args };
 }
 
-/** Remove the user-scope `northkeep` registration from Claude Code. */
 export function disconnectClaudeCode(): { removed: boolean } {
   if (!claudeCodeAvailable()) return { removed: false };
   try {
@@ -324,24 +286,6 @@ export function disconnectClaudeCode(): { removed: boolean } {
   }
 }
 
-// ---------------------------------------------------------------------------
-// ChatGPT desktop (ADR 0021) — the consumer ChatGPT app reads local stdio MCP
-// servers from Codex's shared config at ~/.codex/config.toml (also used by the
-// Codex CLI and IDE extension). It is TOML, not JSON, and — unlike Claude
-// Desktop's machine-managed JSON — it is routinely hand-edited with comments and
-// can hold OTHER MCP servers' secrets in their `env` tables. So we NEVER
-// round-trip the whole file (that would drop comments and reorder keys).
-// Instead we preserve the file text verbatim and rewrite ONLY our own
-// `[mcp_servers.northkeep]` table (and its `.env` subtable), by:
-//   1. parsing with a real TOML reader to REFUSE an unparseable file,
-//   2. text-stripping our canonical table block(s) — leaving everything else
-//      byte-for-byte,
-//   3. refusing if `mcp_servers.northkeep` was declared in an inline/dotted form
-//      we can't rewrite safely (fail closed, never mangle),
-//   4. appending our freshly-built table, then
-//   5. re-parsing the result and verifying our entry decoded to exactly what we
-//      intended before any bytes hit disk.
-// ---------------------------------------------------------------------------
 
 /**
  * Path to Codex's config (shared by the ChatGPT desktop app). `override` /
@@ -361,8 +305,6 @@ function readText(file: string): string {
   return fs.readFileSync(file, 'utf8');
 }
 
-/** Parse TOML to a plain object, `{}` for empty, THROWING a friendly refusal on
- * an unparseable file (same posture as the JSON `readConfig`). */
 function parseTomlOrThrow(file: string, text: string): Record<string, unknown> {
   if (text.trim() === '') return {};
   let parsed: unknown;
@@ -375,21 +317,11 @@ function parseTomlOrThrow(file: string, text: string): Record<string, unknown> {
   return parsed;
 }
 
-/** True when the parsed config declares an `mcp_servers.northkeep` entry. */
 function hasNorthkeepServer(parsed: Record<string, unknown>): boolean {
   const servers = isObject(parsed.mcp_servers) ? parsed.mcp_servers : undefined;
   return !!servers && SERVER_NAME in servers;
 }
 
-/**
- * Remove our canonical `[mcp_servers.northkeep]` table and any
- * `[mcp_servers.northkeep.<sub>]` subtables (e.g. `.env`) from the file TEXT,
- * leaving every other line — including other servers' tables, root keys, blank
- * lines, and comments — exactly as found. A single-bracket table header sets the
- * "current table" context; lines belong to it until the next header. We drop the
- * header and body of any table whose dotted path is `mcp_servers.northkeep` or a
- * child of it. Array-of-tables headers (`[[...]]`) and non-header lines never match.
- */
 function stripNorthkeepTables(text: string): string {
   const headerRe = /^\s*\[\s*([^[\]]+?)\s*\]\s*(#.*)?$/;
   const arrayHeaderRe = /^\s*\[\[/;
@@ -408,11 +340,11 @@ function stripNorthkeepTables(text: string): string {
         .map((seg) => seg.trim().replace(/^["']|["']$/g, ''))
         .join('.');
       inNorthkeep = dotted === `mcp_servers.${SERVER_NAME}` || dotted.startsWith(`mcp_servers.${SERVER_NAME}.`);
-      if (inNorthkeep) continue; // drop our header
+      if (inNorthkeep) continue;  
       kept.push(line);
       continue;
     }
-    if (inNorthkeep) continue; // drop our table body
+    if (inNorthkeep) continue;  
     kept.push(line);
   }
   return kept.join('\n');
@@ -420,7 +352,6 @@ function stripNorthkeepTables(text: string): string {
 
 const tstr = (s: string): string => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
-/** Render our table as canonical TOML text. */
 function northkeepTomlBlock(command: string, args: string[], scopes: string[]): string {
   let block =
     `[mcp_servers.${SERVER_NAME}]\n` +
@@ -432,7 +363,6 @@ function northkeepTomlBlock(command: string, args: string[], scopes: string[]): 
   return block;
 }
 
-/** Refusal used when northkeep is present but not as a canonical header table. */
 function inlineFormRefusal(file: string): Error {
   return new Error(
     `Refusing to modify ${file}: a "mcp_servers.${SERVER_NAME}" entry is defined in an ` +
@@ -441,14 +371,10 @@ function inlineFormRefusal(file: string): Error {
   );
 }
 
-/** Re-parse text we're about to write; throw if it broke or our strip left a
- * stray northkeep entry we can't account for. */
 function reparseStripped(file: string, stripped: string): Record<string, unknown> {
   try {
     return parseTomlOrThrow(file, stripped);
   } catch {
-    // Our strip produced invalid TOML from a file that originally parsed — do not
-    // write. This only happens for pathological hand-written layouts; fail closed.
     throw new Error(
       `Refusing to modify ${file}: NorthKeep could not safely edit it. Remove the ` +
         `"mcp_servers.${SERVER_NAME}" entry manually, then reconnect.`,
@@ -456,8 +382,6 @@ function reparseStripped(file: string, stripped: string): Record<string, unknown
   }
 }
 
-/** Stable, key-sorted stringify so two parses compare equal regardless of object
- * key ordering. */
 function stableStringify(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stableStringify).join(',')}]`;
   if (v && typeof v === 'object') {
@@ -469,8 +393,6 @@ function stableStringify(v: unknown): string {
   return JSON.stringify(v) ?? 'null';
 }
 
-/** Snapshot of every `mcp_servers` entry EXCEPT our own — used to prove the text
- * strip touched nothing but `northkeep`. */
 function otherServersSnapshot(parsed: Record<string, unknown>): string {
   const servers = isObject(parsed.mcp_servers) ? parsed.mcp_servers : {};
   const others: Record<string, unknown> = {};
@@ -502,9 +424,6 @@ function assertOnlyOursTouched(
   }
 }
 
-/** Atomic, mode-preserving TEXT writer (Codex config can hold other servers'
- * secrets, so new files get 0600 and existing files keep their mode). P4:
- * writes through a symlink rather than replacing it. */
 function writeText(file: string, text: string): void {
   atomicWrite(file, text);
 }
@@ -515,7 +434,7 @@ export function chatgptStatus(configPathOverride?: string): ConnectStatus {
   try {
     parsed = parseTomlOrThrow(file, readText(file));
   } catch {
-    return { connected: false }; // status never throws; connect/disconnect still refuse loudly
+    return { connected: false };  
   }
   const servers = isObject(parsed.mcp_servers) ? parsed.mcp_servers : undefined;
   const entry = servers && isObject(servers[SERVER_NAME]) ? servers[SERVER_NAME] : undefined;
@@ -528,18 +447,13 @@ export function chatgptStatus(configPathOverride?: string): ConnectStatus {
   return scopes ? { connected: true, scopes } : { connected: true };
 }
 
-/**
- * Register the bundled MCP server in Codex/ChatGPT's config.toml. Rewrites ONLY
- * our own table, preserving the rest of the file verbatim, and verifies the
- * result before writing (see the section header for the full procedure).
- */
 export function connectChatgpt(
   opts: { scopes?: string[] } = {},
   configPathOverride?: string,
 ): ConnectResult {
   const file = codexConfigPath(configPathOverride);
   const text = readText(file);
-  const origParsed = parseTomlOrThrow(file, text); // refuse an unparseable config before touching anything
+  const origParsed = parseTomlOrThrow(file, text);  
   const { command, args } = resolveMcpCommand();
   const scopes = normalizeScopes(opts.scopes);
 
@@ -551,7 +465,6 @@ export function connectChatgpt(
   const base = stripped.replace(/\s*$/, '');
   const finalText = (base === '' ? '' : `${base}\n\n`) + northkeepTomlBlock(command, args, scopes);
 
-  // Verify OUR entry decodes to exactly what we intended before any write.
   const verify = parseTomlOrThrow(file, finalText);
   const vServers = isObject(verify.mcp_servers) ? verify.mcp_servers : {};
   const vEntry = isObject(vServers[SERVER_NAME]) ? vServers[SERVER_NAME] : undefined;
@@ -596,12 +509,6 @@ export function disconnectChatgpt(configPathOverride?: string): { removed: boole
   return { removed: true };
 }
 
-// ---------------------------------------------------------------------------
-// Cursor (ADR 0041) — user-global ~/.cursor/mcp.json, same surgical JSON
-// writer as Claude Desktop. NEVER writes project .cursor/mcp.json. NEVER
-// registers the hosted connector (a remote `url` entry is a different product
-// surface; P2 refuses to overwrite it on connect).
-// ---------------------------------------------------------------------------
 
 /**
  * Path to Cursor's user-global MCP config. `override` / `NORTHKEEP_CURSOR_CONFIG`
@@ -626,7 +533,6 @@ export function cursorStatus(configPathOverride?: string): ConnectStatus {
   }
   const servers = isObject(config.mcpServers) ? config.mcpServers : undefined;
   const entry = servers && isObject(servers[SERVER_NAME]) ? servers[SERVER_NAME] : undefined;
-  // `type` is optional: a hand-written stdio entry without it still counts.
   if (!isObject(entry)) return { connected: false };
   const env = isObject(entry.env) ? entry.env : undefined;
   const raw = env && typeof env.NORTHKEEP_SCOPES === 'string' ? env.NORTHKEEP_SCOPES : undefined;
@@ -692,9 +598,6 @@ export function disconnectCursor(configPathOverride?: string): { removed: boolea
   return { removed: true };
 }
 
-// ---------------------------------------------------------------------------
-// Umbrella dispatch (each app's writer stays explicit above).
-// ---------------------------------------------------------------------------
 
 export function connect(
   target: ConnectTarget,
@@ -733,7 +636,6 @@ export function disconnect(target: ConnectTarget): { removed: boolean } {
   }
 }
 
-/** connectStatus with the Claude Code check off the event loop. */
 export function connectStatusAsync(target: ConnectTarget): Promise<ConnectStatus> {
   return target === 'claude-code' ? claudeCodeStatusAsync() : Promise.resolve(connectStatus(target));
 }

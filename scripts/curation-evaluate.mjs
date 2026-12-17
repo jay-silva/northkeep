@@ -1,4 +1,3 @@
-/** Synthetic local-model acceptance probe. Never opens an existing vault or uses cloud providers. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

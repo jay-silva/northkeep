@@ -7,11 +7,6 @@ import { applyDownSync, fetchPending, planDownSync, pushSharedScopes, resolveCon
 import { milestonePassChanges } from '../src/milestone-changes.js';
 import { startFakeConnector, type FakeConnector } from './fake-connector.js';
 
-/**
- * ADR 0065 Decision 3, down-sync. The fake connector enforces nothing, as a
- * pre-K4 or faulty connector would not: the Mac's own rule is what holds.
- * Ported into K1 from K4 (42af8d3), because K1's write rule otherwise strands held rows.
- */
 
 const deviceSecret = generateDeviceSecret();
 let home = '';

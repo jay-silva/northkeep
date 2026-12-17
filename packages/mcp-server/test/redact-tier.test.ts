@@ -2,11 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { contentWriteRefusal } from '../src/return-mask.js';
 import { createHarness, logRows, text, type Harness } from './harness-0060.js';
 
-/**
- * ADR 0060 Decision 2 (D4): NORTHKEEP_REDACT_TIER=2 or 3 used to mean no
- * masking at all. Every tier of 1 or more now masks at least Tier 1; 2 and 3
- * run their layers or refuse loudly; a typo is refused; content writes stop.
- */
 
 let h: Harness;
 afterEach(async () => { await h.close(); });
@@ -97,7 +92,6 @@ describe('ADR 0060 D4: return tiers over MCP', () => {
       }
     }
     expect(offenders).toEqual([]);
-    // Handles stay exact (residual R12): the host has to send them back.
     expect(seen).toEqual({ scope: true, board_date: true });
   });
 
@@ -152,7 +146,6 @@ describe('ADR 0060 D4: return tiers over MCP', () => {
     const rows = logRows(h.home).filter((row) => row.tool === 'memory_list');
     const callId = rows.at(-1)!.call_id;
     expect(rows.filter((row) => row.call_id === callId).map((row) => [row.phase, row.ok])).toEqual([['pending', false], ['done', false]]);
-    // The first memory succeeded on its own call; the failing one was retried.
     expect(h.nerCalls()).toBeGreaterThanOrEqual(3);
   });
 
@@ -206,7 +199,6 @@ describe('ADR 0060 D4: return tiers over MCP', () => {
 
 describe('ADR 0060 code review round 1 (MCP)', () => {
   it('A-M7 (F2): a name found in one returned memory is masked in every memory of the call', async () => {
-    // The stub finds the name only in the sentence that mentions the clinic.
     h = createHarness({ find: (t) => (t.includes('clinic') && t.includes('Zyler Okonkwo') ? ['Zyler Okonkwo'] : []) });
     const vault = h.openVault();
     vault.remember({ content: 'Zyler Okonkwo called about the lease renewal.', type: 'semantic', scope: 'personal' });

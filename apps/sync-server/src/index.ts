@@ -20,20 +20,15 @@ const neonStorage = databaseUrl ? new NeonStorage(databaseUrl) : null;
 const storage: Storage = neonStorage ?? missingDbStorage();
 const closed =
   databaseUrl && neonStorage ? new ClosedAccounts(neon(databaseUrl), () => neonStorage.ensureSchema()) : null;
-// Billing is on only when Stripe env is set; otherwise self-host / open.
+
 const billing = billingFromEnv();
-// The iPhone app's subscription sits beside Stripe's; it is never the only seller.
+
 const apple = appleBillingFromEnv(databaseUrl);
 if (apple && !billing) throw new Error('App Store billing needs Stripe billing configured too.');
 if (apple && billing) billing.apple = apple;
 
 createSyncServer(storage, billing, closed).listen(Number(process.env.PORT ?? 3000));
 
-/**
- * If no Postgres URL is configured, don't crash at startup — serve, and let
- * each request fail as a clean 500 (the server handler catches it). This keeps
- * a misconfigured deploy diagnosable instead of a boot loop.
- */
 function missingDbStorage(): Storage {
   const fail = async (): Promise<never> => {
     throw new Error('No database configured (set DATABASE_URL / POSTGRES_URL).');

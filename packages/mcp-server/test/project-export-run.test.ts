@@ -12,7 +12,6 @@ import {
 } from '@northkeep/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Each case runs real git subprocesses; under a full-suite load they pass 5 s.
 vi.setConfig({ testTimeout: 30_000 });
 import { ExportRefusal, readRemotes, repoKey, setGitSpawnObserver } from '../src/git-plumbing.js';
 import {
@@ -94,7 +93,6 @@ function exportOnce(extra: { repo?: string; by?: 'cli' | 'schedule' } = {}): Pro
   return exportProjects({ home: lab.home, vaultPath: lab.vaultPath, withVault: runner, by: extra.by ?? 'cli', repo: extra.repo });
 }
 
-/** Every file under a directory: path, type, mode, size, mtime and content hash. */
 function snapshot(dir: string): string {
   const out: string[] = [];
   const walk = (d: string) => {
@@ -115,7 +113,6 @@ function snapshot(dir: string): string {
   return out.join('\n');
 }
 
-/** Opens the vault without the vault file lock, so the snapshot below can include the home folder's own mtime. */
 const lockFreeRunner: VaultRunner = async (fn) => {
   const v = Vault.openWithKey(lab.vaultPath, Buffer.from(keyHex, 'hex'));
   try {
@@ -130,7 +127,6 @@ function withRoot(dir: string): string {
   return `root ${st.mode} ${st.mtimeMs}\n${snapshot(dir)}`;
 }
 
-/** verifyMirror itself, asserting it changed nothing in the repository, its git dir or the NorthKeep home. */
 async function verifyReadOnly(): Promise<VerifyResult> {
   const before = withRoot(repo) + withRoot(lab.home);
   const verbs: string[][] = [];
@@ -145,7 +141,6 @@ async function verifyReadOnly(): Promise<VerifyResult> {
   return res;
 }
 
-/** The mirror's state file, found the way the resume line finds it: by the mirror id in export.json. */
 function stateOf(v: Vault) {
   return readExportState(lab.home, repo, v.getVaultId(), readExportSettings(lab.home)?.mirror_id ?? null);
 }
@@ -233,7 +228,6 @@ describe('exportProjects end to end', () => {
     expect(fx(lab, repo, ['diff', '--name-only', 'HEAD~1', 'HEAD'])).not.toContain('projects/demo.md');
     const state = await runner((v) => stateOf(v));
     expect(state?.refused).toContainEqual({ path: 'projects/demo.md', reason: 'hand edit' });
-    // Restoring the committed bytes makes the file NorthKeep's again.
     fx(lab, repo, ['checkout', '--', 'projects/demo.md']);
     expect((await exportOnce()).refused).toEqual([]);
     expect((await verifyReadOnly()).ok).toBe(true);
@@ -452,7 +446,6 @@ describe('exportProjects end to end', () => {
   });
 });
 
-/** A second process running exportProjects from dist with the default runner; resolves with its one output line. */
 function childExport(opts: { lockWaitMs?: number } = {}): Promise<string> {
   const script = `import { nodePlatform } from '@northkeep/platform-node';
 import { setPlatform } from '@northkeep/core';
@@ -477,7 +470,6 @@ function deadPid(): number {
   return Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout);
 }
 
-/** Every commit after `since` keeps notes.txt and is never an empty tree. */
 function assertHistoryKeeps(since: string): void {
   const ids = fx(lab, repo, ['rev-list', `${since}..HEAD`]).split('\n').filter(Boolean);
   for (const c of ids) {
@@ -519,7 +511,6 @@ describe('the mirror id (F4)', () => {
   it('an old marker without a mirror id gets one in a single migration commit, keeping the journal and state', async () => {
     await seed();
     await exportOnce({ repo });
-    // Rebuild the pre-id layout: marker without an id, journal and state under the realpath key, settings without an id.
     const id = markerId()!;
     const markerFile = path.join(repo, '.northkeep-mirror');
     fs.writeFileSync(markerFile, fs.readFileSync(markerFile, 'utf8').replace(` mirror ${id}`, ''));
@@ -579,7 +570,6 @@ describe('concurrent exports', () => {
       fired = true;
       const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
       fs.utimesSync(lockFile, old, old);
-      // Blocks this run mid-commit while a second process tries to export.
       const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { nodePlatform } from '@northkeep/platform-node';
 import { setPlatform } from '@northkeep/core';
 setPlatform(nodePlatform());
@@ -602,7 +592,6 @@ catch (e) { console.log(e.code); }`], {
     assertHistoryKeeps(userHead);
   }, 90_000);
 
-  /** Replaces the export lock with a live foreign owner's token when `verb` first spawns (with `arg` when given). */
   function stealLockOn(verb: string, arg?: string): () => boolean {
     const lockFile = path.join(repo, '.git', 'northkeep-export.lock');
     let fired = false;
@@ -704,7 +693,6 @@ describe('a killed lock stealer never wedges exports (recheck flesh wound)', () 
     fs.writeFileSync(guardFile(), deadToken());
     fs.writeFileSync(`${lockFile()}.stale-${deadPid()}-0badc0de`, deadToken());
     expect((await changeAndExport('After a kill at rename.')).status).toBe('committed');
-    // A later run crashes too, so a dead lock meets the guard the first kill left.
     fs.writeFileSync(lockFile(), deadToken());
     expect((await changeAndExport('After the later crash.')).status).toBe('committed');
     expect(junk()).toEqual([]);
@@ -725,7 +713,6 @@ describe('a killed lock stealer never wedges exports (recheck flesh wound)', () 
     const line = await runner((v) => readMirrorSummary(v, undefined, lab.home, new Date(Date.now() + 120_000)));
     expect(line).toContain('last export failed');
 
-    // A live holder refuses a second run, then rewrites state from its earlier copy.
     fs.rmSync(lockFile());
     const held = await acquireExportLock(ctxFor(lab, repo), { waitMs: 100 });
     const copy = fs.readFileSync(stateFile, 'utf8');

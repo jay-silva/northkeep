@@ -15,17 +15,6 @@ import { userFacingSyncError } from '../src/lib/sync-errors';
 import { useVaultSession } from '../src/lib/vault-session';
 import { Button, ErrorNote, FieldLabel, colors, type } from '../src/ui';
 
-/**
- * Unlock (M6-1): passphrase entry derives the master key with the Argon2id
- * params from the vault header; optional biometric unlock reads the cached
- * key from the keychain (Face ID gated). On a fresh phone with no local
- * vault, unlocking first pulls the vault from the sync server (or the user
- * imports a .nkv from Settings/onboarding).
- *
- * NEEDS ON-DEVICE VALIDATION: unlock duration under MODERATE Argon2id (256
- * MiB, synchronous on the JS thread), biometric prompt UX, and the
- * pull-then-unlock path on a fresh phone.
- */
 export default function Unlock() {
   const session = useVaultSession();
   const [passphrase, setPassphrase] = useState('');
@@ -41,7 +30,6 @@ export default function Unlock() {
       const result = await session.unlockWithBiometrics();
       if (result === 'unlocked') router.replace('/projects');
       if (result === 'gone') {
-        // They had already chosen Face ID, so the next unlock sets it up again.
         setEnableBiometrics(true);
         setError(FACE_ID_GONE);
       }
@@ -52,7 +40,6 @@ export default function Unlock() {
     }
   }, [session.unlockWithBiometrics]);
 
-  // Offer the biometric path immediately when a cached key exists.
   useEffect(() => {
     if (session.biometricCacheEnabled && !biometricTriedRef.current) {
       biometricTriedRef.current = true;
@@ -142,9 +129,6 @@ function describe(err: unknown): string {
   if (err instanceof VaultAuthError) {
     return 'That did not unlock the vault. Check your passphrase, and that this phone is linked to the right Mac.';
   }
-  // The fresh-phone unlock path pulls from the sync server first, so a 402/403/
-  // network failure can surface here; userFacingSyncError maps those to neutral
-  // copy (never the server's CLI-flavored 402 text) and passes others through.
   return userFacingSyncError(err);
 }
 

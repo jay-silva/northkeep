@@ -1,14 +1,4 @@
 #!/bin/bash
-# ADR 0053 canary (M-A1, the local mirror): runs the exact Decision 2 environment,
-# -c pins, plumbing export and read-only verify sequences against a hostile
-# repository built in a fresh mktemp directory under $TMPDIR, plus guards for
-# replace refs, legacy remote files, the mirror writer's temp path and crash
-# residue. Every program the repository names is a canary that records its own
-# name; every plant has a positive control. Prints "(none)" when no canary fired.
-# Exits nonzero on any fire, blob mismatch, verify write, failed guard or silent
-# control. With --m-a2 it also runs the push stages owned by ADR 0055 (draft),
-# against local bare repositories. Touches nothing outside its temp directory.
-# Needs no network.
 set -u
 exec </dev/null
 GIT=/usr/bin/git
@@ -20,12 +10,9 @@ mkdir -p "$N/hooks" "$N/export" "$UH/.config/git" "$CAN" "$LAB/hk"
 : > "$N/empty.gitconfig"; : > "$F"; : > "$FC"
 FAIL=0
 
-# One canary program per name. It never reads stdin, so no filter protocol
-# can deadlock on it; it records its name and exits 0.
 can() { local p="$CAN/$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_')"
   printf '#!/bin/sh\necho "%s" >> "%s"\nexit 0\n' "$1" "$F" > "$p"; chmod +x "$p"; echo "$p"; }
 
-# Decision 2, verbatim: the environment and the -c pins.
 PINS=(-c "core.hooksPath=$N/hooks" -c core.fsmonitor=false -c core.useBuiltinFSMonitor=false
   -c gpg.program=/usr/bin/false -c commit.gpgsign=false -c tag.gpgsign=false
   -c core.sshCommand=/usr/bin/false -c credential.helper= -c diff.external=
@@ -36,13 +23,11 @@ PINS=(-c "core.hooksPath=$N/hooks" -c core.fsmonitor=false -c core.useBuiltinFSM
 ENVB=(PATH=/usr/bin:/bin "HOME=$N" GIT_CONFIG_NOSYSTEM=1 "GIT_CONFIG_GLOBAL=$N/empty.gitconfig"
   GIT_ATTR_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0
   GIT_ASKPASS=/usr/bin/false SSH_ASKPASS=/usr/bin/false)
-ENVP=("${ENVB[@]}" GIT_NO_REPLACE_OBJECTS=1)   # ENVB alone is used only by the controls
-wd() { /usr/bin/perl -e 'alarm 20; exec @ARGV or exit 127' "$@"; }   # watchdog, no coreutils timeout on macOS
+ENVP=("${ENVB[@]}" GIT_NO_REPLACE_OBJECTS=1)
+wd() { /usr/bin/perl -e 'alarm 20; exec @ARGV or exit 127' "$@"; }
 sha() { printf '%s' "$1" | /usr/bin/shasum -a 256 | cut -c1-64; }
-# G: the product runner, temporary index. GD: the same, default index (the reconcile).
 G()  { local r=$1; shift; wd env -i "${ENVP[@]}" "GIT_INDEX_FILE=$N/export/$(sha "$r").index" "$GIT" -C "$r" "${PINS[@]}" "$@"; }
 GD() { local r=$1; shift; wd env -i "${ENVP[@]}" "$GIT" -C "$r" "${PINS[@]}" "$@"; }
-# S: setup only, before the repository is armed, with the same isolation.
 S()  { local r=$1; shift; wd env -i "${ENVP[@]}" "$GIT" -C "$r" "${PINS[@]}" "$@"; }
 
 HOOKS="applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg
@@ -53,8 +38,6 @@ KEYS="core.fsmonitor core.sshCommand core.editor core.pager core.askPass core.gi
  core.alternateRefsCommand gpg.program gpg.ssh.program gpg.x509.program diff.external sequence.editor
  ssh.variant uploadpack.packObjectsHook credential.helper merge.nk.driver trailer.nk.command"
 
-# Arm a repository: every config key, both hook locations, attribute source 3 (and 4 when
-# asked), filter drivers a1..a5, the process filter, and a gpg.program reached through include.path.
 arm() { local r=$1 gd h k a; gd=$(S "$r" rev-parse --path-format=absolute --git-dir)
   for h in $HOOKS; do cp "$(can "hook:.git/hooks/$h")" "$gd/hooks/$h"; cp "$(can "hook:core.hooksPath/$h")" "$LAB/hk/$h"; done
   for k in $KEYS; do S "$r" config "$k" "$(can "$k")"; done
@@ -65,24 +48,23 @@ arm() { local r=$1 gd h k a; gd=$(S "$r" rev-parse --path-format=absolute --git-
   printf '[gpg]\n\tprogram = %s\n' "$(can gpg.program-via-include.path)" > "$gd/extra.config"
   S "$r" config include.path "$gd/extra.config"
   S "$r" config core.hooksPath "$LAB/hk"; S "$r" config core.autocrlf true; S "$r" config commit.gpgsign true
-  printf 'projects/s3.md %s\n' "$(ATTR a3)" > "$gd/info/attributes"                        # source 3
+  printf 'projects/s3.md %s\n' "$(ATTR a3)" > "$gd/info/attributes"
   [ "${2:-}" = attrfile ] || return 0
-  printf 'projects/s4.md %s\n' "$(ATTR a4)" > "$LAB/attributes"                             # source 4
+  printf 'projects/s4.md %s\n' "$(ATTR a4)" > "$LAB/attributes"
   S "$r" config core.attributesFile "$LAB/attributes"; }
 ATTR() { echo "filter=$1 diff=$1 merge=$1 working-tree-encoding=UTF-16 text eol=crlf"; }
 
-# Hostile main repository. Source 1 is committed before any driver exists, so setup runs nothing.
 R=$LAB/repo; R0=$LAB/root; W=$LAB/wt; mkdir -p "$R/projects" "$R0/projects"
 S "$R" init -q; S "$R" config user.name O; S "$R" config user.email o@e.invalid
-printf 'projects/s1.md %s\nINDEX.md filter=nkp\n' "$(ATTR a1)" > "$R/.gitattributes"          # source 1, in HEAD
+printf 'projects/s1.md %s\nINDEX.md filter=nkp\n' "$(ATTR a1)" > "$R/.gitattributes"
 S "$R" add .gitattributes; S "$R" commit -q -m base
-S "$R" worktree add -q --no-checkout "$W" -b wtb                                            # linked worktree
-S "$R0" init -q; S "$R0" config user.name O; S "$R0" config user.email o@e.invalid           # unborn HEAD
+S "$R" worktree add -q --no-checkout "$W" -b wtb
+S "$R0" init -q; S "$R0" config user.name O; S "$R0" config user.email o@e.invalid
 arm "$R" attrfile; arm "$R0"
 S "$R" config extensions.worktreeConfig true; S "$W" config --worktree core.fsmonitor "$(can core.fsmonitor-config.worktree)"
 mkdir -p "$W/projects"
-printf 's2.md %s\n' "$(ATTR a2)" > "$R/projects/.gitattributes"                            # source 2, untracked
-printf 'projects/root.md %s\n' "$(ATTR a5)" > "$UH/.config/git/attributes"                 # source 5, a user's global file
+printf 's2.md %s\n' "$(ATTR a2)" > "$R/projects/.gitattributes"
+printf 'projects/root.md %s\n' "$(ATTR a5)" > "$UH/.config/git/attributes"
 body() { printf '<!-- northkeep: vault v project %s revision r kind document\n     The vault is canonical. -->\n# %s\n\nplaintext body\n' "$1" "$1"; }
 for s in s1 s2 s3 s4; do body $s > "$R/projects/$s.md"; done
 body index > "$R/INDEX.md"; body wt > "$W/projects/s3.md"; body root > "$R0/projects/root.md"
@@ -90,7 +72,6 @@ marker() { printf '<!-- northkeep: vault v kind marker\n     This folder is a No
 marker "$R"; marker "$R0"
 : > "$F"
 
-# The Decision 2 and 3 sequence, one repository, one export.
 export_run() { local r=$1; shift; local gd cd top p b hb c t par
   G "$r" var GIT_COMMITTER_IDENT >/dev/null || { echo "no identity: refused"; FAIL=1; return; }
   top=$(G "$r" rev-parse --show-toplevel); [ "$top" = "$r" ] || { echo "toplevel mismatch: $top"; FAIL=1; }
@@ -103,8 +84,8 @@ export_run() { local r=$1; shift; local gd cd top p b hb c t par
   else par=; G "$r" read-tree --empty; echo "  unborn HEAD: root-commit path"; fi
   for p in "$@"; do
     [ -n "$par" ] && hb=$(G "$r" rev-parse -q --verify "HEAD:$p" 2>/dev/null)
-    G "$r" hash-object --no-filters -- "$r/$p" >/dev/null                                   # classifyTarget diskBlob
-    b=$(G "$r" hash-object -w --no-filters --stdin < "$r/$p")          # rendered bytes, journaled before the write
+    G "$r" hash-object --no-filters -- "$r/$p" >/dev/null
+    b=$(G "$r" hash-object -w --no-filters --stdin < "$r/$p")
     [ "$(G "$r" hash-object --no-filters -- "$r/$p")" = "$b" ] || { echo "  post-write mismatch: $p"; FAIL=1; }
     G "$r" update-index --add --cacheinfo "100644,$b,$p"; done
   t=$(G "$r" write-tree)
@@ -112,7 +93,7 @@ export_run() { local r=$1; shift; local gd cd top p b hb c t par
   else c=$(printf 'export: test\n' | G "$r" commit-tree "$t"); fi
   [ -e "$gd/index.lock" ] && { echo "  refused before update-ref: lock"; FAIL=1; return; }
   if [ -n "$par" ]; then G "$r" update-ref -m "northkeep export" HEAD "$c" "$par"; else G "$r" update-ref -m "northkeep export" HEAD "$c"; fi
-  for p in "$@"; do GD "$r" update-index --add --cacheinfo "100644,$(G "$r" rev-parse "HEAD:$p"),$p"; done   # reconcile
+  for p in "$@"; do GD "$r" update-index --add --cacheinfo "100644,$(G "$r" rev-parse "HEAD:$p"),$p"; done
   for p in "$@"; do local d h i sz
     d=$(G "$r" hash-object --no-filters -- "$r/$p"); h=$(G "$r" rev-parse "HEAD:$p")
     sz=$(wc -c < "$r/$p" | tr -d ' '); i=$( { printf 'blob %s\0' "$sz"; cat "$r/$p"; } | /usr/bin/shasum -a 1 | cut -c1-40)
@@ -120,7 +101,6 @@ export_run() { local r=$1; shift; local gd cd top p b hb c t par
     [ "$d" = "$h" ] && [ "$h" = "$i" ] && m=equal || { m=MISMATCH; FAIL=1; }
     echo "  $p disk=${d:0:12} head=${h:0:12} sha1=${i:0:12} $m"; done; }
 
-# The Decision 8 verify sequence: read-only, filter-free. The file bytes stand in for the render.
 snap() { { find "$1" -type f -print0 | sort -z | xargs -0 /usr/bin/shasum; ls -la "$1"; } 2>/dev/null | /usr/bin/shasum | cut -c1-40; }
 verify_run() { local r=$1; shift; local gd cd before after p rb hb db n=0 ok=0
   gd=$(G "$r" rev-parse --path-format=absolute --git-dir); cd=$(G "$r" rev-parse --path-format=absolute --git-common-dir)
@@ -148,16 +128,13 @@ echo "  replace refs planted on the current blob and tree:"; verify_run "$R" $M
 G "$R" read-tree HEAD; [ "$(G "$R" write-tree)" = "$T" ] && echo "  read-tree HEAD under the pinned env: the real tree, not the replacement" || { echo "  REPLACED TREE READ"; FAIL=1; }
 echo "linked worktree:"; export_run "$W" projects/s3.md; verify_run "$W" projects/s3.md
 echo "fresh repository:"; export_run "$R0" projects/root.md .northkeep-mirror; verify_run "$R0" projects/root.md .northkeep-mirror
-# ---- M-A1 guards: legacy remote files, the mirror writer, crash residue ----------------------
-HX() { wd env -i "${ENVP[@]}" "$GIT" -C "$1" "${PINS[@]}" "${@:2}"; }   # harness resolution only
+HX() { wd env -i "${ENVP[@]}" "$GIT" -C "$1" "${PINS[@]}" "${@:2}"; }
 echo "legacy remote files (a guard; M-A1 never names a remote):"
 gd0=$(G "$R0" rev-parse --path-format=absolute --git-dir); EVIL0=$LAB/evil0.git; S "$LAB" init -q --bare "$EVIL0"
 for u in https://mirror.invalid/o/m.git ssh://git@mirror.invalid/o/m.git; do for d in remotes branches; do mkdir -p "$(dirname "$gd0/$d/$u")"; done
   printf 'URL: %s\n' "$EVIL0" > "$gd0/remotes/$u"; printf '%s\n' "$EVIL0" > "$gd0/branches/$u"
   [ "$(HX "$R0" ls-remote --get-url "$u")" = "$u" ] && echo "  planted at the ${u%%:*} URL: it still resolves to itself" || { echo "  $u REDIRECTED"; FAIL=1; }; done
 verify_run "$R0" projects/root.md .northkeep-mirror
-# mw: delete NorthKeep's own stale temps (exact pattern, unlink never follows), then a unique temp name,
-# containment on it, O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW 0644, write, rename. $3 forces a suffix (test only).
 mw() { /usr/bin/perl -MFcntl -MFile::Basename -e '
   my ($t, $bytes, $force) = @ARGV; my ($b, $d) = fileparse($t);
   unless ($force) { opendir(my $h, $d) or die; for (readdir $h) { next unless /^\Q$b\E\.northkeep-tmp-[0-9a-f]{16}$/;
@@ -189,7 +166,6 @@ o=$(mw "$T0" 'VERSION 3' | tr '\n' ';')
   echo "  killed mid-write: 1 temp left, target unchanged; next run removed it and wrote: healed" || { echo "  CRASH RESIDUE NOT HEALED ($left, $o)"; FAIL=1; }
 
 echo "canaries fired:"; if [ -s "$F" ]; then sort -u "$F" | sed 's/^/  /'; FAIL=1; else echo "  (none)"; fi
-# Positive controls, proving the hostile setup and every plant are live. They are not product calls.
 : > "$F"
 for s in s1 s2 s3 s4; do wd env -i "${ENVP[@]}" "$GIT" -C "$R" hash-object -- "projects/$s.md" >/dev/null 2>&1; done
 wd env -i "${ENVP[@]}" "HOME=$UH" "$GIT" -C "$R0" hash-object -- projects/root.md >/dev/null 2>&1
@@ -205,10 +181,7 @@ for want in filter.a1.clean filter.a2.clean filter.a3.clean filter.a4.clean filt
 [ "$FAIL" = 0 ] && echo "result M-A1: PASS" || echo "result M-A1: FAIL"
 [ "${1:-}" = --m-a2 ] || exit "$FAIL"
 
-# ==== M-A2, owned by ADR 0055 (draft): the GitHub push stages. Run with --m-a2. ================
 A1FAIL=$FAIL; FAIL=0; : > "$F"
-# The push step (ADR 0055): its own environment and pins, by confirmed URL, one fixed ref. A local
-# bare repository stands in for GitHub; the lab adds protocol.file.allow, nothing else.
 PUSHPINS=(-c "core.hooksPath=$N/hooks" -c core.fsmonitor=false -c protocol.allow=never
   -c protocol.https.allow=always -c protocol.ssh.allow=always -c push.gpgSign=false
   -c gpg.program=/usr/bin/false -c push.recurseSubmodules=no -c submodule.recurse=false
@@ -226,13 +199,11 @@ offending() { G "$1" config --list --show-scope --includes -z |
   /usr/bin/perl -0ne 'chomp; if (!defined $s) { $s = $_; next } my ($k, $v) = split /\n/, $_, 2;
     print "$k=$v\n" unless $s eq "command"; undef $s' |
   grep -Ev "$ALLOW" | grep -Fvx "remote.origin.url=$URL" | grep -Fvx 'remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*'; }
-# nk_commit: one export commit by plumbing; its id is journaled as NorthKeep's.
 nk_commit() { local r=$1 p=$2 par t b c; if par=$(G "$r" rev-parse --verify -q HEAD); then G "$r" read-tree HEAD; else par=; G "$r" read-tree --empty; fi
   b=$(G "$r" hash-object -w --no-filters --stdin < "$r/$p"); G "$r" update-index --add --cacheinfo "100644,$b,$p"; t=$(G "$r" write-tree)
   if [ -n "$par" ]; then c=$(printf 'export\n' | G "$r" commit-tree "$t" -p "$par"); G "$r" update-ref HEAD "$c" "$par"
   else c=$(printf 'export\n' | G "$r" commit-tree "$t"); G "$r" update-ref HEAD "$c"; fi
   echo "$c" >> "$LAB/nk-$(basename "$r")"; echo "$c"; }
-# push_guard: HEAD on the recorded branch, every commit since the last push NorthKeep's own.
 push_guard() { local r=$1 br=$2 last=$3 id range
   [ "$(G "$r" rev-parse --symbolic-full-name HEAD)" = "refs/heads/$br" ] || { echo "HEAD is not on $br"; return 1; }
   if [ -n "$last" ]; then range="$last..HEAD"; else range=HEAD; fi

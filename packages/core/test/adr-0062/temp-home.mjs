@@ -1,5 +1,3 @@
-// Every ADR 0062 harness imports this first: it refuses to run unless NORTHKEEP_HOME is a
-// throwaway directory under the system temp folder, so nothing can touch ~/.northkeep.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,7 +15,6 @@ export function requireTempHome() {
   return real;
 }
 
-/** Loads a built core and registers its Node platform. `root` is a checkout with `pnpm -r build` done. */
 export async function loadCore(root) {
   const core = await import(path.join(root, 'packages/core/dist/index.js'));
   const { nodePlatform } = await import(path.join(root, 'packages/platform-node/dist/index.js'));

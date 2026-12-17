@@ -8,7 +8,6 @@ import type { Embedder } from '../src/types.js';
 import { Vault } from '../src/vault.js';
 import { RANKING_CASES, type RankingCase, type RankingMemory } from './ranking-cases.js';
 
-// ADR 0090. Every fact here is fictional.
 
 const NOW = Date.parse('2026-11-23T12:00:00.000Z');
 const DAY = 86_400_000;
@@ -28,7 +27,6 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-/** Save memories with their ages, oldest first, then set the clock to "now". */
 function seed(memories: RankingMemory[], extra: { scope?: string } = {}): void {
   const age = (m: RankingMemory): number => m.daysAgo ?? (m.confirmed ? 11 : 175);
   for (const m of [...memories].sort((a, b) => age(b) - age(a))) {
@@ -44,14 +42,9 @@ function seed(memories: RankingMemory[], extra: { scope?: string } = {}): void {
   vi.setSystemTime(NOW);
 }
 
-/** Where the answer lands, counting from 1; 0 when it is not in the results. */
 const rankOf = (contents: string[], want: string): number => contents.findIndex((c) => c.includes(want)) + 1;
 const contents = (results: Array<{ entry: { content: string } }>): string[] => results.map((r) => r.entry.content);
 
-/**
- * A stand-in for the local search model: a text becomes a bag of its words,
- * so two texts are close in meaning exactly as far as they share words.
- */
 const bagOfWords: Embedder = {
   model: 'bag-of-words',
   async embed(text) {

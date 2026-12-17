@@ -3,38 +3,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-/**
- * Structural guard for a bug that shipped, was fixed in ONE place, and then bit
- * us again somewhere else.
- *
- * The mechanism, measured rather than assumed (buffer@6.0.3 is what the phone
- * resolves): the polyfill overrides `Buffer.prototype.slice` but never defines
- * `subarray`, so `subarray` is inherited from `Uint8Array.prototype`, and it
- * defines no `Symbol.species` either. Under V8 the inherited `subarray` runs
- * SpeciesConstructor, finds no species, falls back to the object's constructor,
- * and hands back a Buffer — verified: the POLYFILL's `subarray(0,4)` under Node
- * still has `.equals`. Hermes does not apply that lookup and returns a base
- * Uint8Array, which has no `.equals`, so `buf.subarray(a,b).equals(other)`
- * throws `TypeError: ... .equals is not a function` on device only.
- *
- * So this is genuinely engine-specific, and swapping in the polyfill under
- * vitest does NOT reproduce it. That is exactly why a behavioural test cannot
- * cover this and a source scan has to.
- *
- * It was fixed in packages/core/src/vault.ts (Buffer.compare) but missed in
- * apps/mobile/src/lib/sync.ts, where it threw inside the local-vault check that
- * runs BEFORE the first socket. The mobile error classifier then reported it as
- * "Could not reach the sync server", so a code bug presented as bad wifi and
- * sync was dead on the phone.
- *
- * Use `Buffer.compare(a, b) === 0`, which accepts a Uint8Array and behaves
- * identically on both engines.
- */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../../..');
 
-/** Source trees that can execute on a phone, plus the ones they mirror. */
 const SCANNED = [
   'apps/mobile/src',
   'packages/sync/src',
@@ -42,21 +14,10 @@ const SCANNED = [
   'packages/platform-mobile/src',
 ];
 
-/**
- * Buffer-only methods. A plain Uint8Array has none of them, so calling any one
- * on the result of subarray()/slice() is the same trap as `.equals`.
- */
 const BUFFER_ONLY = String.raw`equals|compare|copy|toString|write|swap16|swap32|swap64|indexOf|lastIndexOf|includes|read[A-Z]\w*|write[A-Z]\w*`;
 const FORBIDDEN = new RegExp(String.raw`\.(?:subarray|slice)\s*\([^)]*\)\s*\.(?:${BUFFER_ONLY})\s*\(`);
 
-/**
- * Prettier will split a long expression across lines, which hides the pattern
- * from a line-by-line scan. Collapse whitespace before matching, then map the
- * match back to a line number for the failure message.
- */
 function findOffenders(text: string): number[] {
-  // Build an index from collapsed-offset → original line, so a match in the
-  // normalized text still reports where a human should look.
   const lineOf: number[] = [];
   let collapsed = '';
   let line = 1;
@@ -94,27 +55,11 @@ function sourceFiles(dir: string): string[] {
   return out;
 }
 
-/**
- * Second guard, for the OTHER binary-type bug this codebase shipped: a raw
- * ArrayBuffer handed to a native module.
- *
- * expo-crypto's digest() falls through to `ExpoCrypto.digest(algorithm, output,
- * data)` on iOS and Android, and ExpoModulesCore resolves that third argument
- * with DynamicTypedArrayType, which requires a TYPED ARRAY and throws
- * NotTypedArrayException on an ArrayBuffer. The declared TS type is
- * `BufferSource`, which INCLUDES ArrayBuffer — so `x.buffer.slice(...) as
- * ArrayBuffer` typechecks, passes every Node test, and dies on the device.
- *
- * `.buffer.slice()` and `as ArrayBuffer` are the two shapes that produced it.
- * Neither has a legitimate use in phone-reachable code today: pass a plain
- * `new Uint8Array(bytes)` across any native boundary instead.
- */
 const ARRAYBUFFER_SHAPES = [
   { re: /\.buffer\s*\.slice\s*\(/, why: 'yields an ArrayBuffer; native TypedArray args reject it' },
   { re: /\bas\s+ArrayBuffer\b/, why: 'casts away the very mismatch the compiler was reporting' },
 ];
 
-/** Only the trees that actually execute on a phone. */
 const DEVICE_TREES = ['apps/mobile/src', 'packages/platform-mobile/src'];
 
 describe('native binary-argument guard', () => {
@@ -123,7 +68,6 @@ describe('native binary-argument guard', () => {
     for (const rel of DEVICE_TREES.flatMap(sourceFiles)) {
       const text = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
       text.split('\n').forEach((line, i) => {
-        // Comments explain the bug on purpose; they are not the bug.
         const code = line.replace(/\/\/.*$/, '').replace(/^\s*\*.*$/, '');
         for (const { re, why } of ARRAYBUFFER_SHAPES) {
           if (re.test(code)) offenders.push(`${rel}:${i + 1}: ${why}\n    ${line.trim()}`);
@@ -169,13 +113,10 @@ describe('Hermes Buffer guard', () => {
     ).toEqual([]);
   });
 
-  // The guard is only worth having if it survives reformatting and aliasing.
-  // These are the shapes a future edit is most likely to arrive in.
   it('catches the shapes a line-by-line scan would miss', () => {
     const shouldCatch = [
       `blob.subarray(0, 4).equals(MAGIC)`,
       `blob.subarray(0, MAGIC.length).equals(MAGIC)`,
-      // prettier splitting a long expression across lines
       `const ok =\n  blob\n    .subarray(0, 4)\n    .equals(Buffer.from(NKV_MAGIC, 'ascii'));`,
       `blob.slice(0, 4).equals(MAGIC)`,
       `header.subarray(52, 56).readUInt32BE(0)`,
@@ -190,7 +131,7 @@ describe('Hermes Buffer guard', () => {
       `Buffer.compare(blob.subarray(0, 4), MAGIC) === 0`,
       `Buffer.from(blob.subarray(0, 4)).equals(MAGIC)`,
       `blob.subarray(0, 4)`,
-      `list.slice(0, 4).map((x) => x.id)`, // Array.slice, not Buffer
+      `list.slice(0, 4).map((x) => x.id)`,
     ];
     for (const src of shouldNotCatch) {
       expect(findOffenders(src), `false positive on: ${JSON.stringify(src)}`).toEqual([]);
@@ -200,8 +141,6 @@ describe('Hermes Buffer guard', () => {
   it('Buffer.compare is a correct substitute when subarray yields a bare Uint8Array', () => {
     const magic = Buffer.from('NKV1', 'ascii');
     const blob = Buffer.concat([magic, Buffer.alloc(48)]);
-    // Simulate Hermes: hand Buffer.compare exactly what a species-less subarray
-    // would produce — a plain Uint8Array over the same bytes.
     const hermesSlice = new Uint8Array(blob.buffer, blob.byteOffset, 4);
     expect(typeof (hermesSlice as unknown as Buffer).equals).toBe('undefined');
     expect(Buffer.compare(hermesSlice, magic)).toBe(0);

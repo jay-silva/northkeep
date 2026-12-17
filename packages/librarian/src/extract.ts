@@ -10,7 +10,6 @@ const MAX_CONTENT_CHARS = 2000;
 
 export interface ExtractionResult {
   candidates: MemoryCandidate[];
-  /** 'llm' or 'heuristic' — the CLI surfaces degradation loudly (invariant #6). */
   mode: 'llm' | 'heuristic';
   model: string;
 }
@@ -24,8 +23,6 @@ export async function extractFromConversation(
       const candidates = await llmExtract(conversation, ollama);
       return { candidates, mode: 'llm', model: EXTRACT_MODEL };
     } catch {
-      // A single flaky generation must not kill a 400-conversation import —
-      // fall through to the conservative path for this conversation only.
     }
   }
   return { candidates: heuristicExtract(conversation), mode: 'heuristic', model: 'heuristic' };
@@ -79,31 +76,9 @@ ${userText}`;
   return groundIdentityClaims(sanitizeCandidates(raw, conversation), userText);
 }
 
-/** Content that asserts a fact about the user's identity/demographics — the
- * shape a mis-read document produces ("The user is Donna, a 77-year-old…" or the
- * possessive "The user's diagnosis is …"). Note the possessive `'s` attaches
- * directly (no space); the verb forms carry their own leading space. */
-/* " is" carries a negative lookahead excluding PROGRESSIVE verbs ("is
- * planning", "is looking"): those are activity statements, not identity
- * claims, and the extraction prompt itself asks for "The user ..." phrasing —
- * without the exclusion, every "The user is <verb>ing" memory was silently
- * dropped whenever the message lacked a FACT_PATTERN marker (found via the
- * m6 e2e: "The user is planning a sailing trip" produced zero memories).
- * "is being <treated/seen>" stays DROPPED (the inner (?!being\b) re-admits
- * it): that progressive is the pasted-patient-report shape the PHI
- * containment targets. Copular claims ("is Donna", "is a nurse", "is 77")
- * still drop — their next word is not *ing. */
 const ASSERTS_IDENTITY =
   /\bthe user(?:'s| is(?! (?!being\b)\w+ing\b)| was| has| lives| works| named| is a| is an)\b/i;
 
-/**
- * Deterministic backstop (a 3B model will not always obey the prompt): a claim
- * about WHO the user is must be grounded in the user actually speaking in the
- * first person. Without that, pasted third-party content (a patient report, a
- * client file) gets mis-attributed as "The user is <that person>". When the
- * source has no first-person marker, drop identity-type and identity-asserting
- * candidates; other memory types pass through unchanged. Exported for testing.
- */
 export function groundIdentityClaims(
   candidates: MemoryCandidate[],
   userText: string,
@@ -112,7 +87,6 @@ export function groundIdentityClaims(
   return candidates.filter((c) => c.type !== 'identity' && !ASSERTS_IDENTITY.test(c.content));
 }
 
-/** Defensive parse: a 3B model's JSON is a suggestion, not a contract. */
 export function sanitizeCandidates(
   raw: string,
   conversation: ImportedConversation,
@@ -153,10 +127,6 @@ export function sanitizeCandidates(
   return candidates;
 }
 
-/**
- * No-Ollama fallback: conservative first-person pattern matching over user
- * messages. Low confidence by design; the CLI banners the degradation.
- */
 const FACT_PATTERN =
   /\b(i am|i'm|my name is|i work|i live|i own|i have a|i have an|i have two|i prefer|i always|i never|i like|i love|i hate|my wife|my husband|my son|my daughter|my kids|my job|my company|my business)\b/i;
 

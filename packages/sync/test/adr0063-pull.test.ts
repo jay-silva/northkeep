@@ -10,12 +10,6 @@ import { confirmPull, LocalChangedError, previewPull, pullVault, pushVault, Remo
 import { runSyncAfterSave } from '../../../apps/mobile/src/lib/sync-flow.js';
 import { fakeServer, ManualClock } from './fake-sync-server.js';
 
-/**
- * ADR 0063 D6 regressions, ported from the recheck's attack harness
- * (NorthKeep/Reviews/adr-0063/recheck-attacks/adr0063-d6-recheck.test.ts),
- * now against the built drop set, automatic-pull refusal and pinned confirm.
- * The phone is its REAL last-writer-wins policy (runSyncAfterSave).
- */
 
 const passphrase = 'synthetic d6 passphrase';
 const deviceSecret = Buffer.alloc(32, 7);
@@ -98,7 +92,6 @@ async function setupTwoDevices(): Promise<void> {
 }
 const pushA = async () => expect((await pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) })).ok).toBe(true);
 
-/** The phone's real conflict policy: on a 409 it keeps the server copy as .bak and re-pushes its own vault over it. */
 async function phoneSyncAfterSave(content: string): Promise<string> {
   const vp = vaultPath(homeB);
   write(homeB, content);

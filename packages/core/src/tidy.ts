@@ -40,5 +40,4 @@ export {
   type TidyUndoResult,
 } from '@northkeep/domain';
 
-/** What a yes to a Cloud forget erases (ADR 0093 section 6). */
 export type ForgetReach = DomainForgetReach<MemoryEntry>;

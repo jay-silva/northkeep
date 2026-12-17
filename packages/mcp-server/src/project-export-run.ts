@@ -77,7 +77,6 @@ function readJson(file: string): unknown {
   }
 }
 
-// ---- the export lock (Decision 9) ---------------------------------------------------------
 
 export interface ExportLock {
   readonly path: string;
@@ -104,7 +103,6 @@ function readNoFollow(p: string): string | null {
   }
 }
 
-/** Exact lock bytes, 'gone' when absent, 'unreadable' for anything else (never stolen). */
 function readLockBytes(p: string): Buffer | 'gone' | 'unreadable' {
   try {
     const fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
@@ -120,7 +118,6 @@ function readLockBytes(p: string): Buffer | 'gone' | 'unreadable' {
 
 interface LockOwner {
   pid: number;
-  /** Re-serialized, so no text from the lock file reaches a message. */
   startedAt: string | null;
 }
 
@@ -146,11 +143,9 @@ function ownerDead(owner: LockOwner): boolean {
   }
 }
 
-/** A guard this old with no readable owner was left by a crash in the pre-link layout, or by a hand. */
 const GUARD_UNOWNED_STALE_MS = 5_000;
 const GUARD_JUNK = /\.(?:steal\.tmp|stale)-(\d+)-[0-9a-f]+$/;
 
-/** Temps and graves are named by pid; a dead pid's are left by a killed run and go. */
 function sweepStealJunk(lockPath: string): void {
   const dir = path.dirname(lockPath);
   const base = path.basename(lockPath);
@@ -192,11 +187,6 @@ function createGuard(guardPath: string, token: string): boolean {
   }
 }
 
-/**
- * Compare-and-remove of a stale guard: only the exact bytes judged stale are
- * unlinked. A fresh guard moved by mistake is linked back, never renamed over
- * a newer one.
- */
 function removeStaleGuard(guardPath: string, seen: Buffer): void {
   const grave = `${guardPath.slice(0, -'.steal'.length)}.stale-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
   try {
@@ -209,7 +199,6 @@ function removeStaleGuard(guardPath: string, seen: Buffer): void {
     try {
       fs.linkSync(grave, guardPath);
     } catch {
-      // A newer guard is in place; the lock re-check before update-ref still covers its owner.
     }
   }
   fs.rmSync(grave, { force: true });
@@ -225,11 +214,6 @@ function guardStale(guardPath: string, g: Buffer): boolean {
   }
 }
 
-/**
- * Compare-and-steal under a linked guard: stealers run one at a time, so
- * re-reading the lock under it proves the rename moves only the dead bytes.
- * A stale guard is removed and retried, so a killed stealer never wedges.
- */
 function stealDeadLock(lockPath: string, seen: Buffer, token: string): 'retry' | 'busy' | 'guard_unreadable' | 'mismatch' {
   const guardPath = `${lockPath}.steal`;
   sweepStealJunk(lockPath);
@@ -242,7 +226,6 @@ function stealDeadLock(lockPath: string, seen: Buffer, token: string): 'retry' |
     return 'retry';
   }
   try {
-    // Read before the guard was ours: another stealer may have freed it and a contender taken it since.
     const now = readLockBytes(lockPath);
     if (!Buffer.isBuffer(now) || !now.equals(seen)) return 'retry';
     const grave = `${lockPath}.stale-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
@@ -293,13 +276,11 @@ export async function acquireExportLock(ctx: GitContext, opts: LockOptions = {})
     const seen = readLockBytes(lockPath);
     if (seen === 'gone') continue;
     const owner = seen === 'unreadable' ? null : lockOwner(seen);
-    // Why the lock is still not ours, so the refusal at the deadline names the real obstacle.
     let blocker: 'owner' | 'stealer' | 'guard_unreadable' = 'owner';
     if (owner !== null && seen !== 'unreadable' && ownerDead(owner)) {
       const stolen = stealDeadLock(lockPath, seen, token);
       if (stolen === 'retry') continue;
       if (stolen === 'mismatch') {
-        // Put nothing back: restoring could clobber a newer lock, and its owner re-checks before committing.
         throw new ExportRefusal('export_busy', 'Another NorthKeep export took the export lock at the same moment; try again shortly');
       }
       blocker = stolen === 'busy' ? 'stealer' : 'guard_unreadable';
@@ -352,7 +333,6 @@ function ensureExportDir(home: string): void {
   fs.mkdirSync(exportDir(home), { recursive: true, mode: 0o700 });
 }
 
-// ---- the write journal (Decision 3) -------------------------------------------------------
 
 export interface ExportJournal {
   version: 1;
@@ -366,7 +346,6 @@ export interface ExportJournal {
 
 export const MIRROR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-/** Files keyed by mirror id follow a moved mirror; the realpath key is the pre-id layout, kept for migration. */
 function exportFileStem(repoReal: string, mirrorId: string | null): string {
   if (mirrorId === null) return repoKey(repoReal);
   if (!MIRROR_ID.test(mirrorId)) throw new ExportRefusal('bad_mirror_id', 'NorthKeep refused a malformed mirror id');
@@ -408,7 +387,6 @@ export function writeJournal(home: string, journal: ExportJournal, lock: ExportL
   atomicWrite(journalPath(home, journal.repo, journal.mirror_id), `${JSON.stringify(journal, null, 2)}\n`);
 }
 
-// ---- the state file (Decision 7) ----------------------------------------------------------
 
 export interface ExportState {
   version: 1;
@@ -460,11 +438,6 @@ export function statePath(home: string, repoReal: string, mirrorId: string | nul
   return path.join(exportDir(home), `${exportFileStem(repoReal, mirrorId)}.state.json`);
 }
 
-/**
- * A run refused before it held the export lock records here, never in the
- * state file: the lock holder rewrites state from a copy read earlier, so a
- * second writer would either lose the refusal or drop the holder's nk_commits.
- */
 export function refusalPath(home: string, repoReal: string, mirrorId: string | null = null): string {
   return path.join(exportDir(home), `${exportFileStem(repoReal, mirrorId)}.refused.json`);
 }
@@ -528,7 +501,6 @@ export function writeExportState(home: string, state: ExportState, lock: ExportL
   atomicWrite(statePath(home, state.repo, state.mirror_id), `${JSON.stringify(state, null, 2)}\n`);
 }
 
-// ---- the settings file (Decision 5) -------------------------------------------------------
 
 export interface ExportSettings {
   repo: string;
@@ -570,7 +542,6 @@ export function writeExportSettings(home: string, settings: ExportSettings, lock
   atomicWrite(settingsPath(home), `${JSON.stringify(body, null, 2)}\n`);
 }
 
-// ---- the vault snapshot -------------------------------------------------------------------
 
 /** Runs `fn` against an open vault under the vault file lock, then closes it. */
 export type VaultRunner = <T>(fn: (vault: Vault) => T | Promise<T>) => Promise<T>;
@@ -602,7 +573,6 @@ export interface SnapshotProject {
   files: MirrorFile[];
 }
 
-/** Everything export and verify need, rendered while the vault is open so git runs after it closes. */
 export interface MirrorSnapshot {
   vaultId: string;
   mirrorId: string;
@@ -646,7 +616,6 @@ export function snapshotMirror(vault: ProjectVaultReader, mirrorId: string, allo
   return { vaultId, mirrorId, projects, index: renderIndexFile(indexRows, vaultId), marker: { path: marker.path, bytes: marker.bytes } };
 }
 
-// ---- ownership (Decision 3) ---------------------------------------------------------------
 
 export type TargetClass = 'missing' | 'ours' | 'hand edit';
 
@@ -666,7 +635,6 @@ export function classifyTarget(
   return input.journalBlobs.includes(input.diskBlob) ? 'ours' : 'hand edit';
 }
 
-// ---- export (Decisions 2 to 9) ------------------------------------------------------------
 
 const PROJECT_FILE = /^projects\/([a-z0-9-]{1,40})(?:\.log\.[1-9][0-9]{0,3})?\.md$/;
 const OVERSIZE_BYTES = 65_536;
@@ -691,7 +659,6 @@ export interface ExportRunResult {
   refused: { path: string; reason: string }[];
   conflicts: string[];
   oversize: string[];
-  /** "committed; working index not refreshed", or null. */
   note: string | null;
 }
 
@@ -714,14 +681,12 @@ function readRegular(abs: string): Uint8Array | null {
   }
 }
 
-/** True for a real projects/ folder, null when absent, false for anything else (never listed or removed through). */
 function realProjectsDir(repo: string): boolean | null {
   const st = lstatOrNull(path.join(repo, 'projects'));
   if (!st) return null;
   return st.isDirectory() && !st.isSymbolicLink();
 }
 
-/** The mirror id in the folder's marker; null when absent, unreadable, or an old marker without one. */
 function readMarkerMirrorId(repo: string): string | null {
   const st = lstatOrNull(path.join(repo, MIRROR_MARKER_PATH));
   if (!st || !st.isFile()) return null;
@@ -750,11 +715,6 @@ function failureCode(err: unknown): string {
   return 'error';
 }
 
-/**
- * Records a failed run only in this vault's own state file: matched by vault
- * id when the vault opened, else by the header fingerprint. A run that could
- * not open its vault never marks another vault's mirror as failed.
- */
 function recordFailure(
   home: string,
   repo: string,
@@ -784,11 +744,6 @@ function recordFailure(
   writeExportState(home, state, lock);
 }
 
-/**
- * Records a refusal from before the lock was taken. Only into a mirror whose
- * state this vault file already owns, by header fingerprint, since the vault
- * is not opened; a unique temp and rename, so peers never interleave.
- */
 function recordAcquireRefusal(home: string, repo: string, vaultPath: string, by: 'cli' | 'schedule', code: string, at: string): void {
   const mirrorId = readMarkerMirrorId(repo);
   const raw = readJson(statePath(home, repo, mirrorId));
@@ -804,7 +759,6 @@ function recordAcquireRefusal(home: string, repo: string, vaultPath: string, by:
   }
 }
 
-/** Refusals that end the whole run; everything else refuses one target. */
 const RUN_FATAL = new Set(['lock_not_held', 'lock_lost', 'tree_check_failed']);
 
 function fsErrno(err: unknown): boolean {
@@ -833,7 +787,6 @@ async function runLocked(
   try {
     settings = readExportSettings(opts.home);
   } catch {
-    // Rewritten below; --repo is how a user repairs an unreadable export.json.
   }
   if (opts.repo !== undefined || settings?.repo !== repo || settings.mirror_id !== snap.mirrorId) {
     writeExportSettings(opts.home, { repo, mirror_id: snap.mirrorId }, lock);
@@ -842,7 +795,6 @@ async function runLocked(
   cleanStaleMirrorTemps(repo);
   cleanStaleMirrorTemps(projectsDir);
 
-  // A marker without an id is the pre-id layout: carry the realpath-keyed journal and state over to the new id.
   const journal = readJournal(opts.home, repo, snap.vaultId, markerId ?? snap.mirrorId);
   const state =
     readExportState(opts.home, repo, snap.vaultId, markerId ?? snap.mirrorId) ??
@@ -872,14 +824,12 @@ async function runLocked(
   for (const t of targets) {
     let stage: 'read' | 'write' = 'write';
     try {
-      // The marker goes first so a killed first run leaves only temps beside .git.
       if (t.path.startsWith('projects/') && !lstatOrNull(projectsDir)) fs.mkdirSync(projectsDir);
       await checkTargetContainment(pctx, t.path, info.head);
       const abs = path.join(repo, t.path);
       stage = 'read';
       const disk = readRegular(abs);
       stage = 'write';
-      // Hashing the bytes already read: the same blob id, with no second read to race or fail.
       const diskBlob = disk === null ? null : await hashBytes(pctx, disk);
       const cls = classifyTarget(
         { bytes: disk, kind: t.kind },
@@ -919,7 +869,6 @@ async function runLocked(
     }
   }
 
-  // Files of projects gone from the vault, and log parts no longer rendered, go when they are ours.
   const rendered = new Set(targets.map((t) => t.path));
   const kept = new Set(snap.projects.filter((p) => p.state !== 'ok').map((p) => p.slug));
   const candidates = new Set<string>();
@@ -983,7 +932,6 @@ async function runLocked(
   if (res.commit) state.nk_commits.push(res.commit);
   state.last_attempt = { at, by: opts.by };
   if (commitId) state.last_success = { at, commit: commitId };
-  // A partial run is a success only when some project got through; all refused is a failure the resume line shows.
   const okSlugs = snap.projects.filter((p) => p.state === 'ok').map((p) => p.slug);
   if (okSlugs.length > 0 && okSlugs.every((s) => refusedSlugs.has(s))) state.last_failure = { at, code: 'nothing_exported' };
   state.refused = refused;
@@ -1031,13 +979,11 @@ export async function exportProjects(opts: ExportRunOptions): Promise<ExportRunR
     try {
       recordAcquireRefusal(opts.home, repo, opts.vaultPath, opts.by, failureCode(err), now().toISOString());
     } catch {
-      // the refusal itself is the one worth reporting
     }
     throw err;
   }
   const at = now().toISOString();
   let vaultId: string | null = null;
-  // Read under the lock: the marker's id keys the journal and state; a first export or an old marker gets a new one.
   const markerId = readMarkerMirrorId(repo);
   try {
     const mirrorId = markerId ?? crypto.randomUUID();
@@ -1048,7 +994,6 @@ export async function exportProjects(opts: ExportRunOptions): Promise<ExportRunR
     try {
       recordFailure(opts.home, repo, markerId, vaultId, opts.vaultPath, opts.by, failureCode(err), at, lock);
     } catch {
-      // the original error is the one worth reporting
     }
     throw err;
   } finally {
@@ -1056,7 +1001,6 @@ export async function exportProjects(opts: ExportRunOptions): Promise<ExportRunR
   }
 }
 
-// ---- verify (Decision 6) ------------------------------------------------------------------
 
 export type VerifyStatus =
   | 'matches'
@@ -1077,7 +1021,6 @@ export interface VerifyResult {
 
 const PLACEHOLDER_MIRROR_ID = '00000000-0000-4000-8000-000000000000';
 
-/** Mode per path from `ls-tree -z`, for the top-level mirror files and projects/. */
 function parseLsTree(text: string): Map<string, string> {
   const modes = new Map<string, string>();
   for (const rec of text.split('\0')) {
@@ -1100,7 +1043,6 @@ export async function verifyMirror(opts: {
 }): Promise<VerifyResult> {
   const repo = resolveRepo(opts.home, opts.repo);
   const markerId = readMarkerMirrorId(repo);
-  // An old marker has no id to render; the placeholder makes it read as stale, which the next export fixes.
   const snap = await (opts.withVault ?? defaultVaultRunner(opts.vaultPath))((v) => snapshotMirror(v, markerId ?? PLACEHOLDER_MIRROR_ID));
   const journal = readJournal(opts.home, repo, snap.vaultId, markerId);
   const gitHome = fs.mkdtempSync(path.join(os.tmpdir(), 'nk-verify-'));
@@ -1164,7 +1106,6 @@ export async function verifyMirror(opts: {
   }
 }
 
-// ---- status and the resume line (Decision 7) ----------------------------------------------
 
 /**
  * The staleness line for project_list and project_resume. Reads export.json
@@ -1183,7 +1124,6 @@ export function readMirrorSummary(vault: ProjectVaultReader, granted: string[] |
   return summarizeMirror(state ?? {}, listProjectViews(vault, granted), now);
 }
 
-// ---- import (Decision 10) -----------------------------------------------------------------
 
 export interface ImportFileReport {
   name: string;
@@ -1212,7 +1152,6 @@ function readSourceFile(abs: string): Buffer | null {
   }
 }
 
-/** Strict UTF-8 with one leading BOM removed; null for anything else, so no replacement character or NUL is ever stored. */
 function decodeSource(bytes: Buffer): string | null {
   const body = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? bytes.subarray(3) : bytes;
   try {
@@ -1267,7 +1206,6 @@ export async function importProjects(
   for (const sk of plan.skipped) reports.push({ name: sk.name, slug: null, status: 'skipped', reason: sk.reason });
   const run = opts.withVault ?? defaultVaultRunner(opts.vaultPath);
   if (!opts.write) {
-    // Read only: no save, so the vault file is unchanged.
     const taken = plan.projects.length === 0 ? [] : await run((vault) => plan.projects.map((p) => projectScopeInUse(vault, p.slug)));
     plan.projects.forEach((p, i) => {
       reports.push(
@@ -1292,7 +1230,6 @@ export async function importProjects(
   return { plan, files: reports };
 }
 
-// ---- the schedule (Decision 8) ------------------------------------------------------------
 
 export const SCHEDULE_LABEL = 'com.northkeep.mirror-export';
 
@@ -1313,7 +1250,6 @@ function xml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-/** Parses a 24-hour HH:MM for --at; null when malformed. */
 export function parseScheduleTime(value: string): { hour: number; minute: number } | null {
   const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(value.trim());
   return m ? { hour: Number(m[1]), minute: Number(m[2]) } : null;

@@ -46,8 +46,6 @@ describe('resolveMcpCommand', () => {
     const { command, args } = resolveMcpCommand();
     expect(command).toBe(process.execPath);
     expect(args).toHaveLength(1);
-    // In this test the module lives in mcp-server/src, but the shipped code
-    // lives in mcp-server/dist — assert the resolver targets index.js beside it.
     expect(path.basename(args[0]!)).toBe('index.js');
   });
 
@@ -69,10 +67,8 @@ describe('Claude Desktop config merge (ADR 0013 Decision 2)', () => {
     const servers = config.mcpServers as Record<string, unknown>;
     expect(Object.keys(servers)).toEqual(['northkeep']);
     expect(servers.northkeep).toMatchObject({ command: result.command, args: result.args });
-    // Pretty-printed with a trailing newline.
     expect(fs.readFileSync(configPath, 'utf8').endsWith('\n')).toBe(true);
     expect(fs.readFileSync(configPath, 'utf8')).toContain('\n  ');
-    // Nothing to back up when the file didn't exist.
     expect(fs.existsSync(`${configPath}.northkeep-bak`)).toBe(false);
   });
 
@@ -93,7 +89,6 @@ describe('Claude Desktop config merge (ADR 0013 Decision 2)', () => {
     expect(config.preferences).toEqual({ x: 1 });
     expect(config.globalShortcut).toBe('Cmd+Space');
     const servers = config.mcpServers as Record<string, unknown>;
-    // The unrelated server is untouched and ours sits alongside it.
     expect(servers.other).toEqual({ command: '/usr/bin/other', args: ['--go'] });
     expect(servers.northkeep).toBeDefined();
   });
@@ -107,10 +102,8 @@ describe('Claude Desktop config merge (ADR 0013 Decision 2)', () => {
 
     const bak = `${configPath}.northkeep-bak`;
     expect(fs.existsSync(bak)).toBe(true);
-    // The backup is the PRISTINE pre-NorthKeep config, byte-for-byte.
     expect(fs.readFileSync(bak, 'utf8')).toBe(original);
 
-    // A second write does not overwrite the pristine backup.
     connectClaudeDesktop({ scopes: ['work'] }, configPath);
     expect(fs.readFileSync(bak, 'utf8')).toBe(original);
   });
@@ -121,7 +114,6 @@ describe('Claude Desktop config merge (ADR 0013 Decision 2)', () => {
     fs.writeFileSync(configPath, garbage);
 
     expect(() => connectClaudeDesktop({}, configPath)).toThrow(/not a valid JSON|cannot parse|Refusing/i);
-    // Untouched — and no backup, no write happened.
     expect(fs.readFileSync(configPath, 'utf8')).toBe(garbage);
     expect(fs.existsSync(`${configPath}.northkeep-bak`)).toBe(false);
   });
@@ -165,7 +157,6 @@ describe('Claude Desktop config merge (ADR 0013 Decision 2)', () => {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.writeFileSync(configPath, JSON.stringify({ preferences: { x: 1 } }));
     expect(disconnectClaudeDesktop(configPath).removed).toBe(false);
-    // Untouched.
     expect(read()).toEqual({ preferences: { x: 1 } });
   });
 
@@ -231,8 +222,7 @@ describe('ChatGPT / Codex config.toml merge (ADR 0021)', () => {
     const entry = nkEntry();
     expect(entry.command).toBe(result.command);
     expect(entry.args).toEqual(result.args);
-    expect(entry.env).toBeUndefined(); // no scopes => no env => full access
-    // Only our server exists.
+    expect(entry.env).toBeUndefined();  
     const parsed = parseToml(readCodex()) as Record<string, unknown>;
     expect(Object.keys(parsed.mcp_servers as object)).toEqual(['northkeep']);
   });
@@ -264,12 +254,10 @@ describe('ChatGPT / Codex config.toml merge (ADR 0021)', () => {
     connectChatgpt({ scopes: ['work'] }, codexPath);
     const after = readCodex();
 
-    // Everything the user had is still present, verbatim.
     expect(after).toContain('# my codex config');
     expect(after).toContain('model = "gpt-5"');
     expect(after).toContain('[mcp_servers.other]');
     expect(after).toContain('SECRET_TOKEN = "do-not-touch"  # a secret we must never drop');
-    // Both servers now parse.
     const parsed = parseToml(after) as Record<string, Record<string, unknown>>;
     expect(Object.keys(parsed.mcp_servers).sort()).toEqual(['northkeep', 'other']);
     expect((parsed.mcp_servers.other.env as Record<string, unknown>).SECRET_TOKEN).toBe('do-not-touch');
@@ -279,7 +267,6 @@ describe('ChatGPT / Codex config.toml merge (ADR 0021)', () => {
     connectChatgpt({ scopes: ['work'] }, codexPath);
     connectChatgpt({ scopes: ['personal'] }, codexPath);
     const after = readCodex();
-    // Exactly one northkeep table header.
     expect(after.match(/^\[mcp_servers\.northkeep\]$/gm)?.length).toBe(1);
     expect(chatgptStatus(codexPath)).toEqual({ connected: true, scopes: ['personal'] });
   });
@@ -294,7 +281,6 @@ describe('ChatGPT / Codex config.toml merge (ADR 0021)', () => {
     expect(removed).toEqual({ removed: true });
     const parsed = parseToml(readCodex()) as Record<string, Record<string, unknown>>;
     expect(Object.keys(parsed.mcp_servers)).toEqual(['other']);
-    // Idempotent: nothing left to remove.
     expect(disconnectChatgpt(codexPath)).toEqual({ removed: false });
   });
 
@@ -311,14 +297,11 @@ describe('ChatGPT / Codex config.toml merge (ADR 0021)', () => {
     fs.writeFileSync(codexPath, 'this = = not valid toml [[[');
     expect(() => connectChatgpt({}, codexPath)).toThrow(/Refusing to modify/);
     expect(() => disconnectChatgpt(codexPath)).toThrow(/Refusing to modify/);
-    // The bad file was left untouched.
     expect(fs.readFileSync(codexPath, 'utf8')).toBe('this = = not valid toml [[[');
   });
 
   it('REFUSES an inline-form northkeep entry rather than mangling it', () => {
     fs.mkdirSync(path.dirname(codexPath), { recursive: true });
-    // northkeep declared as an inline table under [mcp_servers] — a form we do
-    // not rewrite. We must refuse, not silently duplicate or corrupt it.
     fs.writeFileSync(codexPath, '[mcp_servers]\nnorthkeep = { command = "old", args = [] }\n');
     expect(() => connectChatgpt({}, codexPath)).toThrow(/inline or dotted-key form/);
   });
@@ -342,10 +325,8 @@ describe('ChatGPT / Codex config.toml merge (ADR 0021)', () => {
     fs.mkdirSync(path.dirname(codexPath), { recursive: true });
     fs.writeFileSync(codexPath, original);
 
-    // Connect and disconnect must both refuse — never silently delete the sibling.
     expect(() => connectChatgpt({}, codexPath)).toThrow(/another\s+MCP server/i);
     expect(() => disconnectChatgpt(codexPath)).toThrow(/another\s+MCP server/i);
-    // The file (and the sibling's secret) is untouched.
     expect(fs.readFileSync(codexPath, 'utf8')).toBe(original);
   });
 

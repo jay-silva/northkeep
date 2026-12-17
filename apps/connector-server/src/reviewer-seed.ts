@@ -1,14 +1,3 @@
-/**
- * Populate one connector account with a fictional sample vault for a directory
- * reviewer. Rows use ids that start with `sample-`. If the account already
- * holds any other row, nothing is written. Other accounts are never listed.
- *
- * The pairing code is single-use. Its lifetime is seven days so a reviewer
- * can connect after the operator runs this, which is longer than the ten
- * minute code a person gets from the app. The code is still stored only as
- * a hash, and the script that prints it writes the code to a file outside
- * the repo.
- */
 
 import { timingSafeEqual } from 'node:crypto';
 import {
@@ -144,13 +133,11 @@ export async function seedReviewerAccount(
 export const REVIEWER_SEED_SECRET_ENV = 'NORTHKEEP_REVIEWER_SEED_SECRET';
 const MIN_SEED_SECRET_LENGTH = 32;
 
-/** The operator secret for POST /operator/reviewer-seed, or null (no route) when unset or too short. */
 export function reviewerSeedSecretFromEnv(env: NodeJS.ProcessEnv = process.env): string | null {
   const raw = env[REVIEWER_SEED_SECRET_ENV]?.trim() ?? '';
   return raw.length >= MIN_SEED_SECRET_LENGTH ? raw : null;
 }
 
-/** Constant-time check of an `Authorization: Bearer` header against the operator secret. */
 export function operatorBearerMatches(header: string | string[] | undefined, secret: string): boolean {
   if (typeof header !== 'string' || !header.startsWith('Bearer ')) return false;
   const given = Buffer.from(sha256hex(header.slice(7)), 'hex');

@@ -6,13 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deriveSyncCreds, tokenHash } from '@northkeep/sync';
 
-/**
- * ADR 0078 on the phone: the real transport (fetchRemoteBlob,
- * uploadPreparedMobile) against the real sync-server handler, with expo/fetch
- * swapped for Node's fetch. A hook runs before each request so a test can act
- * between parts. The server checks only the NKV1 magic, so the "vaults" here
- * are random bytes behind that header.
- */
 
 const serverLib = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../sync-server/dist/lib.js');
 const MiB = 1024 * 1024;

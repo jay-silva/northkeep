@@ -1,12 +1,5 @@
 import net from 'node:net';
 
-/**
- * The provider abstraction (ADR 0008). One interface, two implementations:
- * the universal OpenAI-compatible provider (reaches every local runtime and
- * every hosted open-model API) and the optional native Anthropic provider.
- * Swapping models = editing endpoint config; nothing else changes.
- */
-
 export interface ToolCallRequest {
   id: string;
   name: string;
@@ -28,7 +21,6 @@ export interface ChatMessage {
 
 export interface ChatOptions {
   model: string;
-  /** Streamed tokens, in wire space (pseudonyms/masks intact). */
   onToken?: (token: string) => void;
   /**
    * REAL token usage reported by the endpoint, if it exposes any. Providers
@@ -49,7 +41,6 @@ export interface ChatOptions {
 
 export type StopReason = 'end' | 'tool_use' | 'max_tokens';
 
-/** One provider turn: streamed text plus any tool calls the model made. */
 export interface ChatTurnResult {
   text: string;
   toolCalls: ToolCallRequest[];
@@ -58,33 +49,16 @@ export interface ChatTurnResult {
 
 export interface ModelProvider {
   readonly kind: 'openai-compatible' | 'anthropic';
-  /** The endpoint base URL this provider talks to (used for tier display). */
   readonly baseUrl: string;
-  /**
-   * Send a chat and return the complete reply text, implemented as a thin
-   * wrapper over chatTurn so each provider has exactly ONE wire parser.
-   */
   chat(messages: ChatMessage[], options: ChatOptions): Promise<string>;
-  /**
-   * Send a chat and return the full turn result, including tool calls and the
-   * stop reason.
-   */
   chatTurn(messages: ChatMessage[], options: ChatOptions): Promise<ChatTurnResult>;
-  /** Model ids the endpoint offers (for the picker). */
   listModels(): Promise<string[]>;
 }
 
-/**
- * Privacy tier, derived from where the endpoint lives — never from what a
- * config claims. 'private' = the request cannot leave the machine/LAN;
- * 'bounded' = it goes to someone else's computer, masked first, provable
- * from the audit log.
- */
 export type PrivacyTier = 'private' | 'bounded';
 
 export interface TierClassification {
   tier: PrivacyTier;
-  /** Canonical hostname the classification was made on. */
   host: string;
   reason: string;
 }
@@ -163,7 +137,6 @@ function classifyIPv6(host: string): TierClassification {
   const expanded = expandIPv6(zoneless);
   if (expanded === null) return { tier: 'bounded', host, reason: 'unparseable IPv6' };
 
-  // IPv4-mapped (::ffff:a.b.c.d) — classify by the embedded IPv4.
   const v4 = ipv4FromMapped(expanded);
   if (v4 !== null) return { ...classifyIPv4(v4), host };
 
@@ -183,7 +156,6 @@ function classifyIPv6(host: string): TierClassification {
   return { tier: 'bounded', host, reason: 'public IPv6' };
 }
 
-/** Expand a valid IPv6 address to eight full 4-hex-digit words. */
 function expandIPv6(host: string): string | null {
   let head = host;
   let v4Tail: number[] | null = null;

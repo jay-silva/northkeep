@@ -1,7 +1,4 @@
-/**
- * ADR 0103 v2 encrypted op-log + Shared Brain storage contracts.
- * Server sees ciphertext, opaque 64-hex ids, epochs, and seq numbers only (Invariant #2).
- */
+
 
 export interface V2Status {
   account_id: string;

@@ -1,8 +1,4 @@
-/**
- * Apple Root CA - G3, the root every App Store signature chains to.
- * SHA-256 63343abfb89a6a03ebb57e9b3f5fa7be7c4f5c756f3017b3a8c488c3653e9179,
- * checked by a test. Published at https://www.apple.com/certificateauthority/
- */
+
 export const APPLE_ROOT_CA_G3 = Buffer.from(
   'MIICQzCCAcmgAwIBAgIILcX8iNLFS5UwCgYIKoZIzj0EAwMwZzEbMBkGA1UEAwwSQXBwbGUgUm9vdCBDQSAtIEczMSYwJAYD' +
   'VQQLDB1BcHBsZSBDZXJ0aWZpY2F0aW9uIEF1dGhvcml0eTETMBEGA1UECgwKQXBwbGUgSW5jLjELMAkGA1UEBhMCVVMwHhcN' +

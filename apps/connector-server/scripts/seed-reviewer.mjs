@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-/**
- * Fill one connector account with the fictional sample vault.
- *
- * Nothing is read from the command line. Set these in the environment:
- *   NORTHKEEP_SEED_REVIEWER=1
- *   REVIEWER_CONNECTOR_TOKEN      at least 16 characters; never printed
- *   CONNECTOR_KEK_PEPPER          base64; the same value the connector uses
- *   DATABASE_URL                  the connector database, not the sync database
- *   NORTHKEEP_REVIEWER_CODE_FILE  a path outside this repo
- *
- * The pairing code is written only to that file, mode 0600. Re-running
- * overwrites the sample rows and mints a new code. If the account already
- * holds any row this seed did not write, nothing is changed.
- */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';

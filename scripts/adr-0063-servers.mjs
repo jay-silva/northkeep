@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// ADR 0063 acceptance: a local sync server (in-memory store) and a local
-// Cloud Connect connector on the real Neon SQL over PGlite, both on
-// 127.0.0.1, built from this repository. Nothing here reaches the network.
-// Usage: node scripts/adr-0063-servers.mjs <dir>; writes <dir>/servers.json
-// with both URLs and runs until killed.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -100,9 +95,6 @@ await new Promise((resolve) => connector.listen(connectorPort, '127.0.0.1', reso
 const sync = createSyncServer(new InMemoryStorage());
 await new Promise((resolve) => sync.listen(0, '127.0.0.1', resolve));
 
-// Acceptance step 5 needs a row as a pre-ADR connector left it. No connector
-// route writes one any more, so this loopback-only side door nulls the base
-// of one pending row in this throwaway database. It is not the connector.
 const admin = http.createServer((req, res) => {
   let body = '';
   req.on('data', (d) => (body += d));

@@ -6,13 +6,6 @@ import { northkeepHome } from '@northkeep/core';
 import { normalizeBaseUrl } from './openai.js';
 import { classifyEndpoint } from './provider.js';
 
-/**
- * Endpoint configuration (ADR 0008). The config file holds WHERE to call —
- * base URL, model, label. It NEVER holds API keys: keys go to the macOS
- * Keychain (same posture as the vault master key, ADR 0002), keyed by
- * endpoint id. `hasKey` is the only trace a key leaves in the file.
- */
-
 function keychainAvailable(): boolean {
   return (
     process.platform === 'darwin' &&
@@ -81,7 +74,7 @@ export class EndpointExistsError extends Error {
 
 export function addEndpoint(input: AddEndpointInput): EndpointConfig {
   const baseUrl = normalizeBaseUrl(input.baseUrl);
-  const { tier } = classifyEndpoint(baseUrl); // validates the URL shape too
+  const { tier } = classifyEndpoint(baseUrl);
   const hasKey = input.apiKey !== undefined && input.apiKey.length > 0;
   if (hasKey && tier === 'bounded' && new URL(baseUrl).protocol !== 'https:') {
     throw new Error(
@@ -109,7 +102,7 @@ export function addEndpoint(input: AddEndpointInput): EndpointConfig {
   };
   file.endpoints.push(endpoint);
   if (hasKey) setEndpointKey(id, input.apiKey as string);
-  save(file); // after the key is stored, so hasKey never lies about a lost key
+  save(file);
   return endpoint;
 }
 
@@ -123,8 +116,6 @@ export function removeEndpoint(id: string): boolean {
   save(file);
   return true;
 }
-
-// --- API keys: Keychain, with an env escape hatch for tests/non-macOS ---
 
 const KEY_SERVICE = 'northkeep-provider-key';
 
@@ -169,11 +160,8 @@ export function deleteEndpointKey(id: string): void {
       stdio: ['ignore', 'ignore', 'ignore'],
     });
   } catch {
-    // not present — fine
   }
 }
-
-// --- internals ---
 
 function load(): ProvidersFile {
   try {
@@ -202,7 +190,6 @@ function makeId(label: string): string {
   return slug.length > 0 ? `${slug}-${suffix}` : suffix;
 }
 
-/** Quote a value for the `security -i` command line (stdin mini-shell). */
 function shellQuote(value: string): string {
   return `"${value.replace(/(["\\])/g, '\\$1')}"`;
 }

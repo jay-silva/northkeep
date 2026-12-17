@@ -1,14 +1,3 @@
-/**
- * Synthetic issuer-prefixed tokens for ADR 0059, one or more per family in
- * TOKEN_PREFIX_PATTERNS. Every value is assembled at runtime by concatenation
- * so no complete token-shaped literal sits in the source for a secret scanner
- * (or a reader) to mistake for a real key. Bodies are repeated "FakeTest"
- * filler, include `-`/`_` wherever the issuer's alphabet allows them, and
- * deliberately miss the strict issuer shapes (Anthropic's trailing `AA`,
- * OpenAI's `T3BlbkFJ` marker, GitHub/npm CRC32 checksums; see the checksum
- * test in redact.test.ts).
- */
-
 function fill(n: number, alphabet: 'alnum' | 'hex' | 'upper' | 'b64' = 'alnum'): string {
   const seed = {
     alnum: 'FakeTest0Key9',
@@ -77,8 +66,6 @@ export const FAKE_TOKENS: FakeToken[] = [
   { family: 'aws-access-key', token: 'AS' + 'IA' + fill(16, 'upper') },
   { family: 'stripe', token: 'sk' + '_prod_' + fill(24) },
   { family: 'stripe', token: 'rk' + '_live_' + fill(40) },
-  // One more fixture per remaining alternation branch, so every sub-prefix
-  // the ADR and KNOWN-LIMITS name is exercised, not only the first.
   ...['ptt', 'cbt', 'ft', 'ffct', 'imt', 'agent', 'oas', 'soat'].map((p) => ({
     family: 'gitlab',
     token: 'gl' + p + '-' + fill(14) + '_' + fill(10),
@@ -94,7 +81,6 @@ export const FAKE_TOKENS: FakeToken[] = [
   { family: 'huggingface', token: 'hf' + '_' + fill(20) + fill(14, 'upper') },
 ];
 
-/** A Telegram bot token in the spellings its own API uses (ADR 0059 fix round). */
 export const TELEGRAM_SECRET = '7012345678' + ':AA' + fill(20) + '_' + fill(12);
 export const TELEGRAM_FORMS: string[] = [
   `https://api.telegram.org/bot${TELEGRAM_SECRET}/sendMessage?chat_id=42&text=hi`,
@@ -104,15 +90,9 @@ export const TELEGRAM_FORMS: string[] = [
   `Bot token ${TELEGRAM_SECRET} set.`,
 ];
 
-/** The `bot`-anchored arm takes gitleaks' wider shape: 5-16 digits, `:A`, 34+ chars. */
 export const TELEGRAM_WIDE_SECRET = '12345' + ':A' + fill(20) + '-' + fill(13);
 export const TELEGRAM_WIDE_FORM = `https://api.telegram.org/bot${TELEGRAM_WIDE_SECRET}/getMe`;
 
-/**
- * ADR 0059 options B and C (Jay, 2026-09-23): placeholder values, near-length
- * branch names, repeated-character bodies, and the recheck's over-match
- * strings. None may produce an api_key span (so none hard-denies a tool call).
- */
 export const RELEASED_BY_B_AND_C: string[] = [
   'STRIPE_SECRET_KEY=sk_test_yourkeyhere',
   'sk_test_placeholder and sk_live_changeme123',
@@ -130,7 +110,6 @@ export const RELEASED_BY_B_AND_C: string[] = [
   'Hugging Face hf' + '_' + fill(33) + ' is one short.',
 ];
 
-/** Identifiers the recheck showed the widened Telegram and Fly shapes catching. */
 export const RECHECK_OVERMATCH: string[] = [
   'HGETALL order:123456:AwaitingFulfillment-warehouse-east-coast-2',
   '[worker 48213:AssertionError_in_module_payments_reconcile_v3]',
@@ -142,7 +121,6 @@ export const RECHECK_OVERMATCH: string[] = [
   'fm1a' + '_' + 'config-key-'.repeat(12) + 'end: true',
 ];
 
-/** Prose and identifiers that share a prefix with a token family and must stay unmasked. */
 export const NEAR_MISSES: string[] = [
   'Fine-grained tokens start with the github_pat_ prefix.',
   'A github_pat_short_123 is not a token.',

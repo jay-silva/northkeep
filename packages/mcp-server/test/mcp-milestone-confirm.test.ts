@@ -85,7 +85,6 @@ async function call(mcp: Client, name: string, args: Record<string, unknown>) {
   try {
     json = JSON.parse(text);
   } catch {
-    /* non-JSON text */
   }
   return { isError: result.isError === true, text, json };
 }
@@ -130,7 +129,6 @@ describe('ADR 0106: opt-in project_milestone_confirm', () => {
     const mcp = await connect('claude-desktop');
     const rev0 = await createSampleProject(mcp);
 
-    // Agent first reports M1 passed via checkpoint (`(agent)`).
     const cp = await call(mcp, 'project_checkpoint', {
       project: 'alpha',
       expected_revision: rev0,
@@ -143,7 +141,6 @@ describe('ADR 0106: opt-in project_milestone_confirm', () => {
     expect(cp.isError, cp.text).toBe(false);
     const rev1 = cp.json.receipt.result_revision as string;
 
-    // Enable the opt-in setting like the Mac app or CLI would.
     const vEnable = openVault();
     try {
       expect(vEnable.allowMcpMilestoneConfirm()).toBe(false);
@@ -153,7 +150,6 @@ describe('ADR 0106: opt-in project_milestone_confirm', () => {
       vEnable.close();
     }
 
-    // Confirm (agent)-passed M1 -> stamps (you).
     const c1 = await call(mcp, 'project_milestone_confirm', {
       project: 'alpha',
       milestone_id: 'M1',
@@ -163,7 +159,6 @@ describe('ADR 0106: opt-in project_milestone_confirm', () => {
     expect(c1.json.passed.id).toBe('M1');
     expect(c1.json.passed.by).toBe('you');
 
-    // Confirm open current milestone M2 directly -> stamps (you).
     const c2 = await call(mcp, 'project_milestone_confirm', {
       project: 'alpha',
       milestone_id: 'M2',
@@ -177,7 +172,6 @@ describe('ADR 0106: opt-in project_milestone_confirm', () => {
     expect(items.filter((i) => i.state === 'passed')).toHaveLength(2);
     expect(items.find((i) => i.state === 'open')?.id).toBe('M3');
 
-    // Verify provenance + call log host attribution.
     const vCheck = openVault();
     try {
       const latest = vCheck.list({ scope: 'project:alpha', type: 'working' })[0]!;
@@ -207,7 +201,6 @@ describe('ADR 0106: opt-in project_milestone_confirm', () => {
       v.close();
     }
 
-    // Out-of-order M2 while M1 is open -> milestone_refused
     const outOfOrder = await call(mcp, 'project_milestone_confirm', {
       project: 'alpha',
       milestone_id: 'M2',
@@ -216,7 +209,6 @@ describe('ADR 0106: opt-in project_milestone_confirm', () => {
     expect(outOfOrder.isError).toBe(true);
     expect(outOfOrder.json?.error?.code).toBe('milestone_refused');
 
-    // Stale expected_revision -> stale_project
     const stale = await call(mcp, 'project_milestone_confirm', {
       project: 'alpha',
       milestone_id: 'M1',
@@ -225,7 +217,6 @@ describe('ADR 0106: opt-in project_milestone_confirm', () => {
     expect(stale.isError).toBe(true);
     expect(stale.json?.error?.code).toBe('stale_project');
 
-    // Valid confirm M1
     const ok1 = await call(mcp, 'project_milestone_confirm', {
       project: 'alpha',
       milestone_id: 'M1',
@@ -233,7 +224,6 @@ describe('ADR 0106: opt-in project_milestone_confirm', () => {
     });
     expect(ok1.isError, ok1.text).toBe(false);
 
-    // Already confirmed by (you) -> milestone_refused
     const dup = await call(mcp, 'project_milestone_confirm', {
       project: 'alpha',
       milestone_id: 'M1',
@@ -242,7 +232,6 @@ describe('ADR 0106: opt-in project_milestone_confirm', () => {
     expect(dup.isError).toBe(true);
     expect(dup.json?.error?.code).toBe('milestone_refused');
 
-    // Unscoped connection refused
     process.env.NORTHKEEP_SCOPES = 'personal';
     const noScope = await call(mcp, 'project_milestone_confirm', {
       project: 'alpha',
@@ -253,7 +242,6 @@ describe('ADR 0106: opt-in project_milestone_confirm', () => {
     expect(noScope.json?.error?.code).toBe('scope_denied');
     delete process.env.NORTHKEEP_SCOPES;
 
-    // Tier 2 masking refuses project writes
     process.env.NORTHKEEP_REDACT_TIER = '2';
     const maskedWrite = await call(mcp, 'project_milestone_confirm', {
       project: 'alpha',
@@ -264,7 +252,6 @@ describe('ADR 0106: opt-in project_milestone_confirm', () => {
     expect(maskedWrite.json?.error?.code).toBe('invalid_request');
     delete process.env.NORTHKEEP_REDACT_TIER;
 
-    // Turn setting back OFF -> refused again
     const vOff = openVault();
     try {
       vOff.setAllowMcpMilestoneConfirm(false);

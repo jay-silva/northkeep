@@ -10,14 +10,8 @@ import {
 import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
 import { APPLE_ROOT_CA_G3 } from './apple-root.js';
 
-/**
- * Subscriptions bought in the iPhone app (ADR 0110). Everything stored here
- * comes from a message Apple signed; nothing the phone says about payment is
- * believed, and nothing here calls Apple. Times are Unix milliseconds.
- */
-
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Matches how long Cloud Connect honors a proof, so moves cannot stack up paid vaults. */
+
 export const MOVE_WAIT_MS = 7 * DAY_MS;
 export const TEST_PURCHASE_MS = 7 * DAY_MS;
 /** Apple retries a failed renewal for this long. */
@@ -52,7 +46,6 @@ export const APPLE_SCHEMA: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS apple_transactions_original ON apple_transactions (original_transaction_id, expires_at)`,
 ];
 
-/** The message is not one Apple signed for this app and product. Nothing was read or written. */
 export class AppleSignatureError extends Error {
   constructor() {
     super('This is not a valid App Store purchase for this app.');
@@ -68,23 +61,23 @@ export interface AppleConfig {
 
 export interface AppleStatus {
   paid: boolean;
-  /** Apple may still collect money for this account, paid or not. */
+
   mayBill: boolean;
-  /** When the paid time or grace period ends, or the last month ended. */
+
   endsAt: number | null;
-  /** Null until Apple has said. */
+
   renews: boolean | null;
-  /** Not paid because Apple refunded the newest month, which can leave renewal on. */
+
   refunded: boolean;
 }
 
 export type PurchaseResult =
   | { state: 'stored' }
-  /** Another vault has this subscription; the person must agree to move it. */
+
   | { state: 'elsewhere' }
   | { state: 'moved' }
   | { state: 'moved-recently'; retryAt: number }
-  /** Every month of it was refunded. */
+
   | { state: 'refunded' };
 
 interface Month {
@@ -124,7 +117,6 @@ export class AppleBilling {
     );
   }
 
-  /** The random id this account's purchases carry, made once. */
   async purchaseId(tokenHash: string): Promise<string> {
     await this.ensureSchema();
     await this.sql`
@@ -138,12 +130,11 @@ export class AppleBilling {
     return rows[0].purchase_id;
   }
 
-  /** A purchase the phone sent. `move` is the person's yes to taking it from another vault. */
   async recordPurchase(tokenHash: string, signedTransaction: string, move: boolean): Promise<PurchaseResult> {
     const month = await this.readTransaction(signedTransaction);
     await this.ensureSchema();
     await this.storeMonth(month);
-    // The purchase id names the buyer, whoever sends it.
+
     const buyer = await this.accountOf(month.purchaseId);
     const owner = await this.claim(month, buyer ?? tokenHash);
     if (owner === null) return { state: 'refunded' };
@@ -152,7 +143,6 @@ export class AppleBilling {
     return this.move(month.originalId, tokenHash);
   }
 
-  /** A server notification. Signature first; a storage failure throws so Apple retries. */
   async handleNotification(signedPayload: string): Promise<void> {
     const note = await this.verify((v) => v.verifyAndDecodeNotification(signedPayload));
     if (!note.data?.signedTransactionInfo) return;
@@ -165,7 +155,7 @@ export class AppleBilling {
     const buyer = await this.accountOf(month.purchaseId);
     const known = await this.isKnown(month.originalId);
     if (!known && buyer === null) {
-      // Kept without an account, so an older copy of a refunded month never counts as paid.
+
       if (month.revokedAt !== null) await this.storeMonth({ ...month, purchaseId: null });
       return;
     }
@@ -192,14 +182,14 @@ export class AppleBilling {
     `) as unknown as SubscriptionRow[];
     const now = this.now();
     const all = rows.map((r) => describe(r, now));
-    // A real subscription speaks for the account before a test one, and a paid one before any.
+
     all.sort((a, b) => rank(b) - rank(a) || (b.endsAt ?? 0) - (a.endsAt ?? 0));
-    // Two Apple Accounts can each pay for one vault. One that still charges must never be hidden by one that was cancelled.
+
     const charging = all.find((s) => s.mayBill && s.renews !== false);
     return {
       paid: all.some((s) => s.paid),
       mayBill: all.some((s) => s.mayBill),
-      // The date goes with the answer about renewing, so nobody is told a later day than the charge.
+
       endsAt: (charging?.paid ? charging : all[0])?.endsAt ?? null,
       renews: (charging ?? all[0])?.renews ?? null,
       refunded: all[0]?.refunded ?? false,
@@ -211,7 +201,7 @@ export class AppleBilling {
       try {
         return await read(verifier);
       } catch {
-        // The other environment may accept it.
+
       }
     }
     throw new AppleSignatureError();
@@ -241,7 +231,6 @@ export class AppleBilling {
     };
   }
 
-  /** Changes only the month it is about, and only with something Apple signed later. */
   private async storeMonth(m: Month): Promise<void> {
     await this.sql`
       INSERT INTO apple_transactions AS t
@@ -256,7 +245,6 @@ export class AppleBilling {
     `;
   }
 
-  /** Give an unowned subscription to this account. Returns whoever owns it, or null if all of it was refunded. */
   private async claim(month: Month, tokenHash: string): Promise<string | null> {
     const made = (await this.sql`
       INSERT INTO apple_subscriptions (original_transaction_id, token_hash, environment)
@@ -269,7 +257,7 @@ export class AppleBilling {
       RETURNING token_hash
     `) as unknown as Array<{ token_hash: string }>;
     const owner = made[0]?.token_hash ?? (await this.ownerOf(month.originalId));
-    // Not only when just made: a failure between the two writes heals on the next send.
+
     if (owner !== null && month.environment === Environment.SANDBOX) await this.startTest(owner);
     return owner;
   }
@@ -323,7 +311,6 @@ export class AppleBilling {
     `;
   }
 
-  /** The 7 test days belong to the vault, so a move or a second purchase never restarts them. */
   private async startTest(tokenHash: string): Promise<void> {
     await this.purchaseId(tokenHash);
     await this.sql`
@@ -351,7 +338,6 @@ export class AppleBilling {
     return (await this.ownerOf(originalId)) !== null;
   }
 
-  /** Months with no account are refunds kept only until the date they would have ended. */
   private async pruneUnowned(): Promise<void> {
     await this.sql`
       DELETE FROM apple_transactions t
@@ -402,10 +388,6 @@ function uuidOrNull(value: string | undefined): string | null {
   return value && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value.toLowerCase() : null;
 }
 
-/**
- * Null when nothing is set (self-hosted, or before the product exists), so the
- * routes answer 404. Some but not all set stops the server at start.
- */
 export function appleBillingFromEnv(
   databaseUrl: string | null,
   env: NodeJS.ProcessEnv = process.env,

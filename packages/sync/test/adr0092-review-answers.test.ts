@@ -9,11 +9,6 @@ import { ackHeldAfterPush, fetchPending } from '../src/connector-client.js';
 import { snapshotSharedScopes } from '../src/connector-push.js';
 import { applyAnswerToVault, listAccepted, listAnswerItems, listAnswerLines, listNeedsYes, undoAnswerInVault } from '../src/needs-yes.js';
 
-/**
- * ADR 0092 on the shared half of the phone's Review tab: answer cards, a Yes,
- * a No and an Undo on a temp vault, and the pending route's versions against
- * a stub. Fictional data throughout.
- */
 
 let dir = '';
 let vault: Vault;

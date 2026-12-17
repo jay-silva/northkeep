@@ -6,7 +6,6 @@ import { EXCERPT_OVER, excerptFor } from '../src/generated/search-rules.js';
 import { InMemoryConnectorStorage } from '../src/storage.js';
 import { seedEncryptedEntry, testAccountDek } from './helpers.js';
 
-// Every fact here is fictional.
 
 const padding = (n: number, word: string): string => Array.from({ length: n }, (_, i) => `${word}${i}`).join(' ');
 const longNote = `Session note. ${padding(200, 'chatter')} Pat's car is a blue hatchback kept at the harbor office. ${padding(200, 'afterword')}`;
@@ -57,7 +56,6 @@ describe('the connector search tool sends less', () => {
     expect(found).toContain('read all of it with fetch, id long-1');
     expect(found).toContain('- [personal] Pat walks to the harbor office');
     expect(found).not.toContain('afterword199');
-    // ADR 0092: the note is a fixed second block beside two or more memories; the memories themselves stay short.
     const [memories, note] = found.split('\nNorthKeep note ');
     expect(note).toBeDefined();
     expect(memories!.length).toBeLessThan(900);

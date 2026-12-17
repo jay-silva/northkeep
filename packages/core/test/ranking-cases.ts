@@ -1,27 +1,21 @@
-// ADR 0090: hard cases for search ranking. Each is a way an earlier rule lost
-// the answer. Every fact here is fictional. The connector's tests use them too.
 
 export interface RankingMemory {
   content: string;
   confirmed?: boolean;
-  /** Defaults to "semantic", or "identity" when confirmed. */
+
   type?: 'identity' | 'semantic' | 'procedural' | 'episodic';
-  /** Days before the test's "now" this was saved. Defaults to 175, or 11 when confirmed. */
+
   daysAgo?: number;
 }
 
 export interface RankingCase {
   name: string;
   query: string;
-  /** Text only the answer holds. */
+
   want: string;
-  /** False where another memory may fairly come first; the answer must still be in the first eight. */
+
   first: boolean;
-  /**
-   * False where the answer is padded with made-up words: a meaning model cannot
-   * place them, and short rows that echo the question score closer. 0.29.0
-   * loses these by meaning too (ADR 0090, Not fixed).
-   */
+
   byMeaning?: false;
   memories: RankingMemory[];
 }
@@ -32,7 +26,6 @@ const confirmed = (content: string): RankingMemory => ({ content, confirmed: tru
 const filler = (n: number): RankingMemory[] => many(n, (i) => fact(`Tide table ${i} is pinned by the door`));
 const ledgers = (n: number, who = 'Pat'): RankingMemory[] => many(n, (i) => confirmed(`${who} keeps ledger ${i} in the harbor office`));
 
-/** One query word, "dog", is in no memory, and the answer is long. */
 const longAnswerCase = (words: number, isConfirmed: boolean): RankingCase => ({
   name: `a ${words}-word answer${isConfirmed ? ', confirmed,' : ''} and a query word no memory holds`,
   query: 'when is the vet appointment for the dog', want: 'vet appointment is on Friday', first: true,
@@ -66,11 +59,11 @@ export const RANKING_CASES: RankingCase[] = [
   longAnswerCase(300, false),
   longAnswerCase(450, true),
   longAnswerCase(700, true),
-  // Unconfirmed, so it is marked down for length: a cut of half put eight one-word matches ahead of it.
+
   { name: 'a long unconfirmed answer holding every query word', query: 'Alder septic', want: 'septic design report', first: true, byMeaning: false,
     memories: [{ content: `Alder Hill septic design report. ${many(600, (i) => `xword${i}`).join(' ')}`, daysAgo: 200 },
       ...many(9, (i) => fact(`Septic pumped at rental unit ${i}`)), ...many(40, (i) => fact(`Alder Hill note ${i}`)), ...filler(140)] },
-  // A long memory the user confirmed over a year ago, against eight fresh AI notes that only repeat the question.
+
   { name: 'a long confirmed answer against fresh notes that repeat the question', query: 'septic test pit results', want: 'passed at four feet', first: true, byMeaning: false,
     memories: [{ content: `The septic test pit results: the pit passed at four feet. ${many(450, (i) => `xword${i}`).join(' ')}`, confirmed: true, daysAgo: 400 },
       ...many(8, (i) => ({ content: `User asked where the septic test pit results are, time ${i}`, type: 'episodic' as const, daysAgo: 5 })), ...filler(300)] },

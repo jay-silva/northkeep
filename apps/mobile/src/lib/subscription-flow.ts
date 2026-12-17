@@ -1,14 +1,8 @@
-/**
- * The iPhone subscription (ADR 0110), without React Native so it is tested
- * under Node. The server decides who has paid. The phone asks it first, buys
- * through Apple, and hands over what Apple signed.
- */
 
 export const SUBSCRIPTION_PRODUCT_ID = 'com.silvapeak.northkeep.monthly';
 
 export interface StoreTransaction {
   id: string;
-  /** The transaction exactly as Apple signed it. */
   signed: string;
 }
 
@@ -31,7 +25,6 @@ export interface ServerReply {
   body: Record<string, unknown>;
 }
 
-/** One request to the sync server as this account. Throws when it cannot be reached. */
 export type ServerPort = (method: 'GET' | 'POST', path: string, body?: object) => Promise<ServerReply>;
 
 export interface AppleSeller {
@@ -43,30 +36,23 @@ export interface AppleSeller {
 }
 
 export type SubscriptionView =
-  /** Nothing to buy here. `free`: the server said this account has no billing (404), so it needs none. */
   | { kind: 'unavailable'; free: boolean }
   | { kind: 'for-sale'; price: string | null; before: boolean }
   | { kind: 'apple'; apple: AppleSeller }
   | { kind: 'web'; paid: boolean }
   | { kind: 'both'; apple: AppleSeller; webPaid: boolean };
 
-/** What to tell the person after a purchase or a restore. */
 export type ActionResult =
   | { kind: 'done' }
   | { kind: 'cancelled' }
-  /** Waiting for someone else to approve it, such as a parent. */
   | { kind: 'pending' }
-  /** The subscription belongs to another vault. Moving it needs the person's yes. */
   | { kind: 'ask-move' }
   | { kind: 'wait'; until: number }
   | { kind: 'refunded' }
-  /** The server has the purchase, and it does not pay for this vault now. */
   | { kind: 'not-paying' }
   | { kind: 'nothing-found' }
   | { kind: 'already'; seller: 'web' | 'apple' }
-  /** Apple took the payment and our server has not stored it yet. Sent again at the next unlock. */
   | { kind: 'paid-not-saved' }
-  /** A purchase this Apple Account already had, which our server could not check just now. */
   | { kind: 'not-confirmed' }
   | { kind: 'failed' };
 
@@ -77,7 +63,6 @@ export async function loadSubscription(server: ServerPort, store: StorePort | nu
   const reply = await server('GET', '/api/subscription');
   if (reply.status === 404) return { kind: 'unavailable', free: true };
   if (reply.status !== 200) throw new Error(`Sync server returned HTTP ${reply.status} on subscription.`);
-  // Servers that do not sell through Apple leave these two out.
   if (!reply.body.apple || !reply.body.web) {
     return reply.body.active === true ? { kind: 'web', paid: true } : { kind: 'unavailable', free: false };
   }
@@ -103,7 +88,6 @@ export async function subscribe(server: ServerPort, store: StorePort): Promise<A
   const reply = await server('POST', '/api/apple/purchase-id');
   if (reply.status === 409) return { kind: 'already', seller: reply.body.seller === 'web' ? 'web' : 'apple' };
   if (reply.status !== 200 || typeof reply.body.purchase_id !== 'string') return { kind: 'failed' };
-  // An Apple Account holds one NorthKeep subscription. If it has one already, use it instead of buying.
   const owned = pick(await sendOwned(server, store));
   if (owned !== null && owned.kind !== 'refunded' && owned.kind !== 'not-paying') return owned;
   const bought = await store.purchase(SUBSCRIPTION_PRODUCT_ID, reply.body.purchase_id);
@@ -112,17 +96,12 @@ export async function subscribe(server: ServerPort, store: StorePort): Promise<A
   return deliver(server, store, bought, false).catch(() => ({ kind: 'paid-not-saved' }));
 }
 
-/** Restore Purchases, or with `move` the person's yes to taking it from another vault. */
 export async function restore(server: ServerPort, store: StorePort, move: boolean): Promise<ActionResult> {
   if (!move) await store.restore();
   const results = await sendOwned(server, store, move);
   return pick(results) ?? { kind: 'nothing-found' };
 }
 
-/**
- * At every unlock: repairs a purchase or renewal the server missed. It never
- * moves anything and tells the person nothing; the screen asks when opened.
- */
 export async function sendOwned(server: ServerPort, store: StorePort, move = false): Promise<ActionResult[]> {
   const results: ActionResult[] = [];
   for (const tx of await store.owned(SUBSCRIPTION_PRODUCT_ID)) {
@@ -131,7 +110,6 @@ export async function sendOwned(server: ServerPort, store: StorePort, move = fal
   return results;
 }
 
-/** Hand one transaction to the server, and tell Apple it is finished only once it is stored. */
 export async function deliver(
   server: ServerPort,
   store: StorePort,
@@ -149,7 +127,6 @@ export async function deliver(
   return { kind: reply.body.paid === true ? 'done' : 'not-paying' };
 }
 
-/** With several purchases on one Apple Account, the most useful answer. */
 export function pick(results: ActionResult[]): ActionResult | null {
   for (const kind of ['done', 'ask-move', 'wait', 'not-confirmed', 'not-paying', 'refunded'] as const) {
     const found = results.find((r) => r.kind === kind);
@@ -161,7 +138,6 @@ export function pick(results: ActionResult[]): ActionResult | null {
 const day = (ms: number): string =>
   new Date(ms).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
 
-/** What the screen says once the hosted data is deleted: nothing here needs paying for (ADR 0107). */
 export function deletedMessage(view: SubscriptionView): string {
   const gone = 'You deleted the hosted data for this vault, so';
   switch (view.kind) {

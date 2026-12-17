@@ -83,7 +83,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     const vaultSyncKey = deriveVaultSyncKey(masterKey);
     const { accountId, token } = deriveSyncCreds(deviceSecret);
 
-    // Mac upgrades account to v2 and pushes a new memory.
     const macVault = Vault.openWithKey(macPath, Buffer.from(masterKey));
     await migrateVaultToV2({
       vault: macVault,
@@ -99,7 +98,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     macVault.close();
     await syncPersonalV2Cycle({ vaultPath: macPath, masterKey, deviceSecret, serverUrl });
 
-    // Phone still on v1 writes an offline capture while unaware of Mac's upgrade.
     let phoneVault = Vault.openWithKey(phonePath, Buffer.from(masterKey));
     expect(isVaultOnV2(phoneVault)).toBe(false);
     const offlinePhoneMem = captureToInbox(phoneVault, { content: 'Captured offline on iPhone before adopt' });
@@ -123,7 +121,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     expect(phoneContents).toContain('Captured offline on iPhone before adopt');
     phoneVault.close();
 
-    // Mac syncs and receives the iPhone offline memory.
     await syncPersonalV2Cycle({ vaultPath: macPath, masterKey, deviceSecret, serverUrl });
     const macFinal = Vault.openWithKey(macPath, Buffer.from(masterKey));
     expect(macFinal.list().some((e) => e.id === offlinePhoneMem.id)).toBe(true);
@@ -169,7 +166,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     });
     phoneVault = adopted.vault;
 
-    // Phone creates a Quick Capture, promotes another capture to work, writes a Living Page, and adds a custom scope entry.
     const cap1 = captureToInbox(phoneVault, { content: 'Order 18g VST basket', dueAt: '2026-12-20T00:00:00Z' });
     const cap2 = captureToInbox(phoneVault, { content: 'Review Q1 engineering roadmap' });
     const promoted = promoteInboxItem(phoneVault, cap2.id, 'work');
@@ -200,7 +196,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     phoneVault = phonePush.vault;
     expect(phonePush.pushedCount).toBeGreaterThanOrEqual(5);
 
-    // Mac pulls all phone changes including the custom scope and Living Page.
     await syncPersonalV2Cycle({ vaultPath: macPath, masterKey, deviceSecret, serverUrl });
     const macAfter = Vault.openWithKey(macPath, Buffer.from(masterKey));
     expect(macAfter.list({ scope: 'inbox' }).some((m) => m.id === cap1.id)).toBe(true);
@@ -210,7 +205,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     expect(macPage.title).toBe('Espresso Setup');
     expect(macPage.cited_ids).toContain(seedMem.id);
 
-    // Mac edits an entry and forgets cap1; phone pulls supersede + forget cleanly.
     const edited = macAfter.editMemory(
       customEntry.id,
       { content: 'Updated project scope entry from Mac' },
@@ -277,7 +271,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     });
     phoneVault = adopted.vault;
 
-    // Mac writes 2 ops, pushes, then compacts at seq 2.
     const macEdit = Vault.openWithKey(macPath, Buffer.from(masterKey));
     const macItem = macEdit.remember({ content: 'Mac note preserved across compaction', type: 'semantic', scope: 'personal' });
     macEdit.remember({ content: 'Second Mac note', type: 'semantic', scope: 'personal' });
@@ -294,7 +287,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     });
     macCompactor.close();
 
-    // Phone writes offline before syncing, hits 410 on pull, rebases cleanly, and preserves its offline edit!
     const phoneOffline = phoneVault.remember({ content: 'Phone offline note during compaction', type: 'semantic', scope: 'personal' });
     phoneVault.save();
 
@@ -340,13 +332,11 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
       expectedV1Version: 0,
       deviceId: 'mac-nk2k',
     });
-    // Add tail op + custom scope op after genesis NK2K snapshot
     macVault.remember({ content: 'Tail op in custom scope after migration', type: 'semantic', scope: 'project:apollo' });
     macVault.save();
     macVault.close();
     await syncPersonalV2Cycle({ vaultPath: macPath, masterKey, deviceSecret, serverUrl });
 
-    // Wrong passphrase rejects cleanly with VaultAuthError
     await expect(
       bootstrapFreshV2VaultMobile({
         vaultPath: freshPath,
@@ -358,19 +348,17 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     ).rejects.toThrow(VaultAuthError);
     expect(fs.existsSync(freshPath)).toBe(false);
 
-    // Tampered NK2K KDF salt/header triggers AAD verification failure even if header bytes parse inside bounds
     const st = await v2GetStatus({ serverUrl, token }, accountId);
     const dl = await v2DownloadSnapshot({ serverUrl, token }, mig.genesisSnapshotId);
     const parsedHdr = readV2SnapshotKdfHeader(dl.bytes);
     expect(parsedHdr).not.toBeNull();
     const tampered = Buffer.from(dl.bytes);
-    tampered[6] = tampered[6]! ^ 0xff; // flip a salt byte inside NK2K KDF header
+    tampered[6] = tampered[6]! ^ 0xff;
     expect(readV2SnapshotKdfHeader(tampered)).not.toBeNull();
     const origSalt = parsedHdr!.salt;
     const tamHdr = readV2SnapshotKdfHeader(tampered)!;
     const tamperedKey = deriveVaultSyncKey(deriveMasterKey(passphrase, deviceSecret, tamHdr.salt, tamHdr.kdf));
     expect(Buffer.compare(origSalt, tamHdr.salt)).not.toBe(0);
-    // Also re-test AEAD binding against real vaultSyncKey on tampered NK2K bytes directly:
     const { unpackEncryptedV2Snapshot } = await import('@northkeep/sync');
     expect(() =>
       unpackEncryptedV2Snapshot({
@@ -384,7 +372,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     ).toThrow();
     void tamperedKey;
 
-    // Valid fresh phone bootstrap unlocks and replays tail ops into freshPath
     const boot = await bootstrapFreshV2VaultMobile({
       vaultPath: freshPath,
       passphrase,
@@ -440,7 +427,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     expect(push.pushedCount).toBe(1);
     phoneVault.close();
 
-    // Fresh Mac adopts and receives the phone's delta via NK2K bootstrap or adopt
     const macBoot = await bootstrapFreshV2VaultMobile({
       vaultPath: path.join(freshDir, 'mac-boot.nkv'),
       passphrase,
@@ -457,7 +443,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     const phonePath = path.join(phoneDir, 'vault.nkv');
     const phonePlatform = { ...getPlatform(), makeSchemaSteps: false };
 
-    // Initial vault created on mobile (Schema 0.4) and copied to Mac.
     const vInit = Vault.create({ path: phonePath, passphrase, deviceSecret, platform: phonePlatform });
     vInit.remember({ content: 'Baseline shared memory', type: 'semantic', scope: 'personal' });
     vInit.save();
@@ -470,7 +455,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     const vaultSyncKey = deriveVaultSyncKey(masterKey);
     const { accountId, token } = deriveSyncCreds(deviceSecret);
 
-    // Mac upgrades to Schema 1.0, adds a pre-migration memory, migrates to v2, then adds a post-migration delta.
     const macVault = Vault.openWithKey(macPath, Buffer.from(masterKey));
     macVault.remember({ content: 'Mac pre-migration memory in genesis', type: 'semantic', scope: 'personal' });
     macVault.save();
@@ -488,7 +472,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     macVault.close();
     await syncPersonalV2Cycle({ vaultPath: macPath, masterKey, deviceSecret, serverUrl });
 
-    // Phone still on Schema 0.4 writes an offline memory while makeSchemaSteps: false.
     let phoneVault = Vault.openWithKey(phonePath, Buffer.from(masterKey), phonePlatform);
     expect(phoneVault.hasSchema10Support()).toBe(false);
     expect(isVaultOnV2(phoneVault)).toBe(false);
@@ -516,7 +499,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     expect(phoneContents).toContain('Phone offline memory on 0.4');
     phoneVault.close();
 
-    // Mac syncs and receives the phone's offline memory.
     await syncPersonalV2Cycle({ vaultPath: macPath, masterKey, deviceSecret, serverUrl });
     const macAfter = Vault.openWithKey(macPath, Buffer.from(masterKey));
     expect(macAfter.list().some((m) => m.id === phoneOffline.id)).toBe(true);
@@ -540,7 +522,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     const vaultSyncKey = deriveVaultSyncKey(masterKey);
     const { accountId, token } = deriveSyncCreds(deviceSecret);
 
-    // Simulate half-adopted build-38 state on phone: oplog_v2_target_id stamped on a Schema 0.4 vault.
     let phoneAdopt = Vault.openWithKey(phonePathAdopt, Buffer.from(masterKey), phonePlatform);
     phoneAdopt.setSyncMeta('oplog_v2_target_id', accountId);
     phoneAdopt.setSyncMeta('oplog_v2_cursor', '0');
@@ -548,7 +529,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     phoneAdopt.close();
     fs.copyFileSync(phonePathAdopt, phonePathDirect);
 
-    // Mac adds memories, migrates, and pushes a delta.
     const macVault = Vault.openWithKey(macPath, Buffer.from(masterKey));
     macVault.remember({ content: 'Mac genesis memory for recovery', type: 'semantic', scope: 'personal' });
     macVault.save();
@@ -566,7 +546,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     macVault.close();
     await syncPersonalV2Cycle({ vaultPath: macPath, masterKey, deviceSecret, serverUrl });
 
-    // Recovery 1: via adoptV2FromServerMobile (when isVaultOnV2 correctly returns false).
     phoneAdopt = Vault.openWithKey(phonePathAdopt, Buffer.from(masterKey), phonePlatform);
     expect(phoneAdopt.hasSchema10Support()).toBe(false);
     expect(isVaultOnV2(phoneAdopt)).toBe(false);
@@ -593,7 +572,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     );
     phoneAdopt.close();
 
-    // Recovery 2: via direct syncMobileV2OnVault defense-in-depth redirect.
     let phoneDirect = Vault.openWithKey(phonePathDirect, Buffer.from(masterKey), phonePlatform);
     expect(isVaultOnV2(phoneDirect)).toBe(false);
     const resDirect = await syncMobileV2OnVault({
@@ -705,8 +683,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     });
     phoneVault = adopted.vault;
 
-    // Simulate an older Mac MCP client pushing a custom scope op without op-scope-ann
-    // and leaving `scope:<name>` marked as staged.
     const customScope = 'project:legacy-mcp';
     const customScopeId = deriveScopeId(customScope, scopeIdKey);
     const customScopeKey = derivePersonalScopeKey(customScope, 1, vaultSyncKey);
@@ -728,7 +704,6 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     macVault.save();
     macVault.close();
 
-    // iPhone initially fails closed while server truly lacks the announcement.
     await expect(
       syncMobileV2OnVault({
         vault: phoneVault,
@@ -742,11 +717,9 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
       }),
     ).rejects.toThrow(/Missing scope key for scope/);
 
-    // Mac runs one v2 sync cycle, emitting the missing scope announcement at seq 2.
     const macRepair = await syncPersonalV2Cycle({ vaultPath: macPath, masterKey, deviceSecret, serverUrl });
     expect(macRepair.pushedCount).toBe(1);
 
-    // iPhone now self-heals on pull (applying seq 2 vault_control before seq 1 scope_op).
     const phoneRecovered = await syncMobileV2OnVault({
       vault: phoneVault,
       masterKey,

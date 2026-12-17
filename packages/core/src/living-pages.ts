@@ -1,7 +1,3 @@
-/**
- * ADR 0101: Living Pages core types, errors, citation status, and human-authority
- * verification helpers used by Vault (`packages/core/src/vault.ts`) and MCP/CLI.
- */
 import {
   getLivingPageSection,
   LIVING_PAGE_MAX_CHARS,

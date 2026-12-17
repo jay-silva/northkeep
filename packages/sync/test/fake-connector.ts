@@ -1,26 +1,16 @@
 import { createServer, type Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
 
-/**
- * A protocol fake of the ADR 0063 connector, written from
- * docs/design/sync-guardrails.md (sections 2, D1, D2, D5), for client tests.
- * It is not the connector: apps/connector-server is built on another branch,
- * and the merged branches must run the same scenarios against it. One account;
- * rows are plaintext because nothing here tests encryption.
- */
 
 export interface FakeRow {
   entry_id: string;
   scope: string;
   type: string;
   content: string;
-  /** The pushed vault entry_hash; '' for a cloud write, kept through an ack, as on the real connector. */
   entry_hash?: string;
   pending: boolean;
-  /** A vault id, 'new', or null for a legacy row. */
   base_revision: string | null;
   write_seq: number;
-  /** ADR 0085 D1: the writing app's name, as the real connector carries it inside the ciphertext. */
   app?: string;
 }
 
@@ -28,35 +18,22 @@ export interface FakeConnector {
   url: () => string;
   close: () => Promise<void>;
   rows: () => FakeRow[];
-  /** D2: the document hosted project_get would serve, or null. */
   head: (scope: string) => FakeRow | null;
-  /** Hosted project_update over the served head (base = P, or the current pending row's base). */
   cloudUpdate: (scope: string, content: string) => string;
-  /** Hosted project_create: base 'new'. */
   cloudCreate: (scope: string, content: string) => string;
-  /** A row as a pre-ADR connector wrote it: no base. */
   seedLegacy: (scope: string, content: string, type?: string) => string;
-  /** Hosted memory_remember: a non-working pending row, stamped with the app's name when given. */
   cloudRemember: (scope: string, content: string, type?: string, app?: string) => string;
-  /** Hosted memory_forget of a pushed entry. */
   cloudForget: (entryId: string) => void;
-  /** ADR 0085 D4: hosted memory_remember with `replaces`: a pending row plus a queued replace. Returns both ids. */
   cloudReplace: (scope: string, content: string, oldId: string, type?: string) => { newId: string; replaceId: string };
-  /** Entry ids with a forget request still queued. */
   forgetQueue: () => string[];
-  /** Called as each `/client/ack` arrives, before it is applied, so a test can see what else was true at that moment. */
   onAck: (fn: ((body: Record<string, unknown>) => void) | null) => void;
-  /** Every `/client/ack` body received, in order. */
   acks: () => Array<Record<string, unknown>>;
-  /** ADR 0093: cleanup records as `?v=5` delivers them; an ack removes one. */
   tidyQueue: () => Array<Record<string, unknown>>;
-  /** The queued replaces, as the connector holds them. */
   replaceQueue: () => Array<{ replace_id: string; scope: string; old_id: string; new_id: string }>;
   vaultPair: () => { server: string; version: number } | null;
   pushes: () => Array<{ scopes: string[]; vault?: { server: string; version: number }; reset?: boolean; status: number }>;
   requests: () => string[];
   setTombstoneEnforce: (on: boolean) => void;
-  /** Answer the next request to this path with this status. */
   failNext: (path: string, status: number, body?: unknown) => void;
 }
 
@@ -108,7 +85,6 @@ export async function startFakeConnector(options: { tombstoneEnforce?: boolean; 
         res.writeHead(status, { 'content-type': 'application/json' });
         res.end(body === undefined ? '{}' : JSON.stringify(body));
       };
-      // The hosted billing gate: every /client call carries the attestation or gets 402.
       if (options.requireEntitlement !== undefined && url.pathname.startsWith('/client/') && req.headers['x-nb-entitlement'] !== options.requireEntitlement) {
         send(402, { error: 'subscription_required' });
         return;
@@ -174,7 +150,6 @@ export async function startFakeConnector(options: { tombstoneEnforce?: boolean; 
             bump(row.scope);
           }
         }
-        // ADR 0095 D4: drop only the request. A connector from before it ignores the field and answers no `kept`.
         let kept = 0;
         if (options.olderThanKeepForgets !== true) {
           for (const id of (body.keep_forgets as string[]) ?? []) {

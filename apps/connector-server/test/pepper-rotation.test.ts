@@ -132,7 +132,6 @@ describe('KEK pepper rotation', () => {
     const storage = new InMemoryConnectorStorage();
     const token = crypto.randomBytes(24).toString('hex');
     const seeded = await seedReviewerAccount(storage, token, parseKekPepper(OLD)!);
-    // One listener; each phase swaps in an app built under different peppers.
     let handler: http.RequestListener = () => {};
     const server = http.createServer((req, res) => handler(req, res));
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));

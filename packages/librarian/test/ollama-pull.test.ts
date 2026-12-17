@@ -8,8 +8,6 @@ import {
   type PullProgress,
 } from '../src/ollama.js';
 
-/** Streaming pull + Ollama-state detection (M9c, ADR 0014). */
-
 const prevUrl = process.env.NORTHKEEP_OLLAMA_URL;
 afterEach(() => {
   if (prevUrl === undefined) delete process.env.NORTHKEEP_OLLAMA_URL;
@@ -49,10 +47,9 @@ describe('pull — NDJSON stream, partial lines across chunks', () => {
     const server = await listen((req, res) => {
       expect(req.url).toBe('/api/pull');
       res.setHeader('content-type', 'application/x-ndjson');
-      // A line is deliberately split across write() boundaries.
       res.write('{"status":"pulling manifest"}\n{"status":"downloading","comple');
       res.write('ted":10,"total":100}\n');
-      res.end('{"status":"success"}\n'); // final line still terminated
+      res.end('{"status":"success"}\n');
     });
     process.env.NORTHKEEP_OLLAMA_URL = `http://127.0.0.1:${server.port}`;
     try {
@@ -67,7 +64,7 @@ describe('pull — NDJSON stream, partial lines across chunks', () => {
 
   it('handles a final line with no trailing newline', async () => {
     const server = await listen((_req, res) => {
-      res.end('{"status":"success"}'); // no newline
+      res.end('{"status":"success"}');
     });
     process.env.NORTHKEEP_OLLAMA_URL = `http://127.0.0.1:${server.port}`;
     try {

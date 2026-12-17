@@ -24,17 +24,10 @@ export type ClientSecretState =
   | { kind: 'confidential'; hash: string }
   | { kind: 'unusable' };
 
-/** A fresh sentinel for the stored JSON: never equal to any issued secret. */
 export async function newSecretSentinel(): Promise<string> {
   return SECRET_SENTINEL_PREFIX + Buffer.from(await randomBytesSodium(32)).toString('hex');
 }
 
-/**
- * Which kind of client this row is. The hash column wins; otherwise a
- * not-yet-migrated plaintext secret in the JSON still makes it confidential.
- * A sentinel with no hash (only a direct DB writer can make one) is
- * confidential and unusable, never public.
- */
 export function clientSecretState(info: OAuthClientInformationFull, columnHash: string | null): ClientSecretState {
   if (columnHash) return { kind: 'confidential', hash: columnHash };
   const s = (info as { client_secret?: unknown }).client_secret;
@@ -45,7 +38,6 @@ export function clientSecretState(info: OAuthClientInformationFull, columnHash: 
   return { kind: 'public' };
 }
 
-/** Per-instance binding key: 32 random bytes, never stored or logged. */
 export class ClientSecretBinder {
   private keyP: Promise<Uint8Array> | null = null;
 
@@ -62,7 +54,6 @@ export class ClientSecretBinder {
     return BOUND_SECRET_PREFIX + (await keyedHashHex(await this.key(), hash));
   }
 
-  /** The client object the SDK sees. */
   async present(info: OAuthClientInformationFull, columnHash: string | null): Promise<OAuthClientInformationFull> {
     const state = clientSecretState(info, columnHash);
     const { client_secret: _stored, ...rest } = info;
@@ -75,13 +66,11 @@ export class ClientSecretBinder {
   }
 }
 
-/** Constant-time check of a presented secret against a stored sha256 hex hash. */
 export async function secretMatchesHash(presented: string, hash: string): Promise<boolean> {
   if (!/^[0-9a-f]{64}$/.test(hash)) return false;
   return constantTimeEqual(Buffer.from(sha256hex(presented), 'hex'), Buffer.from(hash, 'hex'));
 }
 
-/** What registration persists: the sentinel in the JSON, the hash in the column. */
 export async function scrubForStorage(
   client: OAuthClientInformationFull,
 ): Promise<{ stored: OAuthClientInformationFull; hash: string | null }> {
@@ -120,11 +109,6 @@ function plaintextSecret(obj: Record<string, unknown>): string | null {
   return s;
 }
 
-/**
- * Hash-then-scrub every row still holding a plaintext secret. Decides on the
- * PARSED top-level value, never a text search. One compare-and-swap UPDATE per
- * row, so concurrent runs converge and a row is never scrubbed without its hash.
- */
 export async function migrateClientSecrets(storage: ConnectorStorage): Promise<ClientSecretMigrationResult> {
   const out: ClientSecretMigrationResult = {
     migrated: 0,

@@ -7,23 +7,6 @@ import type {
   ToolCallRequest,
 } from './provider.js';
 
-/**
- * The universal provider (ADR 0008): raw fetch against the OpenAI-compatible
- * protocol that nearly every runtime speaks — Ollama, LM Studio, vLLM,
- * llama.cpp server, text-generation-webui, DeepSeek, GLM/Zhipu, OpenAI,
- * Together, Groq, OpenRouter. No dependency. Configured by base URL +
- * model + optional key; that is the entire model-swap mechanism.
- *
- * Security posture:
- *  - redirect:'error' on every request — a redirect could re-send the
- *    prompt or the API key to an attacker's Location.
- *  - Error messages carry HTTP status only, never response bodies and never
- *    the key: bodies can echo the prompt, and errors end up in logs.
- *  - Internal ChatMessage fields never hit the wire verbatim: toOpenAIWire
- *    maps them to the protocol's shapes (ADR 0027) so a future internal field
- *    cannot leak by default.
- */
-
 const CHAT_TIMEOUT_MS = 300_000;
 const DISCOVER_TIMEOUT_MS = 5_000;
 
@@ -32,15 +15,13 @@ export interface OpenAICompatibleConfig {
   apiKey?: string;
 }
 
-/** Accepts "http://host:1234", ".../", or ".../v1" — callers paste all three. */
 export function normalizeBaseUrl(raw: string): string {
   let base = raw.trim().replace(/\/+$/, '');
   if (base.endsWith('/v1')) base = base.slice(0, -3).replace(/\/+$/, '');
-  new URL(base); // validate; throws on garbage
+  new URL(base);
   return base;
 }
 
-/** An outbound message in the OpenAI chat/completions wire shape. */
 interface OpenAIWireMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
@@ -52,11 +33,6 @@ interface OpenAIWireMessage {
   }>;
 }
 
-/**
- * Map internal ChatMessages onto the OpenAI wire (ADR 0027). Explicit
- * field-by-field so the widened internal type can NEVER leak extra fields
- * onto the wire.
- */
 export function toOpenAIWire(messages: ChatMessage[]): OpenAIWireMessage[] {
   return messages.map((m) => {
     if (m.role === 'tool') {
@@ -162,7 +138,6 @@ export function createOpenAICompatibleProvider(config: OpenAICompatibleConfig): 
           if (ids.length > 0) return ids;
         }
       } catch {
-        // fall through to the Ollama-native form
       }
       const res = await fetch(`${base}/api/tags`, {
         headers,

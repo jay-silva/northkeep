@@ -9,11 +9,6 @@ import {
   type PassedMilestone,
 } from '@northkeep/core';
 
-/**
- * ADR 0065 Decision 3, down-sync: a cloud project document applies on its own
- * only when it keeps every passed milestone of the local head, so the Mac runs
- * the same agent write rule the vault runs on an AI app's write.
- */
 export function cloudRowKeepsPasses(local: string | null, cloud: string): boolean {
   try {
     assertAgentWriteKeepsPasses(local, cloud);
@@ -24,9 +19,7 @@ export function cloudRowKeepsPasses(local: string | null, cloud: string): boolea
   }
 }
 
-/** One pass that taking the cloud version would add, change or remove, in words. */
 export interface MilestonePassChange {
-  /** The milestone id; null when a Milestones section cannot be read. */
   id: string | null;
   change: 'added' | 'changed' | 'removed' | 'unreadable';
   text: string;
@@ -40,11 +33,6 @@ function passesById(plan: MilestonePlan): Map<string, PassedMilestone> {
   return new Map(passedMilestones(plan).map((m) => [m.id as string, m]));
 }
 
-/**
- * Every pass the cloud version would add, change or remove compared with the
- * local head (null when there is none). The conflict dialog lists these for
- * every reason, because an older reason can carry a pass change too.
- */
 export function milestonePassChanges(local: string | null, cloud: string): MilestonePassChange[] {
   const mine = local === null ? ({ kind: 'absent' } as const) : parseMilestones(local);
   const theirs = parseMilestones(cloud);

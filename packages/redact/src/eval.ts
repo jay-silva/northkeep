@@ -3,52 +3,6 @@ import { redact } from './index.js';
 import { boundaryFriendly } from './tier2.js';
 import type { EntityKind } from './types.js';
 
-/**
- * Redaction evaluation harness — the M6-4 GATE (ADR 0020).
- *
- * Two distinct measurements live here; keeping them apart is the whole point
- * (adversarial review 2026-07-21):
- *
- *  1. TIER-2 MODEL-IN-ISOLATION recall (evaluateNer) — a DIAGNOSTIC of the NER
- *     model ALONE, with NO deterministic dictionary floor under it. This is
- *     where the old "Apple FM 35-39%" number came from. It is NOT the shipped
- *     posture and must NEVER be read as production recall: mobile cloud chat
- *     ships redactTier: 3, where a deterministic name dictionary runs FIRST as a
- *     structural floor and the NER model is only an additive net on top. This
- *     number is kept ONLY so a silent NER-model regression stays visible.
- *
- *  2. TIER-3 PIPELINE truth (evaluateTier3Monotonicity) — the SHIPPED tier-3
- *     pipeline (dictionary floor + NER net). It reports the production wire-leak
- *     metric (per person name, does any token survive in the redacted output)
- *     AND, load-bearing, FLOOR-MONOTONICITY: the full pipeline must never leave
- *     in plaintext a name token that the dictionary-only floor masks. A tier-3
- *     "high recall" number alone would NOT have caught the Ravindranathan leak
- *     (commit 8435d12, where NER-before-dictionary ordering broke the dict's
- *     multi-token pair rule and leaked an off-list first name to the cloud).
- *
- * evaluateRedaction(cases, ner) returns BOTH so a report never confuses the
- * model-in-isolation diagnostic for the production-truth number.
- *
- * The SAME evaluateNer scores the desktop Ollama baseline (createOllamaClient())
- * and the on-device net (createNLTaggerNerClient / createLocalNerClient —
- * structurally an OllamaClient), from a device runner, so parity is
- * apples-to-apples, not a vibe.
- *
- * Deliberately NOT re-exported from the package index: it pulls the librarian
- * OllamaClient type into scope and is infra, not core API. Import via the subpath
- * '@northkeep/redact/dist/eval.js'.
- *
- * Scoring is STRICT and pessimistic (this is a privacy gate): an entity counts as
- * caught only when the structured Tier-2 output contains a replacement whose
- * `original` equals the whole expected span (case-insensitive) AND whose `kind`
- * matches. A partial catch ("John" of "John Smith") is a MISS, because "Smith"
- * would leak. We score from `result.replacements` (the structured entity output),
- * never from string-absence, which would over-credit partial catches.
- *
- * The corpus is fully synthetic/public: invented names, RFC-2606 example.* domains,
- * and 555-01xx reserved phone numbers. No real personal data.
- */
-
 export interface NerEvalCase {
   text: string;
   /** Expected named-entity spans (person/org/location), exact substrings of `text`. */
@@ -99,8 +53,6 @@ const KINDS: EntityKind[] = ['person', 'org', 'location'];
 export async function evaluateNer(
   cases: NerEvalCase[],
   ner: OllamaClient | null,
-  /** Called after each case completes — drives a progress bar on slow
-   * on-device runs (a full corpus is 20+ sequential model calls). */
   onProgress?: (done: number, total: number) => void,
 ): Promise<NerEvalReport> {
   const byKind: Record<EntityKind, KindMetric> = {
@@ -117,7 +69,6 @@ export async function evaluateNer(
 
   let casesDone = 0;
   for (const c of cases) {
-    // Fresh pseudonym map per case: recall is a per-case property, not cross-case.
     const result = await redact(c.text, { tier: 2, pseudonyms: {} }, ner);
     casesDone += 1;
     onProgress?.(casesDone, cases.length);
@@ -166,25 +117,15 @@ export async function evaluateNer(
   };
 }
 
-// ---------------------------------------------------------------------------
-// TIER-3 PIPELINE EVAL: production truth + floor-monotonicity (the safety check)
-// ---------------------------------------------------------------------------
-
 /** A single below-floor leak: the dictionary-only floor masked this token of an
  * expected person name, yet the full pipeline (dict + NER) left it in plaintext.
- * ANY of these is a MONOTONICITY VIOLATION — the NER net regressed below the
- * deterministic floor, the exact class of the Ravindranathan leak. */
+ * Any of these means the NER net regressed below the deterministic floor. */
 export interface Tier3MonotonicityViolation {
-  /** The full expected person-name span the leaked token belongs to. */
   expectedName: string;
-  /** The whole-word token that survived in the full output but not the floor. */
   leakedToken: string;
-  /** The case text, so the violation is reproducible from the report alone. */
   caseText: string;
 }
 
-/** A person name with at least one token surviving as a whole word in an output
- * (the plain wire-leak metric, reported for both floor and full separately). */
 export interface Tier3NameLeak {
   name: string;
   survivingTokens: string[];
@@ -193,7 +134,6 @@ export interface Tier3NameLeak {
 
 export interface Tier3MonotonicityReport {
   cases: number;
-  /** Expected person-name spans scored across the corpus. */
   personNames: number;
   /**
    * The load-bearing safety metric. MUST be empty: a non-empty list means the
@@ -207,10 +147,7 @@ export interface Tier3MonotonicityReport {
   /** Same metric for the dictionary-ONLY floor, so the two are directly
    * comparable — the NER net can only push this up, never down. */
   floorNoLeakRate: number;
-  /** Names that still leak a token through the full pipeline (should be rare;
-   * these lean on residual NER and are the honest KNOWN-LIMITS surface). */
   fullLeaks: Tier3NameLeak[];
-  /** Names the floor alone leaks — the gap the NER net exists to close. */
   floorLeaks: Tier3NameLeak[];
 }
 
@@ -227,50 +164,28 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** Whitespace-split tokens of a name span, minus initials/punctuation (a bare
- * "J." is not a leakable name token). Kept pure and exported-adjacent so the
- * monotonicity detector and the wire-leak metric agree on "token". */
 function nameTokens(name: string): string[] {
   return name
     .split(/\s+/)
-    // Strip leading/trailing NON-LETTER (any script) chars, not just non-Latin,
-    // so a non-Latin token ("Пётр", "田中") is kept whole instead of stripped to
-    // "" and the leak becoming invisible to the gate (adversarial review
-    // 2026-07-21).
     .map((t) => t.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''))
     .filter((t) => t.length >= 2 || !boundaryFriendly(t));
 }
 
-/** Whole-word (case-insensitive) presence of `token` in `text`. This is the wire
- * test: a name token that survives as a whole word in the redacted string is
- * plaintext going to the cloud. */
 function tokenSurvives(token: string, text: string): boolean {
-  // Only space-delimited cased scripts (Latin/Cyrillic/Greek/Armenian/Georgian)
-  // use a case-insensitive Unicode WHOLE-WORD test, so a token is caught
-  // regardless of case ("TRENT") but not flagged inside a longer word ("Ann" in
-  // "Anna"). EVERY OTHER script (no-space/clitic/Indic/unlisted) uses substring
-  // presence, so the monitor stays at least as broad as the masker and never
-  // scores a leaking non-boundary script clean (adversarial review round 3).
   if (!boundaryFriendly(token)) return text.includes(token);
   return new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegex(token)}(?![\\p{L}\\p{N}_])`, 'iu').test(text);
 }
 
-/** Tokens of `name` that survive as whole words in `redacted` (empty = no leak). */
 function survivingTokens(name: string, redacted: string): string[] {
   return nameTokens(name).filter((t) => tokenSurvives(t, redacted));
 }
 
 /**
- * PURE monotonicity detector — the check that would have caught Ravindranathan.
- *
- * Contract: for each expected person-name span, a token is a BELOW-FLOOR LEAK
- * when it is ABSENT (as a whole word, case-insensitive) from `floorRedacted`
- * but PRESENT in `fullRedacted`. In words: the deterministic dictionary-only
- * floor masked that token, yet the full dict+NER pipeline left it in plaintext.
- * Because the dictionary runs first and identically in both, and the NER net can
- * only ADD masks, a correct pipeline yields ZERO such tokens; any hit means the
- * NER layer somehow un-masked what the floor guaranteed — a regression below the
- * floor. Exported so tests can drive it directly with crafted floor/full strings.
+ * For each expected person-name span, a token is a below-floor leak when it is
+ * absent (whole word, case-insensitive) from `floorRedacted` but present in
+ * `fullRedacted`: the dictionary-only floor masked it and the full pipeline left
+ * it in plaintext. Because the dictionary runs first in both and the NER net can
+ * only add masks, a correct pipeline yields zero such tokens.
  */
 export function findBelowFloorLeaks(
   personNames: string[],
@@ -316,7 +231,6 @@ export async function evaluateTier3Monotonicity(
 
   for (const c of cases) {
     const persons = c.entities.filter((e) => e.kind === 'person').map((e) => e.text);
-    // Fresh pseudonym maps: floor and full must be independent measurements.
     const floor = await redact(c.text, { tier: 3, pseudonyms: {} }, null);
     const full = await redact(c.text, { tier: 3, pseudonyms: {} }, ner);
     done += 1;
@@ -351,7 +265,6 @@ export async function evaluateTier3Monotonicity(
 /**
  * Run BOTH measurements against the same NER backend: the Tier-2
  * model-in-isolation DIAGNOSTIC and the Tier-3 PRODUCTION-truth pipeline eval.
- * Progress spans both halves so a device UI shows one continuous bar.
  */
 export async function evaluateRedaction(
   cases: NerEvalCase[],
@@ -369,11 +282,6 @@ export async function evaluateRedaction(
   return { tier2Diagnostic, tier3 };
 }
 
-/**
- * Seeded NER evaluation corpus. ~2-3 entities/case across person/org/location,
- * in realistic sentences, several also carrying a Tier-1 secret so the device
- * run proves the floor holds while Tier-2 runs on-device. All values synthetic.
- */
 export const NER_EVAL_CORPUS: NerEvalCase[] = [
   {
     text: 'Draft a letter to John Whitfield at Brightwater Logistics about the delayed shipment.',

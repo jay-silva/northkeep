@@ -1,42 +1,23 @@
 import type { CostTier } from './catalog.js';
 
-/**
- * The curated known-provider registry (M9b, ADR 0014) that powers guided
- * onboarding: pick a provider → "how to get a key" → paste → pick a model.
- * The freeform "add any OpenAI-compatible endpoint" form remains the escape
- * hatch for anything not listed here.
- *
- * This is PUBLIC METADATA ONLY — base URLs, key-page links, curated model ids,
- * rough cost tiers. It holds NO secrets and NO API keys (keys live in the
- * Keychain via the existing addEndpoint path). Safe to ship in the OSS repo.
- */
-
 export interface ProviderModel {
   /** The exact model id to send on the wire. */
   id: string;
-  /** Human-facing name for the picker. */
   label: string;
   costTier: CostTier;
-  /** Approximate context window in tokens, if known. */
   contextWindow?: number;
-  /** Sensible default to preselect in the picker. */
   recommended?: boolean;
 }
 
 export interface ProviderInfo {
   id: string;
   name: string;
-  /** Native Anthropic vs the universal OpenAI-compatible transport. */
   kind: 'openai-compatible' | 'anthropic';
-  /** API base URL to configure the endpoint with. */
   baseUrl: string;
-  /** Where the user creates an API key. */
   keyUrl: string;
-  /** 2–3 short steps to obtain a key, shown next to the keyUrl link. */
   keySteps: string[];
   /** Stable key prefix, when the provider uses one (soft-validate, warn-not-block). */
   keyPrefix?: string;
-  /** Provider API docs, for the curious. */
   docsUrl?: string;
   models: ProviderModel[];
 }
@@ -159,7 +140,6 @@ export const KNOWN_PROVIDERS: ProviderInfo[] = [
   },
 ];
 
-/** Look up a curated provider by id. */
 export function getProvider(id: string): ProviderInfo | null {
   return KNOWN_PROVIDERS.find((p) => p.id === id) ?? null;
 }

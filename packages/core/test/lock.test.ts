@@ -17,7 +17,6 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-/** Makes the lock file look `ms` old. */
 const age = (ms: number) => {
   const old = (Date.now() - ms) / 1000;
   fs.utimesSync(`${target}.lock`, old, old);
@@ -43,7 +42,7 @@ describe('withFileLock', () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
       order.push('first-end');
     });
-    await new Promise((resolve) => setTimeout(resolve, 50)); // let first acquire
+    await new Promise((resolve) => setTimeout(resolve, 50));
     const second = withFileLock(target, () => {
       order.push('second');
     });
@@ -113,7 +112,7 @@ describe('withFileLock', () => {
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(fs.statSync(`${target}.lock`).isDirectory()).toBe(true);
 
-    // Aged past the stale limit it still cannot be compared, so it is still not taken.
+
     age(300_000);
     const again = await withFileLock(target, () => undefined, { timeoutMs: 200 }).then(() => null, (e: Error) => e);
     expect(again instanceof FileLockTimeoutError).toBe(true);

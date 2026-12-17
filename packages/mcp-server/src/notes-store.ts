@@ -1,11 +1,3 @@
-/**
- * The notes file (ADR 0072 D1): one SQLite file per vault beside the vault's
- * home folder, never synced, exported or shared. Rows are sealed under the
- * notes key; project, ids, sender key and times stay readable so the file can
- * be queried and pruned without decrypting. A key-check row tells a new vault
- * or a re-key apart from a damaged row, and resets the file visibly. The
- * `shown` table (ADR 0079 D4) records which notes each reader was given.
- */
 import crypto, { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -54,7 +46,6 @@ export interface InsertResult {
   replayed: boolean;
 }
 
-/** The file was written under another key and this caller may not reset it. */
 export class NotesKeyMismatchError extends Error {
   constructor() {
     super('The notes file was written under a different key.');
@@ -97,7 +88,6 @@ export class NotesFile {
         throw new NotesKeyMismatchError();
       }
       if (check === undefined || !keyCheckMatches(check.v, key)) throw new NotesKeyMismatchError();
-      // A file only 0072 builds have opened has no shown table, and this handle may not create it.
       const shown = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'shown'").get() !== undefined;
       return new NotesFile(db, key, false, false, shown);
     } catch (err) {
@@ -106,7 +96,6 @@ export class NotesFile {
     }
   }
 
-  /** SQLite on a read-only handle still begins a write transaction, so refuse before one starts. */
   private assertWritable(): void {
     if (!this.writable) throw new Error('This notes file was opened read only.');
   }
@@ -270,7 +259,6 @@ export class NotesFile {
       .run(readerKey, project, lastSeq, new Date().toISOString());
   }
 
-  /** Ids of this project's notes already given to this reader. */
   shownFor(readerKey: string, project: string): Set<string> {
     if (!this.hasShownTable) return new Set();
     const rows = this.db.prepare(`${SHOWN_IN_PROJECT} AND s.reader_key = ?`).all(project, readerKey) as ShownRow[];
@@ -314,7 +302,6 @@ export class NotesFile {
     return this.db.prepare(`${SHOWN_IN_PROJECT} ORDER BY s.shown_at, s.note_id`).all(project) as ShownRow[];
   }
 
-  /** The project's newest sequence number, 0 when it has no notes; cheap enough to poll. */
   maxSeq(project: string): number {
     return (this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM notes WHERE project = ?').get(project) as { m: number }).m;
   }

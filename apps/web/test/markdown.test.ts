@@ -152,6 +152,12 @@ describe('renderer never interprets its input as HTML', () => {
   });
 
   it('contains nothing that could close the page script element', () => {
+    // The renderer lives INSIDE the page's single <script> element. A literal
+    // closing tag anywhere in it — even inside a comment — makes the HTML
+    // parser end the script there and takes the WHOLE app down with it. This
+    // actually happened while building the renderer, and no amount of DOM
+    // testing catches it, because these tests evaluate extracted source rather
+    // than parsing HTML. Hence a flat text assertion.
     const lower = extractSource().toLowerCase();
     expect(lower).not.toContain('</script');
     expect(lower).not.toContain('<!--');

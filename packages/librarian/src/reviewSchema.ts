@@ -1,8 +1,3 @@
-/**
- * Memory review pass report schema (ADR 0043). Pure validation: no I/O, no Vault.
- * The model returns raw proposals; we assign ids and drop anything that fails
- * the substring / live-id checks. Unknown fields including auto_apply are discarded.
- */
 import { createHash } from 'node:crypto';
 import type { MemoryEntry } from '@northkeep/core';
 
@@ -25,7 +20,6 @@ export interface ReviewProposal {
   explanation: string;
   target_entry_id: string | null;
   proposed_content: string | null;
-  /** User-facing unresolved question. Never applied as replacement content. */
   question?: string | null;
   member_decisions?: Record<string, MemberDecision>;
   status: ProposalStatus;
@@ -55,11 +49,6 @@ export function parseReviewResponse(text: string): unknown | null {
   }
 }
 
-/**
- * Pull the proposals array out of a parsed model response. A top-level array
- * is accepted; otherwise look at `.proposals`. auto_apply and every other
- * unknown field is ignored (P2).
- */
 export function extractRawProposals(parsed: unknown): unknown[] | null {
   if (Array.isArray(parsed)) return parsed;
   if (parsed === null || typeof parsed !== 'object') return null;
@@ -68,7 +57,6 @@ export function extractRawProposals(parsed: unknown): unknown[] | null {
   return proposals;
 }
 
-/** 8 lowercase hex, stable for a seed, unique within `used`. */
 export function assignProposalId(used: Set<string>, seed: string): string {
   let n = 0;
   for (;;) {
@@ -95,7 +83,6 @@ function validQuote(
     bump(drops, 'dead_id');
     return false;
   }
-  // Exact substring. No trim, case-fold, or normalize (P4).
   if (!entry.content.includes(quote.quote)) {
     bump(drops, 'fabricated_quote');
     return false;
@@ -125,10 +112,6 @@ export interface ValidateProposalsOptions {
   includeUndated?: boolean;
 }
 
-/**
- * Validate raw model proposals against a live snapshot. Invalid proposals are
- * dropped and counted by reason. Assigned ids are 8 lowercase hex.
- */
 export function validateProposals(
   raw: unknown,
   entries: MemoryEntry[],
@@ -239,7 +222,6 @@ function acceptByKind(
       }
       const quoted = new Set(goodQuotes.map((q) => q.entry_id));
       if (!liveIds.every((id) => quoted.has(id))) {
-        // One bad or missing quote drops the whole cluster.
         if (!drops.fabricated_quote && !drops.empty_quote && !drops.dead_id) {
           bump(drops, 'insufficient_duplicate_quotes');
         }

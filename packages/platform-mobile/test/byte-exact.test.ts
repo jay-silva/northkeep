@@ -1,26 +1,3 @@
-/**
- * Node-runnable byte-exactness proof for the mobile platform adapters
- * (ADR 0023), replicating the passing Week-1 spike approach: the RN native
- * modules cannot run under Node, so their wasm/OpenSSL equivalents stand in —
- *
- *   react-native-libsodium    → libsodium-wrappers-sumo (the SAME libsodium,
- *                               compiled to wasm; also the documented Hermes
- *                               fallback ladder rung)
- *   react-native-quick-crypto → node:crypto.argon2Sync (quick-crypto tracks
- *                               the node:crypto API; the SAME wrapper factory,
- *                               createNodeCryptoArgon2id, wires either one)
- *   expo-sqlite               → sql.js (a third, independent SQLite build,
- *                               exercising the whole-file image contract)
- *
- * Every assertion is against RAW BYTES produced by @northkeep/platform-node
- * (sodium-native + better-sqlite3), the reference desktop adapter. What these
- * tests prove: the mobile adapter LOGIC — parameter mapping, AAD/nonce/key
- * plumbing, header layout, image round-trip — is byte-identical to desktop.
- * What they cannot prove: the RN bindings themselves behave like their
- * stand-ins on a physical device. That requires the on-device spike run and
- * the invariant-#3 adversarial review before any real vault is trusted to
- * this code (ADR 0023).
- */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as nodeCrypto from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -59,29 +36,13 @@ import { encodeDeviceSecretHex, parseDeviceSecretHex } from '../src/device-secre
 import type { SodiumApi } from '../src/sodium-api.js';
 import { isNamedParamsObject, toExpoBindParams } from '../src/sqlite-params.js';
 
-// The phone binding cannot load in Node; the same libsodium in WebAssembly stands in.
 vi.mock('react-native-libsodium', async () => ({ default: (await import('libsodium-wrappers-sumo')).default }));
 
-/** node:crypto stands in for react-native-quick-crypto. argon2Sync landed in
- * Node 24.7 (OpenSSL 3.2's Argon2); the cast bridges @types/node versions that
- * predate it. Evaluated at module scope so it.skipIf can read it at COLLECTION
- * time. When absent (e.g. CI's Node 20), the quick-crypto MAPPING assertions
- * skip loudly rather than reddening the whole desktop suite; the KDF and full
- * vault-pipeline proofs still run in CI via the wasm-libsodium fallback rung. */
 const nodeArgon2 = nodeCrypto as unknown as NodeStyleArgon2Module;
 const nodeArgon2Available = typeof nodeArgon2.argon2Sync === 'function';
 
 const reference = nodeCryptoProvider();
-/** Mobile provider on the real device KDF path (node:crypto/quick-crypto
- * argon2Sync). Constructing it never invokes argon2 — createMobileCryptoProvider
- * only asserts sodium constants — so it builds even where argon2Sync is absent;
- * every test that INVOKES its pwhash/deriveMasterKey is gated on
- * nodeArgon2Available. */
 let mobile: CryptoProvider;
-/** Mobile provider whose Argon2id is wasm-libsodium crypto_pwhash (the sumo
- * fallback rung). Runs on every Node so the master-key + .nkv pipeline proof
- * stays in CI even when node:crypto.argon2Sync is unavailable. Byte-exact to
- * sodium-native, so its assertions are as strong as the quick-crypto path's. */
 let wasmKdfMobile: CryptoProvider;
 let SQL: SqlJsStatic;
 
@@ -95,15 +56,11 @@ beforeAll(async () => {
     );
   }
   await _sumo.ready;
-  // libsodium-wrappers-sumo satisfies the SodiumApi seam the same way
-  // react-native-libsodium does (both mirror the libsodium-wrappers API).
   const sodium = _sumo as unknown as SodiumApi;
   mobile = createMobileCryptoProvider({
     sodium,
     argon2id: createNodeCryptoArgon2id(nodeArgon2),
   });
-  // Reconstruct memlimit = memory * 1024: both libsodium builds floor m_cost to
-  // KiB, so this yields output byte-identical to the original memlimit.
   wasmKdfMobile = createMobileCryptoProvider({
     sodium,
     argon2id: (p) =>
@@ -124,7 +81,6 @@ const passBytes = () => Buffer.from(PASSPHRASE, 'utf8');
 const salt = Buffer.alloc(SALT_BYTES, 7);
 const deviceSecret = Buffer.alloc(32, 0x42);
 
-/** The 52-byte .nkv header: NKV1 | salt 16B | opslimit u32LE | memlimit u32LE | nonce 24B. */
 function buildHeader(s: Buffer, opslimit: number, memlimit: number, nonce: Buffer): Buffer {
   const header = Buffer.alloc(4 + SALT_BYTES + 4 + 4 + NONCE_BYTES);
   header.write('NKV1', 0, 'ascii');
@@ -135,15 +91,11 @@ function buildHeader(s: Buffer, opslimit: number, memlimit: number, nonce: Buffe
   return header;
 }
 
-// 60 s: the pure-JS Argon2id legs run the production 256 MiB parameters and
-// took over 5 s on a slow GitHub runner (CI flaked 2026-09-03). Correctness,
-// not speed, is what these prove.
 describe('Argon2id KDF (sodium crypto_pwhash contract)', { timeout: 60_000 }, () => {
-  // --- Always-on legs: no node:crypto.argon2Sync needed, so they run in CI. ---
 
   it('the noble pure-JS Argon2id (an independent check) matches sodium-native, incl. odd memlimit', () => {
     const noble = createNobleArgon2id();
-    const oddMemlimit = KDF_INTERACTIVE.memlimit + 512; // exercises the /1024 floor
+    const oddMemlimit = KDF_INTERACTIVE.memlimit + 512;
     for (const mem of [KDF_INTERACTIVE.memlimit, oddMemlimit]) {
       const want = reference.pwhash(passBytes(), salt, KDF_INTERACTIVE.opslimit, mem);
       const got = pwhashViaArgon2id(noble, passBytes(), salt, KDF_INTERACTIVE.opslimit, mem);
@@ -229,10 +181,6 @@ describe('Argon2id KDF (sodium crypto_pwhash contract)', { timeout: 60_000 }, ()
   });
 
   it('the wasm-KDF mobile provider (fallback rung) matches sodium-native, incl. odd memlimit', () => {
-    // core's kdfParamsInBounds accepts any in-range integer, so a header could
-    // legally carry a non-multiple-of-1024 memlimit; both platforms must floor
-    // identically to KiB. This runs on every Node, so the KDF byte-exactness of
-    // the actual mobile provider is proven in CI even without argon2Sync.
     const oddMemlimit = KDF_INTERACTIVE.memlimit + 512;
     for (const mem of [KDF_INTERACTIVE.memlimit, oddMemlimit]) {
       const want = reference.pwhash(passBytes(), salt, KDF_INTERACTIVE.opslimit, mem);
@@ -240,8 +188,6 @@ describe('Argon2id KDF (sodium crypto_pwhash contract)', { timeout: 60_000 }, ()
       expect(got.equals(want)).toBe(true);
     }
   });
-
-  // --- quick-crypto MAPPING legs: gated on node:crypto.argon2Sync (Node >=24.7). ---
 
   it.skipIf(!nodeArgon2Available)(
     'react-native-quick-crypto stand-in (node:crypto.argon2Sync) matches sodium-native (INTERACTIVE)',
@@ -278,13 +224,10 @@ describe('Argon2id KDF (sodium crypto_pwhash contract)', { timeout: 60_000 }, ()
     },
   );
 
-  // --- Pure param-mapping unit tests: no crypto backend, always run. ---
-
   it('maps sodium params to Argon2id exactly (t=ops, mKiB=mem/1024, p=1, tag=32)', () => {
     const p = argon2ParamsFromSodium(passBytes(), salt, 3, 268_435_456);
     expect(p).toMatchObject({ passes: 3, memory: 262_144, parallelism: 1, tagLength: 32 });
     expect(Buffer.from(p.nonce).equals(salt)).toBe(true);
-    // Non-multiple-of-1024 memlimit floors to KiB, matching libsodium.
     const oddMemlimit = KDF_INTERACTIVE.memlimit + 512;
     expect(argon2ParamsFromSodium(passBytes(), salt, 2, oddMemlimit).memory).toBe(
       Math.floor(oddMemlimit / 1024),
@@ -327,7 +270,6 @@ describe('BLAKE2b + master key derivation', () => {
   });
 
   it('deriveMasterKey (wasm-libsodium Argon2id → keyed BLAKE2b) yields the identical master key', () => {
-    // Always-on: proves the full two-secret derivation byte-exact in CI.
     const want = deriveMasterKey(PASSPHRASE, deviceSecret, salt, KDF_INTERACTIVE, reference);
     const got = deriveMasterKey(PASSPHRASE, deviceSecret, salt, KDF_INTERACTIVE, wasmKdfMobile);
     expect(got.length).toBe(32);
@@ -380,7 +322,7 @@ describe('XChaCha20-Poly1305 AEAD with the 52-byte header as AAD', () => {
     expect(() => mobile.aeadDecrypt(tampered, aad, nonce, key)).toThrow();
     expect(() => mobile.aeadDecrypt(ciphertext, aad, nonce, Buffer.alloc(32, 0x5b))).toThrow();
     const wrongAad = Buffer.from(aad);
-    wrongAad[4] ^= 0x01; // flip one salt byte inside the header
+    wrongAad[4] ^= 0x01;
     expect(() => mobile.aeadDecrypt(ciphertext, wrongAad, nonce, key)).toThrow();
   });
 });
@@ -414,9 +356,6 @@ describe('.nkv vault image (expo-sqlite stand-in: sql.js, Spike 1 replication)',
     };
   }
 
-  /** Decrypt the .nkv through the MOBILE adapter logic only. Defaults to the
-   * wasm-KDF provider so the pipeline proof runs on every Node; the gated test
-   * below re-runs it on the quick-crypto path to prove that opens the vault too. */
   function mobileDecryptVault(
     file: Buffer,
     provider: CryptoProvider = wasmKdfMobile,
@@ -504,9 +443,6 @@ describe('.nkv vault image (expo-sqlite stand-in: sql.js, Spike 1 replication)',
   it('a mobile-side write re-encrypts into a vault the desktop opens with the chain intact', () => {
     const { image, header } = mobileDecryptVault(fileBytes);
 
-    // Replicate remember() through the wasm stack: read the chain head, hash the
-    // new entry with the MOBILE provider (unkeyed BLAKE2b via canonical JSON),
-    // insert, advance the head.
     const wasmDb = new SQL.Database(image);
     const headRes = wasmDb.exec("SELECT value FROM vault_meta WHERE key = 'chain_head'");
     const chainHead = headRes[0]!.values[0]![0] as string;
@@ -544,8 +480,6 @@ describe('.nkv vault image (expo-sqlite stand-in: sql.js, Spike 1 replication)',
     const mutatedImage = Buffer.from(wasmDb.export());
     wasmDb.close();
 
-    // Re-encrypt through the mobile provider: same salt/kdf, fresh nonce,
-    // rebuilt header as AAD — exactly what save() does on device.
     const freshKey = deriveMasterKey(
       PASSPHRASE,
       deviceSecret,
@@ -559,8 +493,6 @@ describe('.nkv vault image (expo-sqlite stand-in: sql.js, Spike 1 replication)',
     const mobileVaultPath = path.join(dir, 'vault-from-mobile.nkv');
     writeFileSync(mobileVaultPath, Buffer.concat([newHeader, newCiphertext]));
 
-    // Desktop opens the phone-written file with passphrase + device secret and
-    // the provenance chain verifies — the Spike 1 acceptance, in-process.
     const reopened = Vault.open({
       path: mobileVaultPath,
       passphrase: PASSPHRASE,
@@ -579,8 +511,6 @@ describe('.nkv vault image (expo-sqlite stand-in: sql.js, Spike 1 replication)',
     () => {
       const viaWasm = mobileDecryptVault(fileBytes, wasmKdfMobile);
       const viaQuickCrypto = mobileDecryptVault(fileBytes, mobile);
-      // Both KDF backends derive the same master key, so the decrypted images
-      // are byte-identical.
       expect(viaQuickCrypto.image.equals(viaWasm.image)).toBe(true);
       const db = new SQL.Database(viaQuickCrypto.image);
       const rows = sqlJsRows(db);
@@ -590,18 +520,12 @@ describe('.nkv vault image (expo-sqlite stand-in: sql.js, Spike 1 replication)',
   );
 });
 
-/**
- * ADR 0067 on the phone's SQLite semantics: a sql.js driver shaped like the
- * expo adapter (pragma() returns nothing, no inTransaction) runs the real
- * Vault.save(), so the DROP + VACUUM + export path is proven off better-sqlite3.
- */
 function sqlJsDriver(): SqliteDriver {
   const wrap = (db: SqlJsDatabase): SqliteDb => ({
     prepare(sql: string): SqliteStatement {
       const execute = <T>(params: unknown[], collect: (stmt: ReturnType<SqlJsDatabase['prepare']>) => T): T => {
         const stmt = db.prepare(sql);
         try {
-          // Same re-keying the expo adapter applies; sql.js takes the object itself.
           if (isNamedParamsObject(params)) stmt.bind(toExpoBindParams(params)[0] as never);
           else if (params.length > 0) stmt.bind(params as never);
           return collect(stmt);
@@ -737,9 +661,6 @@ describe('expo-sqlite param translation (pure adapter logic)', () => {
   });
 
   it('the @-prefixed named form actually binds against a real SQLite engine (sql.js)', () => {
-    // Proves the translated bind object works with SQLite name binding
-    // generically. NOTE: this uses sql.js, not expo-sqlite; the expo binding
-    // itself remains device-unvalidated glue (ADR 0023).
     const db = new SQL.Database();
     db.run('CREATE TABLE t (id TEXT PRIMARY KEY, content TEXT)');
     const [bound] = toExpoBindParams([{ id: 'k1', content: 'hello' }]) as [Record<string, unknown>];

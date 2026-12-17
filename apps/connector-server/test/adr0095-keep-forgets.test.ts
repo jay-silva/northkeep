@@ -11,11 +11,6 @@ import { InMemoryConnectorStorage, type ConnectorStorage } from '../src/storage.
 import { NeonConnectorStorage } from '../src/neon-storage.js';
 import { pgliteAsNeon, startServer, TEST_PEPPER_B64, withEnv, REDIRECT_URI } from './adr0061-support.js';
 
-/**
- * ADR 0095 D4 on the connector: `keep_forgets` drops a forget request and
- * keeps the memory. Over HTTP with a real vault, on the in-memory store and
- * on the Neon SQL over PGlite. Fictional data throughout.
- */
 
 const SLIP = "Pat Example's slip is at Pier 4.";
 const PIER_4 = 'The harbor office is at Pier 4.';
@@ -57,7 +52,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       delete process.env.CONNECTOR_KEK_PEPPER;
     });
 
-    /** A vault sharing "harbor", pushed, with one AI app connected. */
     async function world() {
       n++;
       const deviceSecret = generateDeviceSecret();

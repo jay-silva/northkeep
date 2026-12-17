@@ -7,11 +7,6 @@ import { KDF_INTERACTIVE, generateDeviceSecret } from '../src/crypto.js';
 import type { Embedder } from '../src/types.js';
 import { Vault } from '../src/vault.js';
 
-/**
- * ADR 0067: embeddings never reach the vault file, a pre-0067 embeddings table
- * is dropped on the next save, and free pages are reclaimed, without changing
- * the chain or the order entries list in.
- */
 
 const PASSPHRASE = 'a strong test passphrase';
 const DIMS = 768;
@@ -52,7 +47,6 @@ function seeded(n: number): Vault {
   return v;
 }
 
-/** Writes the vault the way a pre-0067 build did: a filled embeddings table in the image. */
 function writeLegacyVault(n: number): void {
   const v = seeded(n);
   db(v).exec(`CREATE TABLE embeddings (
@@ -124,7 +118,7 @@ describe('a pre-0067 vault (ADR 0067 D2)', () => {
 
 describe('free pages are reclaimed on save (ADR 0067 D3)', () => {
   it('forgetting most long memories shrinks the file, chain and order intact', () => {
-    // Long entries spill onto overflow pages, which a forget frees outright.
+
     const v = Vault.create({ path: vaultPath, passphrase: PASSPHRASE, deviceSecret, kdf: KDF_INTERACTIVE });
     for (let i = 0; i < 60; i += 1) v.remember({ content: `Long note ${i}: ${'x'.repeat(6000)}`, type: 'semantic' });
     v.save();

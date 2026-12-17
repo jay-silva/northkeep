@@ -34,19 +34,6 @@ import {
 import { syncAllowlistHash, useVaultSession } from '../src/lib/vault-session';
 import { Button, ErrorNote, FieldLabel, colors, type } from '../src/ui';
 
-/**
- * Turn on sync from this phone (Phase A: "this phone is my first device").
- * Accounts are implicit (ADR 0009): saving the server URL and running the
- * existing save-then-push sequence IS enablement; the server creates storage on
- * the first push. All outcome logic lives in the pure, tested
- * src/lib/sync-setup-flow.ts; this screen only renders the outcome.
- *
- * When a subscription is needed it leads to the subscription screen (ADR 0110),
- * the only place that shows a price, and only the App Store's own.
- *
- * NEEDS ON-DEVICE VALIDATION: the full first push against the production
- * server (402 for non-allowlisted beta accounts is the expected live path).
- */
 export default function SyncSetup() {
   const session = useVaultSession();
   const params = useLocalSearchParams<{ from?: string }>();
@@ -69,7 +56,6 @@ export default function SyncSetup() {
     setOutcome(null);
     let normalized: string;
     try {
-      // Same https-or-loopback rule as desktop (@northkeep/sync assertSyncUrl).
       normalized = assertSyncUrl(serverUrl.trim()).toString().replace(/\/$/, '');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -193,10 +179,6 @@ export default function SyncSetup() {
   );
 }
 
-/**
- * For a server that only takes accounts on its list. Says the vault is safe on
- * this phone, why sync cannot be turned on here, and how to ask for it.
- */
 function SyncBlockedCard({
   headline,
   accountId,
@@ -216,11 +198,6 @@ function SyncBlockedCard({
   }
 
   async function onEmailSupport() {
-    // mailto: is a support contact, not a purchase link (App Store steering
-    // allows support). The account id travels in the body because the user is
-    // sending it to support to get sync enabled; it reveals nothing about the
-    // vault. Guard with canOpenURL and fall back to a selectable address so a
-    // device with no mail client still has a path.
     const url = buildSupportMailto(accountId);
     try {
       if (await Linking.canOpenURL(url)) {
@@ -228,7 +205,6 @@ function SyncBlockedCard({
         return;
       }
     } catch {
-      // fall through to the address fallback
     }
     setMailUnavailable(true);
   }
@@ -278,7 +254,6 @@ function SyncBlockedCard({
   );
 }
 
-/** The id support needs to turn sync on: the hash the server's access list matches, same as Settings > Sync id. */
 async function loadFullAccountId(): Promise<string | null> {
   try {
     const hex = await loadDeviceSecretHex();

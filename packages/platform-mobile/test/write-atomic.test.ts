@@ -1,10 +1,3 @@
-/**
- * writeAtomic must leave the new bytes at the target before it returns. Since
- * Expo SDK 57, File.copy() and File.move() return Promises; the fake below
- * models that (the async calls land on a later tick, the *Sync calls at once),
- * so a regression to the async calls fails here instead of on a phone, where
- * the next read found no file (builds 32 and 33).
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const files = new Map<string, Uint8Array>();

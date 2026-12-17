@@ -1,15 +1,9 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
-/**
- * Advisory lock around every open→mutate→save cycle: the vault is whole-file,
- * so two concurrent cycles would drop one writer's changes. ADR 0097: a lock
- * whose owner is still running is never taken over.
- */
 const STALE_MS = 60_000;
 const TIMEOUT_MS = 5_000;
 const RETRY_MS = 50;
-/** A steal takes milliseconds; a guard older than this was left by a killed stealer. */
 const GUARD_STALE_MS = 10_000;
 
 /** The lock was held by someone else for longer than the caller was willing to wait. */
@@ -62,7 +56,6 @@ function parseToken(text: string): LockToken | null {
   return { pid, since: fields[1] ?? '', boot: /^[0-9A-Fa-f-]{8,64}$/.test(boot) ? boot : '' };
 }
 
-/** 'unknown' is an owner we cannot tell (an empty or foreign token, a pid the system rejects): only age can free it. */
 function ownerState(text: string): 'alive' | 'dead' | 'unknown' {
   const token = parseToken(text);
   if (token === null) return 'unknown';
@@ -97,11 +90,6 @@ function readIfThere(filePath: string): Buffer | null {
   }
 }
 
-/**
- * Creates `target` complete, or reports that it exists. The token goes to a
- * temp file that is then linked into place, so a reader never sees a partial
- * lock and a full disk cannot leave an empty one.
- */
 function createComplete(target: string, token: string): boolean {
   const tmp = `${target}.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`;
   try {
@@ -117,7 +105,7 @@ function createComplete(target: string, token: string): boolean {
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code === 'EEXIST') return false;
-      // Any other failure (a filesystem without hard links): create in place, as before ADR 0097.
+
     }
   } finally {
     fs.rmSync(tmp, { force: true });
@@ -136,7 +124,6 @@ function createComplete(target: string, token: string): boolean {
   }
 }
 
-/** Moves `filePath` away only if it still holds exactly `seen`; anything else moved by mistake is linked back. */
 function removeIfStill(filePath: string, seen: Buffer): void {
   const grave = `${filePath}.stale-${process.pid}-${Math.random().toString(36).slice(2)}`;
   try {
@@ -149,17 +136,12 @@ function removeIfStill(filePath: string, seen: Buffer): void {
     try {
       fs.linkSync(grave, filePath);
     } catch {
-      // A newer file is in place, or no hard links: the save check (Vault.save) is the backstop.
+
     }
   }
   fs.rmSync(grave, { force: true });
 }
 
-/**
- * Compare-and-take of a lock judged dead. Stealers run one at a time under a
- * guard file, so the re-read under it proves the rename moves only the dead
- * bytes: nobody else may remove the lock, and its owner is gone.
- */
 function removeDeadLock(lockPath: string, seen: Buffer, token: string): void {
   const guardPath = `${lockPath}.steal`;
   if (!createComplete(guardPath, token)) {
@@ -171,14 +153,14 @@ function removeDeadLock(lockPath: string, seen: Buffer, token: string): void {
       return;
     }
     if (guard === null) {
-      // A guard we cannot read (another user's, a directory) cannot be compared: once old, move it away whole.
+
       if (old) {
         const grave = `${guardPath}.stale-${process.pid}-${Math.random().toString(36).slice(2)}`;
         try {
           fs.renameSync(guardPath, grave);
           fs.rmSync(grave, { recursive: true, force: true });
         } catch {
-          // Not ours to move: the caller reaches its deadline and says so.
+
         }
       }
       return;
@@ -195,7 +177,6 @@ function removeDeadLock(lockPath: string, seen: Buffer, token: string): void {
   }
 }
 
-/** "process 123 (node), since 2026-…", for the busy message. */
 function describeHolder(seen: Buffer | null): string {
   const token = seen === null ? null : parseToken(seen.toString('utf8'));
   if (token === null) return '';
@@ -263,7 +244,7 @@ function releaseLock(lockPath: string, token: string): void {
       fs.rmSync(lockPath, { force: true });
     }
   } catch {
-    // already gone — nothing to release
+
   }
 }
 

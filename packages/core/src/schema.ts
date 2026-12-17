@@ -1,6 +1,3 @@
-/** SQLite DDL implementing SPEC/memory-schema.md v0.5.
- * vault_meta stays key/value TEXT; sync_generation is stored as a decimal
- * integer string (ADR 0038 addendum). */
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS memories (
   id            TEXT PRIMARY KEY,
@@ -43,12 +40,6 @@ CREATE TABLE IF NOT EXISTS scopes (
 );
 `;
 
-/**
- * ADR 0092 (schema 0.5): answers AI apps reported, and ADR 0094's facts to
- * confirm. Bookkeeping outside the hash chain; the rows an answer changes are
- * in the chain as always. No index and no rowid, so an empty table costs one page: each page
- * travels with every vault sync.
- */
 export const QUESTIONS_DDL = `
 CREATE TABLE IF NOT EXISTS questions (
   id             TEXT PRIMARY KEY,
@@ -76,10 +67,6 @@ CREATE TABLE IF NOT EXISTS questions (
 ) WITHOUT ROWID;
 `;
 
-/**
- * ADR 0102 (schema 0.6): additive nullable temporal bookkeeping columns on `memories`.
- * Applied sequentially via ALTER TABLE on 0.5 -> 0.6 migration and on fresh DBs.
- */
 export const MEMORIES_06_ALTERS: readonly string[] = [
   'ALTER TABLE memories ADD COLUMN due_at TEXT',
   'ALTER TABLE memories ADD COLUMN expires_at TEXT',
@@ -90,9 +77,6 @@ export const MEMORIES_06_ALTERS: readonly string[] = [
       AND (due_at IS NOT NULL OR expires_at IS NOT NULL OR review_after IS NOT NULL)`,
 ];
 
-/**
- * ADR 0102 (schema 0.6): explicit project lifecycle states and typed 1-hop entity links.
- */
 export const SCHEMA_06_DDL = `
 CREATE TABLE IF NOT EXISTS project_states (
   scope      TEXT PRIMARY KEY,
@@ -118,18 +102,10 @@ CREATE INDEX IF NOT EXISTS idx_entity_links_scope_obj  ON entity_links(scope, ob
 CREATE INDEX IF NOT EXISTS idx_entity_links_memory     ON entity_links(memory_id);
 `;
 
-/**
- * ADR 0103 (schema 1.0): soft unshare tombstone on `scopes` so concurrent
- * v2 ops / lagging v1 diffs never lose an unshare decision.
- */
 export const SCOPES_10_ALTERS: readonly string[] = [
   'ALTER TABLE scopes ADD COLUMN unshared_at TEXT',
 ];
 
-/**
- * ADR 0103 (schema 1.0): op-log sync queue, applied set, causal device heads,
- * per-register HLC state for compaction durability, and Shared Brain key material.
- */
 export const SCHEMA_10_DDL = `
 CREATE TABLE IF NOT EXISTS oplog_pending (
   local_seq     INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -13,11 +13,6 @@ import {
 } from '../src/connector-client.js';
 import { startFakeConnector, type FakeConnector } from './fake-connector.js';
 
-/**
- * ADR 0085 D4/D5, the device half of a cloud replace: it is fetched only on
- * ?v=3, listed beside forgets, applied only on the user's yes, and the phone
- * never sees it. Fictional data throughout.
- */
 
 const deviceSecret = generateDeviceSecret();
 let home = '';
@@ -257,7 +252,6 @@ describe('ADR 0085 cloud replace on the device', () => {
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
       const url = String(input);
       urls.push(url.replace(/^https?:\/\/[^/]+/, ''));
-      // An old connector treats anything but v=2 as v1: no base_revision, no replaces.
       const v2 = url.endsWith('?v=2');
       const entries = [{ server_id: 'conn_a', scope: 'notes', type: 'semantic', content: 'Pat Example walks the pier.', ...(v2 ? { stale: false } : {}) }];
       return new Response(JSON.stringify({ entries, forgets: [] }), { status: 200 });

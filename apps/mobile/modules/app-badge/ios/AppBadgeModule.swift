@@ -2,12 +2,6 @@ import ExpoModulesCore
 import UserNotifications
 import UIKit
 
-/**
- * The number on the app icon (ADR 0095 section 8). Two calls, both local:
- * ask for the badge permission, and set or clear the badge. The permission
- * request names `.badge` only: no alert, no sound, and nothing here ever
- * schedules or posts a notification.
- */
 public class AppBadgeModule: Module {
   public func definition() -> ModuleDefinition {
     Name("AppBadge")

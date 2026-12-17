@@ -14,10 +14,6 @@ import { MilestoneTrack } from '../../src/MilestoneTrack';
 import { useVaultSession } from '../../src/lib/vault-session';
 import { colors, type } from '../../src/ui';
 
-/**
- * One project, read-only. Every string is rendered as plain selectable text:
- * no Markdown renderer and no tappable links, the same as memory detail.
- */
 export default function ProjectDetailScreen() {
   const session = useVaultSession();
   const { slug } = useLocalSearchParams<{ slug: string }>();
@@ -95,7 +91,6 @@ export default function ProjectDetailScreen() {
   );
 }
 
-/** Read only: the phone shows the plan and never changes it (ADR 0065 Decision 3). */
 function Milestones({ view }: { view: MilestonesView }) {
   if (view.kind !== 'plan') {
     const text = view.kind === 'absent' ? 'No plan yet.'

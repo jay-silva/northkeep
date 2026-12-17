@@ -123,7 +123,6 @@ describe('the export lock', () => {
 
   it('16 contenders on a dead-owner lock never hold it at the same time (a5c)', async () => {
     expect(fs.existsSync(RUN_DIST), 'build @northkeep/mcp-server first').toBe(true);
-    // Order comes from one O_APPEND log, not from clocks read in separate processes.
     const orderLog = path.join(lab.home, 'a5c-order.log');
     const child = `const run = await import(${JSON.stringify(RUN_DIST)});
 const fs = await import('node:fs');

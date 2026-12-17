@@ -1,10 +1,3 @@
-/**
- * Shared infrastructure for the ADR 0061 suites: a PGlite-backed Neon driver
- * stand-in (optionally returning every number as a string, the way Neon's HTTP
- * driver returns int8), an ephemeral HTTP listener, entitlement signing, and
- * the OAuth steps a real AI app performs. No real database, no network beyond
- * 127.0.0.1.
- */
 
 import crypto from 'node:crypto';
 import net from 'node:net';
@@ -75,7 +68,6 @@ export async function freePort(): Promise<number> {
   });
 }
 
-/** Build the app on a fixed free port with PUBLIC_URL pointing at it, then listen. */
 export async function startServer(
   build: () => ReturnType<typeof createConnectorServer>,
 ): Promise<{ server: Server; base: string; close: () => Promise<void> }> {
@@ -95,7 +87,6 @@ export async function startServer(
   };
 }
 
-/** Run `fn` with env vars set (undefined deletes), restoring them afterwards. */
 export async function withEnv<T>(vars: Record<string, string | undefined>, fn: () => Promise<T>): Promise<T> {
   const prior: Record<string, string | undefined> = {};
   for (const k of Object.keys(vars)) prior[k] = process.env[k];
@@ -177,7 +168,6 @@ export async function postForm(
   return { status: res.status, json, headers: res.headers };
 }
 
-/** An AI app connected with a pairing code: calls one hosted MCP tool, returning its text and whether it was an error. */
 export async function connectMcpApp(
   base: string,
   pairingCode: string,

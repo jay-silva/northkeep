@@ -23,14 +23,6 @@ import type {
 import { DEFAULT_CAP_BYTES, OPEN_UPLOAD_TTL_MS, SUPERSEDED_KEEP_MAX, SUPERSEDED_READABLE_MS } from './parts.js';
 
 /**
- * Neon Postgres storage. Ciphertext is stored base64-encoded in a text column
- * (portable over the serverless HTTP driver; the value is still opaque
- * ciphertext). Optimistic concurrency is enforced with atomic SQL:
- * `INSERT ... ON CONFLICT DO NOTHING` for the first write and a conditional
- * `UPDATE ... WHERE version = $base` thereafter.
- */
-
-/**
  * One statement per entry: Neon's serverless HTTP driver executes a single
  * statement per call, so multi-statement strings throw at runtime (this took
  * the live server down when the M5b `subscriptions` table was first added —
@@ -53,7 +45,7 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   current_period_end     bigint NOT NULL,
   updated_at             timestamptz NOT NULL DEFAULT now()
 )`,
-  // ADR 0078: a version stored in parts has upload_id set and blob_b64 empty.
+
   `ALTER TABLE sync_blobs ADD COLUMN IF NOT EXISTS upload_id text`,
   `ALTER TABLE sync_blobs ADD COLUMN IF NOT EXISTS parts integer NOT NULL DEFAULT 0`,
   `CREATE TABLE IF NOT EXISTS sync_uploads (
@@ -71,7 +63,7 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   b64       text NOT NULL,
   PRIMARY KEY (upload_id, n)
 )`,
-  // ADR 0103: v1 -> v2 upgrade lock and v2 encrypted op-log / Shared Brains schema
+
   `ALTER TABLE sync_blobs ADD COLUMN IF NOT EXISTS migrated_to_v2 boolean NOT NULL DEFAULT false`,
   `CREATE TABLE IF NOT EXISTS sync_v2_accounts (
   token_hash               text PRIMARY KEY,
@@ -162,12 +154,11 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   created_at           timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (brain_id, pairing_id)
 )`,
-  // ADR 0107 and 0110. The erase reads every table, so all of them always exist.
+
   ...APPLE_SCHEMA,
   CLOSED_SCHEMA,
 ];
 
-/** Human-readable schema (for self-hosters running psql by hand). */
 export const SCHEMA_SQL = SCHEMA_STATEMENTS.map((s) => `${s};`).join('\n');
 
 interface Row {
@@ -180,11 +171,6 @@ interface Row {
   updated_at: string;
 }
 
-/**
- * An id in the statement belongs to another row, so Postgres undid all of it:
- * 23505 is a duplicate id, 23502 is a snapshot upsert refusing another
- * uploader's row. Reads as no rows; every other error still throws.
- */
 function noRowsOnIdClash(err: unknown): [] {
   const code = (err as { code?: unknown } | null)?.code;
   if (code === '23505' || code === '23502') return [];
@@ -195,19 +181,10 @@ export class NeonStorage implements Storage {
   private sql: NeonQueryFunction<false, false>;
   private schemaReady: Promise<void> | null = null;
 
-  /** A connection string, or a query function with Neon's shape (tests pass PGlite). */
   constructor(database: string | NeonQueryFunction<false, false>) {
     this.sql = typeof database === 'string' ? neon(database) : database;
   }
 
-  /**
-   * Create the tables if absent, once per instance. Lets a fresh deployment
-   * self-provision on the first request — no manual migration step, and the
-   * connection string never has to leave the deploy environment. Statements
-   * run ONE per call (Neon HTTP driver limit), and a failed attempt is not
-   * cached — the next request retries instead of 500ing forever on a
-   * transient DB error.
-   */
   async ensureSchema(): Promise<void> {
     if (!this.schemaReady) {
       const attempt = (async () => {
@@ -402,7 +379,7 @@ export class NeonStorage implements Storage {
     if (state[0]?.state !== 'open') return { ok: false, reason: 'replaced' };
     const version = await this.currentVersion(tokenHash);
     if (version !== base) return { ok: false, reason: 'conflict', version };
-    // Still open at the right base: the part count did not match.
+
     return { ok: false, reason: 'replaced' };
   }
 
@@ -418,7 +395,7 @@ export class NeonStorage implements Storage {
 
   async pruneUploads(tokenHash: string): Promise<void> {
     await this.ensureSchema();
-    // Parts go with their upload (ON DELETE CASCADE).
+
     await this.sql`
       WITH cur AS (
         SELECT upload_id FROM sync_blobs WHERE token_hash = ${tokenHash}
@@ -449,9 +426,6 @@ export class NeonStorage implements Storage {
     return Number(rows[0]?.version ?? 0);
   }
 
-  // --- billing (M5b): stores only the token hash + Stripe ids + status.
-  // No email, no card — those live in Stripe (ADR 0010). ---
-
   async getSubscription(tokenHash: string): Promise<StoredSubscription | null> {
     await this.ensureSchema();
     const rows = (await this.sql`
@@ -477,7 +451,7 @@ export class NeonStorage implements Storage {
 
   async upsertSubscription(sub: StoredSubscription): Promise<void> {
     await this.ensureSchema();
-    // A late completion for an old, ended subscription must not replace a live one.
+
     await this.sql`
       INSERT INTO subscriptions (token_hash, stripe_customer_id, stripe_subscription_id, status, current_period_end, updated_at)
       VALUES (${sub.tokenHash}, ${sub.stripeCustomerId}, ${sub.stripeSubscriptionId}, ${sub.status}, ${sub.currentPeriodEnd}, now())
@@ -526,7 +500,7 @@ export class NeonStorage implements Storage {
     currentPeriodEnd: number,
   ): Promise<void> {
     await this.ensureSchema();
-    // An ended subscription stays ended: a late update cannot revive it.
+
     await this.sql`
       UPDATE subscriptions
       SET status = ${status}, current_period_end = ${currentPeriodEnd}, updated_at = now()
@@ -535,11 +509,9 @@ export class NeonStorage implements Storage {
     `;
   }
 
-  // --- ADR 0103: v2 op-log & Shared Brains (Neon HTTP + PGlite single-statement safe) ---
-
   async isMigratedToV2(tokenHash: string): Promise<boolean> {
     await this.ensureSchema();
-    // The account row decides, not the v1 mark: a cut-short upgrade can leave the mark alone (ADR 0109).
+
     const v2 = (await this.sql`
       SELECT 1 AS ok FROM sync_v2_accounts WHERE token_hash = ${tokenHash}
     `) as unknown as Array<{ ok: number }>;

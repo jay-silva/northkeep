@@ -7,11 +7,6 @@ import { emptyProjectDoc, mergeProjectDoc, serializeProjectDoc } from '@northkee
 import { holdMessage, markConnectorPaired, setConnectorServer } from '@northkeep/sync';
 import { shareSyncCmd, type ShareDeps } from '../src/shareCmd.js';
 
-/**
- * ADR 0050 Decision 5 on the CLI: a project created in a connected app arrives
- * only through the fold, so a paired device folds even with nothing shared, and
- * the push that follows carries the list as it stands after the fold.
- */
 
 const deviceSecret = generateDeviceSecret();
 const priorHome = process.env.NORTHKEEP_HOME;
@@ -55,7 +50,6 @@ function makeVault(): VaultType {
   });
 }
 
-/** One vault, opened once, handed to the command the way index.ts does. No vault sync, so no key is asked for. */
 function depsOf(vault: VaultType): ShareDeps {
   return {
     withVault: async (fn) => fn(vault),
@@ -67,7 +61,6 @@ function depsOf(vault: VaultType): ShareDeps {
   };
 }
 
-/** Records every request and answers the three connector routes the sync touches. */
 function stubConnector(entries: Array<{ server_id: string; scope: string; type: string; content: string }>): {
   calls: string[];
   puts: Array<{ scopes: string[]; entries: Array<{ scope: string }> }>;
@@ -78,7 +71,6 @@ function stubConnector(entries: Array<{ server_id: string; scope: string; type: 
     const url = String(input);
     calls.push(url);
     if (/\/client\/pending\?v=[3456]$/.test(url)) {
-      // Post-ADR 0063 hosted creates carry base "new"; ADR 0085 adds the replace queue.
       return new Response(JSON.stringify({ entries: entries.map((e) => ({ ...e, base_revision: 'new', stale: false })), forgets: [], replaces: [] }), { status: 200 });
     }
     if (url.endsWith('/client/ack')) return new Response(JSON.stringify({ ok: true }), { status: 200 });
@@ -118,8 +110,6 @@ describe('shareSyncCmd (ADR 0050 Decision 5)', () => {
     ]);
     await shareSyncCmd({}, depsOf(vault), failHard);
     expect(calls.some((u) => u.endsWith('/client/pending?v=6'))).toBe(true);
-    // The fold marked the scope, and this same run pushed it: the old code read
-    // the shared list once, before the fold, and pushed nothing.
     expect(vault.sharedScopes()).toContain('project:hosted-thing');
     expect(puts).toHaveLength(1);
     expect(puts[0]!.scopes).toContain('project:hosted-thing');
@@ -158,7 +148,6 @@ describe('shareSyncCmd (ADR 0050 Decision 5)', () => {
   it('prints the hold message for a scope the fold would not mark', async () => {
     const vault = makeVault();
     markConnectorPaired();
-    // A live local memory makes the scope non-empty, so the app's row is held.
     vault.remember({ content: 'Private note.', type: 'episodic', scope: 'project:held-one' });
     vault.save();
     stubConnector([
@@ -173,7 +162,6 @@ describe('shareSyncCmd (ADR 0050 Decision 5)', () => {
     expect(vault.sharedScopes()).not.toContain('project:held-one');
     expect(lines.some((l) => l.includes('1 held'))).toBe(true);
     expect(lines.some((l) => l.includes(holdMessage('held-one')))).toBe(true);
-    // The slug, not the scope: "project project:held-one" would be the bug.
     expect(lines.some((l) => l.includes('project:project:'))).toBe(false);
     vault.close();
   });

@@ -1,10 +1,3 @@
-/**
- * Notes, claims and replies between local AI apps (ADRs 0072, 0079). Pure rules
- * over decrypted rows: what a note may say, when a claim is active, which notes
- * a reader has not been shown, who was shown a note, how replies group into
- * threads. Storage and encryption live with the callers; nothing here touches
- * the vault, because notes are coordination, not memory.
- */
 import { tameBoardText } from './project-board.js';
 import { tameOneLine } from './text-safe.js';
 
@@ -30,14 +23,13 @@ export const NOTES_NOTICE =
 
 export type NoteKind = 'note' | 'claim' | 'release';
 
-/** The encrypted part of a row. */
 export interface NotePayload {
   v: 1;
   kind: NoteKind;
-  /** Sending app, canonical (canonicalHost); rows from 0072 builds may hold the raw name. */
+
   host: string;
   text: string;
-  /** A canonical app name, or 'all'. */
+
   to: string;
   /** Claims only: as typed (tamed), compared through normalizeSubject. */
   subject?: string;
@@ -66,7 +58,7 @@ export interface StoredNote {
 export interface ShownRow {
   note_id: string;
   reader_key: string;
-  /** The reader's canonical app name. */
+
   host: string;
   shown_at: string;
 }
@@ -96,7 +88,6 @@ export class ProjectNoteError extends Error {
   }
 }
 
-/** Line breaks read as word breaks, so taming does not glue two lines together. */
 function breaksToSpaces(input: string): string {
   return input.replace(/[\r\n\u0085\u2028\u2029]+/g, ' ');
 }
@@ -108,7 +99,6 @@ function tameHost(host: string): string {
 /** The short names a note can be addressed to besides 'all'. */
 export const KNOWN_HOSTS: ReadonlySet<string> = new Set(['claude-desktop', 'claude-code', 'cursor', 'codex', 'northkeep']);
 
-/** Names apps report in the MCP handshake (Jay's call log, 2026-10-21), keyed lowercase; a short name is its own key. */
 const CANONICAL_HOSTS: ReadonlyMap<string, string> = new Map([
   ['local-agent-mode-northkeep', 'claude-desktop'],
   ['claude-ai', 'claude-desktop'],
@@ -128,7 +118,6 @@ function tameText(text: string | undefined): string {
   return tameBoardText(breaksToSpaces(text ?? ''), NOTE_TEXT_MAX_CHARS);
 }
 
-/** Any case of "all" is everyone, since canonicalHost lowercases. */
 function tameTo(to: string | undefined): string {
   return to === undefined ? NOTE_TO_ALL : canonicalHost(to);
 }
@@ -136,7 +125,7 @@ function tameTo(to: string | undefined): string {
 /** True when a stored note is what this request would store; a reused client_id must match. */
 export function sameNoteRequest(prior: NotePayload, request: NoteRequest): boolean {
   if (prior.kind !== request.kind || prior.text !== tameText(request.text) || prior.reply_to !== request.reply_to) return false;
-  // A reply without `to` was addressed to its parent's sender, which the same reply_to fixes.
+
   const toDefaulted = request.to === undefined && request.reply_to !== undefined;
   if (!toDefaulted && canonicalHost(prior.to) !== tameTo(request.to)) return false;
   if (request.kind === 'claim') return normalizeSubject(prior.subject ?? '') === normalizeSubject(tameBoardText(breaksToSpaces(request.subject ?? ''), NOTE_SUBJECT_MAX_CHARS));
@@ -241,7 +230,7 @@ export interface NoteView {
   expires_at?: string;
   reply_to?: string;
   thread?: string;
-  /** Apps other than the sender's that were shown this note. */
+
   seen_by?: string[];
   created_at: string;
 }
@@ -253,13 +242,12 @@ export interface NotesBlock {
   notes_notice: string;
 }
 
-/** The reader this result is for (ADR 0079 D4). */
 export interface ReaderState {
   readerKey: string;
   host: string;
-  /** Ids of the notes already shown to this reader. */
+
   shown: ReadonlySet<string>;
-  /** Restrict to this thread: its root id or the id of any note in it. */
+
   thread?: string;
 }
 
@@ -267,7 +255,6 @@ function threadOf(n: StoredNote): string {
   return n.payload.thread ?? n.id;
 }
 
-/** Rows from 0072 builds may carry raw app names, so names are canonical on the way out too. */
 function noteView(n: StoredNote): NoteView {
   return {
     id: n.id,
@@ -335,9 +322,9 @@ export function seenBy(note: StoredNote, shown: readonly ShownRow[]): string[] {
 
 export interface ThreadView {
   root: NoteView;
-  /** In the order they were written. */
+
   replies: NoteView[];
-  /** The root was pruned; `root` is the earliest surviving reply. */
+
   orphan?: true;
 }
 
@@ -361,7 +348,6 @@ export function threadsOf(notes: readonly StoredNote[], shown: readonly ShownRow
 
 export const BUDGET_WINDOW_MS = 60 * 60 * 1000;
 
-/** Per kind of charge: the hourly limit and the refusal it earns. Releases are absent, so never charged. */
 const BUDGETS = {
   wait: { limit: 30, code: 'wait_budget_exhausted' },
   note: { limit: 60, code: 'too_many_notes' },

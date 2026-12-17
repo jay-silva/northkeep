@@ -1,19 +1,4 @@
-/**
- * Pure de-dupe primitive for VoiceOver announcements (Wave 1 accessibility).
- *
- * The app's signature value is "degrade loudly" (invariant #6), but the degrade
- * banner, sync-failure state, and error notes had zero screen-reader
- * announcements, so they were silent to VoiceOver. The RN AccessibilityInfo call
- * lives in the ui.tsx hook; this module decides WHETHER to speak, so we never
- * spam VoiceOver with an unchanged value (e.g. a banner re-rendering for an
- * unrelated reason). Pure and RN-free, tested under Node.
- *
- * IMPORTANT (iOS): accessibilityLiveRegion is Android-only. On iOS the thing
- * that actually speaks is AccessibilityInfo.announceForAccessibility, which the
- * hook calls with whatever this function returns.
- */
 
-/** Trim to a stable comparison form; nullish/whitespace becomes ''. */
 function normalize(s: string | null | undefined): string {
   return (s ?? '').trim();
 }

@@ -322,7 +322,6 @@ exit 0
       input: KEY,
       stdio: ['pipe', 'ignore', 'ignore'],
     });
-    // The helper above is the stand-in. Drive the real setter too.
     keychainSetMasterKey(KEY);
     const cmdline = fs.readFileSync(seen, 'utf8');
     expect(cmdline).not.toContain(KEY);

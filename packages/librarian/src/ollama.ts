@@ -1,17 +1,8 @@
-/**
- * Minimal Ollama client over Node's built-in fetch — no dependencies.
- *
- * INVARIANT (#1, ADR 0003): plaintext conversation content goes to this URL,
- * so the URL must be loopback. NORTHKEEP_OLLAMA_URL exists for tests and
- * non-default ports, but any non-loopback host is refused outright — there
- * is deliberately no override.
- */
 import { hostPlatform, ollamaStartHint, thisDevicePhrase, type Embedder } from '@northkeep/core';
 
 const DEFAULT_URL = 'http://127.0.0.1:11434';
 export const EXTRACT_MODEL = process.env.NORTHKEEP_EXTRACT_MODEL ?? 'llama3.2:3b';
 export const EMBED_MODEL = process.env.NORTHKEEP_EMBED_MODEL ?? 'nomic-embed-text';
-/** Default review-pass model. Override with NORTHKEEP_REVIEW_MODEL (tests / pinning). */
 export const REVIEW_MODEL_PREFERRED = process.env.NORTHKEEP_REVIEW_MODEL ?? 'qwen2.5:14b';
 export const REVIEW_MODEL_FALLBACK = 'qwen2.5:7b';
 
@@ -28,7 +19,6 @@ export function ollamaUrl(): string {
   return url.replace(/\/$/, '');
 }
 
-/** One progress tick from a streaming model pull. */
 export interface PullProgress {
   status: string;
   completedBytes?: number;
@@ -38,27 +28,11 @@ export interface PullProgress {
 export interface OllamaClient {
   /** True when Ollama is reachable AND the extraction model is pulled. */
   available(): Promise<boolean>;
-  /** Generate with format=json; returns the raw response text. */
   generateJson(prompt: string, opts?: { model?: string; timeoutMs?: number }): Promise<string>;
-  /**
-   * Embed `text` with EMBED_MODEL (nomic-embed-text) via the loopback Ollama.
-   * Returns the raw vector. Throws if the server errors or returns no vector —
-   * the caller (vault semantic retrieval) treats a throw as "unavailable" and
-   * falls back to keyword ranking.
-   */
   embed(text: string): Promise<number[]>;
-  /**
-   * Pull a model, streaming NDJSON progress via onProgress. Loopback-locked
-   * (reuses ollamaUrl()). Throws if the server or the pull reports an error.
-   */
   pull(model: string, onProgress?: (p: PullProgress) => void): Promise<void>;
 }
 
-/**
- * Parse one line of Ollama's NDJSON pull stream into a PullProgress, or null
- * for blank/unparseable/statusless lines. Split out so the line handling can be
- * unit-tested without a live server. Throws on an explicit {error} line.
- */
 export function parseOllamaProgressLine(line: string): PullProgress | null {
   const trimmed = line.trim();
   if (trimmed.length === 0) return null;
@@ -114,10 +88,6 @@ export function createOllamaClient(): OllamaClient {
       return body.response ?? '';
     },
     async embed(text: string): Promise<number[]> {
-      // /api/embed is the current endpoint (batch `input`); older daemons use
-      // /api/embeddings with `prompt`. We POST /api/embed and read both shapes
-      // defensively. redirect:'error' as elsewhere: a squatter must never get
-      // our plaintext re-sent to its Location.
       const res = await fetch(`${base}/api/embed`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -134,13 +104,10 @@ export function createOllamaClient(): OllamaClient {
       return vec;
     },
     async pull(model: string, onProgress?: (p: PullProgress) => void): Promise<void> {
-      // First streaming handler in this client. redirect:'error' as elsewhere —
-      // a 307 from a hostile squatter must never re-send our request body.
       const res = await fetch(`${base}/api/pull`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name: model, stream: true }),
-        // Pulls stream for minutes over gigabytes; give a generous overall cap.
         signal: AbortSignal.timeout(60 * 60_000),
         redirect: 'error',
       });
@@ -152,7 +119,6 @@ export function createOllamaClient(): OllamaClient {
       let buffer = '';
       const drain = (chunk: string): void => {
         buffer += chunk;
-        // Emit every COMPLETE line; the partial tail stays buffered across chunks.
         let nl: number;
         while ((nl = buffer.indexOf('\n')) >= 0) {
           const line = buffer.slice(0, nl);
@@ -167,18 +133,12 @@ export function createOllamaClient(): OllamaClient {
         drain(decoder.decode(value, { stream: true }));
       }
       drain(decoder.decode()); // flush any multi-byte remainder
-      const tail = parseOllamaProgressLine(buffer); // final line without a newline
+      const tail = parseOllamaProgressLine(buffer);
       if (tail) onProgress?.(tail);
     },
   };
 }
 
-/**
- * Adapts an OllamaClient to core's Embedder interface (loopback-locked,
- * nomic-embed-text) so the vault can rank by meaning without depending on this
- * package. Reuses an existing client or creates one. Kept dependency-light:
- * the core defines the interface, librarian supplies the implementation.
- */
 export function createOllamaEmbedder(client: OllamaClient = createOllamaClient()): Embedder {
   return {
     model: EMBED_MODEL,
@@ -186,13 +146,6 @@ export function createOllamaEmbedder(client: OllamaClient = createOllamaClient()
   };
 }
 
-/**
- * Distinguish the three states the GUI/CLI must tell apart (M9c): Ollama is not
- * installed/running, is running but has no models, or is ready with ≥1 model.
- * The primary signal is the loopback connection itself — a refused/failed fetch
- * means not-installed (a stopped daemon reads the same, which is fine: the
- * remedy surface is identical). Reachable → count models. Loopback-locked.
- */
 export async function ollamaState(): Promise<'not-installed' | 'no-models' | 'ready'> {
   const base = ollamaUrl();
   try {
@@ -200,21 +153,15 @@ export async function ollamaState(): Promise<'not-installed' | 'no-models' | 're
       signal: AbortSignal.timeout(2000),
       redirect: 'error',
     });
-    if (!res.ok) return 'no-models'; // reachable daemon, unexpected reply — not "uninstalled"
+    if (!res.ok) return 'no-models';
     const body = (await res.json()) as { models?: unknown };
     const count = Array.isArray(body.models) ? body.models.length : 0;
     return count > 0 ? 'ready' : 'no-models';
   } catch {
-    // ECONNREFUSED / DNS / timeout — the port isn't answering: treat as absent.
     return 'not-installed';
   }
 }
 
-/**
- * True when loopback Ollama lists `tag` (exact name, or a name that starts
- * with that tag). Standalone on purpose: not part of OllamaClient, so existing
- * fixtures that only implement available + generateJson keep compiling.
- */
 export async function hasOllamaModel(tag: string): Promise<boolean> {
   const base = ollamaUrl();
   try {
@@ -226,10 +173,6 @@ export async function hasOllamaModel(tag: string): Promise<boolean> {
     const body = (await res.json()) as { models?: Array<{ name?: string }> };
     return (body.models ?? []).some((m) => {
       const name = m.name ?? '';
-      // Ollama reports an untagged pull as "<name>:latest" (seen with
-      // nomic-embed-text on 0.31). A bare tag must accept that implicit form,
-      // the same rule the local-search status check uses (ADR 0049); an
-      // explicit tag still requires exact equality.
       if (name === tag) return true;
       if (!tag.includes(':') && name === `${tag}:latest`) return true;
       return name.startsWith(`${tag}-`);
@@ -239,17 +182,10 @@ export async function hasOllamaModel(tag: string): Promise<boolean> {
   }
 }
 
-// A function, not a constant: the phone bundles this module and has no platform at load.
 function reviewRefuseRemedy(): string {
   return 'Start Ollama with: ' + ollamaStartHint(hostPlatform()) + '. Then pull a review model: ollama pull qwen2.5:14b';
 }
 
-/**
- * Pick the local review-pass model. If NORTHKEEP_REVIEW_MODEL is set, that
- * exact tag is required (tests / override) and missing is a loud refuse.
- * Otherwise try qwen2.5:14b, then qwen2.5:7b. Never silent-degrade, never
- * hop to an API. Review preflight uses this, not available().
- */
 export async function resolveReviewModel(): Promise<string> {
   const state = await ollamaState();
   if (state === 'not-installed') {
