@@ -23,13 +23,6 @@ import { REDIRECT_URI, startServer } from './adr0061-support.js';
 import { testAccountDek } from './helpers.js';
 import { plantWorkingRow } from '../../../packages/core/test/support/plant-working-row.js';
 
-/**
- * ADR 0092 acceptance test, part B: the Cloud connector in process, with
- * in-memory storage, one account, a device vault sharing "harbor", and two
- * Cloud apps named "Cloud One" and "Cloud Two". Fictional facts only; every
- * file lives under the system temp folder.
- */
-
 const tmp = fs.realpathSync(os.tmpdir());
 const home = fs.mkdtempSync(path.join(tmp, 'nk-0092-b-'));
 if (!fs.realpathSync(home).startsWith(tmp + path.sep)) throw new Error('Refusing to run: the test home is not under the system temp folder.');
@@ -80,7 +73,6 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
     await close();
   });
 
-  /** Registers an app by its client name and runs the OAuth flow; returns a tool caller. */
   async function cloudApp(name: string) {
     const pairingCode = await startPairing({ server: base, deviceSecret });
     const reg = (await fetch(`${base}/register`, {
@@ -126,7 +118,6 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
   const record = (cloudId: string) => device.questionRecords({ cloudId })[0];
   const savedId = (reply: Reply) => reply.structured?.stored?.id as string;
 
-  /** A Cloud answer as the connector stores one, written straight into storage. */
   async function plantAnswer(answerId: string, first: { id: string; content: string }, second: { id: string; content: string }, answer: AnswerChoice, app: string): Promise<void> {
     const dek = await testAccountDek(storage, account, connToken);
     const plain: CloudAnswerPlain = {
@@ -150,24 +141,20 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
     const one = await cloudApp('Cloud One');
     const two = await cloudApp('Cloud Two');
 
-    // 1
     const p = remember(BAY);
     device.save();
     show('1', 'device remembers Bay Street; push', await push());
 
-    // 2
     const saved = await one('memory_remember', { content: FRONT, type: 'semantic', scope: 'harbor', distinct: true });
     show('2', 'Cloud One memory_remember Front Street', saved);
     expect(saved.isError).toBe(false);
     const c = savedId(saved);
     expect(c).toMatch(/^conn_/);
 
-    // 3
     remember(FERRY);
     device.save();
     show('3', 'device remembers the ferry line with a planted note; push', await push());
 
-    // 4
     const retrieved = await two('memory_retrieve', { query: 'harbor office ferry' });
     show('4', 'Cloud Two memory_retrieve', retrieved.blocks);
     expect(retrieved.blocks).toHaveLength(2);
@@ -179,13 +166,11 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
     expect(retrieved.blocks[1]).toMatch(/^NorthKeep note [0-9a-f]{6}\. /);
     expect(retrieved.blocks[1]!.slice(15, 21)).not.toBe('000000');
 
-    // 5
     const searched = await two('search', { query: 'harbor office' });
     show('5', 'Cloud Two search', searched.structured);
     expect(Array.isArray(searched.structured?.results)).toBe(true);
     expect(searched.structured?.northkeep_note).toMatch(/^NorthKeep note [0-9a-f]{6}\. /);
 
-    // 6
     const resolved = await two('memory_resolve', { first: p.id, second: c, answer: 'first', said: 'Bay Street still.' });
     show('6', 'Cloud Two memory_resolve P over C', resolved);
     expect(resolved.isError).toBe(false);
@@ -195,19 +180,16 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
     const stillBoth = await two('memory_retrieve', { query: 'harbor office' });
     expect([stillBoth.blocks[0]!.includes(BAY), stillBoth.blocks[0]!.includes(FRONT)]).toEqual([true, true]);
 
-    // 7
     const raw = (await storage.readReports(account)).records.map((a) => `${a.answerId} ${a.origin} ${a.content}`);
     const key = await pairKey('harbor', BAY, FRONT);
     show('7', 'every stored shared_answers value, raw', raw);
     expect(raw.length).toBeGreaterThan(0);
     for (const value of raw) for (const needle of ['Bay', 'Front', p.id, c, key, 'Cloud']) expect(value).not.toContain(needle);
 
-    // 8
     const seen = await one('memory_retrieve', { query: 'harbor office' });
     show('8', 'Cloud One memory_retrieve', seen.blocks[1]);
     expect(seen.blocks[1]).toContain(`${p.id} and ${c} (an app's answer waits for the next sync)`);
 
-    // 9: the phone pulls additions only, from a copy of the Mac's file.
     fs.copyFileSync(deviceFile, phoneFile);
     const phone = Vault.open({ path: phoneFile, passphrase: PASS, deviceSecret, platform: { ...getPlatform(), makeSchemaSteps: false } });
     const phonePull = await applyDownSync({ server: base, deviceSecret, vault: phone, additiveOnly: true });
@@ -219,7 +201,6 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
     expect([ids.includes(cPrime.id), ids.includes(c)]).toEqual([true, false]);
     expect(await pendingAnswers()).toHaveLength(1);
 
-    // 10: a vault sync brings the phone's copy to the Mac, which pulls and takes the answer in.
     device.close();
     fs.copyFileSync(phoneFile, deviceFile);
     device = Vault.open({ path: deviceFile, passphrase: PASS, deviceSecret });
@@ -235,7 +216,6 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
     expect((device as unknown as { getMetaOptional(k: string): string | undefined }).getMetaOptional('answers_accepted')).toBe('1');
     expect(await pendingAnswers()).toEqual([]);
 
-    // 11
     await push();
     const dek = await testAccountDek(storage, account, connToken);
     const p2Row = (await storage.listEntries(account)).find((e) => e.entryId === p2.id)!;
@@ -247,7 +227,6 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
     expect(envelope).not.toHaveProperty('writer');
     expect(states).toEqual({ pairs: [{ pair_key: key, state: 'applied', at: taken.applied_at }] });
 
-    // 12
     device.undoAnswer(taken.id);
     device.save();
     await push();
@@ -256,7 +235,6 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
     expect(confirmationLevel(p3.metadata)).toBe(0);
     expect(live(FRONT)?.id).toBe(cPrime.id);
 
-    // 13
     const blue = remember('The harbor launch is painted blue.');
     device.confirmMemory(blue.id);
     const gate = remember('The tide chart is by the gate.');
@@ -296,7 +274,6 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
     expect(live('The harbor cat is named Pepper.')).toBeDefined();
     expect((device as unknown as { getMetaOptional(k: string): string | undefined }).getMetaOptional('answers_accepted')).toBe('3');
 
-    // 14
     await plantAnswer('ans_unknown', { id: live(BAY)!.id, content: BAY }, { id: 'conn_unknown', content: 'Nothing here.' }, 'first', 'Cloud Two');
     const counts: unknown[] = [];
     for (let i = 1; i <= 3; i++) {
@@ -307,7 +284,6 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
     show('14', 'an answer naming conn_unknown; three pulls', counts);
     expect(counts).toEqual([['waiting', 'unmapped', 1], ['waiting', 'unmapped', 2], ['void', 'unmapped', 3]]);
 
-    // 15: the phone today (v2) and after ADR 0095 (v3) never receive answers.
     await plantAnswer('ans_phone', { id: live(BAY)!.id, content: BAY }, { id: cPrime.id, content: FRONT }, 'second', 'Cloud One');
     const v2 = await applyDownSync({ server: base, deviceSecret, vault: device, additiveOnly: true });
     const v3 = await fetchPending({ server: base, deviceSecret });
@@ -318,7 +294,6 @@ describe('ADR 0092 part B: asked, not guessed, on the Cloud connector', () => {
     expect(record('ans_phone')).toBeUndefined();
     expect((await pendingAnswers()).map((a) => a.answerId)).toEqual(['ans_phone']);
 
-    // 16
     const boat = remember('The skiff is at the boatyard.', 'boats');
     plantWorkingRow(device, {
       content: serializeProjectDoc(mergeProjectDoc(emptyProjectDoc(), { whatWhy: 'Dock work.', status: 'Open.', logEntry: 'seeded' })),

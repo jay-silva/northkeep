@@ -23,8 +23,6 @@ import {
 } from '../src/lib/review-view';
 import { badgeNumber } from '../src/lib/app-badge';
 
-/** ADR 0095 section 2: the Review tab's fixed words. Dates are built in local time, as the phone reads them. */
-
 const local = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).toISOString();
 
 describe('the Review tab copy', () => {

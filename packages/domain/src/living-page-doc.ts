@@ -1,10 +1,3 @@
-/**
- * ADR 0101: Living Pages — compiled Layer-2 entity/profile summaries stored as
- * `working` memories inside existing collection scopes (`personal`, `work`, `client:*`).
- *
- * Pure and dependency-free so core, MCP, apps, and hosted servers share one
- * parse, validation, citation-scrubbing, and brain_brief formatting path.
- */
 import {
   firstNonEmptyLine,
   parseProjectDoc,
@@ -452,7 +445,6 @@ export function scrubForgottenCitations(
       bodyChanged = true;
       const surviving = ids.filter((id) => !forgottenIds.has(id));
       if (!isSummary && surviving.length === 0) {
-        // Line cited only forgotten memories — strip immediately.
         continue;
       }
       const suffix = surviving.map((id) => `[m:${id}]`).join(' ');
@@ -464,7 +456,6 @@ export function scrubForgottenCitations(
     return { ...section, body: nextLines.join('\n').replace(/^\n+/, '').replace(/\n+$/, '') };
   });
 
-  // Also check preamble if an uncaught citation somehow appeared before headings.
   let nextPreamble = doc.preamble;
   if (extractCitedIds(nextPreamble).some((id) => forgottenIds.has(id))) {
     bodyChanged = true;

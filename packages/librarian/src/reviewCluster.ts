@@ -1,7 +1,3 @@
-/**
- * Cluster-first review packing (ADR 0043 P9). Pure: no I/O, no vault writes.
- * Exact hash emits duplicates. Cosine only packs candidates for the model.
- */
 import { createHash } from 'node:crypto';
 import { cosineSimilarity, type MemoryEntry } from '@northkeep/core';
 import { finishProposal, type MemberDecision, type ReviewProposal } from './reviewSchema.js';
@@ -27,7 +23,6 @@ const STOPWORDS = new Set([
   'likes', 'prefers', 'wants', 'needs',
 ]);
 
-/** Exact-review canonicalization permits line-ending portability only. */
 export function normalizeReviewText(text: string): string {
   return text.replace(/\r\n/g, '\n');
 }
@@ -36,10 +31,6 @@ export function reviewContentHash(text: string): string {
   return createHash('sha256').update(normalizeReviewText(text)).digest('hex');
 }
 
-/**
- * Like import tokenize, but 1–2 digit numbers stay as tokens so "14 units"
- * and "15 units" do not collide. Do not reuse dedupe.ts tokenize here.
- */
 export function tokenizeReview(text: string): Set<string> {
   const tokens = new Set<string>();
   const normalized = text.toLowerCase().normalize('NFC');
@@ -123,10 +114,6 @@ export function clusterReviewEntries(
   return clusters;
 }
 
-/**
- * Split an oversized pack with one-member overlap so a boundary pair stays
- * together in the next pack.
- */
 export function splitReviewPack(
   members: MemoryEntry[],
   maxEntries = DEFAULT_MAX_ENTRIES,

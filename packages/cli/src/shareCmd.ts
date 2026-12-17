@@ -37,31 +37,12 @@ import {
 } from '@northkeep/sync';
 import { promptLine } from './prompt.js';
 
-/**
- * `northkeep share` — mark scopes Shared and push the REAL vault entries in those
- * scopes to the hosted connector (ADR 0019, phase C2). Private is the default;
- * sharing is per-scope, loudly confirmed, and reversible with server-side
- * deletion.
- *
- * The shared-scope list lives IN THE VAULT (ADR 0038), so a mark made here is a
- * mark on every device after the next vault sync. Each command folds a pre-0038
- * sidecar list into the vault first (idempotent), so nothing is silently
- * revoked by upgrading.
- *
- * Every push to the connector follows ADR 0063 D5: the vault goes to the sync
- * server first when this device is ahead, and a device that is behind or
- * diverged is refused before anything is written.
- */
-
 export type WithVault = <T>(fn: (vault: Vault) => Promise<T> | T) => Promise<T>;
 
-/** What a share command needs from the CLI (index.ts), injected so tests use a cheap-KDF vault. */
 export interface ShareDeps {
   withVault: WithVault;
   vaultPath: string;
-  /** A copy of the master key, resolved at most once. Called only when vault sync is configured. */
   masterKey: () => Promise<Buffer>;
-  /** Asks one question; null when there is no terminal to ask on. */
   ask: (question: string) => Promise<string | null>;
 }
 
@@ -83,12 +64,6 @@ function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/**
- * Best-effort entitlement attestation for the connector's billing gate: if a
- * sync server is configured, fetch an anonymous "active subscriber" token to
- * forward. Never blocks sharing — a self-hosted / ungated connector needs none,
- * and a truly gated one returns a clear 402 that surfaces on the actual request.
- */
 async function maybeEntitlement(deviceSecret: Buffer): Promise<string | undefined> {
   const sync = loadSyncConfig();
   if (!sync) return undefined;
@@ -100,7 +75,6 @@ async function maybeEntitlement(deviceSecret: Buffer): Promise<string | undefine
   }
 }
 
-/** The D5 manual push, with the key asked for only when vault sync needs it. */
 async function pushNow(
   cfg: ConnectorConfig,
   deviceSecret: Buffer,
@@ -176,9 +150,6 @@ export async function shareAddCmd(
   try {
     result = await pushNow(cfg, deviceSecret, entitlement, deps);
   } catch (err) {
-    // Same rollback rule as the GUI and the phone (review F5/F1): a scope the
-    // server never accepted must not stay marked. But never unmark a scope
-    // that was already shared before this call; its server rows are real.
     if (!wasShared) {
       await deps.withVault((vault) => {
         vault.setScopeShared(scope, false);
@@ -198,7 +169,7 @@ export async function sharePushCmd(options: { resetOrder?: boolean }, deps: Shar
   const cfg = requireConfig(fail);
   const deviceSecret = deviceSecretOrFail(fail);
   const entitlement = await maybeEntitlement(deviceSecret);
-  await deps.withVault((vault) => foldSidecarScopesIntoVault(vault)); // saves the vault itself when it folds
+  await deps.withVault((vault) => foldSidecarScopesIntoVault(vault));
   let result: PushSharedResult | null;
   try {
     result = await pushNow(cfg, deviceSecret, entitlement, deps, options.resetOrder === true);
@@ -215,7 +186,6 @@ export async function sharePushCmd(options: { resetOrder?: boolean }, deps: Shar
 
 const NOTHING_SHARED = 'No scopes are shared yet. Run: northkeep share add <scope>';
 
-/** The slug holdMessage wants, from the scope the fold reports. */
 function heldSlug(scope: string): string {
   return scope.startsWith('project:') ? scope.slice('project:'.length) : scope;
 }
@@ -247,7 +217,6 @@ function byScope(items: Array<{ scope: string }>): string {
   return [...counts].map(([scope, n]) => `${scope}: ${n}`).join(', ');
 }
 
-/** D3: what a Sync now would do, in plain words, before it does it. */
 export function describePlan(plan: DownSyncPlan): string[] {
   const lines: string[] = [];
   const memories = plan.additions.filter((a) => a.kind === 'memory');
@@ -269,7 +238,6 @@ export function describePlan(plan: DownSyncPlan): string[] {
       if (f.passed && f.passed.length > 0) lines.push(`      Passed milestones it removes: ${f.passed.join(', ')}`);
     }
   }
-  // ADR 0085 D4: an app said a new memory updates an old one. The old one stays in history.
   const cloudReplaces = plan.cloud_replaces ?? [];
   if (cloudReplaces.length > 0) {
     lines.push(`  ${plural(cloudReplaces.length, 'memory', 'memories')} would be replaced by a newer one from your apps (the old one stays in history):`);
@@ -282,26 +250,14 @@ export function describePlan(plan: DownSyncPlan): string[] {
   return lines;
 }
 
-/**
- * `northkeep share sync` (ADR 0063 D3): preview what the connected apps
- * changed, ask before any replacement or forget, apply exactly what was
- * shown, then push. Conflicts are never applied; they wait for
- * `northkeep share resolve`.
- *
- * ADR 0050 Decision 5: a project created in a connected app arrives only
- * through the fold, which marks its scope, so the push reads the shared list
- * after the apply.
- */
 export async function shareSyncCmd(options: { yes?: boolean }, deps: ShareDeps, fail: (m: string) => never): Promise<void> {
   const cfg = requireConfig(fail);
   const deviceSecret = deviceSecretOrFail(fail);
   const assumeYes = options.yes === true || process.env.NORTHKEEP_ASSUME_YES === '1';
   const before = await deps.withVault((vault) => {
-    foldSidecarScopesIntoVault(vault); // saves the vault itself when it folds
+    foldSidecarScopesIntoVault(vault);
     return vault.sharedScopes();
   });
-  // A device that never paired has no account there, and asking for pending
-  // rows would create one (or 402). A pre-0.22 sidecar counts as paired.
   if (before.length === 0 && !connectorPaired()) {
     console.log(NOTHING_SHARED);
     return;
@@ -330,8 +286,6 @@ export async function shareSyncCmd(options: { yes?: boolean }, deps: ShareDeps, 
     forget_ids: plan.forgets.map((f) => f.entry_id),
     replace_ids: plan.cloud_replaces.map((r) => r.replace_id),
   };
-  // ADR 0095 section 5: when this vault syncs through a server, a replace is acknowledged only after the vault push below
-  // lands. Any other vault is never pushed from here (manualVaultStamp refuses it), so holding would never be released.
   const holdReplaceAcks = loadSyncConfig() !== null && isAutoSyncVault(deps.vaultPath);
   const down = await deps.withVault((vault) => applyDownSync({ ...conn, vault, approve, holdReplaceAcks }));
   console.log(
@@ -369,7 +323,6 @@ export async function shareSyncCmd(options: { yes?: boolean }, deps: ShareDeps, 
     push = await pushNow(cfg, deviceSecret, entitlement, deps, false, async () => {
       await ackHeldAfterPush({ ...conn, held: down });
     });
-    // Not acknowledged: the next sync finds the change here and acknowledges it then.
     await ackTidiesAfterPush({ ...conn, held: down }).catch(() => 0);
   } catch (err) {
     fail(`The changes above were saved on this device, but Cloud Connect was not updated: ${message(err)}`);
@@ -381,14 +334,12 @@ export async function shareSyncCmd(options: { yes?: boolean }, deps: ShareDeps, 
   console.log(`✓ Re-pushed ${push.pushed} memories across ${push.scopes.length} shared scope(s) to ${cfg.server}.`);
 }
 
-/** What --take-theirs would also do (ADR 0065): every pass change, and a Shared mark on a private scope. */
 export function takeTheirsWarnings(c: DownSyncConflict): string[] {
   const lines = c.pass_changes.length > 0 ? ['Milestone changes if you take the cloud version:', ...c.pass_changes.map((p) => `  ${p.text}`)] : [];
   if (c.shares_scope) lines.push(`Taking the cloud version also marks project:${c.project} Shared, so your connected AI apps can read everything in it.`);
   return lines;
 }
 
-/** What --take-theirs did to the milestones, in the past tense, for the resolve receipt (ADR 0065). */
 export function takenPassChanges(changes: MilestonePassChange[]): string[] {
   if (changes.length === 0) return [];
   const said = changes.map((p) => {
@@ -403,7 +354,6 @@ export function takenPassChanges(changes: MilestonePassChange[]): string[] {
   return ['Milestone changes that came with the cloud version:', ...said];
 }
 
-/** `northkeep share conflicts [--show <slug>] [--scope <scope>]`: what D1 is holding, and both texts side by side. */
 export async function shareConflictsCmd(options: { show?: string; scope?: string }, deps: ShareDeps, fail: (m: string) => never): Promise<void> {
   const cfg = requireConfig(fail);
   const deviceSecret = deviceSecretOrFail(fail);
@@ -475,7 +425,6 @@ export async function shareConflictsCmd(options: { show?: string; scope?: string
   );
 }
 
-/** `northkeep share resolve <slug> --take-theirs|--keep-mine [--id <server id>] [--scope <scope>]`, then push. */
 export async function shareResolveCmd(
   slug: string,
   options: { takeTheirs?: boolean; keepMine?: boolean; id?: string; expectedRevision?: string; scope?: string },
@@ -545,7 +494,6 @@ export async function shareResolveCmd(
   }
 }
 
-/** `northkeep share auto [on|off]`: the D5 switch, stored on this device only. */
 export function shareAutoCmd(setting: string | undefined, fail: (m: string) => never): void {
   if (setting === 'on' || setting === 'off') {
     try {
@@ -574,15 +522,10 @@ export async function shareRemoveCmd(
   outcome = await withVault(async (vault) => {
     foldSidecarScopesIntoVault(vault);
     const wasShared = vault.sharedScopes().includes(scope);
-    // Server delete FIRST, local unmark second (same ordering as always): a
-    // failed delete leaves the mark honestly in place rather than the vault
-    // claiming private while the server still holds rows.
     let deleted: number;
     try {
       ({ deleted } = await unshareScope({ server: cfg.server, deviceSecret, scope }));
     } catch (err) {
-      // Nothing to roll back: the fold-in saves itself, and the unmark never
-      // happened, so the mark honestly stays until the server delete succeeds.
       return { error: message(err), stage: 'server' as const };
     }
     try {
@@ -612,7 +555,7 @@ export async function shareStatusCmd(withVault: WithVault): Promise<void> {
   }
   console.log(`Connector server: ${cfg.server}`);
   const counts = await withVault((vault) => {
-    foldSidecarScopesIntoVault(vault); // saves the vault itself when it folds
+    foldSidecarScopesIntoVault(vault);
     return vault.sharedScopes().map((scope) => ({ scope, count: vault.list({ scope }).length }));
   });
   if (counts.length === 0) {
@@ -628,14 +571,6 @@ export async function shareStatusCmd(withVault: WithVault): Promise<void> {
   console.log(`Automatic updates: ${connectorAutoPushEnabled() ? 'on' : 'off'} (northkeep share auto on|off)`);
 }
 
-/**
- * `northkeep share id` — print the connector account id (sha256 of the connector
- * token). This is the value a connector operator adds to
- * NORTHKEEP_CONNECTOR_ALLOWED_TOKEN_HASHES to comp an account (free access,
- * bypassing the subscription gate). It is a one-way hash: it identifies "an
- * account" but reveals nothing about the memories and decrypts nothing. The same
- * device secret on another machine yields the same id.
- */
 export function shareIdCmd(fail: (m: string) => never): void {
   const deviceSecret = deviceSecretOrFail(fail);
   const accountHash = tokenHash(deriveConnectorToken(deviceSecret));
@@ -654,8 +589,6 @@ export async function shareCodeCmd(fail: (m: string) => never): Promise<void> {
   } catch (err) {
     fail(message(err));
   }
-  // This device now has an account on that server, which is what lets a later
-  // sync fold from an empty shared list (ADR 0050 Decision 5).
   markConnectorPaired();
   console.log(`Pairing code: ${code}`);
   console.log('');

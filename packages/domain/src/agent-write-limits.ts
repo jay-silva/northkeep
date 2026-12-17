@@ -1,10 +1,3 @@
-/**
- * Limits an assistant's write meets at save time, so a problem is refused
- * where the assistant can fix it instead of surfacing later. The shared caps
- * mirror the connector's per-entry caps, which count UTF-8 bytes, not
- * characters: a memory under 8192 characters with accents or emoji can still
- * be refused on push.
- */
 import { parseProjectSlug } from './project-doc.js';
 
 export const SHARED_ENTRY_CAP_BYTES = 8 * 1024;

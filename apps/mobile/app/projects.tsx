@@ -18,10 +18,6 @@ import { MAX_SCALE_DENSE } from '../src/lib/type-scale';
 import { ErrorNote, SearchField, SyncPill, colors, editorialFont, type, weight } from '../src/ui';
 import { MilestoneTrack } from '../src/MilestoneTrack';
 
-/**
- * Projects: browsable list of project documents in this phone's vault,
- * newest update first, with search, filter pills, and pull-to-refresh sync.
- */
 export default function Projects() {
   const session = useVaultSession();
   const allRows = useMemo(() => projectRows(session.entries), [session.entries]);

@@ -1,14 +1,3 @@
-/**
- * The project board (ADR 0054 Decision 1): stale, dated items, open
- * sessions, drafts and needs repair, computed from data the caller already
- * loaded. Pure: no vault handle, no clock beyond the injected `now`, no I/O,
- * no model, no network. The call-log read and payload assembly live in
- * mcp-server and the CLI; core only shapes rows.
- *
- * Every text field passes tameBoardText (Decision 3) before it is returned,
- * and every section is capped at BOARD_SECTION_CAP rows with its total, so
- * the payload has a ceiling for any number of projects and any document size.
- */
 import type { ProjectSummary, ProjectView } from './project-handoff.js';
 import { importLogEntryDate, splitImportedLogEntries } from './project-import.js';
 import { tameOneLine } from './text-safe.js';
@@ -28,7 +17,6 @@ export const BOARD_DONE_RULE =
 
 export const BOARD_FENCE_MARKERS = ['===BEGIN MEMORY DATA===', '===END MEMORY DATA==='] as const;
 
-/** Every line terminator a reader honours, not only \n (ADR 0052's round-2 lesson). */
 const LINE_TERMINATORS = /\r\n|[\r\n\u0085\u2028\u2029]/;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -52,7 +40,6 @@ export interface ProjectBoard {
   needs_repair: BoardSection<BoardRepairRow>;
 }
 
-/** The fields the board reads from a document. A whole ProjectView fits. */
 export type BoardView = Pick<ProjectView, 'status' | 'next_actions' | 'open_questions' | 'log'>;
 
 /** Already derived per project (newest first), as mcp-server's openSessions returns them. */
@@ -62,25 +49,16 @@ export interface BuildBoardInput {
   summaries: ProjectSummary[];
   /** Keyed by slug. A non-conflicted summary with no view here is unreadable. */
   views: ReadonlyMap<string, BoardView>;
-  /** ADR 0102 (schema 0.6): explicit project_states keyed by project slug or project:<slug> scope. */
   projectStates?: ReadonlyMap<string, 'active' | 'waiting' | 'paused' | 'done' | 'archived'>;
   now: Date;
   staleDays: number;
-  /** Per project slug, or the reason the call log could not be read. */
   openSessions: ReadonlyMap<string, BoardSessionInput[]> | { unavailable: string };
 }
 
-/** Code-point order, so the sort never depends on the machine's locale. */
 function cmp(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/**
- * One linear pass over text tameOneLine has already cleaned: whitespace
- * collapses as it is pushed, and a marker is popped the moment it completes,
- * so a marker assembled by removing another (nested, or joined across a
- * collapsed space) is removed in the same pass. The output holds no marker.
- */
 function stripFenceMarkers(text: string): string {
   const out: string[] = [];
   for (const ch of text) {
@@ -97,11 +75,6 @@ function stripFenceMarkers(text: string): string {
   return out.join('');
 }
 
-/**
- * tameOneLine, then fence removal, then the cut. Linear in the input: the
- * removal cannot reintroduce anything tameOneLine removes, so no second
- * round is needed.
- */
 export function tameBoardText(input: string, max: number): string {
   return tameOneLine(stripFenceMarkers(tameOneLine(input, Number.MAX_SAFE_INTEGER)), max);
 }
@@ -110,14 +83,10 @@ export function splitBoardLines(text: string): string[] {
   return text.split(LINE_TERMINATORS);
 }
 
-/** ADR 0054's narrowed Done rule, over the displayed first line of Current Status. */
 export function isProjectDone(status: string): boolean {
-  // The same cleaned line the board displays, so an invisible character in
-  // front of "Done." cannot make the rule and the display disagree.
   return /^(?:done|complete|completed)(?:$|[.:!])/i.test(boardStatusLine(status));
 }
 
-/** One line for display: the first non-empty line, made safe and capped. */
 export function boardStatusLine(status: string): string {
   for (const line of splitBoardLines(status)) {
     const tamed = tameBoardText(line, BOARD_STATUS_MAX_CHARS);
@@ -155,7 +124,6 @@ function isoOf(ms: number): string {
 
 const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 const ISO_DATE = /(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g;
-/** Title-case month names only, so the verb "may" in running text is not a date. */
 const MONTH_DATE = /(?<![A-Za-z])(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.? (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?(?![\dA-Za-z])/g;
 
 /**
@@ -190,7 +158,6 @@ export function sweepDates(line: string, now: Date): string[] {
   return found.sort((a, b) => a.at - b.at).map((f) => f.date);
 }
 
-/** A checked Markdown task (`- [x]`, `* [X]`, `1. [x]`): done, so not something due. */
 const CHECKED_TASK = /^(?:[-*+]|\d+[.)])\s+\[[xX]\]/;
 
 /**
@@ -203,7 +170,6 @@ export function datedItems(project: string, view: Pick<BoardView, 'next_actions'
     for (const raw of splitBoardLines(body)) {
       const line = tameBoardText(raw, BOARD_LINE_MAX_CHARS);
       if (line.length === 0 || CHECKED_TASK.test(line)) continue;
-      // One row per distinct date: a line naming the same date twice is one item.
       for (const date of new Set(sweepDates(line, now))) rows.push({ date, project, line });
     }
   }

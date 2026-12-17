@@ -3,17 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ImportedConversation, ImportedMessage } from './types.js';
 
-/**
- * Parser for the ChatGPT data-export ZIP (Settings → Data Controls → Export).
- * The archive contains conversations.json: an array of conversations, each a
- * tree of "mapping" nodes (branches from edits/regenerations); the live
- * thread is the path from current_node back to the root.
- *
- * ZIP handling shells out to the OS `unzip` (present on macOS/Linux) — zero
- * dependencies, and the export is user-supplied local data. `-p` streams a
- * single member to stdout without extracting anything to disk.
- */
-
 interface ChatgptNode {
   id?: string;
   message?: {
@@ -72,7 +61,6 @@ export function parseChatgptExport(inputPath: string): ImportedConversation[] {
   return conversations;
 }
 
-/** Returns the raw text of every conversations shard for the given input. */
 function collectShardTexts(inputPath: string): string[] {
   const resolved = path.resolve(inputPath);
   const stat = fs.statSync(resolved);
@@ -83,7 +71,6 @@ function collectShardTexts(inputPath: string): string[] {
   if (resolved.endsWith('.json')) {
     return [fs.readFileSync(resolved, 'utf8')];
   }
-  // A ZIP: list its members, read every conversations*.json shard.
   let names: string[];
   try {
     names = execFileSync('unzip', ['-Z1', resolved], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
@@ -99,7 +86,7 @@ function collectShardTexts(inputPath: string): string[] {
   return names.map((member) =>
     execFileSync('unzip', ['-p', resolved, member], {
       encoding: 'utf8',
-      maxBuffer: 512 * 1024 * 1024, // hard cap; a bomb inflating past this fails cleanly
+      maxBuffer: 512 * 1024 * 1024,
     }),
   );
 }
@@ -112,7 +99,6 @@ function listShardFiles(dir: string): string[] {
     .map((name) => path.join(dir, name));
 }
 
-/** `conversations.json` or `conversations-000.json`, `-001`, … */
 function isShardName(base: string): boolean {
   return /^conversations(-\d+)?\.json$/i.test(base);
 }
@@ -120,7 +106,6 @@ function isShardName(base: string): boolean {
 function toConversation(conv: ChatgptConversation): ImportedConversation | null {
   if (!conv.mapping) return null;
   const messages: ImportedMessage[] = [];
-  // Walk current_node → root via parent links, then reverse into thread order.
   const chain: ChatgptNode[] = [];
   const seen = new Set<string>();
   let cursor = conv.current_node ?? undefined;

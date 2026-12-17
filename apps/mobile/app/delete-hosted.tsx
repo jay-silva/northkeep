@@ -22,7 +22,6 @@ import { Button, ErrorNote, FieldLabel, NavRow, SectionCard, WarningBanner, colo
 
 const key = (s: HostedServer): string => `${s.service} ${s.url}`;
 
-/** Delete my hosted data (ADR 0107). The words and the steps are shared with the Mac, in @northkeep/sync. */
 export default function DeleteHosted() {
   const { status, isDemo, deletionPorts: ports } = useVaultSession();
   const usable = status === 'unlocked' && !isDemo;
@@ -31,7 +30,6 @@ export default function DeleteHosted() {
   const [failed, setFailed] = useState<Array<Extract<CloseResult, { outcome: 'failed' }>>>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  // State updates late; two quick taps must not start two runs.
   const acting = useRef(false);
   const page = useRef<ScrollView>(null);
 
@@ -53,7 +51,6 @@ export default function DeleteHosted() {
     } finally {
       acting.current = false;
       setBusy(null);
-      // The result shows at the top; the button is at the bottom.
       if (name !== 'load') page.current?.scrollTo({ y: 0 });
     }
   }, []);

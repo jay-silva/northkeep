@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-# Verify the hosted sync server's paywall is live and gating — run AFTER
-# flipping Stripe to live mode and deploying the live env to the server.
-#
-#   scripts/verify-golive.sh [SERVER_URL]
-#   (default SERVER_URL: https://northkeep-sync-server.vercel.app)
-#
-# It stands up a THROWAWAY account (its own temp NORTHKEEP_HOME + a fresh,
-# non-allowlisted device secret), points it at the live server, and tries to
-# push. A correctly-gated server answers HTTP 402 (subscription required),
-# which the CLI surfaces as "requires a $10/month subscription". Nothing is
-# stored server-side on a 402, and your real ~/.northkeep vault is never
-# touched. This does NOT test a real payment — that's the manual card-4242
-# (test) or a real card (live) flow through `northkeep sync subscribe`.
 set -euo pipefail
 
 SERVER="${1:-https://northkeep-sync-server.vercel.app}"

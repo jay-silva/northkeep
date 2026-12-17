@@ -3,7 +3,6 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createStripeGateway, type StripeGateway } from '../src/billing.js';
 
-/** The real Stripe SDK against a local stand-in: checks what is asked and how pages are read. */
 const A = 'a'.repeat(64);
 const B = 'b'.repeat(64);
 let server: http.Server;

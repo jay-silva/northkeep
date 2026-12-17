@@ -30,27 +30,27 @@ describe('createRateLimiter', () => {
     expect(rl.check('a')).toBeNull();
     t = 3_000;
     expect(rl.check('a')).not.toBeNull();
-    t = 11_001; // first hit (t=1000) now outside the window
+    t = 11_001;
     expect(rl.check('a')).toBeNull();
-    t = 11_500; // window now holds 2000 + 11001 = at the limit again
+    t = 11_500;
     expect(rl.check('a')).not.toBeNull();
   });
 
   it('retry-after counts down toward the oldest hit expiring', () => {
     let t = 0;
     const rl = createRateLimiter({ limit: 1, windowMs: 30_000, now: () => t });
-    expect(rl.check('a')).toBeNull(); // hit at t=0
+    expect(rl.check('a')).toBeNull();
     t = 20_000;
-    expect(rl.check('a')).toBe(10); // 10s until t=0 leaves the 30s window
+    expect(rl.check('a')).toBe(10);
   });
 
   it('caps tracked keys by evicting the stalest (evicted key gets a fresh window)', () => {
     const rl = createRateLimiter({ limit: 1, windowMs: 60_000, maxKeys: 2, now: () => 5 });
     expect(rl.check('a')).toBeNull();
-    expect(rl.check('a')).not.toBeNull(); // at limit
+    expect(rl.check('a')).not.toBeNull();
     expect(rl.check('b')).toBeNull();
-    expect(rl.check('c')).toBeNull(); // map full → evicts 'a' (stalest)
-    expect(rl.check('a')).toBeNull(); // forgotten, so 'a' is admitted fresh
+    expect(rl.check('c')).toBeNull();
+    expect(rl.check('a')).toBeNull();
   });
 });
 

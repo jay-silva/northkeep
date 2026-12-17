@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# ADR 0054 (M-D1) owner acceptance: the project board. One step per call, run
-# from the repository root after `pnpm -r build`. Every step uses a throwaway
-# vault under /tmp/nk-0054-acceptance and never opens ~/.northkeep. Step 1
-# imports a COPY of the command repo's projects (or NK_0054_SOURCE, a folder of
-# <slug>.md files) and deletes the copy. Steps 6 and 7 use a disposable MCP
-# client (scripts/adr-0054-mcp.mjs) that refuses any other home.
 set -u
 L=/tmp/nk-0054-acceptance
 SRC="${NK_0054_SOURCE:-$HOME/Claude/Projects/Command Repo/projects}"

@@ -1,7 +1,3 @@
-/**
- * Editorial Living Pages intelligence: unified line diffs, wikilink & citation
- * backlinks, Brain Constellation graph builder, and Gardener inbox triage suggestions.
- */
 import {
   isLivingPageDoc,
   isLivingPageProposal,
@@ -76,11 +72,6 @@ function normalizeLines(text: string): string[] {
   return text.replace(/\r\n/g, '\n').split('\n');
 }
 
-/**
- * Compute line-by-line unified diff between two markdown strings.
- * Uses exact LCS DP for typical Living Page sizes and falls back to common
- * prefix/suffix trimming if either side is extraordinarily large.
- */
 export function computeLineDiff(before: string, after: string): DiffLine[] {
   const a = normalizeLines(before);
   const b = normalizeLines(after);
@@ -92,7 +83,6 @@ export function computeLineDiff(before: string, after: string): DiffLine[] {
     return a.map((text, idx) => ({ kind: 'del', text, oldLine: idx + 1 }));
   }
 
-  // Bound DP matrix size to avoid memory spikes on anomalous inputs.
   if (a.length * b.length > 160_000) {
     let prefix = 0;
     while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) {
@@ -180,7 +170,6 @@ export function summarizeDiff(lines: readonly DiffLine[]): DiffStats {
   return { added, removed, unchanged };
 }
 
-/** Extract normalized [[target]] or [[target|Alias]] wikilink keys from markdown. */
 export function extractWikilinks(markdown: string): string[] {
   if (!markdown) return [];
   const re = /\[\[([^\]]+)\]\]/g;
@@ -331,7 +320,6 @@ export function buildBrainConstellation(vault: Vault): BrainConstellation {
     });
   }
 
-  // Page <-> Page wikilinks & shared cited sources
   for (let i = 0; i < pages.length; i += 1) {
     const a = pages[i]!;
     const aId = `page:${a.scope}:${a.key}`;

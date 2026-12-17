@@ -6,8 +6,6 @@
  * other IPv6 (NAT64 64:ff9b::a.b.c.d included) masked to its /56. One end
  * user holds at least a /64, so keying on the full IPv6 address let them
  * rotate past the limit (ADR 0061 code review F1).
- *
- * Node-only (imports node:net); NOT re-exported from @northkeep/domain index.ts.
  */
 
 import { isIPv6 } from 'node:net';

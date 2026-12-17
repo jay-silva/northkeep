@@ -4,13 +4,6 @@ import { findNameSpans, scrubNames } from '../src/names.js';
 import { redact } from '../src/index.js';
 import type { PseudonymMap } from '../src/types.js';
 
-/**
- * Tier-3 leak tests (ADR 0022). The deterministic layers are the guarantee:
- * every seeded identifier in the PCR-style corpus below MUST be caught with no
- * model involved. A failure here is a critical bug, same standing as the
- * Tier-1 leak test.
- */
-
 describe('generalizeDates — all mode', () => {
   it('rewrites every full date format to a year-only placeholder', () => {
     const { text } = generalizeDates(
@@ -40,7 +33,7 @@ describe('generalizeDates — all mode', () => {
     );
     expect(result.redacted).not.toMatch(/s0103443101|BRNE:2026:3035|FDSU-EPCR-3829165/);
     expect(result.redacted).toContain('[RECORD_ID_1]');
-    expect(result.redacted).toContain('6.8 miles'); // unlabeled numbers untouched
+    expect(result.redacted).toContain('6.8 miles');
   });
 
   it('GPS coordinates and address-context ZIPs mask; bare numbers survive (PCR-3)', async () => {
@@ -53,7 +46,6 @@ describe('generalizeDates — all mode', () => {
     expect(r.redacted).not.toMatch(/41\.564308|-70\.622237|02540|02559|02562|62704/);
     expect(r.redacted).toContain('[GPS_1]');
     expect(r.redacted).toContain('[ZIP_1]');
-    // Bare device numbers untouched.
     expect(r.redacted).toContain('10250 miles');
     expect(r.redacted).toContain('HR 103');
     expect(r.redacted).toContain('glucose 120');
@@ -80,7 +72,6 @@ describe('generalizeDates — all mode', () => {
       null,
     );
     expect(r.redacted).not.toMatch(/P870331|P0904221|Audette|Craveiro/);
-    // Split-word fragments and role labels are NOT masked.
     expect(r.redacted).toContain('Traum a Score');
     expect(r.redacted).toContain('res ponse');
     expect(r.redacted).toContain('Caregiver-');
@@ -106,7 +97,7 @@ describe('generalizeDates — dob-labeled mode (Tier 2)', () => {
       'dob-labeled',
     );
     expect(text).toContain('[DATE-1948]');
-    expect(text).toContain('07/17/2026'); // unlabeled incident date survives at Tier 2
+    expect(text).toContain('07/17/2026');
   });
 
   it('recognizes label variants', () => {
@@ -124,14 +115,8 @@ describe('deterministic name scrubbing', () => {
   });
 
   it('a solo ENGLISH-WORD surname is a documented NER-net residual; off-English solos still mask', () => {
-    // Policy (field report 2026-07-17): "hitchcock" is in the English list, so
-    // alone mid-sentence it no longer solo-triggers — English-word surnames
-    // solo-matched every Title-Case form header ("Ems", "Alcohol", "Glasgow").
-    // It still masks in pairs ("Donna Hitchcock"), anchored ("Mr Hitchcock"),
-    // and comma format ("Hitchcock, Donna").
     expect(findNameSpans('The report mentions Hitchcock repeatedly.')).toHaveLength(0);
     expect(findNameSpans('Mr Hitchcock was seen.').map((s) => s.original)).toContain('Hitchcock');
-    // Off-English surnames keep full solo power.
     expect(findNameSpans('The report mentions Natarajan repeatedly.').map((s) => s.original)).toContain('Natarajan');
   });
 
@@ -190,12 +175,6 @@ describe('redact() tier orchestration', () => {
   });
 
   it('surname-only NER catch cannot strand an off-list first name (dictionary-first floor)', async () => {
-    // Regression for the adversarial review 2026-07-21: with NER running BEFORE
-    // the dictionary, an NER pass that masked the surname alone ("Subramanian"
-    // -> Person-1) left the off-list first name behind ("Ravindranathan
-    // Person-1"), leaking a patient name to the cloud. Dictionary-first glues
-    // the whole multi-token name on pristine text, so no NER catch can regress
-    // below the deterministic floor.
     const surnameOnlyNer = {
       available: async () => true,
       generateJson: async () =>
@@ -212,25 +191,19 @@ describe('redact() tier orchestration', () => {
   });
 
   it('non-Latin-script names the NER net detects are actually masked (Unicode + no-space fallback)', async () => {
-    // Adversarial review 2026-07-21: ASCII \b never matched non-Latin spans and
-    // the Latin-only plausibility gate dropped them, so Cyrillic/CJK/Greek/Arabic
-    // names leaked to the cloud even when the NER net detected them. Re-review:
-    // the boundary fix alone still leaked no-space (CJK/Thai) and clitic (Arabic)
-    // forms where the name abuts other letters; the script-gated substring
-    // fallback closes those too.
     const cases: Array<[string, string]> = [
-      ['Contact Пётр Ivanov about the account.', 'Пётр'], // Cyrillic, spaced
-      ['Meet 田中 about the account.', '田中'], // CJK, spaced
-      ['Call Γεωργίου about the account.', 'Γεωργίου'], // Greek, spaced
-      ['Email محمد about the account.', 'محمد'], // Arabic, spaced
-      ['田中さんは来ました。', '田中'], // CJK scriptio-continua (name abuts さ)
-      ['李明是医生です。', '李明'], // CJK, name abuts 是
-      ['สมชายไปตลาด', 'สมชาย'], // Thai, no spaces
-      ['ومحمد جاء اليوم.', 'محمد'], // Arabic proclitic (و attached)
-      ['ສົມຊາຍໄປຕະຫຼາດ', 'ສົມຊາຍ'], // Lao (round-3 fail-closed: was leaking)
-      ['សុខាទៅផ្សារ', 'សុខា'], // Khmer (was leaking)
-      ['ﾀﾅｶさんは来た', 'ﾀﾅｶ'], // halfwidth katakana, Japanese (was leaking)
-      ['王来了。', '王'], // single-char CJK name (was dropped by length<2 then leaked)
+      ['Contact Пётр Ivanov about the account.', 'Пётр'],
+      ['Meet 田中 about the account.', '田中'],
+      ['Call Γεωργίου about the account.', 'Γεωργίου'],
+      ['Email محمد about the account.', 'محمد'],
+      ['田中さんは来ました。', '田中'],
+      ['李明是医生です。', '李明'],
+      ['สมชายไปตลาด', 'สมชาย'],
+      ['ومحمد جاء اليوم.', 'محمد'],
+      ['ສົມຊາຍໄປຕະຫຼາດ', 'ສົມຊາຍ'],
+      ['សុខាទៅផ្សារ', 'សុខា'],
+      ['ﾀﾅｶさんは来た', 'ﾀﾅｶ'],
+      ['王来了。', '王'],
     ];
     for (const [text, name] of cases) {
       const ner = {
@@ -245,7 +218,6 @@ describe('redact() tier orchestration', () => {
   });
 
   it('a stray word the model returns is masked at Tier 3 exactly as at Tier 2 (ADR 0060 W2)', async () => {
-    // The strict gate is gone: Tier 3 must mask at least what Tier 2 masks.
     const ner = {
       available: async () => true,
       generateJson: async () => JSON.stringify({ entities: [{ text: 'vile', kind: 'person' }] }),
@@ -257,11 +229,6 @@ describe('redact() tier orchestration', () => {
   });
 
   it('the no-space substring fallback does NOT over-cut a Latin token inside a longer word', async () => {
-    // The substring fallback is script-gated: Latin is space-delimited and never
-    // takes it, so a detected off-list token whose boundary does not match must
-    // not be cut out of a longer word ("Xyz" must not be sliced from "Xyzabc").
-    // A non-dictionary word is used so scrubNames does not mask it for its own
-    // reasons; the point is the FALLBACK never fires for Latin.
     const ner = {
       available: async () => true,
       generateJson: async () => JSON.stringify({ entities: [{ text: 'Xyz', kind: 'person' }] }),
@@ -281,16 +248,16 @@ describe('redact() tier orchestration', () => {
       { tier: 3, pseudonyms: { 'donna hitchcock': 'Person-1' }, nerMode: 'replay-only' },
       countingOllama,
     );
-    expect(calls).toBe(0); // the 3B model is never touched for history
+    expect(calls).toBe(0);
     expect(r.redacted).toContain('Person-1');
-    expect(r.tier2Degraded).toBe(false); // nothing failed; NER was not requested
+    expect(r.tier2Degraded).toBe(false);
   });
 
   it('tier 3 with no local model: degraded flag set, deterministic layers still applied', async () => {
     const result = await redact(
       'Patient: Donna Hitchcock, DOB 03/15/1948, SSN 123-45-6789.',
       { tier: 3 },
-      null, // no Ollama
+      null,
     );
     expect(result.tier2Degraded).toBe(true);
     expect(result.redacted).not.toMatch(/Donna|Hitchcock|03\/15\/1948|123-45-6789/);
@@ -308,7 +275,7 @@ describe('redact() tier orchestration', () => {
 
   it('tier 1 is untouched by the new layers', async () => {
     const result = await redact('Donna Hitchcock, DOB 03/15/1948.', { tier: 1 });
-    expect(result.redacted).toContain('Donna Hitchcock'); // names are a tier ≥2 concern
+    expect(result.redacted).toContain('Donna Hitchcock');
     expect(result.redacted).toContain('03/15/1948');
   });
 });
@@ -345,7 +312,6 @@ describe('adversarial regressions (attack report 2026-07-17)', () => {
     ] as const) {
       const { text } = scrubNames(input, {});
       expect(text, input).not.toContain(mustHide);
-      // No corrupted fragments (the José→"Person-1é" bug).
       expect(text, input).not.toMatch(/Person-\d+[a-zà-öø-ÿé]/);
     }
   });
@@ -401,7 +367,6 @@ describe('adversarial regressions, round 2 (caps machinery + rank-blocked pairs)
       const result = await redact(input, { tier: 3 }, null);
       expect(result.redacted, input).not.toMatch(/John|Smith|David|Brown/);
     }
-    // …while surname-only header pairs never fire.
     expect(findNameSpans('Vital Signs recorded. Chief Complaint: pain.')).toHaveLength(0);
     expect(findNameSpans('VITAL SIGNS: BP 92/60. CHIEF COMPLAINT: CP.')).toHaveLength(0);
   });
@@ -433,8 +398,8 @@ describe('redactDeterministic (mobile mirror — no model, never degrades)', () 
       { pseudonyms: {} },
     );
     expect(result.redacted).not.toMatch(/DONNA|HITCHCOCK|03\/15\/1948|SMITH|JOHN|508-555-0142/);
-    expect(result.tier2Degraded).toBe(false); // nothing promised, nothing degraded
-    expect(result.tierApplied).toBe(1); // honest label: bonus on top of Tier 1
+    expect(result.tier2Degraded).toBe(false);
+    expect(result.tierApplied).toBe(1);
   });
 
   it('shares the pseudonym map so Person-N is stable across turns', async () => {
@@ -477,7 +442,6 @@ describe('adversarial regressions, round 3 (overlap merge, pairs, anchor noise)'
     ]) {
       expect(findNameSpans(input), input).toHaveLength(0);
     }
-    // …while anchored real names still mask at any rank.
     expect(findNameSpans('PATIENT: JOHN SMITH').map((s) => s.original).join(' ')).toContain('JOHN');
   });
 
@@ -536,8 +500,6 @@ describe('structured ePCR field report (2026-07-17 over-masking)', () => {
         }),
     } as never;
     const { redact: redactFn } = await import('../src/index.js');
-    // ADR 0060 W2: Tier 3 masks whatever Tier 2 masks, so the old strict
-    // gate is gone; only our own placeholders are still refused.
     const text = 'Sex F Date noted. Arrived vile 8ca72b71 Person-1 Org-1. Zyler Quandril of Barnstable County.';
     const result = await redactFn(text, { tier: 3 }, junkOllama);
     const t2 = await redactFn(text, { tier: 2 }, junkOllama);
@@ -545,17 +507,13 @@ describe('structured ePCR field report (2026-07-17 over-masking)', () => {
       expect(t2.redacted, word).not.toContain(word);
       expect(result.redacted, word).not.toContain(word);
     }
-    expect(result.redacted).toContain('Person-1'); // placeholder NOT re-masked
+    expect(result.redacted).toContain('Person-1');
     expect(result.redacted).toContain('Org-1');
     expect(result.redacted).not.toContain('Zyler');
     expect(result.redacted).not.toContain('Barnstable');
   });
 });
 
-/**
- * Seeded PCR-style corpus: every seeded patient identifier must be gone after
- * the DETERMINISTIC layers alone (no model). Invented people only.
- */
 describe('PCR corpus leak test (deterministic layers only)', () => {
   const CASES: Array<{ doc: string; mustMask: string[] }> = [
     {
@@ -586,7 +544,7 @@ describe('PCR corpus leak test (deterministic layers only)', () => {
 
   it('zero seeded identifiers survive the deterministic layers', async () => {
     for (const { doc, mustMask } of CASES) {
-      const result = await redact(doc, { tier: 3 }, null); // null = NO model; determinism only
+      const result = await redact(doc, { tier: 3 }, null);
       for (const identifier of mustMask) {
         expect(result.redacted, `leaked "${identifier}" from: ${doc.slice(0, 60)}…`).not.toContain(
           identifier,

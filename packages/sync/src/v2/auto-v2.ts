@@ -104,7 +104,6 @@ export function stageLocalPersonalV2Ops(
   let added = 0;
 
   try {
-    // Pass 0: ensure every non-builtin personal scope is announced via vault_control before any scope_op.
     for (const scopeName of vault.knownPersonalScopeNames()) {
       if (!scopeName || BUILTIN_PERSONAL_SCOPES.has(scopeName) || brains.has(scopeName)) continue;
       const scopeId = deriveScopeId(scopeName, scopeIdKey, crypto);
@@ -147,7 +146,6 @@ export function stageLocalPersonalV2Ops(
         if (!staged.has(remKey)) {
           staged.add(remKey);
           if (!vault.isOplogApplied(params.targetId, remOpId) && !pendingIds.has(remOpId)) {
-            // Insert every node without a forward `superseded_by` FK edge; Pass 2 applies `supersede` once targets exist.
             const cleanEntry = e.superseded_by || e.superseded_at ? { ...e, superseded_at: null, superseded_by: null } : e;
             const proj = parseProjectSlug(e.scope);
             const payload: OplogOpPayload =
@@ -174,7 +172,6 @@ export function stageLocalPersonalV2Ops(
       }
     }
 
-    // Pass 2: supersede & forget edges run only after all nodes exist in `memories`.
     for (const e of entries) {
       if (brains.has(e.scope)) continue;
       if (!e.superseded_by && e.forgotten_at === null) continue;

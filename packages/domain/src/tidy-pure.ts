@@ -1,7 +1,3 @@
-/**
- * ADR 0093: pure, zero-crypto cleanup rules and shapes shared across core
- * and the hosted connector.
- */
 import { confirmationLevel, isOldAgentNote, isProjectPaperwork, saveNormalForm } from './search-rules.js';
 import { isLivingPageDoc, isLivingPageProposal } from './living-page-doc.js';
 import { flatLine } from './text-safe.js';
@@ -297,8 +293,6 @@ export function tidiedOn(raw: string | undefined, today: string): number | null 
   }
   return null;
 }
-
-// ---------------------------------------------------------------- Cloud records & payloads
 
 /** Pure hash-input payload for `undoRecordId`. */
 export function tidyUndoPayload(of: string): string {

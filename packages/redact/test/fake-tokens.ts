@@ -20,7 +20,6 @@ function fill(n: number, alphabet: 'alnum' | 'hex' | 'upper' | 'b64' = 'alnum'):
 }
 
 export interface FakeToken {
-  /** TOKEN_PREFIX_PATTERNS name, or a legacy family name for older branches. */
   family: string;
   token: string;
 }
@@ -77,8 +76,6 @@ export const FAKE_TOKENS: FakeToken[] = [
   { family: 'aws-access-key', token: 'AS' + 'IA' + fill(16, 'upper') },
   { family: 'stripe', token: 'sk' + '_prod_' + fill(24) },
   { family: 'stripe', token: 'rk' + '_live_' + fill(40) },
-  // One more fixture per remaining alternation branch, so every sub-prefix
-  // the ADR and KNOWN-LIMITS name is exercised, not only the first.
   ...['ptt', 'cbt', 'ft', 'ffct', 'imt', 'agent', 'oas', 'soat'].map((p) => ({
     family: 'gitlab',
     token: 'gl' + p + '-' + fill(14) + '_' + fill(10),
@@ -94,7 +91,6 @@ export const FAKE_TOKENS: FakeToken[] = [
   { family: 'huggingface', token: 'hf' + '_' + fill(20) + fill(14, 'upper') },
 ];
 
-/** A Telegram bot token in the spellings its own API uses (ADR 0059 fix round). */
 export const TELEGRAM_SECRET = '7012345678' + ':AA' + fill(20) + '_' + fill(12);
 export const TELEGRAM_FORMS: string[] = [
   `https://api.telegram.org/bot${TELEGRAM_SECRET}/sendMessage?chat_id=42&text=hi`,
@@ -104,15 +100,9 @@ export const TELEGRAM_FORMS: string[] = [
   `Bot token ${TELEGRAM_SECRET} set.`,
 ];
 
-/** The `bot`-anchored arm takes gitleaks' wider shape: 5-16 digits, `:A`, 34+ chars. */
 export const TELEGRAM_WIDE_SECRET = '12345' + ':A' + fill(20) + '-' + fill(13);
 export const TELEGRAM_WIDE_FORM = `https://api.telegram.org/bot${TELEGRAM_WIDE_SECRET}/getMe`;
 
-/**
- * ADR 0059 options B and C (Jay, 2026-09-23): placeholder values, near-length
- * branch names, repeated-character bodies, and the recheck's over-match
- * strings. None may produce an api_key span (so none hard-denies a tool call).
- */
 export const RELEASED_BY_B_AND_C: string[] = [
   'STRIPE_SECRET_KEY=sk_test_yourkeyhere',
   'sk_test_placeholder and sk_live_changeme123',
@@ -130,7 +120,6 @@ export const RELEASED_BY_B_AND_C: string[] = [
   'Hugging Face hf' + '_' + fill(33) + ' is one short.',
 ];
 
-/** Identifiers the recheck showed the widened Telegram and Fly shapes catching. */
 export const RECHECK_OVERMATCH: string[] = [
   'HGETALL order:123456:AwaitingFulfillment-warehouse-east-coast-2',
   '[worker 48213:AssertionError_in_module_payments_reconcile_v3]',
@@ -142,7 +131,6 @@ export const RECHECK_OVERMATCH: string[] = [
   'fm1a' + '_' + 'config-key-'.repeat(12) + 'end: true',
 ];
 
-/** Prose and identifiers that share a prefix with a token family and must stay unmasked. */
 export const NEAR_MISSES: string[] = [
   'Fine-grained tokens start with the github_pat_ prefix.',
   'A github_pat_short_123 is not a token.',
@@ -187,7 +175,6 @@ function base62(n: number): string {
   return out.padStart(6, '0');
 }
 
-/** True when a 36-char checksummed body would pass the issuer's checksum under either known reading. */
 export function passesIssuerChecksum(prefix: string, body: string): boolean {
   const random = body.slice(0, 30);
   const check = body.slice(30);

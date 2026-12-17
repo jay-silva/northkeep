@@ -6,29 +6,17 @@ import { trySyncPersonalV2IfMigrated } from './v2/auto-v2.js';
 import { pushSharedScopes, type ManifestEntry, type PushSharedResult, type PushSource, type VaultStamp } from './connector-client.js';
 import { markConnectorPushed } from './connector-config.js';
 
-/**
- * ADR 0063 D5 on this device: every push to Cloud Connect says which
- * vault-sync copy it was taken from, and is sent only from a device that
- * holds the newest copy. Node-only (the phone does not push automatically).
- */
-
 /** The `vault.server` value: the first 16 hex of sha256 over the sync server URL exactly as sync.json stores it. */
 export function vaultServerHash(serverUrl: string): string {
   return createHash('sha256').update(serverUrl, 'utf8').digest('hex').slice(0, 16);
 }
 
-/**
- * Delta Sync (v2) counts from 1 again, so its versions never compare with v1's:
- * it stamps under its own name. The connector takes a new name as a new count
- * and still refuses an older version within it (ADR 0063 D5).
- */
 export function vaultStampFor(serverUrl: string, protocol: 'v1' | 'v2' | undefined, version: number): VaultStamp {
   return { server: vaultServerHash(protocol === 'v2' ? `${serverUrl}#v2` : serverUrl), version };
 }
 
 export type PushBlockedReason = 'behind' | 'diverged' | 'other-vault' | 'moved';
 
-/** Built per call: the phone cannot name its platform at module load. */
 function blockedMessage(reason: PushBlockedReason): string {
   const here = thisDevicePhrase();
   const Here = here.charAt(0).toUpperCase() + here.slice(1);
@@ -78,7 +66,6 @@ export async function manualVaultStamp(opts: {
 }): Promise<VaultStamp | undefined> {
   const config = loadSyncConfig();
   if (config === null) return undefined;
-  // Pushing another vault file would overwrite the account's copy on the sync server.
   if (!isAutoSyncVault(opts.vaultPath)) throw new ConnectorPushBlockedError('other-vault');
   const s = await syncState({ vaultPath: opts.vaultPath, deviceSecret: opts.deviceSecret });
   if (s.state === 'in-sync' && s.remoteVersion !== null) return vaultStampFor(config.serverUrl, s.protocol, s.remoteVersion);
@@ -122,7 +109,6 @@ export function snapshotSharedScopes(vault: Vault): SharedSnapshot {
   for (const scope of scopes) {
     for (const e of byScope.get(scope) ?? []) hash.update(`\n${e.id} ${e.entry_hash}`);
   }
-  // ADR 0092: an answer's state can change with no entry changing ("both", a No on the phone), and still has to reach the note.
   if (answers !== null) hash.update(`\nanswers ${JSON.stringify(answers)}`);
   return {
     scopes,
@@ -138,9 +124,7 @@ export function snapshotSharedScopes(vault: Vault): SharedSnapshot {
 /**
  * Whether Cloud Connect already holds exactly this snapshot: the same entry
  * ids and hashes in each shared scope, ignoring undelivered cloud writes,
- * which a push keeps. A push is what makes the two equal, so a difference is
- * something to send even when this device wrote nothing: another device's
- * ack, or a vault version pulled from a device that does not push (D5).
+ * which a push keeps.
  */
 export function connectorHoldsSnapshot(snapshot: SharedSnapshot, held: ManifestEntry[]): boolean {
   const key = (scope: string, id: string, hash: string) => `${scope}\n${id}\n${hash}`;

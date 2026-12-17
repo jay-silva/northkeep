@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Read recent user-owned Codex conversations from the local Codex store."""
 
 from __future__ import annotations
 
@@ -85,7 +84,6 @@ def iso_time(milliseconds: int) -> str:
 def list_threads(
     connection: sqlite3.Connection, base: Path, limit: int
 ) -> list[dict[str, Any]]:
-    """List the user-facing task index, then enrich it from the thread database."""
     newest_by_id: dict[str, dict[str, str]] = {}
     with (base / "session_index.jsonl").open(encoding="utf-8") as index:
         for line in index:

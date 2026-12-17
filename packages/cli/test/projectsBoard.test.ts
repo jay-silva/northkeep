@@ -1,9 +1,3 @@
-/**
- * `northkeep projects board` (ADR 0054) through the real CLI process, against
- * a temp NORTHKEEP_HOME and vault. The CLI appends no call-log row, so an
- * unreadable log can be any unreadable file: mode 000 and a directory at the
- * path are both tested, beside the missing-file case.
- */
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -162,7 +156,6 @@ describe('northkeep projects board', () => {
 
   it('ADR 0060 C9 (CLI): Tier 3 masks names, secrets and every date; a failed Tier 2 prints nothing', () => {
     write((v) => v.updateProject({ project: 'masked', expected_revision: null, what_why: 'Why.', status: 'Mail someone@example.com', next_actions: '- 2026-10-01 visit on 10/03/2026 at 508-555-0142', writer: WRITER }, { actor: 'owner' }));
-    // Port 9 refuses: the name model is offline, so this is the degraded case on purpose.
     const offline = { NORTHKEEP_OLLAMA_URL: 'http://127.0.0.1:9' };
     const t3 = cli(['projects', 'board', '--stale-days', '0', '--json'], { NORTHKEEP_REDACT_TIER: '3', ...offline });
     expect(t3.status, t3.stderr).toBe(0);

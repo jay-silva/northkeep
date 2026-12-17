@@ -9,14 +9,6 @@ import { loadSyncConfig } from '@northkeep/sync';
 import { tokenizeCommand } from './tokenize.js';
 import { c, logo, statusRow, tierDot } from './ui.js';
 
-/**
- * `northkeep` with no arguments (M9a) — the branded home: the keep logo, a live
- * status block, and the commands laid out. From the prompt you type a command
- * (which runs as a subprocess) or press Enter to drop into chat. Reading status
- * never prompts for a passphrase: if no ambient key is available the vault line
- * just says "locked".
- */
-
 interface HomeStatus {
   vaultExists: boolean;
   unlocked: boolean;
@@ -35,7 +27,7 @@ async function gatherStatus(vaultPath: string): Promise<HomeStatus> {
   let unlocked = false;
   let memoryCount: number | null = null;
   if (vaultExists) {
-    const resolved = resolveMasterKey(vaultPath); // ambient key only — never prompts
+    const resolved = resolveMasterKey(vaultPath);
     if (resolved) {
       unlocked = true;
       try {
@@ -119,7 +111,6 @@ function renderHome(s: HomeStatus): string {
   return lines.join('\n');
 }
 
-/** Run a NorthKeep subcommand as a child process, inheriting the terminal. */
 function runSubcommand(scriptPath: string, vaultPath: string, args: string[]): Promise<void> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [scriptPath, '--vault', vaultPath, ...args], {
@@ -142,7 +133,7 @@ export async function runLauncher(vaultPath: string): Promise<void> {
       line = (await rl.question(c.pine('northkeep ▸ '))).trim();
     } catch {
       rl.close();
-      break; // Ctrl-D
+      break;
     }
     rl.close();
 

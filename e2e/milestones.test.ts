@@ -9,11 +9,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Vault, deriveMasterKey, loadDeviceSecret } from '@northkeep/core';
 
-/**
- * ADR 0065 K1: the real server binary over stdio and the real CLI, on a temp
- * home. An AI app proposes and reports; only the user's typed yes confirms.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 const PASSPHRASE = 'k1 milestones e2e passphrase';

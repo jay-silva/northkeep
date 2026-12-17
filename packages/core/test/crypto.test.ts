@@ -11,7 +11,7 @@ import {
   randomBytes,
 } from '../src/crypto.js';
 
-const kdf = KDF_INTERACTIVE; // fast params for tests; production uses MODERATE
+const kdf = KDF_INTERACTIVE;
 
 describe('key derivation', () => {
   const salt = randomBytes(SALT_BYTES);

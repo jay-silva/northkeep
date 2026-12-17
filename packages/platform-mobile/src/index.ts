@@ -4,8 +4,6 @@ export { mobileSqliteDriver } from './sqlite.js';
 export { defaultVaultUri, mobileVaultStorage } from './storage.js';
 export { deleteDeviceSecret, loadDeviceSecret, storeDeviceSecret } from './device-secret.js';
 export { encodeDeviceSecretHex, parseDeviceSecretHex } from './device-secret-format.js';
-// Pure building blocks, exported for the Node byte-exactness suite and for any
-// future backend swap (they carry no React Native imports):
 export { createMobileCryptoProvider, type MobileCryptoDeps } from './crypto.js';
 export {
   argon2ParamsFromSodium,

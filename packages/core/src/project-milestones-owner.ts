@@ -1,9 +1,3 @@
-/**
- * The owner's milestone transition (ADR 0065 Decision 2), on its own package
- * entry point, `@northkeep/core/project-milestones-owner`. The MCP server and
- * the connector never import it, and a test fails if either does. This keeps
- * the code organised; it is not a security boundary (see KNOWN-LIMITS).
- */
 import {
   MilestoneError,
   MILESTONES_HEADING,
@@ -19,11 +13,6 @@ import {
 } from './project-milestones.js';
 import { parseProjectDoc, serializeProjectDoc } from './project-doc.js';
 
-/**
- * Jay confirms a pass: the current milestone, or one an agent already
- * reported passed. Either way the line is stamped (you) with the date of
- * this confirmation.
- */
 export function confirmPass(current: MilestonePlan, id: string, savedAt: string): { plan: ValidMilestonePlan; passed: PassedMilestone } {
   switch (current.kind) {
     case 'malformed':

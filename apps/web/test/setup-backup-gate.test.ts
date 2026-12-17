@@ -8,8 +8,6 @@ import { deriveSyncCreds } from '@northkeep/sync';
 import { SYNC_NEEDS_BACKUP_MESSAGE, handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
 
-// First-run backup gate: setup cannot finish, and sync cannot be turned on,
-// until the person confirms they backed up the device key.
 describe('first-run backup gate', () => {
   const keys = ['NORTHKEEP_HOME', 'NORTHKEEP_SECRET_BACKEND', 'NORTHKEEP_NO_KEYCHAIN', 'NORTHKEEP_PASSPHRASE', 'NORTHKEEP_MASTER_KEY'] as const;
   const prev: Record<string, string | undefined> = {};
@@ -58,7 +56,6 @@ describe('first-run backup gate', () => {
     expect(config.status).toBe(200);
     expect(fs.existsSync(syncFile())).toBe(true);
     expect(fs.existsSync(flagFile())).toBe(false);
-    // The id shown to the person is the one the sync server's access list matches.
     const { token, accountId } = deriveSyncCreds(ensureDeviceSecret().secret);
     const shown = (config.body as { account_id: string }).account_id;
     expect(shown).toBe(createHash('sha256').update(token, 'utf8').digest('hex'));

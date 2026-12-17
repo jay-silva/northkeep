@@ -36,8 +36,6 @@ import {
 } from '../src/index.js';
 import { startHostedServers, type HostedServers } from './hosted-servers.js';
 
-/** ADR 0107 from the device's side, against both real servers. */
-
 const secret = Buffer.alloc(32, 9);
 const [CLOUD, SYNC] = NORTHKEEP_SERVERS as [(typeof NORTHKEEP_SERVERS)[0], (typeof NORTHKEEP_SERVERS)[0]];
 const none: HostedRecord = { moved_from: [], closed: [] };
@@ -60,7 +58,7 @@ afterEach(async () => {
 
 const saveWaiting = async (id: string, base: string | null = null) => {
   const me = tokenHash(deriveConnectorToken(secret));
-  await hostedStatus(CLOUD, secret); // makes the tables
+  await hostedStatus(CLOUD, secret);
   await hosted.cloudDb.query(
     `INSERT INTO shared_entries (account_hash, entry_id, scope, type, content, origin, pending, base_revision) VALUES ($1, $2, 'notes', '', 'nkc1:x', 'connector', true, $3)`,
     [me, id, base],
@@ -167,16 +165,16 @@ describe('closing', () => {
     expect((await prepareDeletion(ports)).waiting).toBe(1);
     expect((await runDeletion(ports, 1)).done).toBe(true);
     expect(off).toEqual([['cloud', 'sync']]);
-    shares = true; // shared again, through a server of their own
+    shares = true;
     expect((await deletionProgress(ports)).done).toBe(true);
     expect(off).toHaveLength(1);
-    record = { ...record, turning_off: true }; // cut short before the turn-off finished
+    record = { ...record, turning_off: true };
     await deletionProgress(ports);
     expect([off[1], shares]).toEqual([['cloud', 'sync'], false]);
   });
 
   it('does not report a close from a server that has no such route', async () => {
-    const other = { service: 'cloud' as const, url: hosted.syncUrl }; // answers 404 there
+    const other = { service: 'cloud' as const, url: hosted.syncUrl };
     expect(await closeHosted({ servers: [other], deviceSecret: secret, shown: 0 })).toMatchObject([{ outcome: 'failed', reason: 'unsupported' }]);
   });
 });

@@ -5,13 +5,6 @@ import path from 'node:path';
 import { atomicWrite, backupOnce } from './fs-safe.js';
 import { FOUND_FIRST_INSTRUCTION, MILESTONE_INSTRUCTION, PROJECT_BOOTSTRAP_INSTRUCTION, PROJECT_STANDING_INSTRUCTION } from './project-recipe.js';
 
-/**
- * M16 contract installer (ADR 0042). Writes the standing project instruction
- * into the host files Claude Code, Codex, and Cursor actually read. Tests MUST
- * pass path overrides; this module's defaults point at the real home paths
- * and must never be used against Jay's machine from a test.
- */
-
 export type ContractTarget = 'claude' | 'codex' | 'cursor-project';
 
 /** stale: an earlier NorthKeep release. edited: the user changed the contract, so nothing offers to replace it. */
@@ -60,16 +53,9 @@ export interface UninstallResult {
   message?: string;
 }
 
-/** P6, pinned verbatim in ADR 0042. */
 export const CONTRACT_GRACEFUL_DEGRADATION =
   'If the NorthKeep project tools are unavailable, disabled, or a call returns a scope or permission error, mention it once and continue without them; never retry in a loop and never block the session on it.';
 
-/**
- * Canonical contract. Composed from PROJECT_STANDING_INSTRUCTION plus the
- * anti-spam, no-false-pass, no-secrets, when-to-create, milestone (ADR 0065) and P6 lines, then the
- * bootstrap recipe as a second paragraph (ADR 0052 Decision 5).
- * No em dashes.
- */
 export const CONTRACT_TEXT =
   PROJECT_STANDING_INSTRUCTION +
   ' Only do this when the user names a project or the work clearly belongs to one. ' +
@@ -119,7 +105,6 @@ function hasOwnershipMarker(text: string): boolean {
   return text.split('\n').some((line) => BEGIN_LINE.test(line));
 }
 
-// SHA-256 of the Claude file, Cursor rule, and Codex block interior renders from v0.19.0 to v0.21.0, v0.22.0, v0.22.1, the text before ADR 0065, the text before the bootstrap size fix, and the current text; append on every text change.
 export const RELEASED_CONTRACT_RENDER_SHA256: ReadonlySet<string> = new Set([
   '38621a9338f127cd5a45ae3746f6d476eabdb85f906ecce7dfed826c85140788',
   '2f876e48527210118f7b004f21241dccc426b5464b9e415b07921b84028381f5',
@@ -142,19 +127,15 @@ export const RELEASED_CONTRACT_RENDER_SHA256: ReadonlySet<string> = new Set([
   'e70a6c3f81023e5238a4895416f2bd3e0588947acdf2c5571d2c1c77bfe1ce1b',
   '0a0d6263954b3194a1150cfceb7be79dcc01adde5d338d4a537b9e449e41ab07',
   '0cff6d32b1201a214a38f4b315f49dcba1e259059c9e87c0bc3d24818516d660',
-  // ADR 0084 D1: the lookup and save instruction joins the contract.
   'c47a2d2a0e58c13e3da8b24b4d6061a09ec51453700af526f7cb397fcaf322c5',
   '56b4187493d51cf5eb847ff432ae6cdaf2839f35c437a8fcbc61f7171c1e74e6',
   '3ca8b5982763d2e33f150fd2ae8b48fea14246e5ef1a406cb8be4a021b13c692',
-  // ADR 0084 D1 reworded 2026-11-23: look in NorthKeep first, even when the app's own notes seem to answer.
   '1d2690702411562d92c8062f9876e131d5a4d2469263791f06f787884b3b2c58',
   '015824c70808891ab9729d987e6f2ce01c5c6b7223131dbe89b7633f543c08fb',
   '061f7639d9fb61d16fe8bb980849cc7b8794a1e9930ad5524abafc9f23eef747',
-  // ADR 0089: an agent may report a pass after running the test itself, with evidence.
   '639c7a6f933cca0480882364c819d88ff07b0905bbad6d15700966bf9823a9d0',
   'e3fc82603cb21967d047831eba9ac7de20ef91bf51573acf3a61b16e966aac0f',
   '9226f0fa596affe0743a5da8deaa4ce77623db5c99ec1876da5d5cea57d0ccfe',
-  // ADR 0101: FOUND_FIRST_INSTRUCTION calls brain_brief first, then page_get / project_get / memory_retrieve.
   '30be096dd1619c5955e0c912b9e5e849e07cf1fa4cfc066e24fcef822d784e89',
   '7a19b1c09e2265921aef7149ce851782cf641c7635e5111870c93fd5005a6481',
   '4924dcb9e39ffc3ed597eabc1a43cbc339f61bd5550dbd9bffa015192961f5f6',

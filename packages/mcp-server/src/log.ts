@@ -118,7 +118,6 @@ export interface FoldedCallLogEntry extends CallLogEntry {
   outcome_label?: CallOutcomeLabel;
 }
 
-/** How long an unmatched pending row reads as in progress before it reads as interrupted. */
 export const IN_PROGRESS_MS = 5 * 60 * 1000;
 
 /**
@@ -128,7 +127,6 @@ export const IN_PROGRESS_MS = 5 * 60 * 1000;
  */
 export function foldCallLog(rows: CallLogEntry[], now: Date = new Date()): FoldedCallLogEntry[] {
   const finished = new Set<string>();
-  // The log is a plain local file: a row can be any JSON value, never assume an object.
   const isObject = (row: unknown): row is CallLogEntry => row !== null && typeof row === 'object';
   for (const row of rows) {
     if (isObject(row) && row.phase === 'done' && typeof row.call_id === 'string') finished.add(row.call_id);

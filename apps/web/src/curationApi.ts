@@ -1,4 +1,3 @@
-/** Token-gated by server.ts and unlock-gated here. Guided consolidation API, ADR 0047. */
 import { isProjectScope, isMemoryType, type MemoryEntry } from '@northkeep/core';
 import {
   createOllamaClient,
@@ -72,7 +71,6 @@ function sameSnapshot(a: MemoryEntry[], b: MemoryEntry[]): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** Returns null when the route is not part of the curation API. */
 export async function handleCurationApi(
   session: UiSession, method: string, route: string, body: Buffer, deps: CurationApiDeps = defaults,
 ): Promise<CurationApiResponse | null> {

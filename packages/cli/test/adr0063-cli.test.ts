@@ -11,12 +11,6 @@ import { autoPushAfterWrite } from '../src/autoPush.js';
 import { startFakeConnector, type FakeConnector } from '../../sync/test/fake-connector.js';
 import { fakeServer } from '../../sync/test/fake-sync-server.js';
 
-/**
- * ADR 0063 on the CLI, against the protocol fake of the connector
- * (packages/sync/test/fake-connector.ts) and the fake sync server. Temp homes
- * only; NORTHKEEP_PASSPHRASE stands in for the Keychain.
- */
-
 const PASS = 'synthetic cli passphrase';
 const deviceSecret = generateDeviceSecret();
 const savedEnv = { ...process.env };
@@ -78,7 +72,6 @@ describe('share sync (D3)', () => {
   it('refuses a replacement with no terminal and no --yes, changing nothing', async () => {
     await sharedProject('demo', 'Local.');
     const forward = fake.cloudUpdate('project:demo', cloud('Cloud forward.'));
-    // The ADR 0038 one-time fold saves on first use; the preview itself must write nothing.
     foldSidecarScopesIntoVault(vault);
     const before = fs.readFileSync(vaultPath());
     await expect(shareSyncCmd({}, deps(null), fail)).rejects.toThrow('there is no terminal to ask on. Nothing was changed.');
@@ -237,7 +230,6 @@ describe('manual pushes (D5) and the pull report (D6)', () => {
     expect(log).toEqual(['↑ synced (version 1)', '↑ Cloud Connect updated']);
     expect(fake.pushes().map((p) => p.vault?.version)).toEqual([1]);
 
-    // The push stamped and saved the file through its own handle (ADR 0097 D3): open it again.
     vault.close();
     vault = Vault.openWithKey(vaultPath(), key());
     vault.remember({ content: 'private', type: 'semantic', scope: 'private' });
@@ -268,7 +260,6 @@ describe('manual pushes (D5) and the pull report (D6)', () => {
       process.env.NORTHKEEP_HOME = home;
       fs.rmSync(other, { recursive: true, force: true });
     }
-    // The first push stamped and saved the file through its own handle (ADR 0097 D3): open it again.
     vault.close();
     vault = Vault.openWithKey(vaultPath(), key());
     vault.remember({ content: 'only on this Mac', type: 'semantic' });

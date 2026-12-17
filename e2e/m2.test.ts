@@ -6,12 +6,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-/**
- * M2 acceptance: the real CLI imports a real-shaped ChatGPT export ZIP.
- * A fake Ollama on localhost plays the extraction model (CI needs no 2GB
- * model); a separate case proves the loud degraded path without it.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 const PASSPHRASE = 'm2 e2e passphrase';
@@ -71,7 +65,6 @@ beforeAll(async () => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'northkeep-m2-'));
   await cli(['init']);
 
-  // Real-shaped ChatGPT export: conversations.json inside a ZIP.
   const conversations = [
     makeConversation('conv-1', 'STR shopping', [
       "I own a short-term rental in Dartmouth and I'm hunting for a second one with wow factor.",
@@ -85,7 +78,6 @@ beforeAll(async () => {
   execFileSync('zip', ['-j', '-q', zipPath, jsonPath]);
   fs.rmSync(jsonPath);
 
-  // Fake Ollama: echoes a canned extraction derived from the prompt's title.
   fakeOllama = http.createServer((req, res) => {
     let body = '';
     req.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
@@ -122,7 +114,7 @@ describe('M2 acceptance — importers', () => {
     });
     expect(result.stdout).toContain('Found 3 conversations');
     expect(result.stdout).toContain('memory candidates');
-    expect(result.stdout).toContain('duplicates dropped'); // conv-2/conv-3 collapse
+    expect(result.stdout).toContain('duplicates dropped');
     expect(result.stdout).toContain('Dry run: nothing was written');
     expect(result.stdout).not.toContain('DEGRADED');
     expect((await cli(['list'])).stdout).toContain('No memories found');
@@ -158,7 +150,7 @@ describe('M2 acceptance — importers', () => {
 
   it('degrades LOUDLY without Ollama and still extracts heuristically', async () => {
     const result = await cli(['import', 'chatgpt', zipPath, '--dry-run'], {
-      NORTHKEEP_OLLAMA_URL: 'http://127.0.0.1:9', // nothing listens on port 9
+      NORTHKEEP_OLLAMA_URL: 'http://127.0.0.1:9',
     });
     expect(result.stdout).toContain('DEGRADED EXTRACTION');
     expect(result.stdout).toContain('memory candidates');

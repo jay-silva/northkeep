@@ -1,7 +1,3 @@
-// ADR 0062 acceptance: runs T1, T2, T3, T4a and T5 against the CLI's vault in $NORTHKEEP_HOME,
-// opened with NORTHKEEP_PASSPHRASE and the home's device.secret, and prints one line per case.
-//   export NORTHKEEP_HOME="$(mktemp -d)" NORTHKEEP_NO_KEYCHAIN=1 NORTHKEEP_PASSPHRASE=...
-//   node packages/cli/dist/index.js init && node packages/core/test/adr-0062/acceptance.mjs
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

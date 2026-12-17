@@ -8,7 +8,6 @@ import { DEFAULT_SYNC_SERVER_URL } from './sync-setup-flow';
 
 const TIMEOUT_MS = 20_000;
 
-/** The sync server this phone uses, or NorthKeep's when sync is not on yet. */
 export const subscriptionServer: ServerPort = async (method, path, body) => {
   const secret = await loadDeviceSecretHex();
   if (!secret) throw new Error('This phone has no vault yet.');

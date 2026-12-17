@@ -6,17 +6,6 @@ import { Button, ErrorNote, colors, type } from '../src/ui';
 import { useVaultSession } from '../src/lib/vault-session';
 import { importVaultFile } from '../src/lib/import-vault';
 
-/**
- * First-run intro (M6-2b). A three-way fork so a phone with no Mac is fully
- * supported, and an App Store reviewer with no device secret can get past this
- * screen:
- *   1. Link my Mac        — the existing QR / paste flow.
- *   2. Start fresh        — create a brand-new vault entirely on this phone.
- *   3. Try a demo         — open a synthetic sample vault instantly, no setup.
- *
- * Copy stance: plain language, honest about what the app can and cannot see.
- * No em dashes in user-facing text.
- */
 export default function Onboarding() {
   const session = useVaultSession();
   const insets = useSafeAreaInsets();
@@ -123,7 +112,6 @@ export default function Onboarding() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 24, paddingTop: 72, paddingBottom: 48 },
-  // bespoke brand display numeral (the "NorthKeep" wordmark); larger than any scale role
   title: { color: colors.text, fontSize: 40, lineHeight: 46, fontWeight: '700' },
   tagline: { ...type.callout, color: colors.accent, marginTop: 8, marginBottom: 20 },
   body: { ...type.body, color: colors.text, lineHeight: 22, marginBottom: 8 },

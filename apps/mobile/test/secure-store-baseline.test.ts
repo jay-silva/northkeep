@@ -1,14 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-/**
- * The ONE baseline value (ADR 0044, sixth review kill shot), exercised against
- * the real secure-store module over an in-memory keychain. Everything here is
- * about what SURVIVES: a wipe must leave nothing that can rebuild a stale
- * baseline on a re-onboarded device, and the legacy three-key layout must fold
- * into the single value exactly once.
- *
- * The Expo module is faked because it is native; the module under test is not.
- */
 const keychain = new Map<string, string>();
 const setItemAsync = vi.fn(async (key: string, value: string) => {
   keychain.set(key, value);
@@ -46,7 +37,6 @@ const { DEFAULT_CONNECTOR_SERVER_URL } = await import('../src/lib/connect-flow.j
 const SHA = 'a'.repeat(64);
 const OTHER = 'b'.repeat(64);
 
-/** Every key this module can leave behind that a later read could interpret. */
 const SYNC_KEYS = [
   'nk.sync_baseline',
   'nk.sync_last_version',
@@ -63,9 +53,6 @@ beforeEach(() => {
 
 describe('wipeAllSecrets leaves nothing that can rebuild a baseline', () => {
   it('a wipe then a load reads null, even with the legacy keys present', async () => {
-    // A device that never read the baseline since upgrading still holds the
-    // legacy three. If a wipe left them, migrateLegacyBaseline would hand the
-    // re-onboarded device a stale version/sha/generation on its first read.
     keychain.set('nk.sync_last_version', '5');
     keychain.set('nk.sync_last_sha', SHA);
     keychain.set('nk.sync_last_generation', '3');
@@ -85,7 +72,6 @@ describe('wipeAllSecrets leaves nothing that can rebuild a baseline', () => {
     await saveSyncBaseline({ version: 9, sha: SHA, generation: 4, pendingStampSha: OTHER });
     await wipeAllSecrets();
     expect(await loadSyncBaseline()).toBeNull();
-    // A second read must not resurrect anything either (no legacy source left).
     expect(await loadSyncBaseline()).toBeNull();
     for (const key of SYNC_KEYS) expect(keychain.has(key)).toBe(false);
   });
@@ -110,7 +96,6 @@ describe('the baseline is written in ONE call, and the legacy keys fold in once'
     expect(keychain.has('nk.sync_last_sha')).toBe(false);
     expect(keychain.has('nk.sync_last_generation')).toBe(false);
 
-    // Migration is once: the second read comes straight from the new key.
     setItemAsync.mockClear();
     expect(await loadSyncBaseline()).toEqual({ version: 5, sha: SHA, generation: 3, pendingStampSha: null });
     expect(setItemAsync).not.toHaveBeenCalled();
@@ -120,8 +105,6 @@ describe('the baseline is written in ONE call, and the legacy keys fold in once'
     keychain.set('nk.sync_last_version', '5');
     const baseline = await loadSyncBaseline();
     expect(baseline).toEqual({ version: 5, sha: null, generation: null, pendingStampSha: null });
-    // sha null is what decideWakeAction reads as baselineKnown: false, which
-    // routes to establish/needs-pull and never to a push.
     expect(await loadLastSyncSha()).toBeNull();
   });
 
@@ -147,10 +130,8 @@ describe('the baseline is written in ONE call, and the legacy keys fold in once'
     expect(await loadSyncBaseline()).toBeNull();
   });
 
-  // ADR 0050 Decision 5: a pairing belongs to one connector server.
   it('keeps the pairing marker when the connector server is unchanged', async () => {
     await saveConnectorPairedAt(new Date('2026-09-19T00:00:00.000Z'));
-    // Nothing stored means this phone is on the default, which is what it paired with.
     await saveConnectorServerUrl(DEFAULT_CONNECTOR_SERVER_URL);
     expect(await loadConnectorPairedAt()).toBe('2026-09-19T00:00:00.000Z');
     await saveConnectorServerUrl(DEFAULT_CONNECTOR_SERVER_URL);

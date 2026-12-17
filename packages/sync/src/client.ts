@@ -16,14 +16,6 @@ import { assertSyncUrl, loadSyncConfig, saveSyncConfig, type SyncConfig } from '
 import { throwIfDeleted } from './hosted-account.js';
 import { v2GetStatus } from './v2/client.js';
 
-/**
- * The sync client (ADR 0009). Pushes/pulls the opaque `.nkv` ciphertext blob
- * to the ciphertext-only server. Transport conventions match converse's raw
- * fetch: `redirect:'error'` (a redirect could re-send the token/blob to an
- * attacker's Location), `AbortSignal.timeout`, and status-only error messages
- * (never echo response bodies).
- */
-
 const NKV_MAGIC = Buffer.from('NKV1', 'ascii');
 const NKV_HEADER_LENGTH = 52;
 const STATUS_TIMEOUT_MS = 15_000;
@@ -110,8 +102,6 @@ export type SyncState =
   | 'behind'
   | 'diverged';
 
-// --- raw transport ---
-
 function authHeaders(token: string): Record<string, string> {
   return { authorization: `Bearer ${token}` };
 }
@@ -135,9 +125,6 @@ async function pullBlob(
   token: string,
   progress: Progress = () => {},
 ): Promise<{ blob: Buffer; version: number; sha256: string } | null> {
-  // A vault in parts names a fixed upload, so every part comes from one
-  // version even if another device pushes mid-download. A part that is no
-  // longer kept (410) restarts from a fresh status, at most three times.
   for (let attempt = 0; attempt < 3; attempt++) {
     const status = await remoteStatus(serverUrl, token);
     if (status === null) return null;
@@ -153,7 +140,6 @@ async function pullBlob(
     });
     if (res.status === 404) return null;
     if (res.status === 402) throw new SubscriptionRequiredError();
-    // 409: the vault moved into parts after our status read.
     if (res.status === 409) continue;
     await throwIfDeleted(res);
     if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on pull.`);
@@ -177,7 +163,6 @@ async function pullParts(
   if (!/^[0-9a-f]{32}$/.test(id) || !Number.isInteger(parts) || parts < 1) {
     throw new Error('Sync server reported a malformed vault. Nothing was changed.');
   }
-  // Refuse before downloading anything this build could not hold (ADR 0078 D2).
   if (!Number.isInteger(status.size) || status.size > MAX_BLOB_BYTES) {
     throw new Error(`The server copy is over this build's ${MAX_BLOB_BYTES / 1024 / 1024} MB limit. Update NorthKeep to sync it.`);
   }
@@ -300,8 +285,6 @@ async function pushParts(
   return { ok: true, conflict: false, version: body.version, capBytes: cap };
 }
 
-// --- helpers ---
-
 function requireConfig(): SyncConfig {
   const config = loadSyncConfig();
   if (!config) {
@@ -317,28 +300,9 @@ function sha256Hex(buf: Buffer): string {
 
 /** A well-formed vault blob starts with the NKV1 magic and carries a full header. */
 function isVaultBlob(blob: Buffer): boolean {
-  // Buffer.compare, not subarray().equals() — see vault.ts:158. This module is
-  // node:fs-coupled so it does not run on Hermes today, but keeping the two
-  // copies of this check identical is what stops the bug coming back.
   return blob.length >= NKV_HEADER_LENGTH && Buffer.compare(blob.subarray(0, 4), NKV_MAGIC) === 0;
 }
 
-// --- high-level operations ---
-
-/**
- * The sync lock (ADR 0044 review): serializes PUSHERS and PULLERS on this
- * machine across their whole operation, so two host processes never push
- * from the same base, while the vault's own file lock is held only for the
- * local snapshot and the final swap. Readers and writers of the vault are
- * therefore never blocked by a slow or hung server.
- *
- * The wait MUST be longer than the stale window. A foreign process that is
- * alive but has held the lock past the stale window is only stolen from
- * inside the wait loop, so a wait shorter than the window meant such a lock
- * was never stolen and every sync failed busy until that process exited
- * (ADR 0044 fourth review). Stale stays above a full blob transfer so a
- * genuinely slow upload is not stolen out from under itself.
- */
 export const SYNC_LOCK_STALE_MS = BLOB_TIMEOUT_MS + 60_000;
 export const SYNC_LOCK_TIMEOUT_MS = SYNC_LOCK_STALE_MS + 30_000;
 
@@ -350,10 +314,6 @@ export class SyncBusyError extends Error {
   }
 }
 
-/**
- * Freshens the sync lock's age between parts (ADR 0078 D4): a transfer of
- * many parts can outlast the stale window, and lock.ts steals by age.
- */
 function touchSyncLock(vaultPath: string): void {
   const now = new Date();
   try {
@@ -380,25 +340,10 @@ async function withSyncLock<T>(vaultPath: string, fn: () => Promise<T>, waitMs =
   }
 }
 
-/**
- * Automatic sync applies to the account's vault only (ADR 0044 review): the
- * sync config is per account and holds one server copy, so a write to some
- * other `--vault` must not push that file over it. Manual push/pull keep
- * working for any path, as before.
- */
 export function isAutoSyncVault(vaultPath: string): boolean {
   return canonicalPath(vaultPath) === canonicalPath(defaultVaultPath());
 }
 
-/**
- * The real path when the file exists, the resolved path otherwise. A symlink
- * to the default vault, or (on a case-insensitive filesystem) a differently
- * cased spelling of it, IS the default vault, and comparing the spellings
- * would have called it "another vault" and silently stopped syncing it
- * (ADR 0044 fourth review). `realpathSync.native` is what normalises case;
- * it throws for a path that does not exist yet, and can throw EACCES on a
- * directory we may not traverse, so both fall back to `path.resolve`.
- */
 function canonicalPath(p: string): string {
   const resolved = path.resolve(p);
   try {
@@ -409,15 +354,6 @@ function canonicalPath(p: string): string {
   }
 }
 
-/**
- * The file a vault path really names: a symlink's target, resolved even when
- * the target does not exist yet. A vault that is a symlink (into iCloud, onto
- * an external disk) must survive a pull the way it survives a save: renaming
- * the downloaded copy over the LINK replaces it with a regular file, and
- * `isAutoSyncVault` would then call it another vault and switch automatic sync
- * off in silence (ADR 0044 sixth review). platform-node's writeAtomic resolves
- * the same way, so both directions land on the same file.
- */
 export function resolveVaultLink(vaultPath: string): string {
   try {
     if (!fs.lstatSync(vaultPath).isSymbolicLink()) return vaultPath;
@@ -467,18 +403,6 @@ export async function pushVault(options: {
       if (!fs.existsSync(options.vaultPath)) {
         throw new Error('No local vault to push. Run "northkeep init" first.');
       }
-      // One bump per LOGICAL push, however many attempts it takes. Bumping on
-      // every attempt let an offline machine with one pending write gain a
-      // generation per backoff tick; once any other device pushed, that
-      // machine was diverged with its pull refused as a replay and its push
-      // 409ing, with no way out (ADR 0044 fourth review). The file is already
-      // ahead of `lastGeneration` exactly when a previous attempt stamped it
-      // and never landed, so that is the case that must not bump again. A
-      // null `lastGeneration` (a config written before the field, or a fresh
-      // server) counts as "bump": with no baseline we cannot tell a fresh
-      // stamp from an unlanded one, and stamping low would be the worse
-      // error. A stamp inflated that way costs nothing any more, because the
-      // pull's replay check reads `lastGeneration` and not the local stamp.
       let stampedGeneration: number;
       const vault = Vault.openWithKey(options.vaultPath, Buffer.from(options.masterKey));
       try {
@@ -488,14 +412,9 @@ export async function pushVault(options: {
           vault.bumpSyncGeneration();
           vault.save();
         } else if (current <= last) {
-          // last + 1, not current + 1: a vault restored from an older copy
-          // would otherwise be stamped BELOW the copy the server already
-          // holds, and the next pull would read as a replay.
           vault.setSyncGeneration(last + 1);
           vault.save();
         } else if (vault.hasLegacyEmbeddingsTable()) {
-          // ADR 0067 D2: the stamped, unlanded retry is the one branch that
-          // does not save; save here so the bytes read below are clean.
           vault.save();
         }
         stampedGeneration = vault.getSyncGeneration();
@@ -511,8 +430,6 @@ export async function pushVault(options: {
       }
       return { config, blob, stampedGeneration };
     });
-    // The upload holds no vault lock: a hung server must not take the vault
-    // away from every other process on this machine (review 2026-09-03).
     const pushed = await pushBlob(snapshot.config.serverUrl, token, snapshot.blob, snapshot.config.lastVersion, () =>
       touchSyncLock(options.vaultPath),
     );
@@ -524,13 +441,7 @@ export async function pushVault(options: {
           ...latest,
           lastVersion: result.version,
           lastSyncedAt: new Date().toISOString(),
-          // The bytes we uploaded ARE the server's copy now. A local write that
-          // landed during the upload simply differs from this hash, reads as
-          // "ahead" on the next syncState, and is pushed next.
           lastSha: sha256Hex(snapshot.blob),
-          // The generation sealed inside the bytes the server now holds. The
-          // next push compares against it to decide whether to bump, and the
-          // next pull compares an incoming blob against it to spot a replay.
           lastGeneration: snapshot.stampedGeneration,
         });
       });
@@ -569,10 +480,6 @@ export function pullWouldDrop(report: PullDropReport): boolean {
   );
 }
 
-/**
- * The automatic pull refused because the server copy lacks something this
- * device has (D6). Load-bearing for the phone's last-writer-wins re-push.
- */
 export class PullWouldDropError extends Error {
   readonly report: PullDropReport;
   constructor(report: PullDropReport) {
@@ -672,10 +579,6 @@ function checkDownload(pulled: { blob: Buffer; sha256: string }): void {
   if (!isVaultBlob(pulled.blob)) {
     throw new Error('Downloaded blob is not a NorthKeep vault (corrupt download or wrong server).');
   }
-  // Transport integrity only: the server supplies this sha, so it catches a
-  // truncated/corrupted download, NOT a malicious server (which can serve a
-  // blob + matching sha). The real defense against a hostile blob is the
-  // open-verify below; the sha is a cheap early-out for honest corruption.
   if (pulled.sha256 && sha256Hex(pulled.blob) !== pulled.sha256.toLowerCase()) {
     throw new Error('Downloaded vault failed its integrity check (corrupt download). Nothing was changed.');
   }
@@ -700,16 +603,10 @@ async function installBlob(options: {
   checkDownload(pulled);
 
   return withFileLock(options.vaultPath, () => {
-    // Everything the swap writes goes beside the REAL file, so a symlinked
-    // vault keeps its link (see resolveVaultLink).
     const targetPath = resolveVaultLink(options.vaultPath);
     const tmpPath = `${targetPath}.pulled.tmp`;
     fs.writeFileSync(tmpPath, pulled.blob, { mode: 0o600 });
     const localExists = fs.existsSync(options.vaultPath);
-    // The generation sealed in the bytes that end up on disk, recorded in
-    // sync.json below. On the localExists path it is read from the temp
-    // file AFTER the open-verify (which may migrate it), and that same file
-    // is renamed into place, so it is the installed generation exactly.
     let installedGeneration: number | null = null;
     try {
       if (localExists) {
@@ -722,9 +619,6 @@ async function installBlob(options: {
             'A local vault exists but no key was provided to verify the pulled vault before replacing it.',
           );
         }
-        // Prove the pulled blob opens with our key BEFORE replacing the good vault.
-        // Opening a 0.3 pull migrates the temp file and seeds generation 0; that
-        // 0 is the compare value. Opening local to read generation does not increment.
         let pulledGen: number;
         let report: PullDropReport | null = null;
         try {
@@ -756,21 +650,6 @@ async function installBlob(options: {
         }
         if (report !== null && pullWouldDrop(report)) throw new PullWouldDropError(report);
         installedGeneration = pulledGen;
-        // The replay check compares the incoming blob against the
-        // generation of what THIS MACHINE LAST SYNCED, not against the
-        // local file's own stamp. That is the question the check exists to
-        // answer ("is the server handing me back something older than the
-        // copy I already had from it?"), and the local stamp is the wrong
-        // yardstick: a machine that stamped a push which never landed sits
-        // above every honest blob out there, so comparing to it refused
-        // the very pull that would have unwedged it (ADR 0044 fourth
-        // review). What this gives up: a `lastGeneration` of null reads as
-        // 0 and accepts anything. That is a config written before the
-        // field existed, or a machine whose only sync so far was the very
-        // first pull on an empty home, which carries no key to read the
-        // installed generation with. Either way the next push, or the next
-        // pull once a local vault exists to verify against, records a real
-        // baseline and the check bites from then on.
         const lastSyncedGeneration = (loadSyncConfig() ?? config).lastGeneration ?? 0;
         if (pulledGen < lastSyncedGeneration) {
           throw new Error(
@@ -782,9 +661,6 @@ async function installBlob(options: {
       }
       fs.renameSync(tmpPath, targetPath);
       if (installedGeneration === null && options.masterKey) {
-        // Fresh machine: nothing was verified above, so read the generation
-        // back off the installed file. Without a key we cannot, and the
-        // baseline stays null (see the replay check).
         try {
           const installed = Vault.openWithKey(options.vaultPath, Buffer.from(options.masterKey));
           try {
@@ -793,17 +669,11 @@ async function installBlob(options: {
             installed.close();
           }
         } catch {
-          // The vault is already installed and this read is only a baseline;
-          // a key that does not open it leaves the baseline unknown rather
-          // than failing a pull that has already succeeded.
           installedGeneration = null;
         }
       }
     } finally {
       if (fs.existsSync(tmpPath)) fs.rmSync(tmpPath, { force: true });
-      // openWithKey above may migrate, and migrate() calls save(), whose
-      // writeAtomic leaves a rolling backup beside the TEMP file. Nothing else
-      // ever cleans that path up.
       if (fs.existsSync(`${tmpPath}.bak`)) fs.rmSync(`${tmpPath}.bak`, { force: true });
     }
 
@@ -811,14 +681,6 @@ async function installBlob(options: {
       ...(loadSyncConfig() ?? config),
       lastVersion: pulled.version,
       lastSyncedAt: new Date().toISOString(),
-      // Hash the file AS IT NOW SITS ON DISK, not `pulled.blob` and not
-      // `pulled.sha256`. Two things make the downloaded bytes the wrong answer:
-      // the sha comes from the x-sha256 HEADER and is '' when a server omits it,
-      // and the open-verify above can MIGRATE the vault (migrate() → save()
-      // re-encrypts with a fresh nonce), so the renamed file may legitimately
-      // differ from what came over the wire. Either way a stale baseline makes
-      // the next syncState() read "edited since sync" and report diverged where
-      // behind is correct. Reading it back is authoritative and costs one read.
       lastSha: sha256Hex(fs.readFileSync(options.vaultPath)),
       lastGeneration: installedGeneration,
     });
@@ -905,7 +767,6 @@ export async function previewPull(options: { vaultPath: string; deviceSecret: Bu
         fs.rmSync(scratch, { force: true });
         fs.rmSync(`${scratch}.bak`, { force: true });
       }
-      // The held file is the downloaded bytes, never the opened copy (which may have migrated).
       const sha256 = sha256Hex(pulled.blob);
       fs.writeFileSync(hold.blob, pulled.blob, { mode: 0o600 });
       const localSha = sha256Hex(fs.readFileSync(options.vaultPath));
@@ -949,7 +810,6 @@ export async function confirmPull(options: {
     }
     const remote = await remoteStatus(config.serverUrl, token);
     const remoteSha = typeof remote?.sha256 === 'string' ? remote.sha256.toLowerCase() : '';
-    // A server that reports no sha (older or third-party) is pinned by version alone.
     if (remote === null || remote.version !== options.version || (remoteSha !== '' && remoteSha !== sha)) {
       discardHold(options.vaultPath);
       throw new RemoteChangedError();
@@ -969,23 +829,6 @@ export async function confirmPull(options: {
 }
 
 /** Compare local state to the server without changing anything. */
-/**
- * Where this machine stands against the server.
- *
- * "In sync" means the BYTES MATCH — the local vault file hashes to what the
- * server is holding. It used to mean `config.lastVersion === remote.version`,
- * i.e. "the last version I pushed is still the newest one there", which stayed
- * true forever while the local vault was edited and never pushed. That reported
- * "✓ In sync" over a vault that was weeks ahead of its only backup, which is the
- * one thing this command exists to tell you.
- *
- * Version numbers still decide the DIRECTION once the content differs:
- *   - server advanced past our last push, and we have local edits → diverged
- *   - server advanced past our last push                          → behind
- *   - otherwise                                                    → ahead
- * A byte difference is enough to be "not in sync": the push is cheap, and
- * claiming a match we have not verified is the failure mode we just removed.
- */
 export async function syncState(options: {
   vaultPath: string;
   deviceSecret: Buffer;
@@ -1083,29 +926,15 @@ export async function syncState(options: {
     };
   }
 
-  // A server that does not report sha256 (an older or third-party one — ours
-  // has always sent it, apps/sync-server/src/handler.ts) leaves us unable to
-  // compare bytes at all. Fall back to the version comparison instead of
-  // treating "no hash" as "different", which would pin such a server to
-  // ahead/diverged forever and never say in-sync again.
   const remoteShaRaw = typeof remote.sha256 === 'string' ? remote.sha256.toLowerCase() : '';
   const remoteSha = /^[0-9a-f]{64}$/.test(remoteShaRaw) ? remoteShaRaw : null;
   const localBytes = fs.readFileSync(options.vaultPath);
   const localSha = createHash('sha256').update(localBytes).digest('hex');
   const size = vaultSizeReport(localBytes.length, effectiveCap(remote.cap_bytes));
   const serverAdvanced = remote.version > config.lastVersion;
-  // Did WE edit since our own last sync? A config written before lastSha
-  // existed cannot prove the file is untouched, so it counts as edited: the
-  // safe error is offering a merge that turns out to be unnecessary, not a
-  // plain pull that buries local work.
   const editedSinceSync = config.lastSha === null || localSha !== config.lastSha;
 
   if (remoteSha === null) {
-    // No remote hash to compare bytes against, so decide from OUR baseline
-    // alone. The old fallback compared versions only and reported "behind,
-    // unchanged" for an edited vault, which let an automatic pull bury the
-    // edit (adversarial review 2026-09-03, C1b/C6e). Edited means never
-    // behind: ahead, or diverged once the server has moved too.
     const state: SyncState = editedSinceSync
       ? serverAdvanced
         ? 'diverged'
@@ -1146,8 +975,6 @@ export async function syncState(options: {
   };
 }
 
-// --- billing (M5b) ---
-
 /** This account's subscription status on the configured server. */
 export async function subscriptionStatus(options: { deviceSecret: Buffer; serverUrl?: string }): Promise<SubscriptionStatus> {
   const serverUrl = options.serverUrl ?? requireConfig().serverUrl;
@@ -1157,7 +984,6 @@ export async function subscriptionStatus(options: { deviceSecret: Buffer; server
     redirect: 'error',
     signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
   });
-  // 404 = this server has no billing route (self-host / open); billing is off.
   if (res.status === 404) return { billing: false, active: false, status: null, currentPeriodEnd: null };
   await throwIfDeleted(res);
   if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on subscription.`);
@@ -1212,7 +1038,7 @@ export async function portalUrl(options: { deviceSecret: Buffer; serverUrl?: str
     redirect: 'error',
     signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
   });
-  if (res.status === 404) return null; // no subscription to manage, or billing off
+  if (res.status === 404) return null;
   await throwIfDeleted(res);
   if (!res.ok) throw new Error(`Sync server returned HTTP ${res.status} on portal.`);
   const b = (await res.json()) as { url?: string };

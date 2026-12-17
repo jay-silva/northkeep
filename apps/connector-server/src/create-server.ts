@@ -1,40 +1,3 @@
-/**
- * createConnectorServer(storage) -> an Express app (call `.listen(PORT)`).
- *
- * Everything the OAuth authorization server issues is persisted through
- * `storage`, so the app is stateless across instances: this same factory built
- * a second time over the SAME storage serves tokens minted by the first (the
- * C0 → C1 fix). No side effects here; index.ts wires storage + listens.
- *
- * Route surface (ADR 0016 enumerates this):
- *   SDK mcpAuthRouter (mounted at root):
- *     GET/POST /authorize        (PKCE S256; our provider RENDERS the consent page)
- *     POST     /token            (auth-code + refresh grants, PKCE-verified)
- *     POST     /register         (RFC 7591 DCR)
- *     POST     /revoke
- *     GET /.well-known/oauth-authorization-server        (RFC 8414 AS metadata)
- *     GET /.well-known/oauth-protected-resource/mcp      (RFC 9728 PRM)
- *   (C4) CORS is added for the browser-side ChatGPT connect flow: the /.well-known
- *   discovery docs are readable by any origin; DCR/token/revoke are reflected only
- *   for the ChatGPT web origins. No credentials mode; bearer routes are excluded.
- *   Ours:
- *     POST   /pair/start         (Bearer connector_token -> single-use pairing code)
- *     POST   /consent            (pairing code -> account binding -> auth code)
- *     POST   /mcp                (bearer-protected, stateless MCP; account-scoped tools:
- *                                 memory_retrieve/list/remember/forget + search/fetch
- *                                 + project_list/get/create/update)
- *     GET    /mcp                (405 — stateless, no server-initiated stream)
- *     GET    /client/manifest    (Bearer connector_token -> [{entry_id,entry_hash,scope,pending}])
- *     PUT    /client/entries     (Bearer; "make these scopes match" batch push)
- *     DELETE /client/scope/:scope (Bearer; unshare -> delete rows + tombstone)
- *     GET    /client/pending     (Bearer; connector-born rows to down-sync; ?v=2 adds ADR 0063 fields; ?v=3 adds ADR 0085 replaces; ?v=4 adds ADR 0092 answers; ?v=5 adds ADR 0093 cleanups)
- *     POST   /client/ack         (Bearer; applied rows -> vault ids, applied or dead replaces)
- *     POST   /client/discard     (Bearer; delete named pending rows, ADR 0063)
- *     POST /debug/seed           (test-only, env-gated; seed shared rows)
- *     GET  /.well-known/oauth-protected-resource   (PRM root, compat)
- *     GET  /                     (health page)
- */
-
 import { OLD_PROBE_TOKEN, waitingTotal, type ClosedAccounts } from './closed-accounts.js';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { createOAuthMetadata, mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
@@ -95,60 +58,33 @@ import {
   wrapDek,
 } from './crypto.js';
 
-const PAIRING_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const PAIRING_TTL_MS = 10 * 60 * 1000;
 const RATE_LIMIT_DEFAULT = 120;
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
 const IP_LIMIT_MULTIPLIER = 4;
-// ADR 0061 F1: our own /token and /revoke limiter, the SDK's numbers, keyed
-// like the SDK: req.ip (the proxy-appended hop under `trust proxy 1`), with
-// IPv6 grouped to its /56 (ip-key.ts).
 const CLIENT_AUTH_PATHS = ['/token', '/revoke'];
 const CLIENT_AUTH_LIMIT = 50;
 const CLIENT_AUTH_WINDOW_MS = 15 * 60 * 1000;
-// Operator reviewer seed: a few tries an hour per IP, so the secret cannot be guessed online.
 const REVIEWER_SEED_LIMIT = 5;
 const REVIEWER_SEED_WINDOW_MS = 60 * 60 * 1000;
-/** Paths that must be throttled (before body read / storage / Stripe). */
 const THROTTLED_PREFIXES = ['/mcp', '/pair', '/consent', '/client', '/debug'];
 
-// ---- CORS for ChatGPT's browser-side connect flow (C4) -------------------
-// When a user adds this connector inside ChatGPT (web), the chatgpt.com page
-// fetch()es our OAuth discovery + DCR from the browser, so those cross-origin
-// responses need CORS headers or the browser drops them. We do NOT use cookies
-// or `Access-Control-Allow-Credentials`, so this is not a CSRF/credential
-// surface. Origins: chatgpt.com is the current ChatGPT web origin; chat.openai.com
-// is its legacy origin (still in redirects). Nothing else is allowed.
 const CHATGPT_WEB_ORIGINS = new Set(['https://chatgpt.com', 'https://chat.openai.com']);
-// OAuth endpoints a browser MIGHT call with fetch() during connect: DCR + the
-// token/revoke exchanges. ChatGPT may do these server-side instead (no CORS
-// needed then) — allowlisting is harmless either way and covers both. The
-// /.well-known/* discovery docs are handled separately (public, any origin).
 const OAUTH_BROWSER_PREFIXES = ['/register', '/token', '/revoke'];
 
-// Per-account sharing caps (ADR 0019). Enforced on the push payload; a precise
-// per-account TOTAL across not-pushed scopes would need an extra read (noted).
-const MAX_SHARED_ENTRIES = 5000; // per-account row cap, mirrors create-server.ts push cap
-const MAX_CONTENT_BYTES = SHARED_ENTRY_CAP_BYTES; // 8 KB per ordinary entry
-const MAX_PROJECT_DOC_BYTES = SHARED_PROJECT_ENTRY_CAP_BYTES; // 64 KB: every row in a valid project scope (ADR 0045 addendum)
-const MAX_TOTAL_CONTENT_BYTES = 4 * 1024 * 1024; // ~4 MB of content per push
+const MAX_SHARED_ENTRIES = 5000;
+const MAX_CONTENT_BYTES = SHARED_ENTRY_CAP_BYTES;
+const MAX_PROJECT_DOC_BYTES = SHARED_PROJECT_ENTRY_CAP_BYTES;
+const MAX_TOTAL_CONTENT_BYTES = 4 * 1024 * 1024;
 const PER_ENTRY_CAP_MESSAGE =
   `A memory exceeds the per-entry content cap (${MAX_CONTENT_BYTES} bytes ordinarily, ` +
   `${MAX_PROJECT_DOC_BYTES} bytes for a row in a project scope).`;
-// Body parser ceiling for the push: above the 4 MB content cap so a legitimate
-// max payload (JSON key/id/hash overhead per row) is measured by the real cap
-// in-handler, not silently 413'd by the parser.
 const CLIENT_BODY_LIMIT = '8mb';
 
-/** ADR 0063 D5: the refusal of a push older than the last one accepted. */
 const STALE_PUSH_MESSAGE =
   'Cloud Connect already has a copy from a newer version of your vault. Sync this device first. ' +
   'If your sync account was recreated, push once with northkeep share push --reset-order.';
 
-/**
- * The push body's ADR 0063 D5 claim: `vault: { server, version }` and an
- * optional `reset: true`. No `vault` is an old client's push. Anything else
- * malformed is null, and the route answers 400.
- */
 export function parseVaultClaim(vault: unknown, reset: unknown): VaultOrderClaim | null {
   if (reset !== undefined && typeof reset !== 'boolean') return null;
   const r = reset === true;
@@ -161,26 +97,12 @@ export function parseVaultClaim(vault: unknown, reset: unknown): VaultOrderClaim
 }
 
 export type ConnectorServerOptions = {
-  /**
-   * Override CONNECTOR_TOMBSTONE_ENFORCE (tests). Production omits this so
-   * the route reads the env at request time. Default remains off.
-   */
   tombstoneEnforce?: boolean;
-  /**
-   * Test seam: awaited between the pending-rows read and the tombstone read in
-   * GET /client/pending, so a test can interleave real route calls and prove the
-   * order (ADR 0050 Decision 3). Production omits it.
-   */
   betweenPendingReads?: () => Promise<void>;
-  /** Override the ADR 0061 maintenance flags (tests). Production reads the env. */
   maintenance?: MaintenanceConfig;
-  /** Where the maintenance line goes (tests). Default console.log. */
   maintenanceLog?: (line: string) => void;
-  /** Fix the client-secret binding key (tests simulating two processes). */
   clientSecretBinder?: ClientSecretBinder;
-  /** Accounts whose hosted data was deleted (ADR 0107). Absent with in-memory storage. */
   closed?: ClosedAccounts;
-  /** Override Client ID Metadata Document lookup (tests). Production fetches. */
   cimd?: CimdLookup;
 };
 
@@ -199,21 +121,10 @@ export function createConnectorServer(
   const originFor = (req: Request): string =>
     selectRequestOrigin({ host: req.get('host'), protocol: req.protocol }, acceptedOrigins, fallbackOrigin);
 
-  // ---- KEK pepper (ADR 0020 crypto review) -------------------------------
-  // Every KEK folds in a secret held OUTSIDE the database, so no key is
-  // derivable from DB state alone (this is what defends the ~40-bit pairing
-  // code). FAIL CLOSED in production: a real (Neon) database with no configured
-  // pepper refuses to start. InMemory storage (dev/test) falls back to the
-  // fixed, non-secret DEV pepper so local runs need no config.
   const { current: kekPepper, previous: previousKekPepper } = resolveKekPeppers(storage);
 
-  // Legacy plaintext passthrough (rows without the nkc1: envelope) is
-  // self-host-only: without this explicit opt-in, a non-encrypted row is never
-  // served or synced (belt-and-suspenders against a DB-writer injecting chosen
-  // plaintext "memories"). The hosted deploy does NOT set this.
   const allowLegacyPlaintext = process.env.NORTHKEEP_CONNECTOR_ALLOW_LEGACY_PLAINTEXT === '1';
 
-  /** CONNECTOR_TOMBSTONE_ENFORCE, parsed at request time (tests may override). */
   const tombstoneEnforce = (): boolean => opts.tombstoneEnforce ?? isTombstoneEnforceOn();
 
   const provider = new ConnectorOAuthProvider(
@@ -227,13 +138,8 @@ export function createConnectorServer(
     async (accountHash) => (await opts.closed?.isClosed(accountHash)) ?? false,
   );
 
-  // ---- billing gate (C3) -------------------------------------------------
-  // Gate OFF only with NORTHKEEP_CONNECTOR_OPEN=1 and no gate env (self-host,
-  // tests). Gate ON ⇒ allow an allowlisted account free, or one carrying a live
-  // entitlement grace window; otherwise 402 on the gated routes.
   const gate = connectorGateFromEnv(process.env);
 
-  /** Stamp a grace window when the desktop forwards a valid X-NB-Entitlement. */
   async function stampEntitlement(req: Request, accountHash: string): Promise<void> {
     if (!gate.entitlementSecret) return;
     const raw = req.headers['x-nb-entitlement'];
@@ -243,18 +149,14 @@ export function createConnectorServer(
     if (!claims || typeof claims.nonce !== 'string' || claims.nonce.length === 0) return;
     const now = Date.now();
     try {
-      // ADR 0081: an attestation entitles only the first account presenting it.
       const expiresAt = claims.exp * 1000 + ENTITLEMENT_NONCE_WINDOW_MS;
       if (!(await storage.bindEntitlementNonce(sha256hex(claims.nonce), accountHash, expiresAt, now))) return;
       await storage.setEntitledUntil(accountHash, now + ENTITLEMENT_GRACE_MS);
     } catch {
-      // A fault in the nonce table must not fail the push: fall through to the
-      // account's existing grace window.
       return;
     }
   }
 
-  /** True if the account may use the gated routes. */
   async function isEntitled(accountHash: string): Promise<boolean> {
     if (!gate.on) return true;
     if (gate.allowlist?.has(accountHash)) return true;
@@ -272,15 +174,6 @@ export function createConnectorServer(
     });
   }
 
-  // ---- ADR 0020: per-account DEK, resolved from the connector token ------
-  /**
-   * The account's DEK, unwrapped with a KEK derived from the PRESENTED
-   * connector token (which the server holds only for this request). First use
-   * creates the DEK: generate → wrap → race-safe COALESCE write — and then
-   * unwrap whatever the storage RETURNED, because a concurrent first-writer may
-   * have won and its wrap (made from the same token, so the same KEK) is the
-   * truth. Throws ConnectorCryptoError if a stored wrap will not open.
-   */
   async function resolveAccountDek(accountHash: string, connToken: string): Promise<Uint8Array> {
     const connKek = await deriveKek(KEK_LABEL_CONNECTOR_TOKEN, connToken, kekPepper);
     const existing = await storage.getAccountDekWrap(accountHash);
@@ -288,21 +181,14 @@ export function createConnectorServer(
       const { dek, usedPrevious } = await unwrapDekRotating(
         existing, KEK_LABEL_CONNECTOR_TOKEN, connToken, kekPepper, previousKekPepper,
       );
-      // Re-lock under the current pepper so the previous one can be retired.
       if (usedPrevious) await storage.replaceAccountDekWrap(accountHash, existing, await wrapDek(dek, connKek));
       return dek;
     }
     const candidate = await wrapDek(await generateDek(), connKek);
     const winner = await storage.ensureAccountDekWrap(accountHash, candidate);
-    // During a rolling deploy an instance still on the previous pepper may win the race.
     return (await unwrapDekRotating(winner, KEK_LABEL_CONNECTOR_TOKEN, connToken, kekPepper, previousKekPepper)).dek;
   }
 
-  /**
-   * The server cannot unwrap this account's key material with the presented
-   * credential. The desktop client heals this by re-pushing the shared scopes
-   * (the vault is the source of truth); see connector-client.ts.
-   */
   function deny409(res: Response): void {
     res.status(409).json({
       error: 'reencrypt_required',
@@ -313,14 +199,9 @@ export function createConnectorServer(
   const app = express();
   app.disable('x-powered-by');
 
-  // ---- ADR 0061 maintenance: once per process, only on explicit flags ----
-  // Awaited before the first request is handled; a failure is logged and
-  // retried on the next request, never surfaced to the caller.
   const maintenanceCfg = opts.maintenance ?? maintenanceConfigFromEnv(process.env);
   let maintenanceDone: Promise<void> | null = null;
   app.use(async (req: Request, _res: Response, next: NextFunction) => {
-    // The health page stays storage-free (ADR 0063 rollout step 3 curls it);
-    // maintenance runs on the next real request instead.
     if (req.method === 'GET' && req.path === '/') return next();
     if (!maintenanceDone) {
       const attempt = runMaintenance(storage, maintenanceCfg, opts.maintenanceLog)
@@ -345,7 +226,6 @@ export function createConnectorServer(
   // posture that `true` warns about.
   app.set('trust proxy', 1);
 
-  // ---- rate limiting (headers/IP only; NEVER reads the body) -------------
   const rateLimit = rateLimitFromEnv(process.env.NORTHKEEP_CONNECTOR_RATE_LIMIT, RATE_LIMIT_DEFAULT);
   const limiter: RateLimiter | null =
     rateLimit === null ? null : createRateLimiter({ limit: rateLimit, windowMs: RATE_LIMIT_WINDOW_MS });
@@ -371,10 +251,6 @@ export function createConnectorServer(
     next();
   });
 
-  // ---- ADR 0107: deleted accounts ----------------------------------------
-  // Erase what is due, then refuse a closed account before anything else reads
-  // or writes for it. An AI app's token is checked by the provider instead. A
-  // check that cannot run goes to the error handler, so the request is refused.
   const { closed } = opts;
   if (closed) {
     app.use((req: Request, res: Response, next: NextFunction) => {
@@ -399,9 +275,6 @@ export function createConnectorServer(
       res.set('Cache-Control', 'no-store').json(await closed.status(accountHash));
     }));
 
-    // ?waiting=<n> is the number of undelivered saves the person was shown, and
-    // ?waiting=any means erase whatever is there. So a save that lands while
-    // they read can ask one more question and can never block the deletion.
     app.delete('/client/account', asyncRoute(async (req: Request, res: Response) => {
       const token = bearerToken(req);
       if (!token) {
@@ -424,19 +297,6 @@ export function createConnectorServer(
     }));
   }
 
-  // ---- CORS for the ChatGPT connect flow (C4) ---------------------------
-  // Runs before the SDK router so a preflight to /register|/token|/revoke and a
-  // browser GET of the discovery docs get the right headers (and OPTIONS is
-  // answered here, not 404'd by a route that only handles GET/POST).
-  //  - /.well-known/* : public, unauthenticated RFC 8414/9728 discovery docs.
-  //    They carry no secrets and are meant to be world-readable, so any origin
-  //    may read them (Access-Control-Allow-Origin: *).
-  //  - /register,/token,/revoke : reflected ONLY for the known ChatGPT web
-  //    origins; unknown origins get no ACAO and the browser blocks the response.
-  // No Allow-Credentials anywhere. Bearer routes (/mcp, /client/*) are NOT here:
-  // /mcp keeps its own permissive reflect (below) because CORS never guards a
-  // bearer endpoint — whoever holds the token already wins — and /client/* is a
-  // desktop-to-server call with no browser origin to satisfy.
   app.use((req: Request, res: Response, next: NextFunction) => {
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
     const path = req.path;
@@ -460,9 +320,6 @@ export function createConnectorServer(
     next();
   });
 
-  // ---- ADR 0061: /token and /revoke limiter, then our client-secret check --
-  // Both run after CORS (a ChatGPT origin can read our 400/429) and before the
-  // SDK router. The limiter comes first so no storage read is unthrottled.
   const clientAuthLimiter = createRateLimiter({ limit: CLIENT_AUTH_LIMIT, windowMs: CLIENT_AUTH_WINDOW_MS });
   const clientAuthBody = express.urlencoded({ extended: false });
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -500,10 +357,6 @@ export function createConnectorServer(
     });
   });
 
-  // Discovery follows the request host when it is an accepted origin, so
-  // mcp.northkeep.ai and the legacy Vercel host each advertise themselves.
-  // These routes are registered before the SDK router, which would otherwise
-  // answer with the single PUBLIC_URL issuer.
   const authorizationMetadata = (req: Request, res: Response): void => {
     const origin = originFor(req);
     const issuer = new URL(origin);
@@ -535,7 +388,6 @@ export function createConnectorServer(
   app.get('/.well-known/oauth-protected-resource/mcp', protectedResourceMetadata);
   app.get('/.well-known/oauth-protected-resource', protectedResourceMetadata);
 
-  // ---- SDK OAuth authorization server (mounted at root) ------------------
   // No global body parser before this: each SDK sub-route parses its own body
   // (on /token and /revoke ours ran first; body-parser 2 keeps that req.body).
   app.use(
@@ -549,9 +401,6 @@ export function createConnectorServer(
     }),
   );
 
-  // ---- pairing bridge: POST /pair/start ---------------------------------
-  // Bearer connector_token -> account -> single-use pairing code (10-min TTL,
-  // stored hashed). The desktop calls this; the code is shown to the user.
   app.post('/pair/start', express.json({ limit: '4kb' }), asyncRoute(async (req: Request, res: Response) => {
     const auth = req.headers['authorization'];
     const token = typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7) : null;
@@ -565,12 +414,7 @@ export function createConnectorServer(
       deny402(res);
       return;
     }
-    // After the gate (ADR 0061): a 402'd request never creates an account row.
     await storage.upsertAccount(accountHash);
-    // ADR 0020 chain of custody: unwrap (or first-create) the account DEK with
-    // the connector-token KEK, then re-wrap it under a KEK derived from the
-    // pairing code so /consent can carry custody forward. The DB row gets only
-    // the wrap; the code itself is stored sha256-only as before.
     let dek: Uint8Array;
     try {
       dek = await resolveAccountDek(accountHash, token);
@@ -592,10 +436,6 @@ export function createConnectorServer(
     });
   }));
 
-  // ---- operator-only reviewer seed: POST /operator/reviewer-seed ----------
-  // Runs the reviewer seed here because only this deployment holds the KEK
-  // pepper. The route exists only while NORTHKEEP_REVIEWER_SEED_SECRET is set;
-  // unset means 404. The seed itself refuses any account holding real rows.
   const reviewerSeedSecret = reviewerSeedSecretFromEnv(process.env);
   if (reviewerSeedSecret) {
     const seedLimiter = createRateLimiter({ limit: REVIEWER_SEED_LIMIT, windowMs: REVIEWER_SEED_WINDOW_MS });
@@ -639,15 +479,8 @@ export function createConnectorServer(
     }));
   }
 
-  // ---- consent submission: POST /consent --------------------------------
-  // Re-validate the client + redirect_uri (an unregistered redirect_uri here
-  // would be an open redirect), verify the pairing code (single-use, unexpired),
-  // then mint the account-bound authorization code and redirect to the client.
   app.post('/consent', express.urlencoded({ extended: false, limit: '8kb' }), asyncRoute(async (req: Request, res: Response) => {
     const body = req.body as Record<string, string | undefined>;
-    // Every field this route reads must be one plain string with no control
-    // character, checked before any storage call, so a NUL cannot 500 after
-    // the pairing code is spent (ADR 0061 code recheck note 4).
     for (const f of CONSENT_FIELDS) {
       const v: unknown = body[f];
       if (v !== undefined && (typeof v !== 'string' || hasControlChar(v))) {
@@ -692,8 +525,6 @@ export function createConnectorServer(
       return;
     }
     const accountHash = consumed.accountHash;
-    // Custody hand-off (ADR 0020): the pairing-code KEK unwraps the DEK the
-    // /pair/start leg wrapped; mintAuthorizationCode re-wraps it for the code.
     let dek: Uint8Array;
     try {
       ({ dek } = await unwrapDekRotating(
@@ -724,14 +555,11 @@ export function createConnectorServer(
     res.redirect(302, redirect.href);
   }));
 
-  // ---- MCP endpoint: bearer-protected, stateless streamable HTTP ---------
   const bearer: express.RequestHandler = (req, res, next) => {
     const metadataUrl = getOAuthProtectedResourceMetadataUrl(new URL(resourceForOrigin(originFor(req))));
     return requireBearerAuth({ verifier: provider, requiredScopes: ['mcp'], resourceMetadataUrl: metadataUrl })(req, res, next);
   };
 
-  // Minimal CORS so browser-based clients (ChatGPT web, C4) can read the 401
-  // challenge and call /mcp. No dependency — set the headers directly.
   app.use('/mcp', (req: Request, res: Response, next: NextFunction) => {
     res.set('Access-Control-Allow-Origin', req.headers.origin ?? '*');
     res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, Accept');
@@ -759,11 +587,6 @@ export function createConnectorServer(
       });
       return;
     }
-    // ADR 0020: unwrap the account DEK with a KEK derived from the PRESENTED
-    // access token (surfaced by verifyAccessToken alongside the row's wrap —
-    // no second read). A token row without a working wrap (pre-0020, or state
-    // restored across a key wipe) cannot decrypt anything: fail closed with 401
-    // so the client re-authorizes and picks up a fresh custody chain.
     let dek: Uint8Array | null = null;
     if (extra?.dekWrap) {
       try {
@@ -782,8 +605,6 @@ export function createConnectorServer(
       });
       return;
     }
-    // ADR 0085 D1: looked up only when a save is stamped. A client registered
-    // by metadata URL may be fetched again on a cold instance (cached 10 minutes).
     const clientId = req.auth?.clientId ?? '';
     const appName = async (): Promise<string | undefined> =>
       clientId ? tameAppName((await provider.clientsStore.getClient(clientId))?.client_name) : undefined;
@@ -797,9 +618,6 @@ export function createConnectorServer(
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
     } catch (err) {
-      // Log only the message, never the raw error object: this is the one hot
-      // path that touches memory content, and content-free logs are a hard
-      // guarantee (invariant #5 / ADR 0019).
       // eslint-disable-next-line no-console
       console.error('POST /mcp error:', err instanceof Error ? err.message : 'mcp error');
       if (!res.headersSent) {
@@ -812,14 +630,6 @@ export function createConnectorServer(
     res.status(405).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed. Use POST for stateless MCP.' }, id: null });
   });
 
-  // ---- client push endpoints (C2) ---------------------------------------
-  // Bearer connector_token -> sha256 -> account_hash (upsert), exactly like
-  // /pair/start. The desktop pushes ONLY the scopes the user marked Shared.
-
-  // GET /client/manifest -> [{ entry_id, entry_hash, scope, pending }] so the
-  // client can diff. Content-free (no `content`, no `type`), still
-  // account-scoped. `pending` (ADR 0063 D5) marks an undelivered cloud write,
-  // which a push never removes, so automatic push can compare the rest.
   app.get('/client/manifest', asyncRoute(async (req: Request, res: Response) => {
     const accountHash = bearerAccount(req);
     if (!accountHash) {
@@ -835,15 +645,10 @@ export function createConnectorServer(
     const entries = await storage.listEntries(accountHash);
     res.status(200).json({
       entries: entries.map((e) => ({ entry_id: e.entryId, entry_hash: e.entryHash ?? '', scope: e.scope, pending: e.pending === true })),
-      // ADR 0063 D5: automatic push stays paused unless unshares are enforced.
       tombstone_enforce: tombstoneEnforce(),
     });
   }));
 
-  // PUT /client/entries -> "make these scopes match". Body:
-  //   { scopes: string[], entries: [{ entry_id, entry_hash, scope, type, content }] }
-  // Upserts the provided rows and deletes any server row in `scopes` not present,
-  // so a forgotten/removed vault entry disappears server-side.
   app.put('/client/entries', express.json({ limit: CLIENT_BODY_LIMIT }), asyncRoute(async (req: Request, res: Response) => {
     const connToken = bearerToken(req);
     const accountHash = connToken ? sha256hex(connToken) : null;
@@ -874,7 +679,6 @@ export function createConnectorServer(
       return;
     }
     const scopes = body.scopes.filter((s): s is string => typeof s === 'string');
-    // ADR 0092: a push without `answers` changes nothing, so an older Mac cannot wipe the set.
     const rawAnswers = (req.body as { answers?: unknown }).answers;
     const pushedAnswers: VaultAnswerState[] | null = rawAnswers === undefined ? null : parsePushedAnswers(rawAnswers);
     if (rawAnswers !== undefined && pushedAnswers === null) {
@@ -909,7 +713,6 @@ export function createConnectorServer(
         return;
       }
       const bytes = Buffer.byteLength(e.content, 'utf8');
-      // Project scopes and Living Pages share the 64 KB per-entry document cap (ADR 0101 KS-1).
       const perEntryCap = parseProjectSlug(e.scope) !== null || pageMeta !== null ? MAX_PROJECT_DOC_BYTES : MAX_CONTENT_BYTES;
       if (bytes > perEntryCap) {
         res.status(413).json({ error: PER_ENTRY_CAP_MESSAGE });
@@ -933,7 +736,6 @@ export function createConnectorServer(
         ...(pageMeta ? { page: pageMeta } : {}),
       });
     }
-    // ADR 0020: every row lands as ciphertext.
     let dek: Uint8Array;
     try {
       dek = await resolveAccountDek(accountHash, connToken);
@@ -945,14 +747,12 @@ export function createConnectorServer(
       throw err;
     }
     const encrypted: SharedEntry[] = await Promise.all(
-      // The flags ride inside the ciphertext only (ADR 0084 D6 / ADR 0101), never as stored columns.
       entries.map(async ({ confirmed, archive, chat, page, ...e }) => ({
         ...e,
         type: '',
         content: await encryptRow({ accountHash, type: e.type, content: e.content, confirmed, archive, chat, page }, dek),
       })),
     );
-    // ADR 0099 D3: before this push can clear a tombstone, so a re-share never brings an old report back.
     await sweepReports(storage, accountHash, { open: () => resolveAccountDek(accountHash, connToken) });
     const sharedAt = parseSharedAtMap(body.shared_at);
     const enforce = tombstoneEnforce();
@@ -963,11 +763,6 @@ export function createConnectorServer(
         vault_version: (await storage.getVaultOrder(accountHash)).version,
       });
     };
-    // ADR 0050 Decision 3: always attempt the accepting path so a deliberate
-    // re-share clears the tombstone in both flag states. Only the 412 refusal
-    // is behind the flag; with it off a conflict falls back to a plain replace
-    // and leaves the tombstone standing. ADR 0063 D5: both paths apply the
-    // vault-order guard first and refuse an older push with 428.
     try {
       await storage.replaceScopesAcceptingReshare(accountHash, scopes, encrypted, sharedAt, claim);
     } catch (err) {
@@ -1012,9 +807,6 @@ export function createConnectorServer(
     res.status(200).json({ ok: true, scopes, upserted: entries.length });
   }));
 
-  // DELETE /client/scope/:scope -> unshare. Gate: bearer ownership of the
-  // connector token only, never the entitlement (ADR 0061 Decision 1): it only
-  // deletes the caller's rows, records that deletion, and returns a count.
   app.delete('/client/scope/:scope', asyncRoute(async (req: Request, res: Response) => {
     const accountHash = bearerAccount(req);
     if (!accountHash) {
@@ -1026,7 +818,6 @@ export function createConnectorServer(
       res.status(400).json({ error: 'Provide a scope to unshare.' });
       return;
     }
-    // Refused before any storage call, paid or lapsed (ADR 0061 F2).
     if (hasNul(scope)) {
       res.status(400).json({ error: 'A name or id contains a character the connector cannot store (U+0000).' });
       return;
@@ -1036,12 +827,10 @@ export function createConnectorServer(
     if (paid) {
       await storage.upsertAccount(accountHash);
     } else if (!(await storage.hasAccount(accountHash))) {
-      // Unknown token: nothing of theirs is stored, and nothing is written.
       res.status(200).json({ ok: true, scope, deleted: 0 });
       return;
     }
     const { deleted, newTombstones } = await storage.unshareScope(accountHash, scope, { paid });
-    // Lapsed path: audit only real changes, so a repeated no-op adds no row.
     if (paid || deleted > 0 || newTombstones > 0) {
       await storage.appendAudit({
         ts: new Date().toISOString(),
@@ -1056,19 +845,6 @@ export function createConnectorServer(
     res.status(200).json({ ok: true, scope, deleted });
   }));
 
-  // ---- write-back down-sync (C3) ----------------------------------------
-  // GET /client/pending -> the connector-born memories not yet pulled into the
-  // vault, plus the queued forgets. Content-bearing but account-scoped; the
-  // desktop applies these to the OPEN vault then acks.
-  //
-  // ADR 0063: a client that does not send ?v=2 (0.22.x desktop, phone builds
-  // before the guardrails) applies a project document blind, so it never gets
-  // one: pending working rows in project scopes are withheld from it. With
-  // ?v=2 every entry carries base_revision (absent for a legacy row) and
-  // stale, which is true for a project document D2 would not serve.
-  // ADR 0085 D4: ?v=3 is v2 plus `replaces`, the queued cloud replaces. Only a
-  // client that confirms them asks for v3, so the phone and older builds never
-  // see, apply or ack one.
   app.get('/client/pending', asyncRoute(async (req: Request, res: Response) => {
     const connToken = bearerToken(req);
     const accountHash = connToken ? sha256hex(connToken) : null;
@@ -1084,38 +860,23 @@ export function createConnectorServer(
       return;
     }
     await storage.upsertAccount(accountHash);
-    // Order is load-bearing (ADR 0050 Decision 3). A re-share deletes the
-    // tombstone before the app can write, so a tombstone read that FOLLOWS the
-    // pending read can never name a row written after that re-share.
-    // Sequential awaits, never Promise.all.
     const pending = await storage.listPendingEntries(accountHash);
     await opts.betweenPendingReads?.();
     const tombstonedScopes = new Set((await storage.listTombstones(accountHash)).map((t) => t.scope));
     const forgets = await storage.listPendingForgets(accountHash);
     const queuedReplaces = version >= 3 ? await storage.listPendingReplaces(accountHash) : [];
-    // Unshare deletes every row in the scope, so a pending row still sitting in
-    // a tombstoned one was written after the revoke: withhold it and drain it.
     const purged = pending.filter((e) => tombstonedScopes.has(e.scope));
     if (purged.length > 0) await storage.discardPending(accountHash, purged.map((e) => e.entryId));
     const live = pending.filter((e) => !tombstonedScopes.has(e.scope));
-    // A pending row that already has a queued forget must NEVER be delivered as a
-    // fresh entry — otherwise a forgotten-before-delivery memory would land in the
-    // vault. It still rides in `forgets` so the server row is drained.
     const forgottenSet = new Set(forgets);
-    // Legacy gate (ADR 0020 crypto review): a non-encrypted row is served/synced
-    // ONLY when self-host opted in. On the hosted deploy it is silently dropped,
-    // so a DB-writer cannot inject a chosen-plaintext memory into a vault.
     const openable = (e: SharedEntry): boolean => isEncryptedRow(e.content) || allowLegacyPlaintext;
     const deliverable = live.filter((e) => !forgottenSet.has(e.entryId) && openable(e));
-    // ADR 0020: decrypt each connector-born row for the desktop with the DEK
-    // resolved from the presented connector token. A row that will not open is
-    // a 409 — the client tells the user to re-push (vault is the source of truth).
     const isDocument = (e: SharedEntry): boolean => e.type === 'working' && (parseProjectSlug(e.scope) !== null || e.page !== undefined);
     let entriesOut: Array<Record<string, unknown>>;
     try {
       let dek: Promise<Uint8Array> | null = null;
       const open = async (e: SharedEntry): Promise<SharedEntry & { app?: string }> => {
-        if (!isEncryptedRow(e.content)) return e; // only reached when allowLegacyPlaintext is on
+        if (!isEncryptedRow(e.content)) return e;
         dek ??= resolveAccountDek(accountHash, connToken);
         const plain = await decryptRow(e.content, accountHash, await dek);
         return {
@@ -1129,11 +890,9 @@ export function createConnectorServer(
       };
       const appField = (e: SharedEntry & { app?: string }) => (e.app ? { app: e.app } : {});
       let opened = await Promise.all(deliverable.map(open));
-      // ADR 0101 §6.1: pre-v6 clients (older Macs, additive phones) must never pull Living Pages as plain memories.
       if (version < 6) {
         opened = opened.filter((e) => e.page === undefined);
       }
-      // ADR 0093: a device that takes no cleanups in would fold a save into the old memory a cleanup takes away, so the Mac takes it.
       if (version < 5 && opened.length > 0) {
         const scopes = new Set(opened.map((e) => e.scope));
         const others = (await storage.listEntries(accountHash)).filter((e) => e.pending !== true && scopes.has(e.scope) && openable(e));
@@ -1141,7 +900,6 @@ export function createConnectorServer(
         dek ??= answers.length > 0 ? resolveAccountDek(accountHash, connToken) : null;
         const key = dek === null ? null : await dek;
         const records = key === null ? [] : await openTidies(answers, (content) => decryptAnswer(content, accountHash, key));
-        // A pushed row that will not open matches no save; it must not stop the pull.
         const readable = (await Promise.all(others.map((e) => open(e).catch((err) => {
           if (err instanceof ConnectorCryptoError) return null;
           throw err;
@@ -1201,7 +959,6 @@ export function createConnectorServer(
       }
       throw err;
     }
-    // ADR 0092: ?v=4 adds the Cloud answers waiting for a device. Only a device that takes them in asks for v4.
     let answersOut: Array<Record<string, unknown>> | null = null;
     let waitingTidies: SweptReports['tidies'] = [];
     if (version >= 4) {
@@ -1221,7 +978,6 @@ export function createConnectorServer(
             correct_id: plain.correct_id,
             app: plain.app,
             at: plain.at,
-            // The device compares these with its own words for the two ids.
             pair_key: plain.pair_key,
             pick: plain.pick,
           });
@@ -1234,13 +990,11 @@ export function createConnectorServer(
         throw err;
       }
     }
-    // ADR 0093: ?v=5 adds the cleanups waiting for a Mac; dropped only by an ack or when dead.
     let tidiesOut: Array<Record<string, unknown>> | null = null;
     if (version >= 5) {
       tidiesOut = [];
       const dead: { answerId: string; content: string }[] = [];
       for (const { id, plain, content } of waitingTidies) {
-        // A forget asked since ends the cleanup, as Cloud apps were already shown.
         if (plain.kind === 'apply' && namedBy(plain).some((named) => forgottenSet.has(named))) {
           dead.push({ answerId: id, content });
           continue;
@@ -1253,18 +1007,11 @@ export function createConnectorServer(
       }
       if (dead.length > 0) await storage.dropReports(accountHash, dead);
     }
-    // Last, because an unshare takes its replaces out of the queue: one that lands during any read above is seen when the queue is read again here.
     let replacesOut: Array<{ replace_id: string; scope: string; old_id: string; new_id: string }> | null = null;
     if (version >= 3) {
-      // ADR 0085 D4: an entry whose old or new memory is gone (edited or
-      // forgotten on a device, then pushed; or discarded) is dropped, and the
-      // new memory stays an ordinary addition. One that waits on a forget is
-      // kept but not sent, since the user may still decline the forget.
       const rowScopes = new Map((await storage.listEntries(accountHash)).map((e) => [e.entryId, e.scope]));
-      // Tombstones are read after the queue (ADR 0050 Decision 3's rule): tombstonedScopes is older and can name a collection re-shared before the replace was queued.
       const unshared = new Set((await storage.listTombstones(accountHash)).map((t) => t.scope));
       const alive = (id: string, scope: string): boolean => rowScopes.get(id) === scope && !unshared.has(scope);
-      // Another device's ack can rename ids between these reads; an entry whose ids moved is left for the next read, never dropped.
       const after = new Map((await storage.listPendingReplaces(accountHash)).map((r) => [r.replaceId, r]));
       const settledIds = queuedReplaces.filter((r) => after.get(r.replaceId)?.oldId === r.oldId && after.get(r.replaceId)?.newId === r.newId);
       const dead = settledIds.filter((r) => !alive(r.oldId, r.scope) || !alive(r.newId, r.scope));
@@ -1282,12 +1029,6 @@ export function createConnectorServer(
     });
   }));
 
-  // POST /client/ack -> the desktop reports what it applied. Body:
-  //   { acked: [{ server_id, local_entry_id }], forgets: [entry_id], replaces: [replace_id], keep_forgets: [entry_id] }
-  // Per acked: remap the connector row's id -> the vault-local id and clear
-  // pending (so the next push rehashes it as a normal row). Per forget: delete
-  // the queue row AND the shared_entries row. Per keep_forgets (ADR 0095 D4):
-  // delete only the queue row, so the memory shows to cloud apps again.
   app.post('/client/ack', express.json({ limit: CLIENT_BODY_LIMIT }), asyncRoute(async (req: Request, res: Response) => {
     const accountHash = bearerAccount(req);
     if (!accountHash) {
@@ -1306,22 +1047,15 @@ export function createConnectorServer(
     await storage.upsertAccount(accountHash);
     const body = req.body as { acked?: unknown; forgets?: unknown; replaces?: unknown; keep_forgets?: unknown; answers?: unknown; tidies?: unknown };
     const acked = Array.isArray(body.acked) ? body.acked : [];
-    // ADR 0092: Cloud answers a v4 device took into its vault, by answer_id.
     const answerAcks = Array.isArray(body.answers) ? body.answers.filter((r): r is string => typeof r === 'string') : [];
-    // ADR 0093: cleanups a v5 Mac settled, by record_id.
     const tidyAcks = Array.isArray(body.tidies) ? body.tidies.filter((r): r is string => typeof r === 'string') : [];
     const forgets = Array.isArray(body.forgets) ? body.forgets : [];
-    // ADR 0085 D4: queue entries a v3 device applied or found dead, by replace_id.
     const replaceAcks = Array.isArray(body.replaces) ? body.replaces.filter((r): r is string => typeof r === 'string') : [];
     const keepForgets = Array.isArray(body.keep_forgets) ? body.keep_forgets.filter((r): r is string => typeof r === 'string') : [];
-    // One id cannot be both forgotten and kept: refuse rather than let the order decide.
     if (keepForgets.some((id) => forgets.includes(id))) {
       res.status(400).json({ error: 'The same id is in forgets and keep_forgets.' });
       return;
     }
-    // Cap the batch: each item is a multi-statement Neon transaction run in a
-    // sequential loop, so an unbounded array would amplify one authed request
-    // into tens of thousands of serial round-trips (pool exhaustion / timeout).
     const items = acked.length + forgets.length + replaceAcks.length + keepForgets.length + answerAcks.length + tidyAcks.length;
     if (items > MAX_SHARED_ENTRIES) {
       res.status(413).json({
@@ -1342,7 +1076,6 @@ export function createConnectorServer(
       await storage.applyForget(accountHash, raw);
       forgottenCount++;
     }
-    // After the renames above, which never touch replace_id.
     const replacedCount = await storage.dropReplaces(accountHash, replaceAcks);
     const keptCount = await storage.keepForgets(accountHash, keepForgets);
     const answeredCount = await storage.dropAnswers(accountHash, answerAcks);
@@ -1357,15 +1090,9 @@ export function createConnectorServer(
       resultCount: total,
       resultIds: [],
     });
-    // `kept` is how a device knows this connector understands keep_forgets: an older one omits it.
     res.status(200).json({ ok: true, acked: ackedCount, forgotten: forgottenCount, replaces: replacedCount, kept: keptCount, answers: answeredCount, tidies: tidiedCount });
   }));
 
-  // POST /client/discard -> ADR 0063: delete exactly these pending rows by id
-  // (keep mine, and the dedupe of a stale or legacy row whose text the device
-  // already has). Body: { server_ids: string[] }. Gate: the connector token's
-  // account and the entitlement, like /client/ack; it can only delete the
-  // caller's own pending rows, never a pushed one.
   app.post('/client/discard', express.json({ limit: CLIENT_BODY_LIMIT }), asyncRoute(async (req: Request, res: Response) => {
     const accountHash = bearerAccount(req);
     if (!accountHash) {
@@ -1404,15 +1131,6 @@ export function createConnectorServer(
     res.status(200).json({ ok: true, discarded });
   }));
 
-  // (Removed: the env-gated POST /debug/seed test helper. It trusted a
-  // caller-supplied account_hash from the body with no OAuth or entitlement
-  // check — a latent cross-account memory-poisoning write if the env flag were
-  // ever set in production. Real seeding goes through the authenticated C2 push
-  // (PUT /client/entries); the e2e seeds via the storage method directly.)
-
-  // ---- health page ------------------------------------------------------
-  // Reads no storage: the tombstone line reports the parsed flag (ADR 0063
-  // rollout step 3), so a variable set to 0 shows "off".
   app.get('/', (_req: Request, res: Response) => {
     res.type('html').send(`<!doctype html><meta charset="utf-8">
 <title>NorthKeep Connector</title>
@@ -1431,9 +1149,6 @@ export function createConnectorServer(
 </ul>`);
   });
 
-  // Last stop for any route error (ADR 0061 F2): a status, never a stack, and
-  // a log line with the message only (a driver error can carry query params,
-  // which include the account hash).
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const e = err as { status?: unknown; statusCode?: unknown; message?: unknown };
     const raw = typeof e?.status === 'number' ? e.status : typeof e?.statusCode === 'number' ? e.statusCode : 500;
@@ -1449,16 +1164,6 @@ export function createConnectorServer(
   return app;
 }
 
-/**
- * Resolve the KEK pepper at construction (ADR 0020). Fail CLOSED by ALLOWLIST:
- * ONLY the in-memory dev/test store may run without a real pepper. Every other
- * storage (Neon today, or any future real DB or proxy wrapper) MUST supply a
- * valid CONNECTOR_KEK_PEPPER held outside the DB, or the server refuses to boot,
- * so nobody can quietly wire a new backend that silently falls back to the
- * public DEV pepper and re-opens the DB-alone break. InMemory uses the
- * configured pepper if present, else the fixed non-secret DEV pepper.
- * `parseKekPepper` throws if the env value is present but out of range.
- */
 function resolveKekPepper(storage: ConnectorStorage): Uint8Array {
   const configured = parseKekPepper(process.env.CONNECTOR_KEK_PEPPER);
   if (!(storage instanceof InMemoryConnectorStorage)) {
@@ -1474,12 +1179,6 @@ function resolveKekPepper(storage: ConnectorStorage): Uint8Array {
   return configured ?? DEV_KEK_PEPPER;
 }
 
-/**
- * Pepper rotation: when CONNECTOR_KEK_PEPPER_NEXT is set it becomes the
- * current pepper and CONNECTOR_KEK_PEPPER the previous one, so an operator
- * only adds a variable and never has to read the old, unreadable value.
- * A malformed NEXT refuses to boot, like a malformed current pepper.
- */
 function resolveKekPeppers(storage: ConnectorStorage): { current: Uint8Array; previous: Uint8Array | null } {
   const existing = resolveKekPepper(storage);
   let next: Uint8Array | null;
@@ -1493,11 +1192,6 @@ function resolveKekPeppers(storage: ConnectorStorage): { current: Uint8Array; pr
   return { current: next, previous: same ? null : existing };
 }
 
-/**
- * The raw Bearer connector token for a /client/* or /pair request, or null for
- * a missing/too-short token. Content routes need the PLAINTEXT token to derive
- * the connector-token KEK (ADR 0020); it is never stored, only hashed.
- */
 function bearerToken(req: Request): string | null {
   const auth = req.headers['authorization'];
   const token = typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7) : null;
@@ -1505,10 +1199,6 @@ function bearerToken(req: Request): string | null {
   return token;
 }
 
-/**
- * The account hash for a /client/* request: sha256 of the Bearer connector
- * token, mirroring /pair/start. Returns null for a missing/too-short token.
- */
 function bearerAccount(req: Request): string | null {
   const token = bearerToken(req);
   return token ? sha256hex(token) : null;
@@ -1539,7 +1229,6 @@ function hasControlChar(value: string): boolean {
   return /[\u0000-\u001f\u007f]/.test(value);
 }
 
-/** Any scope, id or hash in a push body that storage could not hold. */
 function putBodyHasNul(body: unknown): boolean {
   const b = (body ?? {}) as { scopes?: unknown; entries?: unknown; shared_at?: unknown };
   if (Array.isArray(b.scopes) && b.scopes.some(hasNul)) return true;
@@ -1557,7 +1246,6 @@ function putBodyHasNul(body: unknown): boolean {
   return false;
 }
 
-/** Any id in an ack body that storage could not hold. */
 function ackBodyHasNul(body: unknown): boolean {
   const b = (body ?? {}) as { acked?: unknown; forgets?: unknown; replaces?: unknown; keep_forgets?: unknown; answers?: unknown; tidies?: unknown };
   if (Array.isArray(b.tidies) && b.tidies.some(hasNul)) return true;

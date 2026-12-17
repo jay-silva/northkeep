@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-/**
- * Fill a NorthKeep home with fictional demo projects and memories.
- *
- *   NORTHKEEP_HOME=/tmp/nk-demo \
- *   NORTHKEEP_DEMO_PASSPHRASE='horse battery demo only' \
- *   pnpm demo:seed
- *
- * The passphrase is read from the environment, never from the command line,
- * and it is not printed. NORTHKEEP_HOME is required: there is no default, so
- * a plain `pnpm demo:seed` cannot write into ~/.northkeep. If sync.json or
- * connector.json is already in that directory, the script exits before it
- * writes, so it cannot push demo text to a real account. Nothing here opens
- * a network connection.
- *
- * Run `pnpm build` once so the script can use the built server.
- */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -36,8 +20,6 @@ for (const name of ['sync.json', 'connector.json']) {
   }
 }
 
-// The server must not see a real key grant, a scope limit, or a redaction
-// tier that would call Ollama or refuse the write.
 process.env.NORTHKEEP_NO_KEYCHAIN = '1';
 process.env.NORTHKEEP_REDACT_TIER = '0';
 delete process.env.NORTHKEEP_MASTER_KEY;

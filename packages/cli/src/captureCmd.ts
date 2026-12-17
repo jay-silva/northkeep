@@ -22,10 +22,6 @@ function normalizeIsoFlag(raw: string | undefined, label: string, fail: (m: stri
   return trimmed;
 }
 
-/**
- * `northkeep capture [file] [--text <text>] [--due <iso>] [--expires <iso>] [--review-after <iso>]`
- * Captures raw notes or extracted local files into the unsharable `inbox` scope.
- */
 export async function captureCmd(
   file: string | undefined,
   options: CaptureCmdOptions,

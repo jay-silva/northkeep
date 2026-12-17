@@ -9,21 +9,11 @@ import { handleApi } from './api.js';
 import { keepWatch } from './keep-watch.js';
 import { UiSession } from './session.js';
 
-/**
- * NorthKeep's local GUI server. Security model (ADR 0004):
- *  - binds 127.0.0.1 only, random port by default
- *  - every /api call requires the per-session token (constant-time compare)
- *  - Host header must be loopback (DNS-rebinding defense)
- *  - strict CSP; the page loads nothing external and connects only to itself
- */
-
 const MAX_BODY = 512 * 1024 * 1024;
 
 export interface UiServerOptions {
   vaultPath?: string;
   port?: number;
-  /** Print the ready line (`NORTHKEEP_UI_URL=…`) to stdout — the Tauri shell
-   * and `northkeep ui` read it. */
   announce?: boolean;
 }
 
@@ -33,9 +23,6 @@ export interface RunningUiServer {
 }
 
 export async function startUiServer(options: UiServerOptions = {}): Promise<RunningUiServer> {
-  // Register the Node platform adapters once, before any vault operation
-  // (ADR 0017 platform seam). Covers both the Tauri shell's direct exec and
-  // `northkeep ui`; idempotent if the CLI already registered.
   setPlatform(nodePlatform());
   const vaultPath = options.vaultPath ?? defaultVaultPath();
   const session = new UiSession(vaultPath);
@@ -56,8 +43,6 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<Runn
     }
   };
 
-  // ADR 0044: every save in this process (GUI routes, review apply,
-  // import) schedules a debounced push through the session's engine.
   const unsubscribeSaveHook = onVaultSave((savedPath) => {
     session.autoSync.notifyWrite(savedPath);
     session.connectorAutoPush.notifyWrite(savedPath);
@@ -196,26 +181,17 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<Runn
   if (options.announce) {
     console.log(`NORTHKEEP_UI_URL=${url}`);
   }
-  // Launch is a wake (ADR 0044 Decision 2): with an ambient key (Keychain or
-  // env) the vault is already open, so fast-forward now rather than waiting
-  // for the page. Locked sessions wake on unlock instead. Never awaited: the
-  // shell is waiting on the ready line above.
   if (session.isUnlocked()) {
     session.autoSync.wake().catch(() => {});
   }
-  // ADR 0080: clear any Keep Watch an earlier run left on. A no-op outside the Mac app.
   await keepWatch.start();
   return {
     url,
     close: async () => {
-      // First, before anything slow: the shell kills us two seconds after SIGTERM.
       keepWatch.stop();
-      // A write in the last five seconds may still be waiting on the debounce.
-      // Give it one bounded chance to upload before the key is zeroed; a hung
-      // server must not hold up quit.
       await Promise.race([
         session.autoSync.flush().catch(() => {}),
-        new Promise<void>((r) => setTimeout(r, 10_000).unref()), // long enough for an upload in flight to record itself
+        new Promise<void>((r) => setTimeout(r, 10_000).unref()),
       ]);
       session.autoSync.stop();
       session.connectorAutoPush.stop();
@@ -264,7 +240,6 @@ function readBody(req: http.IncomingMessage): Promise<Buffer> {
   });
 }
 
-// Executed directly (Tauri shell / manual): start and announce.
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const portArg = process.argv.indexOf('--port');
   startUiServer({
@@ -272,11 +247,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     port: portArg !== -1 ? Number(process.argv[portArg + 1]) || 0 : 0,
   })
     .then((running) => {
-      // The desktop shell (ADR 0012) sends SIGTERM on quit expecting us to
-      // zeroize the vault master key before exiting. `close()` runs
-      // session.lock() (which zeroes the key) then shuts the listener.
-      // Without this, default SIGTERM would kill the process with the key
-      // still resident. Idempotent-guarded so a SIGTERM→SIGKILL race is safe.
       let closing = false;
       const shutdown = (): void => {
         if (closing) return;

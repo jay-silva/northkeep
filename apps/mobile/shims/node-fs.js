@@ -1,11 +1,3 @@
-/**
- * node:fs shim for Metro. @northkeep/core (platform.ts, lock.ts) and
- * @northkeep/sync (config.ts, client.ts) import node:fs at module top level;
- * the mobile app never calls those functions (vault storage goes through the
- * platform seam, sync config lives in SecureStore, and the pull transport is
- * src/lib/sync.ts). Every member throws so an accidental call fails loudly
- * instead of corrupting anything.
- */
 function unavailable(name) {
   return () => {
     throw new Error(

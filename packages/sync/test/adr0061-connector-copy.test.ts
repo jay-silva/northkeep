@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generateDeviceSecret } from '@northkeep/core';
 import { LAPSED_UNSHARE_HINT, getManifest, startPairing, unshareScope } from '../src/index.js';
 
-/** ADR 0061 claim 20 at the client library: every connector 402 carries the unshare hint; unshare errors stay status-only. */
-
 afterEach(() => vi.unstubAllGlobals());
 
 describe('ADR 0061 connector-client 402 copy', () => {

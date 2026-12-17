@@ -30,7 +30,6 @@ export function createCachedEmbedder(inner: Embedder, maxEntries = 8192): Cached
       const key = keyFor(text);
       const hit = cache.get(key);
       if (hit !== undefined) {
-        // Refresh recency: Map iteration order is insertion order.
         cache.delete(key);
         cache.set(key, hit);
         return hit.slice();

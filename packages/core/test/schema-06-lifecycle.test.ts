@@ -53,7 +53,6 @@ describe('Schema 0.6 lifecycle, entity links, temporal fields, inbox, and mobile
     });
     expect(link.scope).toBe('work');
 
-    // Allowed scope sees the 1-hop graph expansion; another scope does not.
     const workExpand = v.expandEntityLinks('Acme Insurance', { allowedScopes: ['work'] });
     expect(workExpand.length).toBe(1);
     expect(workExpand.map((r) => r.memory.id)).toEqual([m1.id]);
@@ -61,14 +60,12 @@ describe('Schema 0.6 lifecycle, entity links, temporal fields, inbox, and mobile
     const personalExpand = v.expandEntityLinks('Acme Insurance', { allowedScopes: ['personal'] });
     expect(personalExpand).toEqual([]);
 
-    // editMemory propagates temporal fields and re-points entity_links to the new revision.
     const edited = v.editMemory(m1.id, { content: 'Acme Insurance renews Oak Street policy.' }, { actor: 'owner' });
     expect(edited.due_at).toBe('2026-12-20T12:00:00Z');
     const afterEdit = v.listEntityLinks({ memory_id: edited.id });
     expect(afterEdit.length).toBe(1);
     expect(v.listEntityLinks({ memory_id: m1.id })).toEqual([]);
 
-    // rescope moves both temporal fields and entity_links to the new scope.
     const moved = v.rescope(edited.id, 'personal');
     expect(moved.scope).toBe('personal');
     expect(moved.due_at).toBe('2026-12-20T12:00:00Z');
@@ -76,7 +73,6 @@ describe('Schema 0.6 lifecycle, entity links, temporal fields, inbox, and mobile
     expect(afterMove.length).toBe(1);
     expect(afterMove[0]!.scope).toBe('personal');
 
-    // forget() removes entity_links and clears temporal columns.
     v.forget(moved.id, { actor: 'owner' });
     expect(v.listEntityLinks({ memory_id: moved.id })).toEqual([]);
     expect(v.listTemporalDue()).toEqual([]);
@@ -117,14 +113,12 @@ describe('Schema 0.6 lifecycle, entity links, temporal fields, inbox, and mobile
     expect(() => pv.setProjectState('missing', 'active')).toThrow(/0\.6/i);
     pv.close();
 
-    // Opening on Mac migrates sequentially to 0.6.
     const mac = Vault.open({ path: phonePath, passphrase: PASSPHRASE, deviceSecret: secret });
     expect(mac.hasSchema06Support()).toBe(true);
     expect(mac.export().northkeep_export.schema_version).toBe('1.0');
     mac.save();
     mac.close();
 
-    // Phone re-opening migrated 0.6 vault supports 0.6 features cleanly.
     const phone2 = Vault.open({ path: phonePath, passphrase: PASSPHRASE, deviceSecret: secret, platform: phone });
     expect(phone2.hasSchema06Support()).toBe(true);
     phone2.remember({ type: 'semantic', scope: 'personal', content: 'Mobile reminder', dueAt: '2026-12-31T00:00:00Z' });

@@ -5,7 +5,6 @@ export type KeySource = 'env-key' | 'keychain' | 'env-passphrase';
 
 export interface ResolvedKey {
   key: Buffer;
-  /** Where the key came from — determines the right error message when it fails. */
   source: KeySource;
 }
 

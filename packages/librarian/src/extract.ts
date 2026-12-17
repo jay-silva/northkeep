@@ -79,20 +79,6 @@ ${userText}`;
   return groundIdentityClaims(sanitizeCandidates(raw, conversation), userText);
 }
 
-/** Content that asserts a fact about the user's identity/demographics — the
- * shape a mis-read document produces ("The user is Donna, a 77-year-old…" or the
- * possessive "The user's diagnosis is …"). Note the possessive `'s` attaches
- * directly (no space); the verb forms carry their own leading space. */
-/* " is" carries a negative lookahead excluding PROGRESSIVE verbs ("is
- * planning", "is looking"): those are activity statements, not identity
- * claims, and the extraction prompt itself asks for "The user ..." phrasing —
- * without the exclusion, every "The user is <verb>ing" memory was silently
- * dropped whenever the message lacked a FACT_PATTERN marker (found via the
- * m6 e2e: "The user is planning a sailing trip" produced zero memories).
- * "is being <treated/seen>" stays DROPPED (the inner (?!being\b) re-admits
- * it): that progressive is the pasted-patient-report shape the PHI
- * containment targets. Copular claims ("is Donna", "is a nurse", "is 77")
- * still drop — their next word is not *ing. */
 const ASSERTS_IDENTITY =
   /\bthe user(?:'s| is(?! (?!being\b)\w+ing\b)| was| has| lives| works| named| is a| is an)\b/i;
 
@@ -153,10 +139,6 @@ export function sanitizeCandidates(
   return candidates;
 }
 
-/**
- * No-Ollama fallback: conservative first-person pattern matching over user
- * messages. Low confidence by design; the CLI banners the degradation.
- */
 const FACT_PATTERN =
   /\b(i am|i'm|my name is|i work|i live|i own|i have a|i have an|i have two|i prefer|i always|i never|i like|i love|i hate|my wife|my husband|my son|my daughter|my kids|my job|my company|my business)\b/i;
 

@@ -30,14 +30,6 @@ import {
   vaultUnchangedSinceSync,
 } from '../src/lib/sync-flow.js';
 
-/**
- * Pure Node coverage of the M6-2 conflict/base-version decision and the
- * sync-state machine. This is the logic that CAN be tested off-device; the
- * transport wiring in src/lib/sync.ts and the screen wiring in
- * src/lib/vault-session.tsx sit on top of it and need a real server + phone to
- * exercise end to end (documented in those files and the ADRs).
- */
-
 describe('reduceSync state machine', () => {
   it('starts idle at the given version with no detail', () => {
     expect(initialSyncState(7)).toEqual({ status: 'idle', version: 7, detail: null });
@@ -90,7 +82,6 @@ describe('reduceSync state machine', () => {
   });
 
   it('models the full two-sided-conflict sequence, ending at the re-push version', () => {
-    // base=2 locally; server has moved to 5; phone wins and re-pushes to 6.
     let s: SyncState = initialSyncState(2);
     s = reduceSync(s, { type: 'start' });
     s = reduceSync(s, { type: 'conflict-recovered', version: 6 });
@@ -103,7 +94,6 @@ describe('pushRequiresConflictRecovery', () => {
   const cases: Array<[PushResultLike, boolean]> = [
     [{ ok: true, conflict: false, version: 3 }, false],
     [{ ok: false, conflict: true, version: 5 }, true],
-    // Defensive: a non-conflict failure (shouldn't happen; transport throws) is not recovery.
     [{ ok: false, conflict: false, version: 0 }, false],
   ];
   it.each(cases)('decides recovery for %o -> %s', (result, expected) => {
@@ -122,11 +112,6 @@ describe('conflictRepushBaseVersion', () => {
 });
 
 describe('runSyncAfterSave orchestration (the load-bearing conflict sequence)', () => {
-  /**
-   * A recording fake of the injected side effects. Defaults to the happy path;
-   * `pushResults` supplies queued push outcomes so the default RECORDING push is
-   * used (and the `calls` order captures the push args too).
-   */
   function makePorts(overrides: Partial<SyncAfterSavePorts> = {}, pushResults?: PushResultLike[]) {
     const calls: string[] = [];
     let pushIdx = 0;
@@ -166,21 +151,19 @@ describe('runSyncAfterSave orchestration (the load-bearing conflict sequence)', 
     const { ports } = makePorts();
     const event = await runSyncAfterSave(ports);
     expect(event).toEqual({ type: 'synced', version: 3 });
-    expect(ports.saveBaseVersion).toHaveBeenCalledWith(3, undefined, undefined); // no sha/generation from the test port
+    expect(ports.saveBaseVersion).toHaveBeenCalledWith(3, undefined, undefined);
     expect(ports.fetchRemote).not.toHaveBeenCalled();
     expect(ports.verifyRemoteOpens).not.toHaveBeenCalled();
     expect(ports.stashRemote).not.toHaveBeenCalled();
   });
 
   it('two-sided conflict: verifies, stashes, re-pushes OUR edit with base=serverVersion, ends conflict-recovered', async () => {
-    // base=2 locally; first push 409s with server at 5; re-push at base 5 -> 6.
     const { ports, calls } = makePorts({}, [
       { ok: false, conflict: true, version: 5 },
       { ok: true, conflict: false, version: 6 },
     ]);
     const event = await runSyncAfterSave(ports);
     expect(event).toEqual({ type: 'conflict-recovered', version: 6 });
-    // Order is the contract: push, fetch, verify, stash, THEN re-push at base 5.
     expect(calls).toEqual([
       'push(2)',
       'fetchRemote',
@@ -201,7 +184,7 @@ describe('runSyncAfterSave orchestration (the load-bearing conflict sequence)', 
     const event = await runSyncAfterSave(ports);
     expect(event.type).toBe('error');
     expect(ports.stashRemote).not.toHaveBeenCalled();
-    expect(push).toHaveBeenCalledTimes(1); // never re-pushed
+    expect(push).toHaveBeenCalledTimes(1);
     expect(ports.saveBaseVersion).not.toHaveBeenCalled();
   });
 
@@ -230,7 +213,7 @@ describe('runSyncAfterSave orchestration (the load-bearing conflict sequence)', 
     const { ports } = makePorts({ push });
     const event = await runSyncAfterSave(ports);
     expect(event.type).toBe('error');
-    expect(ports.stashRemote).toHaveBeenCalledTimes(1); // we did stash before the losing re-push
+    expect(ports.stashRemote).toHaveBeenCalledTimes(1);
     expect(ports.saveBaseVersion).not.toHaveBeenCalled();
   });
 
@@ -299,7 +282,7 @@ describe('conflictRepushSyncGeneration (planner N1)', () => {
   it('behind-phone LWW then Mac pull would succeed (phone 5, Mac 8 → re-push 9 >= 8)', () => {
     const phoneLocal = 5;
     const macRemote = 8;
-    const afterFirstBump = phoneLocal + 1; // 6, the naive re-push that would loop
+    const afterFirstBump = phoneLocal + 1;
     expect(afterFirstBump).toBeLessThan(macRemote);
     const lwwGen = conflictRepushSyncGeneration(afterFirstBump, macRemote);
     expect(lwwGen).toBe(9);
@@ -320,10 +303,6 @@ describe('indicator helpers', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// ADR 0044: the wake decision and the sync age
-// ---------------------------------------------------------------------------
-
 describe('decideWakeAction (ADR 0044 fast-forward rule)', () => {
   const ready: WakeInput = {
     unlocked: true,
@@ -337,10 +316,6 @@ describe('decideWakeAction (ADR 0044 fast-forward rule)', () => {
   };
 
   it('BOTH signals push: the user wrote something AND the bytes moved', () => {
-    // The onboarding path from the second adversarial review: memories saved
-    // before sync was configured, first push failed on the paywall, the Mac
-    // pushed v4, the phone reopens. The save set the dirty flag under the gate
-    // before it wrote, so both signals are present and it pushes.
     const edited = { ...ready, localDirty: true, localChanged: true };
     expect(
       decideWakeAction({ ...edited, status: 'error', errorKind: undefined, lastSyncedVersion: 0, remoteVersion: 4 }),
@@ -348,23 +323,16 @@ describe('decideWakeAction (ADR 0044 fast-forward rule)', () => {
     expect(decideWakeAction({ ...edited, remoteVersion: 9 })).toBe('retry-push');
     expect(decideWakeAction({ ...edited, remoteVersion: null })).toBe('retry-push');
     expect(decideWakeAction({ ...edited, status: 'idle', remoteVersion: 9 })).toBe('retry-push');
-    // Paywall and private beta still win: the user acts, not a timer.
     expect(decideWakeAction({ ...edited, status: 'error', errorKind: 'subscription-required' })).toBe('none');
     expect(decideWakeAction({ ...edited, status: 'error', errorKind: 'not-enabled' })).toBe('none');
-    // MOVED BYTES ALONE ARE NOT AN EDIT (sixth review kill shot). They are a
-    // torn baseline, and pushing them uploads a vault holding nothing the user
-    // wrote; the 409 and the LWW re-push then roll the other device back.
     expect(decideWakeAction({ ...ready, localDirty: false, localChanged: true, remoteVersion: 9 })).toBe('repair');
     expect(decideWakeAction({ ...ready, localDirty: false, localChanged: true, remoteVersion: null })).toBe('repair');
     expect(decideWakeAction({ ...ready, localDirty: false, localChanged: true, lastSyncedVersion: 0, remoteVersion: 4 })).toBe('repair');
-    // Untouched bytes: the existing fast-forward rule.
     expect(decideWakeAction({ ...ready, localChanged: false, remoteVersion: 9 })).toBe('pull');
     expect(decideWakeAction({ ...ready, localChanged: false, remoteVersion: null })).toBe('check');
   });
 
   it('an unknown baseline never pushes on its own (third review: the upgrade path)', () => {
-    // A phone that synced before the post-sync hash existed: stored version,
-    // no stored hash, nothing dirty. "Unknown" is not "changed".
     const upgraded: WakeInput = { ...ready, baselineKnown: false, localChanged: true, localDirty: false, lastSyncedVersion: 1 };
     for (const status of ['idle', 'synced', 'conflict-recovered', 'error'] as const) {
       for (const errorKind of ['network', 'redirect-refused', 'other', undefined] as const) {
@@ -373,7 +341,6 @@ describe('decideWakeAction (ADR 0044 fast-forward rule)', () => {
         expect(decideWakeAction({ ...base, remoteVersion: 3 })).toBe('needs-pull');
         expect(decideWakeAction({ ...base, remoteVersion: 1 })).toBe('establish');
         expect(decideWakeAction({ ...base, remoteVersion: 0 })).toBe('needs-pull');
-        // Never a push with nothing unpushed, never an automatic pull.
         for (const remoteVersion of [null, 0, 1, 2, 3, 99]) {
           const action = decideWakeAction({ ...base, remoteVersion });
           expect(action).not.toBe('retry-push');
@@ -381,18 +348,15 @@ describe('decideWakeAction (ADR 0044 fast-forward rule)', () => {
         }
       }
     }
-    // A genuinely unpushed save still pushes, baseline or not.
     expect(decideWakeAction({ ...upgraded, localDirty: true, remoteVersion: 3 })).toBe('retry-push');
-    // Paywall and private beta still win.
     expect(decideWakeAction({ ...upgraded, status: 'error', errorKind: 'subscription-required', remoteVersion: 3 })).toBe('none');
     expect(decideWakeAction({ ...upgraded, status: 'error', errorKind: 'not-enabled', remoteVersion: 1 })).toBe('none');
-    // Locked or unconfigured: nothing.
     expect(decideWakeAction({ ...upgraded, unlocked: false, remoteVersion: 1 })).toBe('none');
   });
 
   it('localBytesMoved: the pre-install re-check refuses a moved file and only when asked', () => {
     const h = 'c'.repeat(64);
-    expect(localBytesMoved(undefined, h)).toBe(false); // manual pull: no expectation
+    expect(localBytesMoved(undefined, h)).toBe(false);
     expect(localBytesMoved(undefined, null)).toBe(false);
     expect(localBytesMoved(h, h)).toBe(false);
     expect(localBytesMoved(h, 'd'.repeat(64))).toBe(true);
@@ -424,15 +388,10 @@ describe('decideWakeAction (ADR 0044 fast-forward rule)', () => {
   });
 
   it('an error with nothing unpushed is not a push: it checks the server, then fast-forwards or does nothing', () => {
-    // A failed status check or pull leaves the phone in 'error' with its last
-    // push landed. Pushing here manufactured a 409 and the LWW re-push rolled
-    // the Mac back (adversarial review 2026-09-03). Only a dirty vault pushes.
     for (const errorKind of ['network', 'redirect-refused', 'other', undefined] as const) {
       expect(decideWakeAction({ ...ready, status: 'error', errorKind, localDirty: false, remoteVersion: null })).toBe('check');
       expect(decideWakeAction({ ...ready, status: 'error', errorKind, localDirty: false, remoteVersion: 9 })).toBe('pull');
       expect(decideWakeAction({ ...ready, status: 'error', errorKind, localDirty: false, remoteVersion: ready.lastSyncedVersion })).toBe('none');
-      // Dirty with UNMOVED bytes: the push landed and only the flag write
-      // failed. Clear the flag, no network.
       expect(decideWakeAction({ ...ready, status: 'error', errorKind, localDirty: true, remoteVersion: 9 })).toBe('clear-dirty');
       expect(
         decideWakeAction({ ...ready, status: 'error', errorKind, localDirty: true, localChanged: true, remoteVersion: 9 }),
@@ -444,7 +403,6 @@ describe('decideWakeAction (ADR 0044 fast-forward rule)', () => {
     const unpushed = { ...ready, localDirty: true, localChanged: true };
     expect(decideWakeAction({ ...unpushed, remoteVersion: 9 })).toBe('retry-push');
     expect(decideWakeAction({ ...unpushed, status: 'idle', remoteVersion: null })).toBe('retry-push');
-    // The flag without the bytes is a stale flag, not an unpushed save.
     expect(decideWakeAction({ ...ready, localDirty: true, remoteVersion: 9 })).toBe('clear-dirty');
     expect(decideWakeAction({ ...ready, status: 'idle', localDirty: true, remoteVersion: null })).toBe('clear-dirty');
   });
@@ -470,9 +428,6 @@ describe('establishBaseVersion (ADR 0044, fourth review)', () => {
   });
 
   it('pushes from base 0 against an EMPTY server, whatever this phone last synced', () => {
-    // The bug: establish against a 404 server sent our stored version, the
-    // server refused it forever, the pill said pull, the pull found nothing,
-    // and every later save reported a conflict.
     expect(establishBaseVersion(null, 7)).toBe(0);
     expect(establishBaseVersion(null, 0)).toBe(0);
     expect(establishBaseVersion(null, 1_000_000)).toBe(0);
@@ -502,8 +457,6 @@ describe('hasUnpushedBytes (the manual pull-to-refresh confirmation)', () => {
 
 describe('NEEDS_PULL_MESSAGE wording (ADR 0044, fourth review)', () => {
   it('does not claim the server is newer, and names the replacement and the backup', () => {
-    // The phone cannot tell "ahead" from "restored below us" from "wiped", so
-    // it must not say "newer", and it must say that a pull REPLACES.
     expect(NEEDS_PULL_MESSAGE).toBe(
       "The server's copy differs from this phone's. Pull to replace this phone's vault; a copy is kept.",
     );
@@ -511,7 +464,6 @@ describe('NEEDS_PULL_MESSAGE wording (ADR 0044, fourth review)', () => {
     expect(NEEDS_PULL_MESSAGE).toMatch(/differs/i);
     expect(NEEDS_PULL_MESSAGE).toMatch(/replace/i);
     expect(NEEDS_PULL_MESSAGE).toMatch(/copy is kept/i);
-    // House style: no em dashes in user-facing copy.
     expect(NEEDS_PULL_MESSAGE).not.toContain('\u2014');
   });
 });
@@ -538,24 +490,13 @@ describe('syncAgeLabel / syncAgeLine (ADR 0044, same wording as the desktop)', (
   });
 });
 
-// ---------------------------------------------------------------------------
-// ADR 0044, FIFTH REVIEW (the phone kill shot): one bump per logical push, and
-// a replay check measured against what this phone last SYNCED rather than
-// against the local file's stamp.
-// ---------------------------------------------------------------------------
-
 describe('nextPushGeneration (one bump per logical push)', () => {
   it('no baseline: bumps from the current stamp (and keeps bumping, deliberately)', () => {
-    // Null means "we cannot tell a fresh stamp from an unlanded one". Stamping
-    // low is the worse error, so it bumps; the inflation is harmless because
-    // the replay check no longer reads the local stamp.
     expect(nextPushGeneration(0, null)).toBe(1);
     expect(nextPushGeneration(7, null)).toBe(8);
   });
 
   it('stamp BEHIND the baseline (restored from an older copy): stamps last + 1, never current + 1', () => {
-    // current + 1 would put the vault BELOW the copy the server already holds,
-    // and the next pull would then read as a replay.
     expect(nextPushGeneration(2, 9)).toBe(10);
     expect(nextPushGeneration(0, 4)).toBe(5);
   });
@@ -583,25 +524,15 @@ describe('pulledBlobIsReplay (the yardstick is lastSyncGeneration, not the local
   });
 });
 
-/**
- * A fake phone: the vault's generation stamp on disk, plus the persisted
- * lastSyncGeneration. `push` runs exactly the rule preparePushMobile runs
- * (nextPushGeneration then read back), and `saveBaseVersion` records the
- * generation only on the pushes the fake server accepts.
- */
 function fakePhone(initial: { stamp: number; lastSyncGeneration: number | null }) {
   const disk = {
     stamp: initial.stamp,
     lastSyncGeneration: initial.lastSyncGeneration,
-    /** The persisted pending stamp (sixth review): part of the one baseline value. */
     pendingStampSha: null as string | null,
-    /** Stand-in for the vault's user content, so a real save moves the file hash. */
     content: 'v1',
   };
-  /** The file hash: content plus the generation stamp, exactly what a stamp-and-save moves. */
   const fileSha = () => `${disk.content}@${disk.stamp}`;
   let attempts = 0;
-  /** Queue of server outcomes: 'fail' throws (a 500), a number is the accepted version. */
   function ports(outcomes: Array<'fail' | number>): SyncAfterSavePorts {
     return {
       hasMasterKey: () => true,
@@ -609,7 +540,6 @@ function fakePhone(initial: { stamp: number; lastSyncGeneration: number | null }
       push: async (_base, opts) => {
         let generation: number | undefined;
         if (!opts?.skipGenerationBump) {
-          // Exactly what preparePushMobile runs.
           const next = nextPushGenerationWithPending({
             currentStamp: disk.stamp,
             lastSyncGeneration: disk.lastSyncGeneration,
@@ -631,8 +561,6 @@ function fakePhone(initial: { stamp: number; lastSyncGeneration: number | null }
       applyConflictRepushGeneration: () => {},
       stashRemote: () => {},
       saveBaseVersion: async (_v, _sha, generation) => {
-        // The one baseline write: the generation lands and the pending stamp
-        // is cleared, because those bytes are no longer unlanded.
         if (generation !== undefined) disk.lastSyncGeneration = generation;
         disk.pendingStampSha = null;
       },
@@ -645,21 +573,16 @@ describe('four failed attempts then a success stamp EXACTLY one bump (the kill s
   it('with a baseline, a push retried five times gains one generation, not five', async () => {
     const phone = fakePhone({ stamp: 5, lastSyncGeneration: 5 });
     const outcomes: Array<'fail' | number> = ['fail', 'fail', 'fail', 'fail', 9];
-    // Four failures: the caller catches the transport error and tries again on
-    // the next wake, exactly as pushAfterSave / runWake do.
     for (let i = 0; i < 4; i += 1) {
       await expect(runSyncAfterSave(phone.ports(outcomes))).rejects.toThrow(/HTTP 500/);
-      // Still exactly one bump after every failed attempt.
       expect(phone.disk.stamp).toBe(6);
-      // And nothing is recorded until the server accepts: a baseline written
-      // on an attempt would make the phone refuse honest blobs.
       expect(phone.disk.lastSyncGeneration).toBe(5);
     }
     const event = await runSyncAfterSave(phone.ports(outcomes));
     expect(event).toEqual({ type: 'synced', version: 9 });
     expect(phone.attemptCount()).toBe(5);
-    expect(phone.disk.stamp).toBe(6); // one bump for five attempts
-    expect(phone.disk.lastSyncGeneration).toBe(6); // recorded only on acceptance
+    expect(phone.disk.stamp).toBe(6);
+    expect(phone.disk.lastSyncGeneration).toBe(6);
   });
 
   it('the accepted bytes set the baseline, so the NEXT logical push bumps again (once)', async () => {
@@ -673,23 +596,13 @@ describe('four failed attempts then a success stamp EXACTLY one bump (the kill s
 
 describe('the fifth review A2 scenario: a failed establish must not wedge the pull', () => {
   it('stored version 5, no hash, establish 500s three times, then the Mac pushes gen 2 / version 9', async () => {
-    // The phone has synced before the post-sync hash existed: version 5, no
-    // baseline of any kind. Its establish push fails three times against the
-    // outage. With no lastSyncGeneration there IS no baseline to hold the
-    // stamp still, so it inflates: 6, 7, 8. That is deliberate and now inert.
     const phone = fakePhone({ stamp: 5, lastSyncGeneration: null });
     for (let i = 0; i < 3; i += 1) {
       await expect(runSyncAfterSave(phone.ports(['fail', 'fail', 'fail']))).rejects.toThrow(/HTTP 500/);
     }
-    // ONE bump for three failed establishes (ADR 0044, sixth review). The
-    // pending stamp is what holds it: the first attempt stamped 6 and recorded
-    // the hash of those bytes, and the next two found the file still hashing
-    // to it. Before the fix this read 8, and an inflated stamp is what floated
-    // the phone above every honest blob on the server.
     expect(phone.disk.stamp).toBe(6);
-    expect(phone.disk.lastSyncGeneration).toBeNull(); // nothing landed, nothing recorded
+    expect(phone.disk.lastSyncGeneration).toBeNull();
 
-    // The Mac then pushes: server version 9, blob at sync generation 2.
     const wake: WakeInput = {
       unlocked: true,
       configured: true,
@@ -702,13 +615,8 @@ describe('the fifth review A2 scenario: a failed establish must not wedge the pu
     };
     expect(decideWakeAction(wake)).toBe('needs-pull');
 
-    // The manual pull the pill asks for MUST succeed: generation 2 is not
-    // older than what this phone last synced (nothing).
     expect(pulledBlobIsReplay(2, phone.disk.lastSyncGeneration)).toBe(false);
 
-    // The counterfactual that names the defect: measured against the LOCAL
-    // stamp the same honest blob was refused, and the phone had no way out
-    // but a save that LWW-pushed its stale vault over the Mac.
     expect(2 < phone.disk.stamp).toBe(true);
   });
 });
@@ -731,7 +639,7 @@ describe('conflict wording: the phone must not blame another device for its own 
     expect(s.detail).toMatch(/this phone's earlier upload was replaced/i);
     expect(s.detail).not.toMatch(/another device/i);
     expect(s.detail).toMatch(/\.conflict\.bak/);
-    expect(s.detail).not.toMatch(/—/); // no em dash in user-facing copy
+    expect(s.detail).not.toMatch(/—/);
   });
 
   it('a genuine other-device conflict keeps the original wording', () => {
@@ -769,7 +677,6 @@ describe('conflict wording: the phone must not blame another device for its own 
     };
     const event = await runSyncAfterSave(ports);
     expect(event).toEqual({ type: 'conflict-recovered', version: 6, displacedOwnUpload: true });
-    // Asked BEFORE the re-push and before saveBaseVersion overwrites the hash it reads.
     expect(order).toEqual(['push', 'displacedRemoteWasOwnUpload', 'push', 'saveBaseVersion']);
   });
 });
@@ -779,7 +686,7 @@ describe('the conflict re-push records a baseline even though it skipped the bum
     const recorded: Array<number | undefined> = [];
     const pushResults: PushResultLike[] = [
       { ok: false, conflict: true, version: 5 },
-      { ok: true, conflict: false, version: 6 }, // skipGenerationBump: no generation reported
+      { ok: true, conflict: false, version: 6 },
     ];
     let i = 0;
     const ports: SyncAfterSavePorts = {
@@ -797,22 +704,9 @@ describe('the conflict re-push records a baseline even though it skipped the bum
       },
     };
     await runSyncAfterSave(ports);
-    // max(6, 8) + 1 = 9, the value written to the file before the re-push.
     expect(recorded).toEqual([9]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// ADR 0044, SIXTH REVIEW KILL SHOT (phone): the torn baseline.
-//
-// The install wrote the server's bytes and the baseline bookkeeping after it
-// failed or was interrupted (one SecureStore write throwing is enough; the
-// device locking during a wake pull will do it). The stored sha then named the
-// OLD bytes, `localChanged` read true, and the wake pushed a vault holding
-// nothing the user wrote. The 409 and the M6-2 last-writer-wins re-push rolled
-// the other device's committed write off the server, and both pills said
-// Synced.
-// ---------------------------------------------------------------------------
 
 describe('the baseline is ONE value: parse, serialize, and what a bad one reads as', () => {
   const sha = 'a'.repeat(64);
@@ -830,16 +724,13 @@ describe('the baseline is ONE value: parse, serialize, and what a bad one reads 
   });
 
   it('bad JSON and bad fields read as NULL, never as a partial baseline', () => {
-    // Null is "baseline unknown", which the wake routes to establish/needs-pull
-    // and never to a push. A HALF-trusted baseline is the torn state this value
-    // exists to make impossible, so nothing is salvaged from a bad one.
     expect(parseSyncBaseline(null)).toBeNull();
     expect(parseSyncBaseline('')).toBeNull();
     expect(parseSyncBaseline('{')).toBeNull();
     expect(parseSyncBaseline('"a string"')).toBeNull();
     expect(parseSyncBaseline('[1,2]')).toBeNull();
     expect(parseSyncBaseline('null')).toBeNull();
-    expect(parseSyncBaseline(JSON.stringify({ sha, generation: 1 }))).toBeNull(); // no version
+    expect(parseSyncBaseline(JSON.stringify({ sha, generation: 1 }))).toBeNull();
     expect(parseSyncBaseline(JSON.stringify({ version: -1, sha, generation: 1 }))).toBeNull();
     expect(parseSyncBaseline(JSON.stringify({ version: 1.5, sha, generation: 1 }))).toBeNull();
     expect(parseSyncBaseline(JSON.stringify({ version: '3', sha, generation: 1 }))).toBeNull();
@@ -848,8 +739,6 @@ describe('the baseline is ONE value: parse, serialize, and what a bad one reads 
     expect(parseSyncBaseline(JSON.stringify({ version: 3, sha, generation: -2 }))).toBeNull();
     expect(parseSyncBaseline(JSON.stringify({ version: 3, sha, generation: 'x' }))).toBeNull();
     expect(parseSyncBaseline(JSON.stringify({ version: 3, sha, generation: 1, pendingStampSha: 'nope' }))).toBeNull();
-    // Generation 0 is a REAL baseline and must survive: reading it as null
-    // would make the replay check inert on a freshly created vault.
     expect(parseSyncBaseline(JSON.stringify({ version: 3, sha, generation: 0 }))).toEqual({
       version: 3,
       sha,
@@ -868,7 +757,7 @@ describe('decideRepair (how a torn baseline is healed)', () => {
     expect(decideRepair('d'.repeat(64), sha)).toBe('fast-forward');
     expect(decideRepair(null, sha)).toBe('fast-forward');
     expect(decideRepair(sha, null)).toBe('fast-forward');
-    expect(decideRepair('', sha)).toBe('fast-forward'); // a server that reports no sha
+    expect(decideRepair('', sha)).toBe('fast-forward');
   });
 });
 
@@ -892,8 +781,6 @@ describe('the decideWakeAction matrix: dirty x changed x baselineKnown', () => {
             const input = { ...base, localDirty, localChanged, baselineKnown, remoteVersion };
             const action = decideWakeAction(input);
 
-            // 1. A PULL only when the vault is clean, the baseline is known,
-            //    and the server is ahead. Fast-forward only, as ever.
             if (action === 'pull') {
               expect({ localDirty, localChanged, baselineKnown }).toEqual({
                 localDirty: false,
@@ -902,9 +789,7 @@ describe('the decideWakeAction matrix: dirty x changed x baselineKnown', () => {
               });
               expect(remoteVersion !== null && remoteVersion > input.lastSyncedVersion).toBe(true);
             }
-            // 2. A PUSH only when the user wrote something AND the bytes moved.
             if (action === 'retry-push') expect({ localDirty, localChanged }).toEqual({ localDirty: true, localChanged: true });
-            // 3. REPAIR only on the torn-baseline shape.
             if (action === 'repair') {
               expect({ localDirty, localChanged, baselineKnown }).toEqual({
                 localDirty: false,
@@ -912,10 +797,8 @@ describe('the decideWakeAction matrix: dirty x changed x baselineKnown', () => {
                 baselineKnown: true,
               });
             }
-            // 4. CLEAR-DIRTY exactly when the flag is set and the bytes are not.
             if (action === 'clear-dirty') expect({ localDirty, localChanged }).toEqual({ localDirty: true, localChanged: false });
 
-            // And the converses, so a rule cannot go missing rather than wrong.
             if (localDirty && localChanged) expect(action).toBe('retry-push');
             if (localDirty && !localChanged) expect(action).toBe('clear-dirty');
             if (!localDirty && localChanged && baselineKnown) expect(action).toBe('repair');
@@ -930,7 +813,6 @@ describe('the decideWakeAction matrix: dirty x changed x baselineKnown', () => {
     expect(decideWakeAction({ ...unknown, remoteVersion: null })).toBe('check');
     expect(decideWakeAction({ ...unknown, remoteVersion: 3 })).toBe('establish');
     expect(decideWakeAction({ ...unknown, remoteVersion: 9 })).toBe('needs-pull');
-    // Never repair on an unknown baseline: there is no baseline to be torn.
     for (const remoteVersion of [null, 0, 3, 9]) {
       expect(decideWakeAction({ ...unknown, remoteVersion })).not.toBe('repair');
     }
@@ -950,19 +832,7 @@ describe('the decideWakeAction matrix: dirty x changed x baselineKnown', () => {
   });
 });
 
-/**
- * A two-device world driven through the SHIPPED pure decisions
- * (decideWakeAction, decideRepair, vaultUnchangedSinceSync, parse/serialize),
- * with a fake SecureStore whose baseline write can be made to throw exactly
- * once. That single throw is the whole defect now that the baseline is one
- * value.
- *
- * The claim under test is about the SERVER: the other device's committed write
- * must still be there afterwards.
- */
 function makeWorld(options: { serverContent: string; serverVersion: number; phoneFile: string }) {
-  // A stand-in hash: hex, 64 chars, and distinct per content, which is all the
-  // decisions look at (parseSyncBaseline rejects anything that is not a hash).
   const shaOf = (content: string) => Buffer.from(content, 'utf8').toString('hex').padEnd(64, '0').slice(0, 64);
   const server = { version: options.serverVersion, content: options.serverContent };
   const phone = { file: options.phoneFile };
@@ -973,20 +843,17 @@ function makeWorld(options: { serverContent: string; serverVersion: number; phon
   function writeBaseline(next: SyncBaseline): void {
     if (failNextBaselineWrite) {
       failNextBaselineWrite = false;
-      // One SecureStore setItemAsync throw. The device locking mid-wake does it.
       throw new Error('SecureStore write failed');
     }
     store.baseline = serializeSyncBaseline(next);
   }
 
-  /** The gated install, in the order installPulledBlob runs it: bytes, dirty, baseline. */
   function install(): void {
     phone.file = server.content;
     store.dirty = false;
     writeBaseline({ version: server.version, sha: shaOf(server.content), generation: null, pendingStampSha: null });
   }
 
-  /** A user edit: the flag is set under the gate BEFORE the save, then the bytes move. */
   function edit(content: string): void {
     store.dirty = true;
     phone.file = content;
@@ -1022,12 +889,6 @@ function makeWorld(options: { serverContent: string; serverVersion: number; phon
     return action;
   }
 
-  /**
-   * The upload half: the bytes are read and hashed under the gate, the gate is
-   * RELEASED, and the PUT goes out. On a 409 the M6-2 last-writer-wins re-push
-   * puts the phone's bytes on the server either way. This is the move that must
-   * not happen for a vault holding nothing the user wrote.
-   */
   function pushPrepared(): { sha: string; version: number } {
     const sha = shaOf(phone.file);
     server.content = phone.file;
@@ -1035,10 +896,7 @@ function makeWorld(options: { serverContent: string; serverVersion: number; phon
     return { sha, version: server.version };
   }
 
-  /** The bookkeeping after the server accepts, in the shipped order and with its guard. */
   function finishPush(accepted: { sha: string; version: number }): void {
-    // Only if the accepted bytes are still the bytes on disk: a save that
-    // landed during the upload owns the flag.
     if (shaOf(phone.file) === accepted.sha) store.dirty = false;
     writeBaseline({ version: accepted.version, sha: accepted.sha, generation: null, pendingStampSha: null });
   }
@@ -1061,8 +919,6 @@ function makeWorld(options: { serverContent: string; serverVersion: number; phon
 
 describe('D1: a wake pull whose baseline write fails must NOT push the installed bytes back', () => {
   it('repairs from the server, and the other device\'s write is still there', () => {
-    // The phone is in sync at version 3. The Mac then commits a write: the
-    // server is at version 4 holding "mac-write".
     const world = makeWorld({ serverContent: 'mac-write', serverVersion: 4, phoneFile: 'shared-v3' });
     world.store.baseline = serializeSyncBaseline({
       version: 3,
@@ -1071,22 +927,15 @@ describe('D1: a wake pull whose baseline write fails must NOT push the installed
       pendingStampSha: null,
     });
 
-    // Wake 1: clean and behind, so it fast-forwards. The bytes land, and then
-    // the baseline write throws (the device locked).
     world.failBaselineWriteOnce();
     expect(() => world.wake()).toThrow(/SecureStore/);
     expect(world.actions).toEqual(['pull']);
-    expect(world.phone.file).toBe('mac-write'); // the install happened
-    expect(parseSyncBaseline(world.store.baseline)?.sha).toBe(world.shaOf('shared-v3')); // TORN: names the old bytes
+    expect(world.phone.file).toBe('mac-write');
+    expect(parseSyncBaseline(world.store.baseline)?.sha).toBe(world.shaOf('shared-v3'));
 
-    // Wake 2: the bytes moved but the user wrote nothing. This is the wake that
-    // used to push, 409, and roll the Mac's write off the server.
     expect(world.wake()).toBe('repair');
     expect(world.actions).not.toContain('retry-push');
-    // THE CLAIM: the Mac's committed write is still on the server, untouched,
-    // and the server version never moved.
     expect(world.server).toEqual({ version: 4, content: 'mac-write' });
-    // And the baseline is healed with no network write, so the phone settles.
     expect(parseSyncBaseline(world.store.baseline)).toEqual({
       version: 4,
       sha: world.shaOf('mac-write'),
@@ -1104,7 +953,7 @@ describe('D1: a wake pull whose baseline write fails must NOT push the installed
       generation: 2,
       pendingStampSha: null,
     });
-    world.edit('phone-memory'); // dirty set under the gate, before the save
+    world.edit('phone-memory');
     expect(world.wake()).toBe('retry-push');
     expect(world.server).toEqual({ version: 4, content: 'phone-memory' });
     expect(world.wake()).toBe('none');
@@ -1118,9 +967,9 @@ describe('D1: a wake pull whose baseline write fails must NOT push the installed
       generation: 3,
       pendingStampSha: null,
     });
-    world.store.dirty = true; // the flag write failed after the baseline landed
+    world.store.dirty = true;
     expect(world.wake()).toBe('clear-dirty');
-    expect(world.server).toEqual({ version: 4, content: 'phone-memory' }); // no push
+    expect(world.server).toEqual({ version: 4, content: 'phone-memory' });
     expect(world.store.dirty).toBe(false);
     expect(world.wake()).toBe('none');
   });
@@ -1128,10 +977,6 @@ describe('D1: a wake pull whose baseline write fails must NOT push the installed
 
 describe('a save that lands DURING a push keeps its unpushed flag', () => {
   it('the accepted push does not clear the later save\'s flag, and the next wake pushes it', () => {
-    // The gate is released before the PUT, so a save can land while it is in
-    // flight. If the push's bookkeeping clears that save's flag, the next wake
-    // sees moved bytes with nothing dirty, calls it a torn baseline, and
-    // fast-forwards the server's copy over the save.
     const world = makeWorld({ serverContent: 'shared-v3', serverVersion: 3, phoneFile: 'shared-v3' });
     world.store.baseline = serializeSyncBaseline({
       version: 3,
@@ -1140,10 +985,10 @@ describe('a save that lands DURING a push keeps its unpushed flag', () => {
       pendingStampSha: null,
     });
     world.edit('A');
-    const accepted = world.pushPrepared(); // bytes read and uploaded; gate released
-    world.edit('B'); // the save lands while the PUT is in flight
-    world.finishPush(accepted); // the server accepted A's bytes
-    expect(world.store.dirty).toBe(true); // B's flag survives
+    const accepted = world.pushPrepared();
+    world.edit('B');
+    world.finishPush(accepted);
+    expect(world.store.dirty).toBe(true);
 
     expect(world.wake()).toBe('retry-push');
     expect(world.server.content).toBe('B');
@@ -1164,14 +1009,11 @@ describe('E1: a torn baseline while the server has moved on again fast-forwards'
     world.failBaselineWriteOnce();
     expect(() => world.wake()).toThrow(/SecureStore/);
 
-    // The Mac commits again while the phone sits torn: the server's sha no
-    // longer equals the phone's file, so recording the baseline would be a lie.
     world.server.content = 'mac-write-2';
     world.server.version = 5;
 
     expect(world.wake()).toBe('repair');
     expect(world.actions).not.toContain('retry-push');
-    // Nothing was pushed; the phone fast-forwarded onto the Mac's newer write.
     expect(world.server).toEqual({ version: 5, content: 'mac-write-2' });
     expect(world.phone.file).toBe('mac-write-2');
     expect(parseSyncBaseline(world.store.baseline)?.version).toBe(5);
@@ -1183,26 +1025,21 @@ describe('the pending stamp: a failed establish with no baseline bumps exactly o
   const sha = (n: string) => n.repeat(64).slice(0, 64);
 
   it('nextPushGenerationWithPending does not re-bump bytes an earlier attempt stamped', () => {
-    // No baseline, nothing stamped yet: bump.
     expect(
       nextPushGenerationWithPending({ currentStamp: 5, lastSyncGeneration: null, currentSha: sha('a'), pendingStampSha: null }),
     ).toBe(6);
-    // The same bytes an earlier attempt stamped: do not bump again.
     expect(
       nextPushGenerationWithPending({ currentStamp: 6, lastSyncGeneration: null, currentSha: sha('a'), pendingStampSha: sha('a') }),
     ).toBeNull();
-    // A real save moved the file: bump once for the new logical push.
     expect(
       nextPushGenerationWithPending({ currentStamp: 6, lastSyncGeneration: null, currentSha: sha('b'), pendingStampSha: sha('a') }),
     ).toBe(7);
-    // With a baseline the pending stamp is irrelevant: nextPushGeneration rules.
     expect(
       nextPushGenerationWithPending({ currentStamp: 5, lastSyncGeneration: 5, currentSha: sha('a'), pendingStampSha: sha('a') }),
     ).toBe(6);
     expect(
       nextPushGenerationWithPending({ currentStamp: 7, lastSyncGeneration: 5, currentSha: sha('a'), pendingStampSha: null }),
     ).toBeNull();
-    // No file to hash: fall back to the old rule rather than skipping a bump.
     expect(
       nextPushGenerationWithPending({ currentStamp: 5, lastSyncGeneration: null, currentSha: null, pendingStampSha: sha('a') }),
     ).toBe(6);
@@ -1215,8 +1052,6 @@ describe('the pending stamp: a failed establish with no baseline bumps exactly o
       expect(phone.disk.stamp).toBe(6);
       expect(phone.disk.lastSyncGeneration).toBeNull();
     }
-    // The fourth attempt lands: the baseline is recorded and the pending stamp
-    // is cleared, so the NEXT logical push bumps again, once.
     const event = await runSyncAfterSave(phone.ports(['fail', 'fail', 'fail', 9, 10]));
     expect(event).toEqual({ type: 'synced', version: 9 });
     expect(phone.disk).toMatchObject({ stamp: 6, lastSyncGeneration: 6, pendingStampSha: null });

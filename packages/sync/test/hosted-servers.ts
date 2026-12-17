@@ -9,19 +9,12 @@ import { NeonStorage } from '../../../apps/sync-server/src/neon-storage.js';
 import { createSyncServer } from '../../../apps/sync-server/src/server.js';
 import { asNeon, newDb, type PGlite } from '../../../apps/sync-server/test/pglite-neon.js';
 
-/**
- * Both real hosted servers on their own databases. While they run, fetch sends
- * NorthKeep's public addresses to them and refuses every other public address,
- * so no test can reach the live services.
- */
 export interface HostedServers {
   cloudUrl: string;
   syncUrl: string;
   cloudDb: PGlite;
   syncDb: PGlite;
-  /** 'METHOD origin/path?query' of every request, as the client addressed it. */
   requests: string[];
-  /** Refuse connections to this origin. */
   down: Set<string>;
   anHourLater(): Promise<void>;
   close(): Promise<void>;

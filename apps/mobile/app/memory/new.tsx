@@ -24,10 +24,6 @@ import {
   weight,
 } from '../../src/ui';
 
-/**
- * Add a memory: writes through Vault.remember -> save, appending to the hash
- * chain and syncing across devices.
- */
 export default function NewMemory() {
   const session = useVaultSession();
   const [content, setContent] = useState('');

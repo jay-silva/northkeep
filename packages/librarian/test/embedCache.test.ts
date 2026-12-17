@@ -61,8 +61,8 @@ describe('createCachedEmbedder', () => {
     const cached = createCachedEmbedder(inner, 2);
     await cached.embed('a');
     await cached.embed('b');
-    await cached.embed('a'); // refresh a
-    await cached.embed('c'); // evicts b
+    await cached.embed('a');
+    await cached.embed('c');
     expect(cached.size).toBe(2);
     await cached.embed('a');
     expect(calls()).toBe(3);

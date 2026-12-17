@@ -94,7 +94,6 @@ describe('ADR 0101 local MCP Living Pages tools', () => {
     expect(mcp.getInstructions()).toContain('call brain_brief first');
     expect(mcp.getInstructions()).not.toContain('Riley Vale');
 
-    // Create Living Page
     const created = await call(mcp, 'page_update', {
       key: 'person:riley-vale',
       scope: 'personal',
@@ -106,7 +105,6 @@ describe('ADR 0101 local MCP Living Pages tools', () => {
     expect(created.json.saved).toBe(true);
     expect(created.json.page.key).toBe('person:riley-vale');
 
-    // brain_brief returns confirmed me facts & Living Pages index inside <northkeep-data>
     const brief = await call(mcp, 'brain_brief');
     expect(brief.isError).toBe(false);
     expect(brief.json.brief).toContain('<northkeep-data>');
@@ -114,7 +112,6 @@ describe('ADR 0101 local MCP Living Pages tools', () => {
     expect(brief.json.brief).toContain('person:riley-vale');
     expect(brief.json.brief).not.toContain(mSecret.content);
 
-    // page_list & page_get work cleanly; memory_list excludes Living Pages
     const listRes = await call(mcp, 'page_list', { kind: 'person' });
     expect(listRes.isError).toBe(false);
     expect(listRes.json.pages).toHaveLength(1);
@@ -128,7 +125,6 @@ describe('ADR 0101 local MCP Living Pages tools', () => {
     expect(getRes.json.page.content).toContain('<northkeep-data>');
     expect(getRes.json.page.content).toContain('Architect based in Seattle');
 
-    // Refuses project:* scope and memory_remember({ replaces }) targeting a Living Page
     const projRefused = await call(mcp, 'page_update', {
       key: 'person:bad',
       scope: 'project:harbor',
@@ -146,7 +142,6 @@ describe('ADR 0101 local MCP Living Pages tools', () => {
     });
     expect(replaceRefused.isError).toBe(true);
 
-    // Audit logs stay content-free (never log page titles or content)
     const logs = readCallLog(20);
     const serialized = JSON.stringify(logs);
     expect(serialized).toContain('"brain_brief"');
@@ -172,7 +167,6 @@ describe('ADR 0101 local MCP Living Pages tools', () => {
 
     const mcp = await connect();
 
-    // Tier 1 refuses page_update writes
     process.env.NORTHKEEP_REDACT_TIER = '1';
     const w1 = await call(mcp, 'page_update', {
       key: 'topic:other',
@@ -184,7 +178,6 @@ describe('ADR 0101 local MCP Living Pages tools', () => {
     expect(w1.isError).toBe(true);
     expect(w1.text).toContain('NORTHKEEP_REDACT_TIER=1');
 
-    // Tier 2 fails closed when Ollama is unreachable (leaks neither handles nor titles)
     process.env.NORTHKEEP_REDACT_TIER = '2';
     const t2Brief = await call(mcp, 'brain_brief');
     expect(t2Brief.isError).toBe(true);
@@ -196,7 +189,6 @@ describe('ADR 0101 local MCP Living Pages tools', () => {
     expect(t2List.isError).toBe(true);
     expect(t2List.text).not.toContain('Riley');
 
-    // Tier 3 succeeds with opaque page_h_* handles and reduces dates to YYYY
     process.env.NORTHKEEP_REDACT_TIER = '3';
     const t3Brief = await call(mcp, 'brain_brief');
     expect(t3Brief.isError).toBe(false);
@@ -211,7 +203,6 @@ describe('ADR 0101 local MCP Living Pages tools', () => {
     expect(t3List.json.pages[0].slug).toBeUndefined();
     expect(t3List.json.pages[0].updated_at).toMatch(/^\d{4}$/);
 
-    // page_get resolves the opaque handle back to the page and masks dates/text
     const t3Get = await call(mcp, 'page_get', { page: handle });
     expect(t3Get.isError).toBe(false);
     expect(t3Get.json.page.key).toBe(handle);
@@ -219,7 +210,6 @@ describe('ADR 0101 local MCP Living Pages tools', () => {
     expect(t3Get.json.page.content).not.toContain('2026-11-15');
     expect(t3Get.json.page.user_edited_at).toMatch(/^\d{4}$/);
 
-    // Logs never contain handles or titles
     const logs = JSON.stringify(readCallLog(20));
     expect(logs).not.toContain(handle);
     expect(logs).not.toContain('Riley');
