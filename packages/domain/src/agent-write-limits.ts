@@ -1,16 +1,8 @@
-/**
- * Limits an assistant's write meets at save time, so a problem is refused
- * where the assistant can fix it instead of surfacing later. The shared caps
- * mirror the connector's per-entry caps, which count UTF-8 bytes, not
- * characters: a memory under 8192 characters with accents or emoji can still
- * be refused on push.
- */
 import { parseProjectSlug } from './project-doc.js';
 
 export const SHARED_ENTRY_CAP_BYTES = 8 * 1024;
 export const SHARED_PROJECT_ENTRY_CAP_BYTES = 64 * 1024;
 export const SHARED_LIVING_PAGE_CAP_BYTES = SHARED_PROJECT_ENTRY_CAP_BYTES;
-/** The project page shows Current Status as its summary; longer stops being readable. */
 export const PROJECT_STATUS_AGENT_MAX_CHARS = 1000;
 
 const utf8Encoder = new TextEncoder();
@@ -25,7 +17,6 @@ function kb(bytes: number): string {
   return `${(bytes / 1024).toFixed(1).replace(/\.0$/, '')} KB`;
 }
 
-/** Null when `content` fits the connector's cap for a shared `scope`. */
 export function sharedEntryTooLargeMessage(
   scope: string,
   content: string,
@@ -42,7 +33,6 @@ export function sharedEntryTooLargeMessage(
   );
 }
 
-/** Null when an assistant's Current Status is short enough to read as a summary. */
 export function projectStatusTooLongMessage(
   status: string | undefined,
   options: { hosted?: boolean } = {},

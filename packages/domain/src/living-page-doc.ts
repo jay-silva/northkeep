@@ -1,10 +1,3 @@
-/**
- * ADR 0101: Living Pages — compiled Layer-2 entity/profile summaries stored as
- * `working` memories inside existing collection scopes (`personal`, `work`, `client:*`).
- *
- * Pure and dependency-free so core, MCP, apps, and hosted servers share one
- * parse, validation, citation-scrubbing, and brain_brief formatting path.
- */
 import {
   firstNonEmptyLine,
   parseProjectDoc,
@@ -144,7 +137,6 @@ function optionalTamedString(raw: unknown, max: number): string | null {
   return tamed === '' ? null : tamed;
 }
 
-/** Validate and normalize a LivingPageMeta record (from vault metadata or cloud RowPlain.page). */
 export function parseLivingPageMeta(raw: unknown): LivingPageMeta | null {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
@@ -192,7 +184,6 @@ export function isLivingPageMeta(raw: unknown): boolean {
   return parseLivingPageMeta(raw) !== null;
 }
 
-/** Validate and normalize a pending LivingPageProposalMeta record (`metadata.page_proposal`). */
 export function parseLivingPageProposalMeta(raw: unknown): LivingPageProposalMeta | null {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
@@ -245,7 +236,6 @@ export function parseLivingPageProposalMeta(raw: unknown): LivingPageProposalMet
   };
 }
 
-/** True when a vault memory or cloud row is a pending Living Page refresh proposal. */
 export function isLivingPageProposal(row: {
   type: string;
   metadata?: Record<string, unknown> | null;
@@ -267,7 +257,6 @@ export function isLivingPageDoc(row: {
   return parseLivingPageMeta(row.metadata?.page) !== null;
 }
 
-/** True when `row` is an active, un-superseded, un-forgotten Living Page head. */
 export function isLiveLivingPageDoc(row: {
   type: string;
   metadata?: Record<string, unknown> | null;
@@ -278,7 +267,6 @@ export function isLiveLivingPageDoc(row: {
   return !row.superseded_at && !row.forgotten_at && isLivingPageDoc(row);
 }
 
-/** True when `row` is a live document (`project:*` head or Living Page head) under ADR 0039/0101. */
 export function isDocumentRow(row: {
   type: string;
   scope: string;
@@ -452,7 +440,6 @@ export function scrubForgottenCitations(
       bodyChanged = true;
       const surviving = ids.filter((id) => !forgottenIds.has(id));
       if (!isSummary && surviving.length === 0) {
-        // Line cited only forgotten memories — strip immediately.
         continue;
       }
       const suffix = surviving.map((id) => `[m:${id}]`).join(' ');
@@ -464,7 +451,6 @@ export function scrubForgottenCitations(
     return { ...section, body: nextLines.join('\n').replace(/^\n+/, '').replace(/\n+$/, '') };
   });
 
-  // Also check preamble if an uncaught citation somehow appeared before headings.
   let nextPreamble = doc.preamble;
   if (extractCitedIds(nextPreamble).some((id) => forgottenIds.has(id))) {
     bodyChanged = true;
@@ -573,10 +559,6 @@ function capBulletList(
   return out.join('\n');
 }
 
-/**
- * Format the ADR 0101 `brain_brief` runtime index within hard character/count caps
- * and `<northkeep-data>` untrusted-data framing.
- */
 export function formatBrainBrief(input: BrainBriefInput): string {
   const rankAuthority = (a: BrainBriefMeItem['authority']): number =>
     a === 'confirmed_by_user' ? 0 : a === 'disputed' ? 1 : 2;

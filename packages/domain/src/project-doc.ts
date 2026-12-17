@@ -1,20 +1,9 @@
-/**
- * Project documents: a Markdown convention on an ordinary vault memory
- * (ADR 0039). Pure and dependency-free so core, MCP, apps, and hosted
- * servers share one parse / merge / serialize path.
- *
- * Five fixed headings: What & Why, Current Status, Next Actions, Decisions,
- * Log. Extra headings are preserved verbatim. There is no stored INDEX memory.
- */
-
 export const PROJECT_DOC_MAX_CHARS = 16384;
 
 export const PROJECT_SCOPE_PREFIX = 'project:';
 
-/** Slug half of `project:<slug>`. Fits inside the existing MCP scopeSchema. */
 export const PROJECT_SLUG_PATTERN = /^[a-z0-9-]{1,40}$/;
 
-/** How many Log entries the live document keeps once it has to roll (ADR 0045). */
 export const PROJECT_LOG_KEEP_ENTRIES = 10;
 /** First line of an archive memory holding rolled Log entries; project_get --history lists these. */
 export const PROJECT_LOG_ARCHIVE_HEADING = '## Log archive';
@@ -55,7 +44,6 @@ export interface ProjectDocUpdate {
   logEntry?: string;
 }
 
-/** A line that opens a Markdown section: 0–3 spaces, 1–6 hashes, space, title. */
 const HEADING_RE = /^( {0,3})(#{1,6})[ \t]+(\S.*?)[ \t]*$/;
 
 function isKnownHeading(title: string): title is ProjectSectionHeading {
@@ -129,7 +117,6 @@ function finalizeSection(section: ProjectDocSection): ProjectDocSection {
   return { ...section, body: trimSectionBody(section.body) };
 }
 
-/** Strip a single leading and trailing newline run; keep internal blank lines. */
 function trimSectionBody(body: string): string {
   return body.replace(/^\n+/, '').replace(/\n+$/, '');
 }
@@ -228,10 +215,6 @@ export interface RolledProjectDoc {
   archived: string[];
 }
 
-/**
- * Keep the live document under the cap by rolling the oldest Log entries out
- * (ADR 0045).
- */
 export function rollProjectLog(
   doc: ProjectDoc,
   options: { maxChars?: number; keep?: number } = {},
@@ -265,23 +248,14 @@ export function formatLogArchive(project: string, archived: string[], now: Date 
   );
 }
 
-/**
- * A draft project opens with one preamble line (ADR 0052 Decision 4), before
- * any title heading, so every reader sees the document is unverified.
- */
 export const PROJECT_DRAFT_LINE_PREFIX = 'Draft, unverified:';
 
 export function formatProjectDraftLine(host: string, now: Date = new Date()): string {
   return `${PROJECT_DRAFT_LINE_PREFIX} bootstrapped by ${host} on ${isoDate(now)}.`;
 }
 
-/**
- * Zero-width and byte-order marks that trim() does not always remove, so a
- * pasted or hand-edited draft line still reads as one instead of hiding.
- */
 const LEADING_INVISIBLES = /^[\s﻿​‌‍⁠]+/;
 
-/** Index of the preamble line carrying the draft marker, or -1 when there is none. */
 function draftLineIndex(preamble: string): number {
   const lines = preamble.split('\n');
   for (let i = 0; i < lines.length; i += 1) {
@@ -353,7 +327,6 @@ function insertionIndex(sections: ProjectDocSection[], title: ProjectSectionHead
   return after + 1;
 }
 
-/** Map a known heading to the merge field it owns. Exhaustive on purpose. */
 export function projectSectionKind(
   heading: ProjectSectionHeading,
 ): 'whatWhy' | 'status' | 'nextActions' | 'decisions' | 'log' {

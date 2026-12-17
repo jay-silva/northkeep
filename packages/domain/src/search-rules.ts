@@ -1,7 +1,3 @@
-/**
- * ADR 0084: what memory search skips, which words count as a match, ranking,
- * save-hold checks, and excerpts. Shared across core and the hosted connector.
- */
 import { isProjectLogArchive, parseProjectSlug } from './project-doc.js';
 import { isLivingPageDoc, isLivingPageProposal } from './living-page-doc.js';
 
@@ -33,11 +29,6 @@ export function searchTerms(text: string): Set<string> {
   return terms;
 }
 
-/**
- * ADR 0090 D1. Counting every query word the same let a row that shared only
- * the user's name outrank the answer. The 10 keeps a tiny vault from calling
- * a word rare on two rows' evidence.
- */
 export function wordWeights(queryTerms: ReadonlySet<string>, rows: ReadonlyArray<ReadonlySet<string>>): Map<string, number> {
   const weights = new Map<string, number>();
   for (const term of queryTerms) {
@@ -61,24 +52,13 @@ export function weightedMatch(weights: ReadonlyMap<string, number>, rowTerms: Re
 
 /** ADR 0085 D3: the share of a save's word weight a memory must already hold for the save to be held. */
 export const SAVE_HOLD_COVER = 0.6;
-/** How many near matches a held save lists. */
 export const SAVE_HOLD_LIST = 3;
 
-/**
- * Text as the identical-save test compares it: the same characters, give or
- * take outer whitespace and one closing full stop. Case, symbols and layout
- * all carry facts (a password, mW and MW, nested steps); a looser test lost saves.
- */
 export function saveNormalForm(text: string): string {
   const trimmed = text.normalize('NFC').replace(/\r\n/g, '\n').trim();
   return trimmed.endsWith('.') && !trimmed.endsWith('..') ? trimmed.slice(0, -1).trimEnd() : trimmed;
 }
 
-/**
- * ADR 0085 D3. A word no memory holds weighs most here, where wordWeights
- * gives it nothing: in a save the new word is the new information. Only the
- * save's side is measured, or a short memory would hold every later fact.
- */
 export function checkSave<T extends { content: string }>(content: string, candidates: readonly T[]): { identical: T | null; held: T[] } {
   const normal = saveNormalForm(content);
   const identical = normal === '' ? undefined : candidates.find((row) => saveNormalForm(row.content) === normal);
@@ -110,11 +90,6 @@ export function checkSave<T extends { content: string }>(content: string, candid
   return { identical: null, held: held.slice(0, SAVE_HOLD_LIST).map((entry) => entry.row) };
 }
 
-/**
- * A long row matches many query words by sheer size. The share taken off is
- * capped at 30%: at half, a long memory that held every word of the question
- * fell behind short ones holding one (ADR 0090 D3).
- */
 export function lengthPenalty(distinctWords: number): number {
   return Math.min(0.3, 0.1 * Math.log2(Math.max(1, distinctWords / 64)));
 }
@@ -146,7 +121,6 @@ export function compareSearchResults(
   return tier !== 0 ? tier : b.score - a.score;
 }
 
-/** Metadata key for a memory the user confirmed (D4). Only the app and CLI write it. */
 export const CONFIRMED_METADATA_KEY = 'confirmed';
 /** Metadata key NorthKeep's own writers set on a row moved out of a project document. */
 export const ARCHIVE_METADATA_KEY = 'archive';
@@ -230,11 +204,6 @@ export function rankSharedEntries<T extends { type: string; scope: string; conte
 export const EXCERPT_OVER = 500;
 const EXCERPT_LENGTH = 400;
 
-/**
- * Long session notes filled a cloud app's context: one search returned
- * twenty memories, several of them pages long. A long memory is cut to the
- * stretch holding the most query words; `fetch` still returns all of it.
- */
 export function excerptFor(content: string, query: string): { text: string; cut: boolean } {
   const flat = content.replace(/\s+/g, ' ').trim();
   if (flat.length <= EXCERPT_OVER) return { text: content, cut: false };

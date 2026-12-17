@@ -1,8 +1,3 @@
-/**
- * Shared MCP server instructions (ADR 0084 D1, ADR 0065 D4, ADR 0089).
- * Both the local MCP server and the hosted connector send these verbatim.
- */
-
 export const FOUND_FIRST_INSTRUCTION =
   'NorthKeep is this user\'s own record of their life and work: the people, organizations, properties, topics and projects in it, ' +
   'and how they like things done. Before you answer a question or act on a request about this user, or about a person, ' +
@@ -19,9 +14,7 @@ export const MILESTONE_INSTRUCTION =
   'on the real thing, not a mock, and you send evidence naming where the result is saved with project_wrap or project_checkpoint. ' +
   'Never mark a milestone passed on your own judgment; reading code or running other tests does not count.';
 
-/** What both servers send as MCP instructions at connect time (ADR 0084 D1, ADR 0065 D4). */
 export const SERVER_INSTRUCTIONS = `${FOUND_FIRST_INSTRUCTION} ${MILESTONE_INSTRUCTION}`;
 
-/** ADR 0065 Decision 4: note shown while a project has no milestone plan. */
 export const NO_MILESTONES_NOTE =
   'This project has no milestones. Ask the user whether they want to set them; do not invent them.';

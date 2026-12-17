@@ -1,8 +1,3 @@
-/**
- * ADR 0092: pure, zero-crypto rules for an answer an AI app reports after
- * asking the user which of two memories is right. Core and the hosted
- * connector keep thin hash wrappers around `pairKeyPayload`.
- */
 import { canonicalJson } from './canonical.js';
 import { saveNormalForm } from './search-rules.js';
 import { tameOneLine } from './text-safe.js';
@@ -30,7 +25,6 @@ export type WaitReason =
 /** At most this many answers are accepted with nobody tapping, per device day. */
 export const DAILY_ACCEPT_CAP = 3;
 
-/** A push carries at most this many pair states; the connector refuses a push with more. */
 export const ANSWER_STATES_PUSH_MAX = 5000;
 export const MAX_PUSHED_ANSWER_STATES = ANSWER_STATES_PUSH_MAX;
 /** Answers waiting on the connector for a device, per account (section 4). */
@@ -50,7 +44,6 @@ export const LEVEL_TWO_STEMS: readonly string[] = [
 
 const MONEY_SIGNS = /[$%€£]/u;
 
-/** NFKC first, so full-width and superscript digits count as digits. */
 export function hasDigit(text: string): boolean {
   return /\p{Nd}/u.test(text.normalize('NFKC'));
 }
@@ -90,7 +83,6 @@ export function tameAnswerAppName(name: string): string {
 
 export type Writer = { kind: 'user' } | { kind: 'app'; name: string } | { kind: 'unknown' };
 
-/** Who wrote a row, from what it already carries (section 3, check 5). */
 export function writerOf(row: { source: string; metadata?: Record<string, unknown> | null }): Writer {
   const source = row.source;
   if (source === 'cli' || source === 'manual' || source === 'mobile') return { kind: 'user' };
@@ -178,20 +170,16 @@ export function acceptsInChat(input: AcceptInput): AcceptDecision {
   return { accept: true };
 }
 
-/** The device's own calendar day. Nothing about it leaves the machine. */
 export function localDay(now: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-/** Answers accepted so far on `today`, from the stored day and count. */
 export function acceptedOn(storedDay: string | undefined, storedCount: string | undefined, today: string): number {
   if (storedDay !== today) return 0;
   const n = Number(storedCount);
   return Number.isInteger(n) && n >= 0 ? n : DAILY_ACCEPT_CAP;
 }
-
-// ---------------------------------------------------------------- the note
 
 const NOTE_MARKER = 'northkeepnote';
 
@@ -218,7 +206,6 @@ export function notePhraseFor(states: readonly { state: QuestionState; origin?: 
   return null;
 }
 
-/** Six random hex characters: saved text cannot know the fence. */
 export function noteCode(randomBytes: (n: number) => Uint8Array): string {
   return Array.from(randomBytes(3), (b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -272,8 +259,6 @@ export function stripNoteMarker(text: string): string {
     current = current.slice(0, start) + current.slice(end);
   }
 }
-
-// ------------------------------------------------------- connector record shapes
 
 export interface CloudAnswerPlain {
   kind: 'connector';

@@ -1,7 +1,3 @@
-/**
- * ADR 0093: pure, zero-crypto cleanup rules and shapes shared across core
- * and the hosted connector.
- */
 import { confirmationLevel, isOldAgentNote, isProjectPaperwork, saveNormalForm } from './search-rules.js';
 import { isLivingPageDoc, isLivingPageProposal } from './living-page-doc.js';
 import { flatLine } from './text-safe.js';
@@ -28,7 +24,6 @@ export const TIDY_WAITING_ROWS_MAX = 200;
 
 export type TidyKind = 'set_aside' | 'keep_one' | 'combine';
 
-/** One item as an app sends it. */
 export interface TidyItem {
   kind: TidyKind;
   ids?: string[];
@@ -38,7 +33,6 @@ export interface TidyItem {
   reason?: string;
 }
 
-/** One item with its shape checked: the rows it changes, and the one it keeps. */
 export interface TidyShape {
   kind: TidyKind;
   /** The rows set aside, retired or combined away. */
@@ -227,7 +221,6 @@ export interface TidyRow {
   };
 }
 
-/** Every row a cleanup may touch, in reading order. One sort; no row is compared with every other. */
 export function tidyRows(rows: readonly TidyMemoryInput[], shared: ReadonlySet<string>, now: number): TidyRow[] {
   const eligible = rows.filter(
     (e) =>
@@ -293,14 +286,10 @@ export function tidiedOn(raw: string | undefined, today: string): number | null 
     const v = JSON.parse(raw) as { day?: unknown; n?: unknown } | null;
     if (typeof v?.day === 'string' && typeof v.n === 'number' && Number.isInteger(v.n) && v.n >= 0) return v.day === today ? v.n : 0;
   } catch {
-    // Falls through: unreadable.
   }
   return null;
 }
 
-// ---------------------------------------------------------------- Cloud records & payloads
-
-/** Pure hash-input payload for `undoRecordId`. */
 export function tidyUndoPayload(of: string): string {
   return `northkeep-tidy-undo\n${of}`;
 }
@@ -347,7 +336,6 @@ export function isCloudTidy(value: unknown): value is CloudTidyPlain {
   }
 }
 
-/** Every memory an apply record names. */
 export function namedBy(plain: Extract<CloudTidyPlain, { kind: 'apply' }>): string[] {
   const shape = tidyShape(plain.item, false);
   return shape.keep === null ? shape.changed : [shape.keep, ...shape.changed];
@@ -408,7 +396,6 @@ export function tidyPage<T extends TidyScanEntryLike>(
   return { rows, next_cursor: start + rows.length < keyed.length ? rows[rows.length - 1]!.id : null, total: keyed.length };
 }
 
-/** One record a Cloud app left on the connector, as the pending route delivers it. */
 export type CloudTidyIn =
   | {
       kind: 'apply';
@@ -433,7 +420,6 @@ export interface CloudTidyTakeIn {
   wrote: boolean;
 }
 
-/** What the vault needs to know about the app that asked. */
 export interface TidyCaller {
   app: string;
   sourceModel?: string | null;
@@ -453,7 +439,6 @@ export interface TidyUndoResult {
   combined_stays: boolean;
 }
 
-/** What a yes to a Cloud forget erases (ADR 0093 section 6). */
 export interface ForgetReach<T = TidyMemoryInput> {
   shown: T;
   rows: string[];

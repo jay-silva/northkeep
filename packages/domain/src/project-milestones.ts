@@ -1,11 +1,3 @@
-/**
- * Project milestones (ADR 0065): the `## Milestones` section of a project
- * document. One pure module owns the grammar, the limits and every transition,
- * so the vault, the MCP server and the apps read the plan the same way. No I/O.
- *
- * `confirmPass`, the owner's transition, lives in project-milestones-owner.ts
- * behind its own package entry point in @northkeep/core.
- */
 import { parseProjectDoc } from './project-doc.js';
 
 export const MILESTONES_HEADING = 'Milestones';
@@ -25,14 +17,12 @@ export type MilestonePlan =
   | { kind: 'none'; reason: string }
   | { kind: 'plan'; items: Milestone[] }
   | { kind: 'malformed'; reason: string };
-/** The plans that can be written back as text. */
 export type ValidMilestonePlan = Extract<MilestonePlan, { kind: 'none' | 'plan' }>;
 
 /** One open milestone an agent proposes; an omitted id gets the next free number. */
 export interface MilestoneProposal { id?: string; title: string; test: string }
 export type MilestonePlanInput = { kind: 'plan'; items: MilestoneProposal[] } | { kind: 'none'; reason: string };
 
-/** Progress for project lists (ADR 0065 Decision 1). */
 export interface MilestoneSummary { passed: number; total: number; current: { id: string; title: string } | null }
 
 export class MilestoneError extends Error {
@@ -44,11 +34,9 @@ export const MILESTONES_MALFORMED_MESSAGE =
   'The Milestones section does not follow the milestone format, so it cannot be changed here. Ask the user to repair it in the NorthKeep app.';
 
 const ABSENT: MilestonePlan = { kind: 'absent' };
-/** Control, format and line-separator characters: invisible text must not enter a milestone line. */
 const UNSAFE_CHARS = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
 const LINE = /^- \[([ x])\] (M[1-9][0-9]{0,2}) ([^|]*) \| test: ([^|]*?)(?: \| passed (\d{4}-\d{2}-\d{2}) \((you|agent)\))?$/;
 const NONE = /^none: (.*)$/;
-/** Letters from other scripts that render like the Latin letters of "you", "agent" and "passed". */
 const CONFUSABLES: Record<string, string> = {
   'а': 'a', 'ɑ': 'a', 'α': 'a', 'е': 'e', 'ε': 'e', 'о': 'o', 'ο': 'o', 'σ': 'o', 'у': 'y', 'γ': 'y', 'ү': 'y',
   'υ': 'u', 'ս': 'u', 'ц': 'u', 'п': 'n', 'ո': 'n', 'η': 'n', 'т': 't', 'τ': 't', 'ɡ': 'g', 'ց': 'g', 'р': 'p', 'ρ': 'p',
@@ -65,12 +53,10 @@ export function milestoneSkeleton(text: string): string {
 const CHECKBOX = /\[\s*[^\]\sa-wyz0-9]?\s*\]|[☐☑☒✅✓✔✗✘❎🗹🗸√✕✖]/u;
 const AUTHOR_STAMP = /[([{<]\s*(?:you|agent)\s*[)\]}>]/;
 const PASSED_DATE = /\bpass(?:ed)?\b[^0-9a-z]{0,5}\d{4}[^0-9a-z]\d{1,2}[^0-9a-z]\d{1,2}/;
-/** A checkbox or a pass stamp inside milestone text would read as a pass to a person (review wound W2). */
 export function looksLikePass(text: string): boolean {
   const skeleton = milestoneSkeleton(text);
   return CHECKBOX.test(skeleton) || AUTHOR_STAMP.test(skeleton) || PASSED_DATE.test(skeleton);
 }
-/** A line carrying an author stamp or a pass date. No id is required: a reader takes such a line as a pass whatever it is numbered (K1 review finding A). */
 function carriesPassStamp(line: string): boolean {
   const skeleton = milestoneSkeleton(line);
   return AUTHOR_STAMP.test(skeleton) || PASSED_DATE.test(skeleton);
@@ -141,7 +127,6 @@ function parseLine(line: string, n: number): Milestone | string {
   return { id: id as MilestoneId, title, test, state: 'passed', on, by: by as MilestoneAuthor };
 }
 
-/** Parses the body of a `## Milestones` section. */
 export function parseMilestoneSection(body: string): MilestonePlan {
   const text = body.replace(/\r\n/g, '\n');
   if (text.length === 0) return { kind: 'malformed', reason: 'The Milestones section is empty.' };
@@ -208,7 +193,6 @@ export function summarizeMilestones(plan: MilestonePlan): MilestoneSummary | nul
   }
 }
 
-/** The plan as a project document can hold it: the line, the count and the stamp limits. */
 export function assertPlanFits(items: Milestone[]): void {
   if (items.length > MILESTONE_MAX_ITEMS) throw new MilestoneError(`The plan has ${items.length} milestones; the limit is ${MILESTONE_MAX_ITEMS}.`);
   for (const item of items) {
