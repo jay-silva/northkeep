@@ -11,25 +11,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // for the CJS-only `sodium-native` native addon.
 const nodeRequire = createRequire(import.meta.url);
 
-/**
- * M5b acceptance — Stripe billing gates hosted sync — driven through the real
- * CLI against the real sync + billing handlers, with a FAKE Stripe gateway
- * injected (no real Stripe keys, no network). Proves the plan's acceptance test:
- *  - a non-allowlisted account is refused with 402 until it subscribes;
- *  - a checkout.session.completed webhook enables sync;
- *  - a customer.subscription.deleted webhook blocks it again;
- *  - an allowlisted account syncs free throughout (never subscribes);
- *  - a forged webhook (bad signature) is rejected and grants nothing;
- *  - the stored subscription row holds NO email/card — only ids + status.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 const serverLib = path.join(repoRoot, 'apps', 'sync-server', 'dist', 'lib.js');
 const PASSPHRASE = 'm5b billing acceptance passphrase';
 
-let homePay: string; // non-allowlisted → must subscribe
-let homeFree: string; // allowlisted → free
+let homePay: string;
+let homeFree: string;
 let server: import('node:http').Server;
 let storage: { getSubscription(h: string): Promise<Record<string, unknown> | null> };
 let serverUrl: string;
@@ -56,7 +44,6 @@ function cli(home: string, args: string[]): Promise<{ stdout: string; stderr: st
   });
 }
 
-/** The account's bearer token, re-derived from its device.secret (mirrors the client). */
 function tokenFor(home: string): string {
   const hex = fs.readFileSync(path.join(home, 'device.secret'), 'utf8').trim();
   const deviceSecret = Buffer.from(hex, 'hex');
@@ -68,11 +55,9 @@ function tokenFor(home: string): string {
 
 const hashOf = (token: string): string => createHash('sha256').update(token, 'utf8').digest('hex');
 
-/** What the fake Stripe reports for a subscription, and the customer each checkout named. */
 let stripeStatus = 'active';
 const checkoutCustomers: Array<string | undefined> = [];
 
-/** A fake Stripe: verifyWebhook accepts the body as the event iff signature==='good'. */
 function fakeGateway() {
   return {
     async createCheckoutSession(a: { clientReferenceId: string; customerId?: string }) {
@@ -118,8 +103,6 @@ beforeAll(async () => {
   homePay = fs.mkdtempSync(path.join(os.tmpdir(), 'nk-m5bPay-'));
   homeFree = fs.mkdtempSync(path.join(os.tmpdir(), 'nk-m5bFree-'));
 
-  // Init both accounts first so we can allowlist the free one before the server
-  // reads the env at construction time.
   await cli(homePay, ['init']);
   await cli(homeFree, ['init']);
   process.env.NORTHKEEP_SYNC_ALLOWED_TOKEN_HASHES = hashOf(tokenFor(homeFree));
@@ -153,7 +136,6 @@ describe('M5b acceptance — Stripe billing gates hosted sync', () => {
   it('subscribe prints a Stripe-hosted checkout URL (no card on us)', async () => {
     const sub = await cli(homePay, ['sync', 'subscribe']);
     expect(sub.stdout).toContain('https://checkout.stripe.test/');
-    // The checkout is keyed by the account's token hash (not a secret).
     expect(sub.stdout).toContain(hashOf(tokenFor(homePay)));
   });
 
@@ -239,7 +221,6 @@ describe('M5b acceptance — Stripe billing gates hosted sync', () => {
     const push = await cli(homeFree, ['sync', 'push']);
     expect(push.code).toBe(0);
     expect(push.stdout).toContain('version 1');
-    // And it was never charged: no subscription row exists for it.
     expect(await storage.getSubscription(hashOf(tokenFor(homeFree)))).toBeNull();
   });
 });

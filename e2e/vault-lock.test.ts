@@ -6,12 +6,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Vault, deriveMasterKey, loadDeviceSecret } from '@northkeep/core';
 
-/**
- * ADR 0097 acceptance test: real processes on a temp home. A holder script on
- * the built core holds the vault lock while the real CLI tries to save and to
- * read. Fictional data only.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 const coreDist = path.join(repoRoot, 'packages', 'core', 'dist', 'index.js');
@@ -30,7 +24,6 @@ const lockPath = () => `${vaultPath()}.lock`;
 const env = () => ({ PATH: process.env.PATH ?? '', NORTHKEEP_HOME: home, NORTHKEEP_NO_KEYCHAIN: '1', NORTHKEEP_MASTER_KEY: key });
 const cli = (...args: string[]) => spawnSync(process.execPath, [cliPath, ...args], { env: env(), encoding: 'utf8' });
 const save = (content: string) => cli('remember', content, '--type', 'semantic');
-/** Every memory in the vault file, read fresh. */
 const contents = (): string[] => {
   const v = Vault.openWithKey(vaultPath(), Buffer.from(key, 'hex'));
   try {
@@ -48,7 +41,6 @@ const waitFor = async (file: string): Promise<string> => {
   throw new Error(`timed out waiting for ${file}`);
 };
 
-/** A separate process that takes the lock, opens the vault, adds one memory, then saves when told to. */
 function holder(name: string, content: string) {
   let out = '';
   const child = spawn(process.execPath, [script, vaultPath(), key, content, home, name], { env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
@@ -100,7 +92,6 @@ await withFileLock(vaultPath, async () => {
   );
 }, 120_000);
 
-// A failed case must not leave its holder on the lock for the next one.
 afterEach(() => {
   for (const c of children.splice(0)) c.kill('SIGKILL');
   fs.rmSync(lockPath(), { force: true });
@@ -116,7 +107,6 @@ describe('ADR 0097: the vault lock across real processes', () => {
     const before = contents();
     const first = holder('h1', 'Held by the first app');
     const pid = await first.opened();
-    // The lock now looks five minutes old: before ADR 0097 the next caller took it over.
     const old = new Date(Date.now() - 300_000);
     fs.utimesSync(lockPath(), old, old);
 
@@ -166,7 +156,6 @@ describe('ADR 0097: the vault lock across real processes', () => {
     const afterExit = save('Saved over an exited owner');
     expect(afterExit.status, afterExit.stderr).toBe(0);
 
-    // This test process is alive, but the lock names another start of the machine.
     fs.writeFileSync(lockPath(), `${process.pid} ${new Date().toISOString()} abc 00000000-0000-4000-8000-000000000000\n`);
     const afterRestart = save('Saved over a lock from before a restart');
     expect(afterRestart.status, afterRestart.stderr).toBe(0);
@@ -215,7 +204,6 @@ await withFileLock(target, async () => {
     expect(codes).toEqual([0, 0, 0, 0, 0, 0]);
     const lines = fs.readFileSync(logFile, 'utf8').trim().split('\n');
     expect(lines).toHaveLength(12);
-    // Every 'in' is followed at once by the same process's 'out': no two were inside together.
     for (let i = 0; i < lines.length; i += 2) expect([lines[i]!.replace('in ', ''), lines[i]!.startsWith('in ')]).toEqual([lines[i + 1]!.replace('out ', ''), true]);
     expect(fs.readdirSync(home).filter((n) => n.startsWith('race-target'))).toEqual([]);
   }, 120_000);

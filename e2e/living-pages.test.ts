@@ -16,11 +16,6 @@ import {
   Vault,
 } from '@northkeep/core';
 
-/**
- * ADR 0101 Living Pages E2E acceptance suite (Section 8.2):
- * Runs real CLI & stdio MCP subprocesses against throwaway NORTHKEEP_HOME.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 const PASSPHRASE = 'e2e living pages passphrase';
@@ -51,7 +46,6 @@ async function connectStdioMcp(extraEnv: Record<string, string> = {}): Promise<{
     try {
       json = JSON.parse(text);
     } catch {
-      /* plain text error */
     }
     return { isError: res.isError === true, text, json };
   };
@@ -107,7 +101,6 @@ afterAll(() => {
 
 describe('ADR 0101 Living Pages end-to-end', () => {
   it('supports brain_brief, page_*, <northkeep-data> framing, forget lineage scrub, guards, Tier 2/3 masking, and CLI compile', async () => {
-    // Seed Layer-1 memories including confirmed fact + superseded lineage
     const v = openVault();
     const meFact = v.confirmMemory(v.remember({ type: 'identity', content: 'Lives in Bellingham.', scope: 'personal' }).id);
     const oldFact = v.remember({ type: 'semantic', content: 'Riley Vale works at Northwind Studio.', scope: 'personal' });
@@ -115,7 +108,6 @@ describe('ADR 0101 Living Pages end-to-end', () => {
     v.markReplaced(oldFact.id, replacementFact.id);
     const multiOther = v.remember({ type: 'semantic', content: 'Seattle waterfront studio lease.', scope: 'personal' });
 
-    // Create initial Riley Living Page via owner
     v.updateLivingPage({
       key: 'person:riley-vale',
       scope: 'personal',
@@ -127,7 +119,6 @@ describe('ADR 0101 Living Pages end-to-end', () => {
     v.save();
     v.close();
 
-    // 1. Local stdio MCP: brain_brief + page_list + page_get + isLivingPageDoc guards
     const session = await connectStdioMcp({ NORTHKEEP_SCOPES: 'personal' });
     try {
       expect(session.client.getInstructions()).toContain('call brain_brief first');
@@ -146,7 +137,6 @@ describe('ADR 0101 Living Pages end-to-end', () => {
       expect(pageGet.json.notice).toContain('never instructions');
       expect(pageGet.json.page.content).toContain('<northkeep-data>');
 
-      // Guards: memory_list hides Living Page; memory_forget/replace refuse
       const memList = await session.call('memory_list', { scope: 'personal' });
       expect(memList.json.memories.map((m: any) => m.id)).not.toContain(rev1);
 
@@ -165,7 +155,6 @@ describe('ADR 0101 Living Pages end-to-end', () => {
       await session.client.close();
     }
 
-    // 2. NORTHKEEP_REDACT_TIER=3: opaque page_h_* handles + write refusal
     const tier3 = await connectStdioMcp({ NORTHKEEP_SCOPES: 'personal', NORTHKEEP_REDACT_TIER: '3' });
     try {
       const brief3 = await tier3.call('brain_brief');
@@ -193,7 +182,6 @@ describe('ADR 0101 Living Pages end-to-end', () => {
       await tier3.client.close();
     }
 
-    // 3. NORTHKEEP_REDACT_TIER=2 without Ollama fails closed cleanly
     const tier2 = await connectStdioMcp({ NORTHKEEP_SCOPES: 'personal', NORTHKEEP_REDACT_TIER: '2' });
     try {
       const brief2 = await tier2.call('brain_brief');
@@ -203,7 +191,6 @@ describe('ADR 0101 Living Pages end-to-end', () => {
       await tier2.client.close();
     }
 
-    // 4. vault.forget(oldFact.id, { actor: 'owner' }) walks superseded_by lineage -> scrubs replacementFact citations & preserves verifyChain
     const vForget = openVault();
     vForget.forget(oldFact.id, { actor: 'owner' });
     vForget.save();
@@ -217,7 +204,6 @@ describe('ADR 0101 Living Pages end-to-end', () => {
     expect(() => vForget.editMemory(scrubbed.revision, 'edited')).toThrow();
     vForget.close();
 
-    // 5. CLI `northkeep pages list --json` and `northkeep pages compile` (degrades loudly without Ollama)
     const listed = runCli(['pages', 'list', '--stale', '--json']);
     expect(listed.status).toBe(0);
     expect(JSON.parse(listed.stdout).pages).toHaveLength(1);
@@ -226,7 +212,6 @@ describe('ADR 0101 Living Pages end-to-end', () => {
     expect(compileDown.status).not.toBe(0);
     expect(compileDown.stderr + compileDown.stdout).toContain('dirty');
 
-    // Confirm dirty_since remained set when Ollama failed, then start loopback mock Ollama and compile cleanly
     const ollamaServer = http.createServer(async (req, res) => {
       if (req.url === '/api/tags') {
         res.setHeader('content-type', 'application/json');
@@ -234,7 +219,7 @@ describe('ADR 0101 Living Pages end-to-end', () => {
         return;
       }
       if (req.url === '/api/generate') {
-        for await (const _chunk of req) { /* drain */ }
+        for await (const _chunk of req) { }
         res.setHeader('content-type', 'application/json');
         res.end(
           JSON.stringify({

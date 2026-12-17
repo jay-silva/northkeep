@@ -6,15 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LEAK_CORPUS, survivingWindow } from '../packages/redact/test/corpus.js';
 
-/**
- * M3 acceptance, driven through the real CLI:
- *  - Tier-1 masks every seeded secret (the leak gate, end to end)
- *  - the pseudonym round-trip restores names via a saved map
- *  - degradation is loud
- * Tier-2 here uses a fake local Ollama (CI needs no model); a live model run
- * is covered manually.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 
@@ -34,7 +25,6 @@ function cli(
         env: {
           PATH: process.env.PATH ?? '',
           NORTHKEEP_NO_KEYCHAIN: '1',
-          // Keep the child CLI out of the real home even if a command writes.
           NORTHKEEP_HOME: path.join(dir, 'home'),
           ...(opts.ollama ? { NORTHKEEP_OLLAMA_URL: opts.ollama } : { NORTHKEEP_OLLAMA_URL: 'http://127.0.0.1:9' }),
         },
@@ -88,16 +78,13 @@ describe('M3 acceptance — redaction', () => {
   it('leak gate: the CLI masks every seeded secret (zero misses)', async () => {
     const blob = LEAK_CORPUS.map((s) => s.sentence).join(' ');
     const { stdout, stderr, code } = await cli(['redact', blob, '--tier', '1']);
-    // A crashed CLI prints nothing and would pass the leak check vacuously.
     expect(code, stderr).toBe(0);
-    // A harmless runtime warning may appear on stderr; an error or stack may not.
     expect(stderr).not.toMatch(/(?:error|exception|fatal)\b|^\s+at\s/im);
     for (const kind of ['API_KEY', 'EMAIL', 'SSN', 'CREDIT_CARD', 'PHONE', 'IP', 'IBAN']) {
       expect(stdout, `no [${kind}_n] placeholder in CLI output`).toMatch(new RegExp(`\\[${kind}_\\d+\\]`));
     }
     const keyCount = LEAK_CORPUS.filter((s) => s.kind === 'api_key').length;
     expect((stdout.match(/\[API_KEY_\d+\]/g) ?? []).length).toBeGreaterThanOrEqual(keyCount);
-    // A window check, not includes(): a partly masked key still leaks (ADR 0059).
     const leaked = LEAK_CORPUS.filter((s) => stdout.includes(s.secret) || survivingWindow(s.secret, stdout)).map(
       (s) => s.secret,
     );
@@ -119,7 +106,7 @@ describe('M3 acceptance — redaction', () => {
     expect(redacted.stdout).toContain('Person-1');
     expect(redacted.stdout).toContain('Org-1');
     expect(redacted.stdout).not.toContain('Bob Henderson');
-    expect(redacted.stdout).not.toContain('457-55-5462'); // Tier-1 still catches the SSN
+    expect(redacted.stdout).not.toContain('457-55-5462');
 
     const restored = await cli(
       ['restore', 'Dear Person-1 at Org-1, confirmed.', '--map', mapPath],
@@ -130,9 +117,9 @@ describe('M3 acceptance — redaction', () => {
 
   it('degrades LOUDLY to Tier 1 when the local model is unavailable', async () => {
     const { stdout, stderr } = await cli(
-      ['redact', 'Letter to Bob Henderson.', '--tier', '2'], // no ollama override → port 9
+      ['redact', 'Letter to Bob Henderson.', '--tier', '2'],
     );
     expect(stderr).toContain('Tier 2 unavailable');
-    expect(stdout).toContain('Bob Henderson'); // name NOT pseudonymized, and we said so
+    expect(stdout).toContain('Bob Henderson');
   });
 });

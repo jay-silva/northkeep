@@ -8,13 +8,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Vault, deriveMasterKey, loadDeviceSecret } from '@northkeep/core';
 
-/**
- * M1 acceptance: a real MCP client (what Claude Desktop is) drives the real
- * server binary over stdio. Store → retrieve → list → forget round-trip, a
- * content-free call log, cross-surface visibility from the CLI, and the
- * locked-vault failure mode.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 const PASSPHRASE = 'm1 e2e passphrase';
@@ -59,8 +52,6 @@ beforeAll(async () => {
     env: { ...process.env, NORTHKEEP_HOME: home, NORTHKEEP_PASSPHRASE: PASSPHRASE },
     stdio: 'ignore',
   });
-  // Derive the master key the way `northkeep unlock` does, and hand it to the
-  // server via env (the keychain path is macOS-interactive, not for CI).
   const vaultPath = path.join(home, 'vault.nkv');
   const header = Vault.readHeader(vaultPath);
   const key = deriveMasterKey(PASSPHRASE, loadDeviceSecret(), header.salt, header.kdf);
@@ -171,10 +162,8 @@ describe('M1 acceptance — MCP server', () => {
     for (const expected of ['memory_remember', 'memory_retrieve', 'memory_list', 'memory_forget']) {
       expect(tools).toContain(expected);
     }
-    // The invariant: memory content never reaches the log.
     expect(raw).not.toContain('Henderson');
     expect(raw).not.toContain('425000');
-    // The disclosure ledger: retrieve/list record exactly WHICH entries went out.
     const retrieveWithResults = lines.find(
       (l) => l.tool === 'memory_retrieve' && l.ok && (l.result_ids?.length ?? 0) > 0,
     );
@@ -184,7 +173,6 @@ describe('M1 acceptance — MCP server', () => {
   });
 
   it('rejects wildcard ids and content-shaped params at the schema boundary', async () => {
-    // LIKE metacharacters in id (would wildcard-match) — rejected pre-vault.
     const wildcard = await client.callTool({
       name: 'memory_forget',
       arguments: { id: '%%%%%%%%' },
@@ -194,8 +182,6 @@ describe('M1 acceptance — MCP server', () => {
     } else {
       expect(wildcard.isError).toBe(true);
     }
-    // Content-shaped scope (log-injection vector) — rejected pre-vault, so
-    // it can never reach the plaintext call log.
     const injected = await client.callTool({
       name: 'memory_list',
       arguments: { scope: 'the Henderson settlement is 425000' },
@@ -210,7 +196,7 @@ describe('M1 acceptance — MCP server', () => {
   });
 
   it('a locked vault fails helpfully, not silently', async () => {
-    const lockedClient = await connect(serverEnv()); // no key, no keychain, no passphrase
+    const lockedClient = await connect(serverEnv());
     try {
       const result = await lockedClient.callTool({
         name: 'memory_retrieve',
