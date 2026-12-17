@@ -4,16 +4,6 @@ import path from 'node:path';
 import { stripControlChars } from './types.js';
 import type { ImportedConversation, ImportedMessage, MemoryCandidate } from './types.js';
 
-/**
- * Claude import handles two shapes:
- *  - the claude.ai data export (ZIP containing conversations.json, or the
- *    JSON itself): conversations with chat_messages → runs through the same
- *    extraction pipeline as ChatGPT;
- *  - a memory export / "what do you know about me" text file (.md/.txt):
- *    already-distilled statements, parsed directly into candidates (still
- *    subject to user review — nothing skips that).
- */
-
 interface ClaudeMessage {
   sender?: string;
   text?: string;
@@ -36,9 +26,6 @@ export function parseClaudeExport(filePath: string): ImportedConversation[] {
     const resolved = path.resolve(filePath); // a name starting with "-" must not parse as a flag
     let member: string | undefined;
     try {
-      // Claude's export nests conversations.json inside a dated folder, so we
-      // can't assume it's at the ZIP root — list the members and find it
-      // wherever it lives (same robust approach as the ChatGPT importer).
       member = execFileSync('unzip', ['-Z1', resolved], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
         .split('\n')
         .map((n) => n.trim())
@@ -90,11 +77,6 @@ export function parseClaudeExport(filePath: string): ImportedConversation[] {
   return conversations;
 }
 
-/**
- * The paste-prompt to run in ANY chatbot (Gemini, ChatGPT, Claude, …) whose
- * memory you want to carry over. Its output is what `northkeep import paste`
- * parses.
- */
 export const PASTE_PROMPT = `Please summarize everything you know or remember about me as a list of
 self-contained factual statements, one per line, each starting with a dash
 and a bracketed category, exactly like this:
@@ -122,7 +104,7 @@ export function parsePasteFile(filePath: string): MemoryCandidate[] {
     candidates.push({
       type: match[1]!.toLowerCase() as MemoryCandidate['type'],
       content,
-      confidence: 0.7, // model-recalled, unverified by the user yet
+      confidence: 0.7,
       origin: { source: 'paste' },
     });
   }

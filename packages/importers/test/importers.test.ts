@@ -29,7 +29,6 @@ describe('parseChatgptExport', () => {
     const [str, coffee] = conversations;
     expect(str!.title).toBe('STR shopping');
     expect(str!.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant']);
-    // The abandoned regeneration branch must not appear.
     expect(str!.messages.some((m) => m.text.includes('abandoned'))).toBe(false);
     expect(str!.messages[0]!.text).toContain('short-term rental in Dartmouth');
     expect(coffee!.messages[0]!.text).toContain('coffee black');
@@ -42,7 +41,7 @@ describe('parseChatgptExport', () => {
   });
 
   it('accepts an unzipped export FOLDER with sharded conversations-NNN.json', () => {
-    const fixture = chatgptConversationsFixture(); // 2 conversations
+    const fixture = chatgptConversationsFixture();
     const folder = path.join(dir, 'chatgpt-export');
     fs.mkdirSync(folder);
     // Split across two shards, the way large real exports arrive.
@@ -107,7 +106,6 @@ describe('parsePasteFile', () => {
   });
 
   it('the paste prompt teaches the exact format the parser reads', () => {
-    // The prompt's own examples must round-trip through the parser.
     const file = path.join(dir, 'prompt-examples.md');
     fs.writeFileSync(file, PASTE_PROMPT);
     expect(parsePasteFile(file).length).toBeGreaterThanOrEqual(4);
