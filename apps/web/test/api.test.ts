@@ -8,8 +8,6 @@ import { assembleReviewReport, loadReviewReport, proposalFingerprint, saveReview
 import { handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
 
-// A disk-free session: /api/unlock parses the JSON body BEFORE any vault access,
-// so these hit the parse path without a real vault on disk.
 function newSession(): UiSession {
   return new UiSession('/tmp/northkeep-api-test.nkv');
 }
@@ -85,9 +83,6 @@ describe('handleApi review pass (ADR 0043)', () => {
   it('GET /api/review/report is locked before checking report existence', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nk-review-web-'));
     process.env.NORTHKEEP_HOME = dir;
-    // An ambient key source (a Keychain entry on the developer's Mac, or an
-    // exported passphrase) counts as an unlock, and the session then opens the
-    // vault instead of refusing. Cut every ambient source for this test.
     const grants = {
       NORTHKEEP_PASSPHRASE: process.env.NORTHKEEP_PASSPHRASE,
       NORTHKEEP_MASTER_KEY: process.env.NORTHKEEP_MASTER_KEY,
@@ -96,8 +91,6 @@ describe('handleApi review pass (ADR 0043)', () => {
     delete process.env.NORTHKEEP_PASSPHRASE;
     delete process.env.NORTHKEEP_MASTER_KEY;
     process.env.NORTHKEEP_NO_KEYCHAIN = '1';
-    // A real vault that this session never unlocks: the route reads the header
-    // before the lock check, so a missing file was a 500, not a 423.
     const vaultPath = path.join(dir, 'vault.nkv');
     Vault.create({ path: vaultPath, passphrase: 'pw', deviceSecret: generateDeviceSecret(), kdf: KDF_INTERACTIVE }).close();
     onTestFinished(() => {
@@ -304,7 +297,6 @@ describe('handleApi contract targets (M16)', () => {
   });
 });
 
-// ---------- automatic sync (ADR 0044) ----------
 
 import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
@@ -312,7 +304,6 @@ import { setPlatform } from '@northkeep/core';
 import { nodePlatform } from '@northkeep/platform-node';
 import { deriveSyncCreds, setSyncServer } from '@northkeep/sync';
 
-/** A one-blob ciphertext-only server with the real wire contract (see packages/sync/test/auto.test.ts). */
 function fakeSyncServer(): { server: Server; url: () => string; version: () => number } {
   let blob: Buffer | null = null;
   let version = 0;
@@ -397,13 +388,11 @@ describe('handleApi automatic sync (ADR 0044)', () => {
     const body = res.body as { configured: boolean; size: { bytes: number; cap_bytes: number; warning: boolean } };
     expect(body.configured).toBe(false);
     expect(body.size.bytes).toBe(fs.statSync(path.join(dir, 'vault.nkv')).size);
-    // No server yet: measured against this build's 32 MiB ceiling (ADR 0078 D2).
     expect(body.size).toMatchObject({ cap_bytes: 33_554_432, warning: false, over_single_request: false });
   });
 
   it('POST /api/sync/wake is 423 while locked (verification needs the key)', async () => {
     setSyncServer(fake.url(), deriveSyncCreds(deviceSecret).accountId);
-    // An explicit lock also suppresses an ambient key (Keychain/env) on the dev machine.
     session.lock();
     const res = await call('POST', '/api/sync/wake');
     expect(res.status).toBe(423);
@@ -421,7 +410,6 @@ describe('handleApi automatic sync (ADR 0044)', () => {
     expect(body.phase).toBe('synced');
     expect(body.lastSyncedAt).toBeTruthy();
     expect(body.age).toBe('just now');
-    // And the lightweight route agrees without opening the vault.
     const auto = await call('GET', '/api/sync/auto');
     expect((auto.body as { phase: string }).phase).toBe('synced');
   });
@@ -433,20 +421,16 @@ describe('handleApi automatic sync (ADR 0044)', () => {
     expect(res.status).toBe(200);
     expect((res.body as { ok: boolean; version: number })).toMatchObject({ ok: true, version: 1 });
     expect(session.autoSync.status().phase).toBe('synced');
-    // ADR 0067 D4: push and status carry the size against the server's cap; this fake
-    // predates ADR 0078 and reports none, which means 4 MiB.
     const size = (res.body as { size: { bytes: number; cap_bytes: number; percent: number; warning: boolean; over_cap: boolean } }).size;
     expect(size).toMatchObject({ cap_bytes: 4_194_304, warning: false, over_cap: false });
     expect(size.bytes).toBeGreaterThan(0);
     const status = await call('GET', '/api/sync/status');
     expect((status.body as { state: string; size: unknown })).toMatchObject({ state: 'in-sync', size });
-    // A second wake finds nothing to do: still one version on the server.
     await call('POST', '/api/sync/wake');
     expect(fake.version()).toBe(1);
   });
 });
 
-// --- ADR 0050 Decision 5: the desktop sync folds before it reads the list ---
 
 import { vi } from 'vitest';
 import { emptyProjectDoc, mergeProjectDoc, serializeProjectDoc } from '@northkeep/core/project-doc';
@@ -458,7 +442,6 @@ function projectMarkdown(status: string): string {
   );
 }
 
-/** Records every request and answers the three connector routes the sync touches. */
 function stubConnector(entries: Array<{ server_id: string; scope: string; type: string; content: string }>): {
   calls: string[];
   puts: Array<{ scopes: string[]; entries: Array<{ scope: string }> }>;
@@ -469,7 +452,6 @@ function stubConnector(entries: Array<{ server_id: string; scope: string; type: 
     const url = String(input);
     calls.push(url);
     if (/\/client\/pending\?v=[3456]$/.test(url)) {
-      // Post-ADR 0063 hosted creates carry base "new"; ADR 0085 adds the replace queue.
       return new Response(JSON.stringify({ entries: entries.map((e) => ({ ...e, base_revision: 'new', stale: false })), forgets: [], replaces: [] }), { status: 200 });
     }
     if (url.endsWith('/client/ack')) return new Response(JSON.stringify({ ok: true }), { status: 200 });

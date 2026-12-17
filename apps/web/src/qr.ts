@@ -1,18 +1,9 @@
-/**
- * Pure-TypeScript ISO/IEC 18004 QR encoder (byte mode, Error Correction Level M,
- * Versions 1..10) and offline mobile device-link payload builder (ADR 0024).
- *
- * Zero runtime dependencies: runs strictly offline in Node and emits only the
- * boolean module grid to the loopback web UI. Never logs or returns the URL.
- */
-
 const LINK_PREFIX = 'northkeep://link/v1?ds=';
 const DEVICE_SECRET_BYTES = 32;
 
 export interface QrMatrix {
   version: number;
   size: number;
-  /** Row-major string of `'1'` (dark) and `'0'` (light), length `size * size`. */
   modules: string;
 }
 
@@ -24,7 +15,6 @@ interface VersionSpec {
   alignment: number[];
 }
 
-// ISO/IEC 18004 Error Correction Level M, Versions 1..10 (up to 213 byte-mode bytes).
 const LEVEL_M_SPECS: VersionSpec[] = [
   { version: 1, totalDataCodewords: 16, ecPerBlock: 10, blocks: [{ count: 1, dataCodewords: 16 }], alignment: [] },
   { version: 2, totalDataCodewords: 28, ecPerBlock: 16, blocks: [{ count: 1, dataCodewords: 28 }], alignment: [6, 18] },
@@ -65,7 +55,6 @@ const LEVEL_M_SPECS: VersionSpec[] = [
   },
 ];
 
-// GF(256) with primitive polynomial 0x11d (x^8 + x^4 + x^3 + x^2 + 1).
 const GF_EXP = new Uint8Array(512);
 const GF_LOG = new Uint8Array(256);
 (() => {
@@ -114,7 +103,6 @@ function rsRemainder(data: Uint8Array, ecCount: number): Uint8Array {
   return work.slice(data.length);
 }
 
-/** Formats the ADR 0024 mobile link URL using unpadded URL-safe base64. */
 export function buildDeviceLinkUrl(deviceSecret: Buffer): string {
   if (!Buffer.isBuffer(deviceSecret) || deviceSecret.length !== DEVICE_SECRET_BYTES) {
     throw new Error('Device secret must be exactly 32 bytes.');
@@ -122,7 +110,6 @@ export function buildDeviceLinkUrl(deviceSecret: Buffer): string {
   return `${LINK_PREFIX}${deviceSecret.toString('base64url')}`;
 }
 
-/** Encodes the ADR 0024 device secret directly into an offline QR module grid. */
 export function encodeDeviceLinkQr(deviceSecret: Buffer): QrMatrix {
   return encodeQrMatrix(buildDeviceLinkUrl(deviceSecret));
 }
@@ -144,14 +131,11 @@ function buildDataCodewords(payload: Uint8Array, spec: VersionSpec): Uint8Array 
       bits.push((val >>> i) & 1);
     }
   };
-  // Mode indicator 0100 = Byte mode.
   pushBits(0b0100, 4);
   pushBits(payload.length, spec.version >= 10 ? 16 : 8);
   for (const b of payload) pushBits(b, 8);
-  // Up to 4 terminator zero bits.
   const term = Math.min(4, totalBits - bits.length);
   for (let i = 0; i < term; i += 1) bits.push(0);
-  // Pad to byte boundary.
   while (bits.length % 8 !== 0) bits.push(0);
 
   const out = new Uint8Array(spec.totalDataCodewords);
@@ -211,7 +195,6 @@ function buildFunctionGrid(size: number, spec: VersionSpec): {
     fnDark[idx] = dark ? 1 : 0;
   };
 
-  // Three 7x7 finder patterns + 1-module white separators.
   const placeFinder = (top: number, left: number): void => {
     for (let dr = -1; dr <= 7; dr += 1) {
       for (let dc = -1; dc <= 7; dc += 1) {
@@ -234,7 +217,6 @@ function buildFunctionGrid(size: number, spec: VersionSpec): {
   placeFinder(0, size - 7);
   placeFinder(size - 7, 0);
 
-  // Alignment patterns (skip corners overlapping finder patterns).
   for (const rCenter of spec.alignment) {
     for (const cCenter of spec.alignment) {
       const overlapsTopLeft = rCenter <= 8 && cCenter <= 8;
@@ -250,14 +232,12 @@ function buildFunctionGrid(size: number, spec: VersionSpec): {
     }
   }
 
-  // Timing patterns at row 6 and column 6.
   for (let i = 8; i < size - 8; i += 1) {
     const dark = i % 2 === 0;
     if (!fnMask[6 * size + i]) setFn(6, i, dark);
     if (!fnMask[i * size + 6]) setFn(i, 6, dark);
   }
 
-  // Reserve format info strips + fixed dark module at (size - 8, 8).
   for (let i = 0; i < 9; i += 1) {
     if (i !== 6) setFn(8, i, false);
     if (i !== 6) setFn(i, 8, false);
@@ -268,7 +248,6 @@ function buildFunctionGrid(size: number, spec: VersionSpec): {
   }
   setFn(size - 8, 8, true);
 
-  // Reserve and populate Golay(18,6) version info blocks for V7+.
   if (spec.version >= 7) {
     let v = spec.version << 12;
     for (let i = 17; i >= 12; i -= 1) {
@@ -288,7 +267,6 @@ function buildFunctionGrid(size: number, spec: VersionSpec): {
 }
 
 function writeFormatInfo(grid: Uint8Array, size: number, maskId: number): void {
-  // EC Level M = 00 in ISO/IEC 18004 format info.
   const data = (0b00 << 3) | (maskId & 0x7);
   let rem = data << 10;
   for (let i = 14; i >= 10; i -= 1) {
@@ -298,14 +276,12 @@ function writeFormatInfo(grid: Uint8Array, size: number, maskId: number): void {
 
   const bit = (pos: number): number => (bits >>> pos) & 1;
 
-  // Copy 1 around top-left finder.
   for (let i = 0; i <= 5; i += 1) grid[8 * size + i] = bit(14 - i);
   grid[8 * size + 7] = bit(8);
   grid[8 * size + 8] = bit(7);
   grid[7 * size + 8] = bit(6);
   for (let i = 0; i <= 5; i += 1) grid[(5 - i) * size + 8] = bit(5 - i);
 
-  // Copy 2 split between bottom-left vertical and top-right horizontal.
   for (let i = 0; i < 7; i += 1) grid[(size - 1 - i) * size + 8] = bit(14 - i);
   for (let i = 0; i < 8; i += 1) grid[8 * size + (size - 8 + i)] = bit(7 - i);
 }
@@ -336,7 +312,6 @@ function maskCondition(maskId: number, r: number, c: number): boolean {
 function evaluatePenalty(grid: Uint8Array, size: number): number {
   let penalty = 0;
 
-  // Rule 1: 5 or more consecutive modules of the same color in rows and columns.
   for (let r = 0; r < size; r += 1) {
     let runColor = grid[r * size]!;
     let runLen = 1;
@@ -368,7 +343,6 @@ function evaluatePenalty(grid: Uint8Array, size: number): number {
     }
   }
 
-  // Rule 2: 2x2 blocks of the same color.
   for (let r = 0; r < size - 1; r += 1) {
     for (let c = 0; c < size - 1; c += 1) {
       const v = grid[r * size + c]!;
@@ -382,7 +356,6 @@ function evaluatePenalty(grid: Uint8Array, size: number): number {
     }
   }
 
-  // Rule 3: Finder-like 1:1:3:1:1 with 4 light modules on either side.
   const isPattern = (line: (idx: number) => number): number => {
     let hits = 0;
     for (let i = 0; i <= size - 11; i += 1) {
@@ -417,7 +390,6 @@ function evaluatePenalty(grid: Uint8Array, size: number): number {
   for (let r = 0; r < size; r += 1) penalty += isPattern((i) => grid[r * size + i]!);
   for (let c = 0; c < size; c += 1) penalty += isPattern((i) => grid[i * size + c]!);
 
-  // Rule 4: Dark module proportion deviation from 50%.
   let darkCount = 0;
   for (let i = 0; i < grid.length; i += 1) darkCount += grid[i]!;
   const pct = (darkCount * 100) / (size * size);
@@ -427,7 +399,6 @@ function evaluatePenalty(grid: Uint8Array, size: number): number {
   return penalty;
 }
 
-/** Encodes a UTF-8 string into an ISO/IEC 18004 Level M QR matrix (Versions 1..10). */
 export function encodeQrMatrix(text: string): QrMatrix {
   const payload = Buffer.from(text, 'utf8');
   let data: Uint8Array | null = null;
@@ -439,12 +410,11 @@ export function encodeQrMatrix(text: string): QrMatrix {
 
     const { fnMask, fnDark } = buildFunctionGrid(size, spec);
 
-    // Place data bits in base (unmasked) grid via standard 2-column zig-zag.
     const baseGrid = new Uint8Array(fnDark);
     let bitIdx = 0;
     let upward = true;
     for (let right = size - 1; right >= 1; right -= 2) {
-      if (right === 6) right = 5; // skip vertical timing column
+      if (right === 6) right = 5;
       for (let step = 0; step < size; step += 1) {
         const r = upward ? size - 1 - step : step;
         for (let dx = 0; dx < 2; dx += 1) {

@@ -33,7 +33,6 @@ import {
 import type { ApiResponse } from './api.js';
 import type { UiSession } from './session.js';
 
-/** "Delete my hosted data" on the Mac (ADR 0107). Everything that contacts a server starts with a click, except asking how an erase is going. */
 
 const NORTHKEEP_SYNC = NORTHKEEP_SERVERS.find((s) => s.service === 'sync')!.url;
 
@@ -47,7 +46,6 @@ export async function handleHostedApi(session: UiSession, method: string, route:
       done: p.done,
       closed: p.closed.map((c) => ({ name: serverName(c), line: closedLine(c), answered: c.answered })),
       remembered: p.done ? p.remembered.map((s) => ({ ...s, name: serverName(s) })) : [],
-      // The Sync page's own billing card goes away with the server setting.
       may_bill: p.done && (await stillBilled()),
     });
   }
@@ -69,7 +67,6 @@ export async function handleHostedApi(session: UiSession, method: string, route:
     return ok({ done: run.done, results: run.results.map(describe) });
   }
   if (route === '/api/hosted/other') {
-    // Only a server this Mac remembers: the request carries the vault's sign-in, so the page cannot name one.
     const server = (await ports.loadRecord()).moved_from.find(
       (s) => typeof input.url === 'string' && (input.service === 'cloud' || input.service === 'sync') && sameServer(s, { service: input.service, url: input.url }),
     );
@@ -136,7 +133,6 @@ function portsFor(session: UiSession): DeletionPorts {
     },
     turnOff: async (services) => {
       if (services.includes('cloud')) {
-        // The marks are in the vault. The page asks again once it is unlocked.
         if (!session.isUnlocked()) return false;
         await session.withVault((vault) => {
           foldSidecarScopesIntoVault(vault);
@@ -159,7 +155,6 @@ async function stillBilled(): Promise<boolean> {
     const s = await subscriptionStatus({ deviceSecret: loadDeviceSecret(), serverUrl: NORTHKEEP_SYNC });
     return s.status !== null && !['none', 'canceled', 'incomplete_expired'].includes(s.status);
   } catch {
-    // Unknown: offer the billing page rather than hide a subscription that still charges.
     return true;
   }
 }

@@ -36,7 +36,6 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-/** The key an MCP server on this vault would use, derived apart from the session. */
 function writerKey(): Buffer {
   const header = Vault.readHeader(vaultPath);
   return deriveNotesKey(deriveMasterKey(passphrase, deviceSecret, header.salt, header.kdf));

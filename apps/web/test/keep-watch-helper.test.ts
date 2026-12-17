@@ -16,8 +16,6 @@ import {
   updateHelperCommand,
 } from '../src/keep-watch.js';
 
-// Runs the real helper script with its root-only paths pointed at a temp
-// directory and pmset/notifyutil replaced by stubs that read state files.
 const darwin = process.platform === 'darwin';
 const docPath = path.resolve(__dirname, '../../../docs/design/adr-0080-keep-watch.md');
 const cPath = path.resolve(__dirname, '../../desktop/keep-watch-helper/main.c');
@@ -252,8 +250,6 @@ describe.skipIf(!darwin)('turn-on command', () => {
 describe.skipIf(!hasClang)('signed helper install (ADR 0082)', () => {
   let program: string;
 
-  // The real install lines with root-only paths moved into the temp dir and
-  // launchctl and chown stubbed; codesign and the file steps are real.
   function runInstall(requirement: string, viaAppleScript = false): { code: number; stderr: string; leftovers: string[] } {
     for (const sub of ['pht', 'ld', 'db']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
     fs.writeFileSync(path.join(dir, 'ld', path.basename(LEGACY_PLIST_PATH)), 'old');
@@ -265,7 +261,6 @@ describe.skipIf(!hasClang)('signed helper install (ADR 0082)', () => {
       .replaceAll('/var/db/', `${path.join(dir, 'db')}/`)
       .replaceAll('/usr/sbin/chown root:wheel "$tp"', ':')
       .replaceAll('/bin/launchctl', launchctl);
-    // Production sends the command through AppleScript; that path is run as this user, without the admin prompt.
     const r = viaAppleScript
       ? spawnSync('/usr/bin/osascript', [adminScriptArgs(local, 'x')[0]!, adminScriptArgs(local, 'x')[1]!.replace(/ with prompt ".*" with administrator privileges$/, '')], { encoding: 'utf8' })
       : spawnSync('/bin/sh', ['-c', local], { encoding: 'utf8' });
@@ -310,7 +305,6 @@ describe.skipIf(!hasClang)('signed helper install (ADR 0082)', () => {
     expect(runInstall('identifier "ai.northkeep.keepwatch-helper"', true).code).toBe(0);
     fs.rmSync(path.join(dir, 'pht'), { recursive: true });
     const refused = runInstall(HELPER_REQUIREMENT, true);
-    // "Failed to satisfy" means codesign parsed the requirement; mangled quoting gives "invalid requirement".
     expect(refused.stderr).toMatch(/failed to satisfy specified code requirement/);
     expect(refused.stderr).not.toMatch(/invalid requirement/i);
     expect(fs.existsSync(path.join(dir, 'pht', 'ai.northkeep.keepwatch-helper'))).toBe(false);

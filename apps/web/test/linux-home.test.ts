@@ -38,7 +38,6 @@ describe('device phrase for the welcome and unlock dialogs', () => {
   });
 });
 
-// On macOS the file backend is ignored, so unlock and lock would use the real Keychain.
 describe.runIf(process.platform === 'linux')('NORTHKEEP_HOME on the desktop server', () => {
   const prev = {
     home: process.env.NORTHKEEP_HOME,

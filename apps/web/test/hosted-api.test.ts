@@ -20,7 +20,6 @@ import { startHostedServers, type HostedServers } from '../../../packages/sync/t
 import { handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
 
-/** ADR 0107 on the Mac: the page's routes against both real servers. Temp home only. */
 
 const passphrase = 'web 0107 passphrase';
 const secret = Buffer.alloc(32, 6);
@@ -163,7 +162,7 @@ describe('Delete my hosted data on the Mac', () => {
 
   it('stops advising Sync now once Cloud Connect is closed', async () => {
     await saveWaiting('e9').catch(async () => {
-      await call('POST', '/api/hosted/prepare'); // makes the tables
+      await call('POST', '/api/hosted/prepare');
       await saveWaiting('e9');
     });
     hosted.down.add(SYNC);
@@ -194,7 +193,7 @@ describe('Delete my hosted data on the Mac', () => {
 
   it('tells another device its data was deleted, and that device keeps everything', async () => {
     await call('POST', '/api/hosted/delete', { waiting: 'any' });
-    setSyncServer(SYNC, deriveSyncCreds(secret).accountId); // as on a device that has not heard
+    setSyncServer(SYNC, deriveSyncCreds(secret).accountId);
     const status = await call('GET', '/api/sync/status');
     expect(status).toMatchObject({ status: 403, body: { code: 'deleted', error: expect.stringContaining('Your hosted data was deleted') } });
     expect(await call('POST', '/api/sync/push')).toMatchObject({ status: 403, body: { code: 'deleted' } });

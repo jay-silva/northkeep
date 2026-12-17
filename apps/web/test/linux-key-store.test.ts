@@ -7,7 +7,6 @@ import { masterKeyFilePath, resetMasterKeyStoreProbe } from '@northkeep/mcp-serv
 import { handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
 
-// On macOS the file backend is ignored, so remember:true would write the real Keychain.
 describe.runIf(process.platform === 'linux')('POST /api/unlock remember on the file store', () => {
   const prev = {
     home: process.env.NORTHKEEP_HOME,
@@ -75,7 +74,6 @@ describe.runIf(process.platform === 'linux')('POST /api/unlock remember on the f
     delete process.env.NORTHKEEP_PASSPHRASE;
     delete process.env.NORTHKEEP_MASTER_KEY;
     const prevPath = process.env.PATH;
-    // No keyring: tools that fail shadow a real desktop keyring in /usr/bin.
     const noRing = fs.mkdtempSync(path.join(os.tmpdir(), 'nk-no-ring-'));
     for (const name of ['secret-tool', 'gdbus']) fs.writeFileSync(path.join(noRing, name), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
     process.env.PATH = `${noRing}${path.delimiter}/usr/bin:/bin`;

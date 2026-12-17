@@ -3,10 +3,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-/**
- * ADR 0053 F7: the Projects mirror line is 12px muted text, so it needs
- * WCAG AA 4.5:1 in both themes. Colors are read from the page's own CSS.
- */
 const html = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'static', 'index.html'), 'utf8');
 const css = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
 
@@ -26,7 +22,6 @@ function contrast(a: string, b: string): number {
   return (hi! + 0.05) / (lo! + 0.05);
 }
 
-/** The light theme's --muted as #view-projects sees it: its own light-only override, else :root. */
 function projectsLightMuted(): string {
   const re = /@media not \(prefers-color-scheme: dark\)\s*\{([\s\S]*?)\n {2}\}/g;
   for (const m of css.matchAll(re)) {

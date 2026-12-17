@@ -8,11 +8,6 @@ import { LAPSED_UNSHARE_HINT, UNSHARE_FAILED_MESSAGE, UNSHARE_LOCAL_SAVE_FAILED_
 import { handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
 
-/**
- * ADR 0061 claim 20 on the desktop: a failed unshare says the scope is still
- * Shared (never a raw status or subscription copy) and keeps the mark; a 402
- * on share carries the "you can still unshare" sentence.
- */
 
 describe('ADR 0061 desktop copy', () => {
   const prevHome = process.env.NORTHKEEP_HOME;

@@ -10,10 +10,6 @@ import { UiSession } from '../src/session.js';
 import { startFakeConnector, type FakeConnector } from '../../../packages/sync/test/fake-connector.js';
 import { fakeServer } from '../../../packages/sync/test/fake-sync-server.js';
 
-/**
- * ADR 0063 API routes the three new screens will use, against the protocol
- * fake of the connector (packages/sync/test/fake-connector.ts). Temp home only.
- */
 
 const passphrase = 'web 0063 passphrase';
 const SESSION = '6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b';
@@ -70,7 +66,7 @@ describe('POST /api/share/sync (D3)', () => {
   it('previews by default and writes nothing', async () => {
     await sharedProject('demo', 'Local.');
     const forward = fake.cloudUpdate('project:demo', cloud('Forward.'));
-    await call('GET', '/api/share/status'); // runs the one-time ADR 0038 fold, which saves
+    await call('GET', '/api/share/status');
     const before = fs.readFileSync(vaultPath);
     const res = await call('POST', '/api/share/sync');
     expect(res.status).toBe(200);

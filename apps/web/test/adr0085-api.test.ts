@@ -9,7 +9,6 @@ import { handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
 import { startFakeConnector, type FakeConnector } from '../../../packages/sync/test/fake-connector.js';
 
-/** ADR 0085 D4 on /api/share/sync, against the connector fake. Temp home only, fictional data. */
 
 const passphrase = 'web 0085 passphrase';
 const deviceSecret = Buffer.alloc(32, 6);

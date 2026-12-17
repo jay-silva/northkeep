@@ -3,22 +3,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-/**
- * The assistant-reply markdown renderer (apps/web/static/index.html).
- *
- * The page is a single vanilla HTML file by design, so the renderer is
- * EXTRACTED VERBATIM from between its `md-render-start` / `md-render-end`
- * markers and evaluated against a deliberately hostile fake DOM. Two things
- * are being proven, and the second matters more than the first:
- *
- *   1. It formats what a model actually emits (headings, nested lists, bold,
- *      code, fences) and leaves everything else as literal text.
- *   2. It NEVER interprets its input as HTML. Since M10 an assistant reply can
- *      quote a web page the agent fetched, so this input is untrusted. The fake
- *      DOM below THROWS on innerHTML / outerHTML / insertAdjacentHTML, so a
- *      renderer that ever reached for one fails every test in this file rather
- *      than passing quietly against a permissive shim.
- */
 
 const staticFile = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -27,12 +11,8 @@ const staticFile = path.resolve(
   'index.html',
 );
 
-/** The renderer's source, exactly as the browser will run it. */
 function extractSource(): string {
   const html = fs.readFileSync(staticFile, 'utf8');
-  // Each marker must be unique: a second occurrence anywhere in the page would
-  // silently shift the slice, and the whole suite would then be testing some
-  // other code while still passing.
   for (const marker of ['// --- md-render-start', '// --- md-render-end']) {
     const count = html.split(marker).length - 1;
     if (count !== 1) throw new Error(`expected exactly one ${marker}, found ${count}`);
@@ -43,22 +23,11 @@ function extractSource(): string {
   return html.slice(start, end);
 }
 
-/** Executable source only: line and block comments removed. */
 function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
 }
 
-// --- the hostile fake DOM -------------------------------------------------
 
-/**
- * The complete vocabulary the renderer is allowed to construct. Anything else
- * is a test failure: an adversarial review showed that a renderer additively
- * emitting `img.src = <model-controlled url>` passed a shim that only forbade
- * innerHTML and anchors — a model-controlled outbound GET from an unlocked
- * vault UI, which is precisely the exfiltration shape M10c exists to stop.
- * So the allowlist covers both the TAGS and the PROPERTIES, not just the
- * obviously dangerous ones.
- */
 const ALLOWED_TAGS = [
   '#text', 'div', 'p', 'strong', 'em', 'code', 'pre', 'ul', 'ol', 'li', 'hr', 'span',
 ];
@@ -67,7 +36,7 @@ const ALLOWED_PROPS = ['tag', 'className', 'start', 'textContent', 'children', '
 class FakeNode {
   tag: string;
   className = '';
-  start?: number; // ordered-list start, the one non-text property the renderer sets
+  start?: number;
   children: FakeNode[] = [];
   private text = '';
   readonly isText: boolean;
@@ -96,7 +65,6 @@ class FakeNode {
     if (v !== '') this.children.push(new FakeNode('#text', v));
   }
 
-  // Any HTML-parsing path is a test failure, not a stylistic complaint.
   set innerHTML(_v: string) {
     throw new Error('renderer touched innerHTML — model text must never be parsed as HTML');
   }
@@ -108,11 +76,6 @@ class FakeNode {
   }
 }
 
-/**
- * Wrap a node so that writing ANY property outside the allowlist throws. This
- * catches URL- and code-bearing sinks the innerHTML ban never sees: src, href,
- * srcdoc, style, onclick, and anything else a future edit might reach for.
- */
 function guard(node: FakeNode): FakeNode {
   return new Proxy(node, {
     set(target, prop, value) {
@@ -151,7 +114,6 @@ function loadRenderer(): Renderer {
 
 const renderMarkdown = loadRenderer();
 
-/** Compact tree serialization: tag.class(children) — text nodes as "quoted". */
 function ser(n: FakeNode): string {
   if (n.isText) return JSON.stringify(n.textContent);
   const cls = n.className ? '.' + n.className.replace(/ /g, '.') : '';
@@ -159,28 +121,21 @@ function ser(n: FakeNode): string {
   return `${n.tag}${cls}${start}(${n.children.map(ser).join(' ')})`;
 }
 
-/** Render into a fresh bubble and return [tree, serialized]. */
 function render(src: string): { root: FakeNode; out: string; text: string } {
   const bubble = new FakeNode('div');
   renderMarkdown(bubble, src);
   return { root: bubble, out: ser(bubble), text: bubble.textContent };
 }
 
-/** Every element tag present in the rendered tree. */
 function tags(n: FakeNode, acc: string[] = []): string[] {
   if (!n.isText) acc.push(n.tag);
   for (const c of n.children) tags(c, acc);
   return acc;
 }
 
-// --- the injection surface (the reason this file exists) ------------------
 
 describe('renderer never interprets its input as HTML', () => {
   it('has no HTML-parsing API anywhere in its source', () => {
-    // A static guard that survives shim drift: even if the fake DOM above were
-    // weakened, this fails on the source text itself. Comments are stripped
-    // first — the block's header explains at length why it never touches
-    // innerHTML, and that prose must not read as a violation of itself.
     const src = stripComments(extractSource());
     for (const banned of [
       'innerHTML',
@@ -197,16 +152,8 @@ describe('renderer never interprets its input as HTML', () => {
   });
 
   it('contains nothing that could close the page script element', () => {
-    // The renderer lives INSIDE the page's single <script> element. A literal
-    // closing tag anywhere in it — even inside a comment — makes the HTML
-    // parser end the script there and takes the WHOLE app down with it. This
-    // actually happened while building the renderer, and no amount of DOM
-    // testing catches it, because these tests evaluate extracted source rather
-    // than parsing HTML. Hence a flat text assertion.
     const lower = extractSource().toLowerCase();
     expect(lower).not.toContain('</script');
-    // "<!--" is the other way to flip the script-data tokenizer into its
-    // double-escaped state, where a later "</script" stops closing the element.
     expect(lower).not.toContain('<!--');
     const html = fs.readFileSync(staticFile, 'utf8');
     expect(html.match(/<script/gi) ?? []).toHaveLength(1);
@@ -230,7 +177,6 @@ describe('renderer never interprets its input as HTML', () => {
   it('never emits an anchor, even for a javascript: URL', () => {
     const { root, text } = render('[click me](javascript:alert(1))');
     expect(tags(root)).not.toContain('a');
-    // The label renders; the scheme is visible as inert text, not a target.
     expect(text).toContain('click me');
   });
 
@@ -249,7 +195,6 @@ describe('renderer never interprets its input as HTML', () => {
       '</div><style>body{display:none}</style>';
     const { root, text } = render(nasty);
     const emitted = new Set(tags(root));
-    // Only our own construction vocabulary may appear.
     for (const t of emitted) {
       expect(['div', 'p', 'strong', 'em', 'code', 'pre', 'ul', 'ol', 'li', 'hr', 'span']).toContain(t);
     }
@@ -259,27 +204,22 @@ describe('renderer never interprets its input as HTML', () => {
   });
 });
 
-// --- formatting the model actually emits ----------------------------------
 
 describe('block formatting', () => {
   it('renders paragraphs and keeps line breaks inside one', () => {
     const { root, out } = render('first line\nsecond line\n\nnew paragraph');
     expect(tags(root)).toEqual(['div', 'div', 'p', 'p']);
-    expect(out).toContain('p.mdp("first line\\nsecond line")'); // break kept inside
+    expect(out).toContain('p.mdp("first line\\nsecond line")');
     expect(out).toContain('p.mdp("new paragraph")');
   });
 
   it('renders headings as styled divs, never real h1-h6 elements', () => {
     const { root, out } = render('### Additional Recommendations');
-    // Real headings inside a chat bubble would corrupt the page outline for
-    // screen readers, so the weight is carried by classes.
     for (const h of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']) expect(tags(root)).not.toContain(h);
     expect(out).toBe('div(div.md(div.mdh.mdh3("Additional Recommendations")))');
   });
 
   it('renders the exact shape a web-search answer comes back in', () => {
-    // Straight from the live acceptance run: numbered products, indented
-    // sub-bullets, bold labels.
     const src = [
       '2. **Ninja Professional FP960 Power Blender**',
       '   - **Rating**: Very Good',
@@ -288,21 +228,16 @@ describe('block formatting', () => {
       '### Additional Recommendations',
     ].join('\n');
     const { out, text } = render(src);
-    // "2." stays 2 — an <ol> silently restarting at 1 would misstate the reply.
     expect(out).toContain('ol.mdlist@2(li(strong("Ninja Professional FP960 Power Blender")');
-    // The sub-bullets nest INSIDE the numbered item, not as a sibling list.
     expect(out).toContain('li(strong("Ninja Professional FP960 Power Blender") ul.mdlist(');
     expect(out).toContain('li(strong("Rating") ": Very Good")');
     expect(out).toContain('div.mdh.mdh3("Additional Recommendations")');
-    // No stray markdown characters survive anywhere in the visible text.
     expect(text).not.toContain('**');
     expect(text).not.toContain('###');
   });
 
   it('nests, unnests, and switches marker type', () => {
     const { out } = render(['- a', '  - a1', '  - a2', '- b', '1. one'].join('\n'));
-    // The child list lives INSIDE its parent <li> (correct nesting), the
-    // unnested item follows as a sibling, and the marker switch opens an <ol>.
     expect(out).toBe(
       'div(div.md(' +
         'ul.mdlist(li("a" ul.mdlist(li("a1") li("a2"))) li("b")) ' +
@@ -312,8 +247,6 @@ describe('block formatting', () => {
   });
 
   it('keeps one list across the blank lines between items', () => {
-    // A "loose" list. Breaking the run here would open a second <ol> and
-    // renumber the second item back to 1 — changing what the reply says.
     const { out } = render(['1. first', '   - detail', '', '2. second'].join('\n'));
     expect(out.match(/ol\.mdlist/g) ?? []).toHaveLength(1);
     expect(out).toContain('li("second")');
@@ -347,7 +280,6 @@ describe('block formatting', () => {
   });
 
   it('leaves a pipe table readable as literal text', () => {
-    // Tables are out of scope (KNOWN-LIMITS); the fallback must be plain, not mangled.
     const src = '| Blender | Price |\n| --- | --- |\n| Ninja | $150 |';
     expect(render(src).text).toBe(src);
   });
@@ -371,14 +303,10 @@ describe('inline formatting', () => {
   });
 
   it('does not treat snake_case or a bare asterisk as emphasis boundaries', () => {
-    // Real model output is full of identifiers; italicizing them would be wrong.
     expect(render('call some_long_name(x) * 2').text).toBe('call some_long_name(x) * 2');
   });
 
   it('never eats characters out of identifiers, globs, or kwargs', () => {
-    // Every one of these deletes characters under CommonMark's rules or under
-    // a naive pattern. In a product whose whole claim is fidelity, a reply that
-    // quietly loses text is a correctness bug, not a formatting nit.
     for (const src of [
       'Define the __init__ method.',
       'if __name__ == "__main__": run()',
@@ -400,19 +328,13 @@ describe('inline formatting', () => {
   });
 
   it('honors a backslash escape instead of formatting it', () => {
-    // The model wrote \\* to SHOW an asterisk; italicizing it says the opposite.
     expect(render('a \\*not italic\\* b').text).toBe('a *not italic* b');
     expect(tags(render('a \\*not italic\\* b').root)).not.toContain('em');
   });
 
   it('consumes the backslash of an escape, which costs a Windows path one', () => {
-    // The documented tradeoff (KNOWN-LIMITS): honoring escapes is the right
-    // call — without it, "\*" renders as italics AND a stray backslash, which
-    // is wrong twice — but it means a literal backslash before a markup
-    // character is dropped. Paths in replies normally arrive in `code spans`,
-    // where nothing is interpreted at all.
     expect(render('C:\\path\\*.txt').text).toBe('C:\\path*.txt');
-    expect(render('`C:\\path\\*.txt`').text).toBe('C:\\path\\*.txt'); // untouched in code
+    expect(render('`C:\\path\\*.txt`').text).toBe('C:\\path\\*.txt');
   });
 
   it('keeps a trailing hash in a heading', () => {
@@ -421,9 +343,6 @@ describe('inline formatting', () => {
   });
 
   it('does not confuse an exclamation mark before emphasis with an image', () => {
-    // The underscore branch consumes the character before it, which can be "!".
-    // Dispatching on the whole match instead of a per-branch capture group made
-    // "!_hi_" emit its "!" twice AND lose the emphasis.
     expect(render('!_hello_').text).toBe('!hello');
     expect(tags(render('!_hello_').root)).toContain('em');
     expect(render('a !_b_ c').text).toBe('a !b c');
@@ -431,8 +350,6 @@ describe('inline formatting', () => {
   });
 
   it('leaves an image construct entirely literal', () => {
-    // KNOWN-LIMITS promises this, and a remote image would be an outbound
-    // request the model chose, from an unlocked vault UI.
     const src = '![a screenshot](https://evil.test/beacon.png)';
     const { root, text } = render(src);
     expect(text).toBe(src);
@@ -473,9 +390,9 @@ describe('robustness', () => {
   });
 
   it('falls back to plain text beyond the length guard', () => {
-    const huge = '**x** '.repeat(40000); // > 200k chars
+    const huge = '**x** '.repeat(40000);
     const { root, text } = render(huge);
-    expect(tags(root)).not.toContain('strong'); // unparsed, just text
+    expect(tags(root)).not.toContain('strong');
     expect(text).toBe(huge);
   });
 
@@ -485,7 +402,6 @@ describe('robustness', () => {
   });
 
   it('finishes pathological emphasis input quickly', () => {
-    // Guards against catastrophic backtracking on hostile fetched-page text.
     const evil = '*'.repeat(5000) + 'a'.repeat(5000);
     const started = process.hrtime.bigint();
     render(evil);
@@ -494,12 +410,6 @@ describe('robustness', () => {
   });
 
   it('stays fast on a reply engineered to be quadratic', () => {
-    // An adversarial review froze an earlier version of this renderer for ~12
-    // SECONDS on this exact input, sized just under the length guard: thousands
-    // of unmatched delimiters, each scanning the rest of the reply for a closer
-    // that never comes. A fetched page can talk the model into echoing one, and
-    // the main thread has no way to cancel. Emphasis content is now bounded so
-    // an unmatched delimiter can only scan to the next one.
     for (const unit of [' __a', ' _a', ' *a', 'a __b', ' **a']) {
       const evil = unit.repeat(Math.floor(199_000 / unit.length));
       const started = process.hrtime.bigint();

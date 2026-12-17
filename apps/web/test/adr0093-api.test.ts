@@ -11,7 +11,6 @@ import { handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
 import { startFakeConnector, type FakeConnector } from '../../../packages/sync/test/fake-connector.js';
 
-/** ADR 0093 on the Mac: the Review list, and a Cloud cleanup through Sync now, against the connector fake. Temp home only, fictional data. */
 
 const passphrase = 'web 0093 passphrase';
 const deviceSecret = Buffer.alloc(32, 7);
