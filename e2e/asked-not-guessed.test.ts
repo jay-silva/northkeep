@@ -8,12 +8,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Vault, deriveMasterKey, loadDeviceSecret, localDay } from '@northkeep/core';
 
-/**
- * ADR 0092 acceptance, part A (milestone 5): two real MCP clients and the CLI
- * over one throwaway vault, fictional facts only. Every step prints the call
- * and the full reply, so a run is its own evidence.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 const PASSPHRASE = 'asked not guessed e2e passphrase';
@@ -70,7 +64,6 @@ function exportVault(step: string): Exported {
   return doc;
 }
 
-/** "Pair": the user saves the first text, client A saves the second as a separate fact. */
 async function pair(step: string, first: string, second: string): Promise<[string, string]> {
   const one = remember(`${step} (the user's memory)`, first);
   const two = await call(a, `${step} (client A's memory)`, 'memory_remember', { content: second, type: 'semantic', distinct: true });
@@ -83,7 +76,6 @@ const liveWith = (doc: Exported, content: string) => doc.memories.find((m) => m.
 beforeAll(async () => {
   expect(fs.existsSync(cliPath), 'run pnpm build first').toBe(true);
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'northkeep-asked-'));
-  // Never a real vault: refuse to run anywhere but the system temp folder.
   expect(fs.realpathSync(home).startsWith(fs.realpathSync(os.tmpdir()))).toBe(true);
   process.env.NORTHKEEP_HOME = home;
   execFileSync(process.execPath, [cliPath, 'init'], { env: { ...process.env, NORTHKEEP_HOME: home, NORTHKEEP_PASSPHRASE: PASSPHRASE }, stdio: 'ignore' });
@@ -228,7 +220,6 @@ describe('ADR 0092 acceptance, part A: on the device', () => {
     const s28 = cli('Step 28. The user unmarks a memory with no chat mark.', ['unmark', back.id]);
     expect([s28.status, s28.out.includes('this memory has no chat mark')]).toEqual([1, true]);
 
-    // Step 21's cap needs one local day; a run across midnight must be run again.
     expect(localDay(new Date())).toBe(dayAtStart);
   }, 180_000);
 });

@@ -5,23 +5,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-/**
- * M8 acceptance — one-click Connect (ADR 0013) — driven through the real CLI
- * against a TEMP Claude Desktop config (NORTHKEEP_CLAUDE_DESKTOP_CONFIG), so a
- * full end-to-end round-trip never touches the user's real config. Proves the
- * crown-jewel merge safety end-to-end:
- *  - connect writes ONLY mcpServers.northkeep, preserving every other key;
- *  - a scope preset becomes env.NORTHKEEP_SCOPES;
- *  - a backup of the pristine original is made;
- *  - disconnect removes only our entry;
- *  - an unparseable config is refused and left byte-for-byte intact.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 
 let home: string;
-let cfg: string; // the temp Claude Desktop config
+let cfg: string;
 
 function cli(args: string[]): Promise<{ stdout: string; stderr: string; code: number }> {
   return new Promise((resolve) => {
@@ -34,7 +22,6 @@ function cli(args: string[]): Promise<{ stdout: string; stderr: string; code: nu
           HOME: process.env.HOME ?? '',
           NORTHKEEP_HOME: home,
           NORTHKEEP_NO_KEYCHAIN: '1',
-          // The whole point: Connect edits THIS file, never the real one.
           NORTHKEEP_CLAUDE_DESKTOP_CONFIG: cfg,
         },
         encoding: 'utf8',
@@ -59,7 +46,6 @@ afterAll(() => {
 
 describe('M8 acceptance — one-click Connect', () => {
   it('connect preserves every unrelated key and adds only mcpServers.northkeep', async () => {
-    // A realistic pre-existing config: unrelated top-level keys + another MCP server.
     fs.writeFileSync(
       cfg,
       JSON.stringify({
@@ -71,17 +57,14 @@ describe('M8 acceptance — one-click Connect', () => {
     const r = await cli(['connect', 'claude-desktop', '--scope', 'personal']);
     expect(r.code).toBe(0);
     expect(r.stdout).toMatch(/[Rr]estart Claude Desktop/);
-    // Honesty note (ADR Decision 4) surfaced by the CLI.
     expect(r.stdout + r.stderr).toMatch(/redact what you type/i);
 
     const c = readCfg() as {
       preferences: unknown;
       mcpServers: Record<string, { command: string; args: string[]; env?: Record<string, string> }>;
     };
-    // Every unrelated key survives, byte-faithfully.
     expect(c.preferences).toEqual({ dictationShortcut: 'capslock', trustedFolders: ['/tmp'] });
     expect(c.mcpServers.other).toEqual({ command: 'othercmd', args: ['x'] });
-    // Our entry is present, points at a real command, and carries the scope.
     expect(c.mcpServers.northkeep).toBeDefined();
     expect(typeof c.mcpServers.northkeep.command).toBe('string');
     expect(c.mcpServers.northkeep.args[0]).toMatch(/mcp-server\/dist\/index\.js$/);
@@ -92,7 +75,6 @@ describe('M8 acceptance — one-click Connect', () => {
     const bak = `${cfg}.northkeep-bak`;
     expect(fs.existsSync(bak)).toBe(true);
     const backed = JSON.parse(fs.readFileSync(bak, 'utf8')) as { mcpServers: Record<string, unknown> };
-    // The backup is the PRE-NorthKeep config — no northkeep entry.
     expect(backed.mcpServers.northkeep).toBeUndefined();
     expect(backed.mcpServers.other).toBeDefined();
   });
@@ -107,8 +89,8 @@ describe('M8 acceptance — one-click Connect', () => {
     const r = await cli(['disconnect', 'claude-desktop']);
     expect(r.code).toBe(0);
     const c = readCfg() as { preferences: unknown; mcpServers: Record<string, unknown> };
-    expect(c.mcpServers.northkeep).toBeUndefined(); // ours gone
-    expect(c.mcpServers.other).toBeDefined(); // sibling untouched
+    expect(c.mcpServers.northkeep).toBeUndefined();
+    expect(c.mcpServers.other).toBeDefined();
     expect(c.preferences).toEqual({ dictationShortcut: 'capslock', trustedFolders: ['/tmp'] });
   });
 
@@ -118,6 +100,6 @@ describe('M8 acceptance — one-click Connect', () => {
     const r = await cli(['connect', 'claude-desktop']);
     expect(r.code).not.toBe(0);
     expect(r.stderr + r.stdout).toMatch(/not.*valid JSON|cannot parse|Refusing/i);
-    expect(fs.readFileSync(cfg, 'utf8')).toBe(garbage); // untouched
+    expect(fs.readFileSync(cfg, 'utf8')).toBe(garbage);
   });
 });

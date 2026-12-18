@@ -1,4 +1,3 @@
-// Security review 2026-10-22: the sync server's gate and per-IP limiter (F2, F2b, F3).
 import { afterEach, describe, expect, it } from 'vitest';
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';

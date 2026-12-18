@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The real gateway talks to Stripe; this fake SDK records what Checkout would
-// receive, so the test sees the exact session parameters with no network.
 const created: Array<Record<string, unknown>> = [];
 
 vi.mock('stripe', () => ({

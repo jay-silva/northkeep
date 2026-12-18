@@ -5,21 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-/**
- * M0 acceptance, per 04-CLAUDE-CODE-KICKOFF.md:
- *   1. init creates an encrypted vault
- *   2. wrong passphrase fails cleanly
- *   3. remember/list round-trips all five types
- *   4. export matches the schema spec
- *   5. the vault file contains no plaintext (grep test)
- * Runs the real built CLI in a temp NORTHKEEP_HOME with production crypto cost.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 const PASSPHRASE = 'e2e test passphrase';
 
-// Distinctive markers that must NEVER appear in the vault file bytes.
 const MARKERS = {
   ssn: '000-12-3456',
   name: 'Roberta Plaintext-Henderson',
@@ -40,7 +29,7 @@ function cli(
         ...process.env,
         NORTHKEEP_HOME: home,
         NORTHKEEP_PASSPHRASE: options.passphrase ?? PASSPHRASE,
-        NORTHKEEP_NO_KEYCHAIN: '1', // never let the developer's real Keychain leak into tests
+        NORTHKEEP_NO_KEYCHAIN: '1',
       },
       encoding: 'utf8',
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -92,7 +81,7 @@ describe('M0 acceptance', () => {
     const result = cli(['list'], { passphrase: 'totally wrong passphrase', expectFailure: true });
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/Could not unlock vault/);
-    expect(result.stderr).not.toMatch(/at .*\.js:\d+/); // no stack frames
+    expect(result.stderr).not.toMatch(/at .*\.js:\d+/);
     expect(result.stdout).toBe('');
   });
 
@@ -154,13 +143,11 @@ describe('M0 acceptance', () => {
       for (const field of ['valid_from', 'superseded_at', 'superseded_by', 'forgotten_at']) {
         expect(validity).toHaveProperty(field);
       }
-      // Export is chain-ordered and internally linked.
       expect(provenance.prev_hash).toBe(prevHash);
       prevHash = provenance.entry_hash as string;
     }
     expect(prevHash).toBe(doc.northkeep_export.chain_head);
 
-    // Embeddings are cache and must never appear in an export.
     expect(result.stdout).not.toContain('"embeddings"');
   });
 

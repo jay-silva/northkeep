@@ -26,23 +26,8 @@ import {
 import { OLD_PROBE_TOKEN, type ClosedAccounts } from './closed-accounts.js';
 import type { Storage } from './storage.js';
 
-/**
- * A plain node:http wrapper around the sync + billing handlers — used for
- * self-hosting, local dev, and the e2e harness (which injects InMemoryStorage
- * and a fake Stripe gateway). Production on Vercel uses the same code via the
- * listening entry in `index.ts`. No web framework (repo convention).
- *
- * `billing` is null when Stripe isn't configured (self-host); then the billing
- * routes are absent and only the allowlist gates, or NORTHKEEP_SYNC_OPEN=1.
- */
-
-/** Per-account request cap per 5-minute window (per warm instance). A 32 MiB
- * push every 30 s is 130 requests (ADR 0078 D2). */
 const RATE_LIMIT_DEFAULT = 300;
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
-/** The per-IP ceiling is a multiple of the account cap (several accounts can
- * legitimately share a NAT), but it must exist: keying by token alone is
- * bypassable by rotating random bearer tokens, one per request. */
 const IP_LIMIT_MULTIPLIER = 4;
 
 export function createSyncServer(
@@ -51,14 +36,9 @@ export function createSyncServer(
   closed: ClosedAccounts | null = null,
 ): http.Server {
   const parsedAllowlist = parseAllowlist(process.env.NORTHKEEP_SYNC_ALLOWED_TOKEN_HASHES);
-  // No allowlist and no billing is an open server only when the operator says so;
-  // otherwise a dropped env var would make paid sync free (review F2). Empty set ⇒ 403.
   const explicitlyOpen = process.env.NORTHKEEP_SYNC_OPEN === '1';
   const allowedTokenHashes =
     parsedAllowlist ?? (billing === null && !explicitlyOpen ? new Set<string>() : null);
-  // The connector entitlement bridge (ADR 0019 C3): when this secret is set, the
-  // sync server will mint anonymous "active subscriber" attestations the desktop
-  // forwards to the connector. Unset ⇒ the endpoint 404s (self-host / no bridge).
   const entitlementSecret = entitlementSecretFromEnv();
   const entitlementNonceKey = entitlementNonceKeyFromEnv(process.env, entitlementSecret);
   const capBytes = capFromEnv(process.env.NORTHKEEP_SYNC_MAX_BYTES);
@@ -82,12 +62,6 @@ export function createSyncServer(
     const auth = req.headers['authorization'];
     const token = typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7) : null;
 
-    // Throttle EVERY path before reading the body or touching storage/Stripe.
-    // Two gates: a per-IP ceiling (rotating random tokens can't mint fresh
-    // keys past it, and it caps an unauthenticated webhook flood), plus the
-    // tighter per-account window when a token is presented. No path carve-out:
-    // scoping this to /api/ left non-API paths as an unthrottled bypass
-    // (adversarial review H1).
     if (limiter && ipLimiter) {
       let retryAfter = ipLimiter.check(`ip:${ipRateLimitKey(clientIp(req))}`);
       if (retryAfter === null && token) {
@@ -108,8 +82,6 @@ export function createSyncServer(
       }
     }
 
-    // ADR 0107: erase what is due, then refuse a closed account before anything
-    // else reads or writes for it. A check that cannot run throws, which is a 500.
     if (closed) {
       await closed.look();
       if (token && token.length >= 16) {
@@ -133,7 +105,6 @@ export function createSyncServer(
 
     const body = method === 'PUT' || method === 'POST' ? await readBody(req) : null;
 
-    // Static Checkout redirect pages (Stripe returns the browser here).
     if (method === 'GET' && (url.pathname === '/billing/success' || url.pathname === '/billing/cancel')) {
       const ok = url.pathname === '/billing/success';
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
@@ -159,9 +130,6 @@ export function createSyncServer(
       return;
     }
 
-    // Connector entitlement: mint a short-lived, anonymous "active subscriber"
-    // attestation for the desktop to forward to the connector. Independent of
-    // Stripe billing config (active is simply false when no subscription exists).
     if (method === 'POST' && url.pathname === '/api/entitlement') {
       const send = (status: number, obj: Record<string, unknown>): void => {
         res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -171,8 +139,6 @@ export function createSyncServer(
         send(404, { error: 'Entitlement bridge is not configured on this server.' });
         return;
       }
-      // Random nonces would let one subscriber mint attestations for any number
-      // of accounts (ADR 0081), so a missing nonce key refuses to mint.
       if (!entitlementNonceKey) {
         send(503, { error: 'Entitlement bridge is misconfigured on this server.' });
         return;
@@ -199,19 +165,16 @@ export function createSyncServer(
       return;
     }
 
-    // App Store purchases (ADR 0110): 404 unless configured.
     if (url.pathname.startsWith('/api/apple/')) {
       await handleAppleRoute(res, method, url.pathname, token, body, storage, billing?.apple ?? null);
       return;
     }
 
-    // Billing API (only when Stripe is configured).
     if (billing && url.pathname.startsWith('/api/') && isBillingRoute(method, url.pathname)) {
       await handleBillingRoute(req, res, method, url.pathname, token, body, storage, billing, allowedTokenHashes);
       return;
     }
 
-    // Sync (blob) API — gated by allowlist OR subscription.
     const baseHeader = req.headers['x-base-version'];
     const baseVersion = typeof baseHeader === 'string' ? Number(baseHeader) : null;
     const request: SyncRequest = {
@@ -263,7 +226,6 @@ async function handleBillingRoute(
     res.end(JSON.stringify(obj));
   };
 
-  // Webhook is authenticated by Stripe's signature, not a bearer token.
   if (path === '/api/webhook') {
     const signature = req.headers['stripe-signature'];
     if (typeof signature !== 'string' || !body) {
@@ -274,14 +236,13 @@ async function handleBillingRoute(
       await handleWebhook(body, signature, billing.gateway, storage);
       sendJson(200, { received: true });
     } catch (err) {
-      // Never echo internals. A 500 makes Stripe retry; a forged event gets 400.
+      // A 500 makes Stripe retry; a forged event gets 400.
       if (err instanceof WebhookSignatureError) sendJson(400, { error: 'Invalid webhook signature.' });
       else sendJson(500, { error: 'Webhook processing failed; Stripe will retry.' });
     }
     return;
   }
 
-  // The rest require the account's bearer token.
   if (!token || token.length < 16) {
     sendJson(401, { error: 'Missing or malformed bearer token.' });
     return;
@@ -291,15 +252,11 @@ async function handleBillingRoute(
   if (method === 'GET' && path === '/api/subscription') {
     const sub = await storage.getSubscription(tokenHash);
     const apple = (await billing.apple?.status(tokenHash)) ?? null;
-    // A free account that never subscribed has no billing: clients read 404 as
-    // billing off and hide the subscribe button, so nobody pays by mistake.
     if (!sub && !apple?.endsAt && allowedTokenHashes?.has(tokenHash)) {
       sendJson(404, { error: 'This account has no billing.' });
       return;
     }
     const web = { paid: stripePaid(sub), may_bill: stripeMayBill(sub) };
-    // Installed Mac apps read only the first three fields, so Apple's answer takes
-    // their place when the web seller has nothing live to say.
     const speaksForApple = apple !== null && !web.may_bill && (apple.paid || apple.mayBill);
     sendJson(200, {
       active: web.paid || (apple?.paid ?? false),
@@ -344,11 +301,6 @@ async function handleBillingRoute(
   sendJson(404, { error: 'Not found.' });
 }
 
-/**
- * Gates: notifications need Apple's signature, checked before any read or
- * write. The other two need the account's bearer token, and a purchase needs
- * Apple's signature as well.
- */
 async function handleAppleRoute(
   res: http.ServerResponse,
   method: string,
@@ -409,7 +361,6 @@ async function handleAppleRoute(
     const refused = result.state === 'elsewhere' || result.state === 'moved-recently';
     sendJson(refused ? 409 : 200, {
       state: result.state,
-      // Stored is not the same as paying: the month may be over, or a test purchase past its days.
       paid: !refused && (await apple.status(tokenHash)).paid,
       ...(result.state === 'moved-recently' ? { retry_at: result.retryAt } : {}),
     });
