@@ -8,19 +8,6 @@ import { HostedDataDeletedError, hostedDataDeletedMessage } from './hosted-accou
 import { connectorAutoPushEnabled, connectorLastPushedAt, connectorPushFingerprint, loadConnectorConfig } from './connector-config.js';
 import { connectorHoldsSnapshot, pushSnapshot, snapshotSharedScopes, vaultStampFor, type SharedSnapshot } from './connector-push.js';
 
-/**
- * ConnectorAutoPush (ADR 0063 D5). Keeps Cloud Connect's copy of the shared
- * scopes current without a button, but only from a device that holds the
- * newest vault: it runs after AutoSync pushes the vault, or on a wake that
- * finds this device exactly in sync, and sends that sync-server version so
- * the connector can refuse an older copy (HTTP 428). It pushes only, never
- * down-syncs, never marks a scope, sends only scopes already Shared, and
- * pushes only when the shared entries differ from the last accepted push or
- * from what the connector holds (its content-free manifest).
- * A device with no vault sync is the only copy of its vault, so it pushes on
- * a debounced save and sends no version.
- */
-
 export type ConnectorAutoPushReason =
   | 'switched_off'
   | 'not_configured'
@@ -87,7 +74,6 @@ export function connectorAutoPushMessage(reason: ConnectorAutoPushReason): strin
   }
 }
 
-/** Reasons that hold until the user acts (a manual push, the switch, a server change). */
 const STICKY: ReadonlySet<ConnectorAutoPushReason> = new Set(['subscription', 'deleted', 'reencrypt', 'tombstone', 'stale_push']);
 
 export interface ConnectorAutoPushOptions {
@@ -108,11 +94,6 @@ export interface ConnectorAutoPushOptions {
   pauseRetryMs?: number;
 }
 
-/**
- * The anonymous "active subscriber" attestation from the sync server, which
- * the hosted connector's billing gate requires on every /client call. Absent
- * with no vault sync or no bridge; never fails the push by itself.
- */
 async function bestEffortEntitlement(deviceSecret: Buffer): Promise<string | undefined> {
   const sync = loadSyncConfig();
   if (sync === null) return undefined;
@@ -253,18 +234,12 @@ export class ConnectorAutoPush {
       return;
     }
     try {
-      // Local checks first: a device with nothing shared makes no network call
-      // at all (asking the connector anything would create an account there,
-      // or answer 402). An unchanged fingerprint means a push was accepted, so
-      // the account exists.
       const gate = await this.snapshot(key);
       if (gate.scopes.length === 0) {
         this.set('idle', 'nothing_shared');
         return;
       }
       const sync = loadSyncConfig();
-      // With no vault sync no other device changes this vault, so the last
-      // accepted push is still what Cloud Connect should hold.
       if (sync === null && gate.fingerprint === connectorPushFingerprint()) {
         this.set('idle', null);
         return;
@@ -279,7 +254,6 @@ export class ConnectorAutoPush {
           if (auto.phase === 'off' || auto.phase === 'paused') return this.pause('auto_sync_off');
           if (auto.phase === 'error') return this.pause('auto_sync_error');
         }
-        // Exactly in sync: "ahead" is not enough, two devices can each be ahead of one version.
         const s = await syncState({ vaultPath: this.opts.vaultPath, deviceSecret });
         if (s.state === 'behind') return this.pause('behind');
         if (s.state === 'diverged') return this.pause('diverged');
@@ -293,16 +267,11 @@ export class ConnectorAutoPush {
       const manifest = await getConnectorManifest({ server: connector.server, deviceSecret, ...(entitlement ? { entitlement } : {}) });
       if (!manifest.tombstone_enforce) return this.pause('tombstone_off');
 
-      // Taken again after syncState: the gate's copy may predate a pull that
-      // syncState then reports, and older entries must never carry a newer version.
       const snapshot = await this.snapshot(key);
       if (snapshot.scopes.length === 0) {
         this.set('idle', 'nothing_shared');
         return;
       }
-      // Compared with what the connector holds, not only with this device's
-      // last push: another device's ack or a pulled vault version can change
-      // either side without this device writing anything.
       if (snapshot.fingerprint === connectorPushFingerprint() && connectorHoldsSnapshot(snapshot, manifest.entries)) {
         this.set('idle', null);
         return;
@@ -312,7 +281,6 @@ export class ConnectorAutoPush {
         await pushSnapshot({ server: connector.server, deviceSecret, snapshot, ...(entitlement ? { entitlement } : {}), ...(vaultStamp ? { vaultStamp } : {}) });
       } catch (err) {
         if (err instanceof ConnectorTombstoneError && !(await this.stillShared(key, err.scopes))) {
-          // A deliberate unshare here raced this push: the next run's snapshot no longer holds it.
           this.set('idle', null);
           this.arm();
           return;

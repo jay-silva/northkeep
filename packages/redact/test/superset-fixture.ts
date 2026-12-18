@@ -1,9 +1,5 @@
 import type { OllamaClient } from '@northkeep/librarian';
 
-/**
- * Shared inputs for the ADR 0060 W2 property (Tier 3 masks everything Tier 2
- * masks), used by the redact, chat, cloud review and MCP tests.
- */
 export const SUPERSET_INPUTS = [
   'Meet Dana at First National Bank on Tuesday.',
   'Call Zorblax Quintavius at Acme Widgets, 774-555-0134.',
@@ -26,7 +22,6 @@ export function supersetNer(): OllamaClient {
   } as unknown as OllamaClient;
 }
 
-/** Every word of every original Tier 2 masked must be absent from the Tier 3 text. */
 export function missingAtTier3(tier2Originals: string[], tier3Text: string): string[] {
   const lower = tier3Text.toLowerCase();
   const missing: string[] = [];

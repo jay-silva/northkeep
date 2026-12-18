@@ -112,7 +112,6 @@ describe('ADR 0102 MCP return masking & inbox default exclusion', () => {
     expect(res3.review_after).toBe('2026');
     expect(res3.entity_links[0].predicate).toBe('vendor_for');
 
-    // brain_brief project masking keeps project_state exact while masking prose status and collapsing due_at at Tier 3.
     const sampleBriefPayload = {
       brief: 'data',
       gardener: {
@@ -137,7 +136,6 @@ describe('ADR 0102 MCP return masking & inbox default exclusion', () => {
     v.save();
     v.close();
 
-    // Unset NORTHKEEP_SCOPES must still exclude inbox.
     const callDefault = await connectToolClient();
     const listDefault = await callDefault('memory_list', {});
     expect(listDefault.memories.map((m: any) => m.scope)).toEqual(['personal']);
@@ -146,14 +144,12 @@ describe('ADR 0102 MCP return masking & inbox default exclusion', () => {
     const retDefault = await callDefault('memory_retrieve', { query: 'alpha91' });
     expect(retDefault.results.map((r: any) => r.scope)).toEqual(['personal']);
 
-    // NORTHKEEP_ALLOW_INBOX=1 exposes inbox even with NORTHKEEP_SCOPES unset.
     process.env.NORTHKEEP_ALLOW_INBOX = '1';
     const callAllowed = await connectToolClient();
     const listAllowed = await callAllowed('memory_list', { scope: 'inbox' });
     expect(listAllowed.memories).toHaveLength(1);
     delete process.env.NORTHKEEP_ALLOW_INBOX;
 
-    // Explicit NORTHKEEP_SCOPES='inbox,personal' exposes inbox.
     process.env.NORTHKEEP_SCOPES = 'inbox,personal';
     const callExplicit = await connectToolClient();
     const retExplicit = await callExplicit('memory_retrieve', { query: 'alpha91' });

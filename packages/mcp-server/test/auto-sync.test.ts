@@ -5,11 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { defaultVaultPath } from '@northkeep/core';
 import { createStandaloneAutoSync, describeConnectorEvent, describeEvent, flushBounded, OTHER_VAULT_NOTICE } from '../src/auto-sync.js';
 
-/**
- * ADR 0044 in the standalone stdio server: shutdown gives a pending push a
- * bounded chance, then always stops the engine so no timer can outlive the
- * orphan-prevention exit in server.ts.
- */
 describe('flushBounded', () => {
   function fakeEngine(
     flushMs: number | 'hang',
@@ -60,11 +55,6 @@ describe('flushBounded', () => {
     expect(lines).toEqual(['northkeep MCP server exiting with a push still pending (the next wake sends it)']);
   });
 
-  /**
-   * A timeout with nothing pending is a wake that had not finished, not a
-   * stranded write. Saying "a push still pending" there sent the user looking
-   * for a memory that was never unsent (ADR 0044 fourth review).
-   */
   it('says a sync was running, not a push was pending, when nothing was pending', async () => {
     const e = fakeEngine('hang', 'idle');
     const lines: string[] = [];
@@ -75,9 +65,6 @@ describe('flushBounded', () => {
   });
 
   it("a push already uploading at exit ('syncing') still counts as pending in the timeout line", async () => {
-    // A debounced push that has started its upload reads 'syncing', not
-    // 'pending'; the old phase check logged "a sync was still running" for a
-    // genuinely stranded write (fifth review, M2).
     const lines: string[] = [];
     const e = fakeEngine('hang', 'syncing', true);
     await expect(flushBounded(e, 60, (l) => lines.push(l))).resolves.toBe('timeout');
@@ -86,12 +73,6 @@ describe('flushBounded', () => {
     expect(e.stopped).toBe(1);
   });
 
-  /**
-   * The sixth review's MCP kill shot, exit half. A paused engine's flush
-   * returns at once without uploading, so the session used to end with an
-   * unpushed write and no line at all: the one path that stranded a write was
-   * the one path that said nothing.
-   */
   it('says why when the engine is paused and a write is still pending at exit', async () => {
     const lines: string[] = [];
     const e = fakeEngine(5, 'paused', true, 'subscription');
@@ -143,11 +124,6 @@ describe('describeEvent', () => {
   });
 });
 
-/**
- * ADR 0044: the engine does nothing for a vault other than the account's
- * default one. It used to do that in silence, so a session started with
- * --vault never synced and never said why (sixth review, hosts).
- */
 describe('createStandaloneAutoSync', () => {
   const savedEnv = { ...process.env };
   let home: string;

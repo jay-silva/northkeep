@@ -28,7 +28,6 @@ describe('audit CSV formula-injection guard', () => {
     appendCallLog({ ts: '2026-07-06T00:00:01Z', tool: 'memory_list', provider: '@SUM(1)', ok: true });
     appendCallLog({ ts: '2026-07-06T00:00:02Z', tool: 'memory_list', provider: '+HYPERLINK("x")', ok: true });
     const csv = auditAsCsv();
-    // No cell begins a formula: each dangerous value is apostrophe-prefixed.
     for (const line of csv.split('\n').slice(1).filter(Boolean)) {
       const providerCell = line.split(',')[1] ?? '';
       expect(/^"?[=+\-@]/.test(providerCell)).toBe(false);
@@ -104,14 +103,12 @@ describe('ADR 0060 D7: readers fold pending rows', () => {
       ['memory_list', false, 'in progress'],
       ['converse', true, undefined],
     ]);
-    // Counting is by call, after folding: the last two calls, not the last two raw rows.
     expect(readCallLog(2).map((r) => r.tool)).toEqual(['memory_list', 'converse']);
     expect(auditAsJson()).toHaveLength(4);
     const csv = auditAsCsv().trim().split('\n');
     expect(csv[0]!.endsWith(',session_id,phase,call_id')).toBe(true);
     expect(csv).toHaveLength(5);
     expect(csv[2]).toContain('pending (outcome unknown (interrupted))');
-    // The raw file keeps every row for derivations.
     expect(readCallLogStrict()).toHaveLength(5);
   });
 });
