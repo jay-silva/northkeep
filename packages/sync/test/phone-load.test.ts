@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 
-// Build 31 crashed on launch: these modules ran devicePhrase(process.platform) at load, and the phone has no platform.
 describe('sync modules load on the phone', () => {
   it('imports the connector modules when process.platform is undefined', async () => {
     const real = Object.getOwnPropertyDescriptor(process, 'platform')!;

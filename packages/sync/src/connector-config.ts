@@ -3,29 +3,9 @@ import path from 'node:path';
 import { northkeepHome, type Vault } from '@northkeep/core';
 import { rememberServerMove } from './hosted-record.js';
 
-/**
- * Connector config sidecar (`~/.northkeep/connector.json`, 0600 like
- * sync.json). Holds only WHERE the connector server is — never a secret (the
- * connector token is re-derived from `device.secret` on demand, ADR 0019).
- *
- * The shared-scope list used to live here too (C2). ADR 0038 moved it into the
- * encrypted vault's `scopes` table so the marks travel with the vault through
- * sync and every device answers "what is shared?" identically. The server URL
- * stays in the sidecar because it is genuinely per-device configuration (a
- * self-hoster may point one machine at a different connector).
- * `foldSidecarScopesIntoVault` migrates a pre-0038 sidecar's list into the
- * vault once, then strips it from the file.
- */
-
 export interface ConnectorConfig {
   /** Connector server base URL (https, or loopback for tests). */
   server: string;
-  /**
-   * ISO-8601 time of the last successful pairing start with `server` (ADR
-   * 0050). Device-local, not vault state, and not a secret: it only says this
-   * device has an account on that server, which is what lets a sync fold from
-   * an empty shared list without creating one.
-   */
   paired_at?: string;
 }
 
@@ -50,18 +30,11 @@ export function loadConnectorConfig(): ConnectorConfig | null {
 
 export function saveConnectorConfig(config: ConnectorConfig): void {
   const target = connectorConfigPath();
-  // null, not absent: an absent key means a file written before paired_at
-  // existed, which connectorPaired() counts as paired.
   const body: Record<string, unknown> = { server: config.server, paired_at: config.paired_at ?? null };
   fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
   fs.writeFileSync(target, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
 }
 
-/**
- * Record that this device paired with the configured server (ADR 0050
- * Decision 5). Merges into the raw file rather than going through
- * saveConnectorConfig, which drops keys an older sidecar may still carry.
- */
 export function markConnectorPaired(now: Date = new Date()): void {
   const existing = loadConnectorConfig();
   if (existing === null) {
@@ -71,7 +44,6 @@ export function markConnectorPaired(now: Date = new Date()): void {
   try {
     raw = JSON.parse(fs.readFileSync(connectorConfigPath(), 'utf8')) as Record<string, unknown>;
   } catch {
-    // Unreachable while loadConnectorConfig succeeded; rebuild from it anyway.
     raw = { server: existing.server };
   }
   const target = connectorConfigPath();
@@ -141,11 +113,6 @@ export function connectorPairedAt(): string | null {
   return loadConnectorConfig()?.paired_at ?? null;
 }
 
-/**
- * The gate for a sync with nothing shared (ADR 0050 Decision 5). Releases up to
- * 0.21.0 paired without writing paired_at, so a server with no paired_at key
- * counts as paired; current writers record unpaired as `paired_at: null`.
- */
 export function connectorPaired(): boolean {
   let raw: Record<string, unknown>;
   try {
@@ -158,32 +125,12 @@ export function connectorPaired(): boolean {
   return typeof raw.paired_at === 'string';
 }
 
-/**
- * One-time migration (ADR 0038): move a pre-0038 sidecar's `sharedScopes` list
- * into the vault, then rewrite the sidecar without it. Idempotent. A missing
- * file or a sidecar with no `sharedScopes` key still pins fold-done so a later
- * Time Machine restore of a pre-0038 list cannot re-stamp. Additive only: it
- * can mark a scope shared in the vault, never unmark one, so it cannot revoke a
- * share made elsewhere.
- *
- * ORDER IS LOAD-BEARING (review F4): the vault is SAVED before the sidecar key
- * is stripped. A crash between the two leaves both copies present, and the next
- * run refolds — an additive no-op. Stripping first risked the reverse: legacy
- * list gone, vault never saved, shares silently lost.
- *
- * Every share path calls this before reading `vault.sharedScopes()`, so a user
- * upgrading mid-flight keeps their existing shares without silent revocation.
- */
 export function foldSidecarScopesIntoVault(vault: Vault): { folded: string[] } {
   if (vault.isSidecarFoldDone()) return { folded: [] };
   let raw: { sharedScopes?: unknown };
   try {
     raw = JSON.parse(fs.readFileSync(connectorConfigPath(), 'utf8')) as { sharedScopes?: unknown };
   } catch (err) {
-    // Missing sidecar: this vault has nothing to fold (new vault, or 0.19.0
-    // already stripped the key and the file was deleted). Mark done so a later
-    // Time Machine restore of a pre-0038 sidecar cannot re-stamp shares.
-    // Corrupt JSON: leave unmarked so a readable sidecar can still fold (F4).
     const code = err && typeof err === 'object' && 'code' in err ? (err as NodeJS.ErrnoException).code : undefined;
     if (code === 'ENOENT') {
       vault.markSidecarFoldDone();
@@ -202,20 +149,12 @@ export function foldSidecarScopesIntoVault(vault: Vault): { folded: string[] } {
   }
   vault.markSidecarFoldDone();
   vault.save();
-  // Strip the key so the fold-in never runs again. A stale sidecar list
-  // re-asserting itself later could resurrect a share the user has since
-  // revoked on another device.
   const rest = { ...(raw as Record<string, unknown>) };
   delete rest.sharedScopes;
   fs.writeFileSync(connectorConfigPath(), `${JSON.stringify(rest, null, 2)}\n`, { mode: 0o600 });
   return { folded: scopes };
 }
 
-/**
- * Refuse a non-https connector server unless it's loopback (tests / self-host).
- * Same stance as the sync sidecar: the connector token must never cross the
- * network in the clear.
- */
 export function assertConnectorUrl(rawUrl: string): URL {
   let url: URL;
   try {
@@ -234,25 +173,11 @@ export function assertConnectorUrl(rawUrl: string): URL {
 
 const OLD_HOSTED_CONNECTOR = 'https://northkeep-connector-server.vercel.app';
 
-/**
- * The address a person pastes into an AI app. NorthKeep's hosted connector has
- * two names for one service, so a device that saved the old one shows the new
- * one. Display only: the saved server still decides where this device sends.
- */
 export function connectorMcpUrl(server: string): string {
   const base = server.replace(/\/$/, '');
   return `${base === OLD_HOSTED_CONNECTOR ? 'https://mcp.northkeep.ai' : base}/mcp`;
 }
 
-/**
- * Set (or change) the connector server. A pre-0038 sidecar's sharedScopes key
- * is preserved verbatim until foldSidecarScopesIntoVault runs — rewriting it
- * away here would silently drop shares before they reach the vault.
- *
- * A pairing belongs to one server, so a different URL (or a first server)
- * writes `paired_at: null`; setting the same URL again keeps what is there,
- * including a legacy file's absent key (see connectorPaired).
- */
 export function setConnectorServer(serverUrl: string): ConnectorConfig {
   const url = assertConnectorUrl(serverUrl);
   const server = url.toString().replace(/\/$/, '');
@@ -266,7 +191,6 @@ export function setConnectorServer(serverUrl: string): ConnectorConfig {
   if (raw.server !== server) {
     next.paired_at = null;
     delete next.last_pushed_at;
-    // A new server holds none of our rows, so the next automatic push must send them.
     delete next.auto_push_fingerprint;
   }
   const target = connectorConfigPath();

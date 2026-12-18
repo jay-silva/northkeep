@@ -1,7 +1,3 @@
-/**
- * Unified project-document text rules shared between core, local MCP server,
- * and the hosted connector server.
- */
 import { PROJECT_STATUS_AGENT_MAX_CHARS, projectStatusTooLongMessage as statusTooLong } from './agent-write-limits.js';
 import { PROJECT_DOC_MAX_CHARS } from './project-doc.js';
 

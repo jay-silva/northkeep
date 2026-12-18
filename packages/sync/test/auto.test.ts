@@ -9,17 +9,6 @@ import { loadSyncConfig, setSyncServer } from '../src/config.js';
 import { pullVault, pushVault } from '../src/client.js';
 import { fakeServer, ManualClock } from './fake-sync-server.js';
 
-/**
- * ADR 0044 engine tests. A fake ciphertext-only server (same wire contract as
- * apps/sync-server) plus real vaults on disk. "Another device" is a second
- * NORTHKEEP_HOME that pushes straight through pushVault.
- *
- * Time is a ManualClock: the engine's debounce, backoff and pause windows
- * move only when a test advances it, and every operation a timer starts has
- * finished before the test looks. A slow server response is a parked request
- * the test releases. No test sleeps, so machine load cannot reorder anything.
- */
-
 describe('AutoSync (ADR 0044)', () => {
   const passphrase = 'auto sync passphrase';
   const deviceSecret = Buffer.alloc(32, 7);
@@ -49,7 +38,6 @@ describe('AutoSync (ADR 0044)', () => {
   });
 
   const vaultPath = (home: string) => path.join(home, 'vault.nkv');
-  /** Argon2 per call made each write cost tens of ms of CPU; derive once per salt, hand out copies (the engine zeroes its copy). */
   const derived = new Map<string, Buffer>();
   const keyAt = (vp: string): Buffer => {
     const header = Vault.readHeader(vp);
@@ -74,7 +62,6 @@ describe('AutoSync (ADR 0044)', () => {
     v.save();
     v.close();
   }
-  /** The sync generation sealed in a vault file (the live one, or a .bak beside it). */
   function generationAt(vp: string): number {
     const v = Vault.openWithKey(vp, keyAt(vp));
     try {
@@ -104,7 +91,6 @@ describe('AutoSync (ADR 0044)', () => {
     setSyncServer(fake.url(), accountId);
     process.env.NORTHKEEP_HOME = prev;
   }
-  /** "Another device": home B pulls the current vault, edits it, pushes; A's env is restored after. */
   async function otherDevicePushes(content: string): Promise<void> {
     process.env.NORTHKEEP_HOME = homeB;
     try {
@@ -135,11 +121,9 @@ describe('AutoSync (ADR 0044)', () => {
       onEvent: (e) => events.push(e),
       debounceMs: opts.debounceMs ?? 30,
       backoffMs: opts.backoffMs ?? [40, 40],
-      // Ten minutes in production; tests that care set their own.
       pauseRetryMs: opts.pauseRetryMs ?? 600_000,
       clock,
     });
-    // Wire it the way the hosts do: core's save hook feeds notifyWrite.
     unsubscribe = onVaultSave((p) => auto.notifyWrite(p));
     engines.push(auto);
     return { auto, events, clock, tick: (ms) => clock.advance(ms, auto) };
@@ -151,15 +135,14 @@ describe('AutoSync (ADR 0044)', () => {
     const { auto, events, clock, tick } = engine();
     write(homeA, 'one');
     await tick(20);
-    write(homeA, 'two'); // second write inside the debounce window restarts it
+    write(homeA, 'two');
     expect(auto.status().phase).toBe('pending');
     await tick(29);
-    expect(fake.version()).toBe(0); // trailing edge: 30 ms after the LAST write, not the first
+    expect(fake.version()).toBe(0);
     await tick(1);
-    expect(fake.version()).toBe(1); // one upload for two writes, from the timer alone
+    expect(fake.version()).toBe(1);
     expect(events.filter((e) => e.type === 'pushed')).toHaveLength(1);
     expect(auto.status().phase).toBe('synced');
-    // pushVault saved the vault (generation bump); that save must not queue another push.
     expect(clock.pending()).toBe(0);
     await tick(1_000);
     expect(fake.version()).toBe(1);
@@ -182,7 +165,7 @@ describe('AutoSync (ADR 0044)', () => {
     engines.push(auto);
     unsubscribe = onVaultSave((p) => auto.notifyWrite(p));
     write(homeA, 'one');
-    await done; // no timing assertion: only that the real timer fires and pushes
+    await done;
     await auto.whenIdle();
     expect(fake.version()).toBe(1);
     expect(auto.status().phase).toBe('synced');
@@ -193,19 +176,18 @@ describe('AutoSync (ADR 0044)', () => {
     configure(homeA);
     configure(homeB);
     const { auto, events } = engine({ debounceMs: 10_000 });
-    // A pushes v1 by hand (engine off the critical path), then B moves the server to v2.
     const manual = await auto.runManual(() =>
       pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) }),
     );
     expect(manual.ok).toBe(true);
-    expect(auto.status().phase).toBe('synced'); // a manual push is not a pending write
+    expect(auto.status().phase).toBe('synced');
     await otherDevicePushes('written on the phone');
     expect(fake.version()).toBe(2);
 
     await auto.wake();
     expect(events.some((e) => e.type === 'pulled' && e.version === 2)).toBe(true);
     expect(contents(homeA)).toContain('written on the phone');
-    expect(fs.existsSync(`${vaultPath(homeA)}.bak`)).toBe(true); // the displaced copy is kept
+    expect(fs.existsSync(`${vaultPath(homeA)}.bak`)).toBe(true);
     expect(auto.status().phase).toBe('synced');
     expect(auto.status().state).toBe('in-sync');
   });
@@ -214,7 +196,7 @@ describe('AutoSync (ADR 0044)', () => {
     createVault(homeA, 'seed');
     configure(homeA);
     configure(homeB);
-    const { auto, events } = engine({ debounceMs: 60_000 }); // the local write is never pushed
+    const { auto, events } = engine({ debounceMs: 60_000 });
     await auto.runManual(() => pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) }));
     write(homeA, 'local edit that must survive');
     await otherDevicePushes('remote edit');
@@ -225,7 +207,7 @@ describe('AutoSync (ADR 0044)', () => {
     expect(auto.status().message).toBe(DIVERGED_MESSAGE);
     expect(contents(homeA)).toContain('local edit that must survive');
     expect(contents(homeA)).not.toContain('remote edit');
-    expect(fake.version()).toBe(2); // nothing was pushed either
+    expect(fake.version()).toBe(2);
   });
 
   it('wake with no recorded baseline is treated as edited: no automatic pull', async () => {
@@ -234,7 +216,6 @@ describe('AutoSync (ADR 0044)', () => {
     configure(homeB);
     const { auto, events } = engine({ debounceMs: 60_000 });
     await auto.runManual(() => pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) }));
-    // Simulate a config written before lastSha existed.
     const cfgPath = path.join(homeA, 'sync.json');
     const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
     delete cfg.lastSha;
@@ -250,7 +231,7 @@ describe('AutoSync (ADR 0044)', () => {
     createVault(homeA, 'seed');
     configure(homeA);
     expect((await pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) })).ok).toBe(true);
-    write(homeA, 'offline edit'); // no engine yet, so no push
+    write(homeA, 'offline edit');
     const { auto, events } = engine({ debounceMs: 60_000 });
     await auto.wake();
     expect(events.some((e) => e.type === 'pushed' && e.version === 2)).toBe(true);
@@ -271,12 +252,12 @@ describe('AutoSync (ADR 0044)', () => {
     let locked = true;
     const { auto, tick } = engine({ locked: () => locked });
     write(homeA, 'written while locked');
-    await tick(30); // the debounced push runs, finds no key, and leaves the write pending
+    await tick(30);
     await auto.flush();
     expect(fake.version()).toBe(0);
     expect(auto.status().phase).toBe('pending');
     locked = false;
-    await auto.wake(); // unlock → wake: ahead of an empty server → push
+    await auto.wake();
     expect(fake.version()).toBe(1);
     expect(auto.status().phase).toBe('synced');
   });
@@ -291,24 +272,18 @@ describe('AutoSync (ADR 0044)', () => {
     expect(auto.status().phase).toBe('paused');
     expect(auto.status().pausedReason).toBe('subscription');
     expect(auto.status().nextRetryAt).toBeNull();
-    expect(clock.pending()).toBe(0); // no retry timer at all
+    expect(clock.pending()).toBe(0);
     expect(events.some((e) => e.type === 'paused')).toBe(true);
-    await tick(120); // longer than the backoff: still nothing, because paused
+    await tick(120);
     expect(fake.version()).toBe(0);
 
     fake.mode('ok');
     auto.resume();
-    await tick(30); // resume re-armed the debounce; no flush needed
+    await tick(30);
     expect(fake.version()).toBe(1);
     expect(auto.status().phase).toBe('synced');
   });
 
-  /**
-   * The sixth review's MCP kill shot. One 402 paused the engine and nothing on
-   * a headless host ever called resume(), so the session could not push again
-   * for its lifetime. A pause now expires: the next write or wake after
-   * pauseRetryMs lifts it and tries once.
-   */
   it('a pause expires: a write more than pauseRetryMs later lifts it and pushes', async () => {
     createVault(homeA, 'seed');
     configure(homeA);
@@ -320,7 +295,6 @@ describe('AutoSync (ADR 0044)', () => {
     expect(auto.status().pausedReason).toBe('subscription');
 
     fake.mode('ok');
-    // Inside the window: a write is recorded but must not retry the paywall.
     write(homeA, 'second, still inside the pause window');
     expect(auto.status().phase).toBe('paused');
     await tick(200);
@@ -331,7 +305,6 @@ describe('AutoSync (ADR 0044)', () => {
     await tick(100);
     expect(fake.version()).toBe(0);
 
-    // Past the window: the next write lifts the pause and the push goes.
     write(homeA, 'third, after the pause expired');
     expect(auto.status().pausedReason).toBeNull();
     await tick(20);
@@ -349,28 +322,20 @@ describe('AutoSync (ADR 0044)', () => {
     expect(auto.status().pausedReason).toBe('subscription');
     expect(events.filter((e) => e.type === 'paused')).toHaveLength(1);
 
-    await tick(250); // past pauseRetryMs
-    await auto.wake(); // lifts the pause, tries, and is refused again
+    await tick(250);
+    await auto.wake();
     expect(auto.status().phase).toBe('paused');
     expect(auto.status().pausedReason).toBe('subscription');
     expect(events.filter((e) => e.type === 'paused')).toHaveLength(2);
     expect(auto.status().pushPending).toBe(true);
     expect(fake.version()).toBe(0);
 
-    // And the re-pause starts a fresh window: an immediate wake does nothing.
     fake.mode('ok');
     await auto.wake();
     expect(fake.version()).toBe(0);
     expect(auto.status().phase).toBe('paused');
   });
 
-  /**
-   * The sixth review's desktop flesh wound. notifyWrite is ignored while the
-   * engine runs its own operation, so a write that landed during a manual push
-   * was only ever noticed by the success path's hash check. When the push
-   * FAILED, nothing re-armed and the write sat there until something else
-   * happened to push.
-   */
   it('a write during a FAILING manual push is re-armed, not dropped', async () => {
     createVault(homeA, 'seed');
     configure(homeA);
@@ -383,19 +348,18 @@ describe('AutoSync (ADR 0044)', () => {
     const failing = auto.runManual(() =>
       pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) }),
     );
-    await fake.parked(); // the PUT is parked; the vault lock is free
+    await fake.parked();
     write(homeA, 'landed during the failing push');
     fake.mode('ok');
-    fake.release(); // and now the parked PUT fails
+    fake.release();
     await expect(failing).rejects.toThrow();
     expect(auto.status().pushPending).toBe(true);
     expect(auto.status().phase).toBe('pending');
 
-    await tick(20); // the re-armed debounce fires on its own: no flush, no wake
+    await tick(20);
     expect(fake.version()).toBe(2);
     expect(auto.status().phase).toBe('synced');
 
-    // The write really reached the server, not just the local file.
     process.env.NORTHKEEP_HOME = homeB;
     try {
       expect((await pullVault({ vaultPath: vaultPath(homeB), deviceSecret })).ok).toBe(true);
@@ -411,17 +375,17 @@ describe('AutoSync (ADR 0044)', () => {
     fake.mode('crash');
     const { auto, clock, tick } = engine({ debounceMs: 20, backoffMs: [600, 600] });
     write(homeA, 'edit');
-    await tick(20); // the debounced attempt fails
+    await tick(20);
     expect(auto.status().phase).toBe('error');
     expect(auto.status().failures).toBe(1);
     expect(auto.status().nextRetryAt).toBe(clock.now() + 600);
     write(homeA, 'another edit inside the backoff window');
     fake.mode('ok');
-    await tick(100); // its debounce fires, and yields to the backoff
-    expect(auto.status().failures).toBe(1); // no second attempt before the retry is due
+    await tick(100);
+    expect(auto.status().failures).toBe(1);
     await tick(499);
-    expect(fake.version()).toBe(0); // one short of the retry: still waiting
-    await tick(1); // the scheduled retry fires and succeeds
+    expect(fake.version()).toBe(0);
+    await tick(1);
     expect(fake.version()).toBe(1);
     expect(auto.status().failures).toBe(0);
     expect(auto.status().phase).toBe('synced');
@@ -432,10 +396,10 @@ describe('AutoSync (ADR 0044)', () => {
     expect(auto.status().nextRetryAt).not.toBeNull();
     auto.stop();
     expect(auto.status().nextRetryAt).toBeNull();
-    expect(clock.pending()).toBe(0); // no timer left to fire
+    expect(clock.pending()).toBe(0);
     fake.mode('ok');
     await tick(5_000);
-    expect(fake.version()).toBe(1); // stopped engines do not retry
+    expect(fake.version()).toBe(1);
   });
 
   it('a fast-forward pull keeps its own copy that a later save does not overwrite', async () => {
@@ -451,7 +415,7 @@ describe('AutoSync (ADR 0044)', () => {
     expect(pulled && pulled.type === 'pulled' ? pulled.backupPath : null).toBe(`${vaultPath(homeA)}.auto-pull.bak`);
     expect(fs.readFileSync(`${vaultPath(homeA)}.auto-pull.bak`).equals(before)).toBe(true);
     expect(auto.status().lastPull?.version).toBe(2);
-    write(homeA, 'a later local save'); // rolls vault.nkv.bak, must not touch the auto-pull copy
+    write(homeA, 'a later local save');
     expect(fs.readFileSync(`${vaultPath(homeA)}.auto-pull.bak`).equals(before)).toBe(true);
   });
 
@@ -469,17 +433,15 @@ describe('AutoSync (ADR 0044)', () => {
     });
     engines.push(auto);
     unsubscribe = onVaultSave((p) => auto.notifyWrite(p));
-    // A write every 30 ms restarts the 80 ms debounce each time, so only the
-    // 250 ms cap can push while the stream runs.
     const versionAt: Record<number, number> = {};
     for (let t = 0; t < 600; t += 30) {
       write(homeA, `burst ${t}`);
       await clock.advance(30, auto);
       versionAt[t + 30] = fake.version();
     }
-    expect(versionAt[240]).toBe(0); // the debounce alone never fired
-    expect(versionAt[270]).toBe(1); // the cap fired at 250 ms, mid-stream
-    expect(versionAt[600]).toBe(2); // and again 250 ms after the next unpushed write
+    expect(versionAt[240]).toBe(0);
+    expect(versionAt[270]).toBe(1);
+    expect(versionAt[600]).toBe(2);
   });
 
   it('with no remote hash, an edited vault is never fast-forwarded (no-sha server)', async () => {
@@ -506,15 +468,14 @@ describe('AutoSync (ADR 0044)', () => {
     await otherDevicePushes('remote edit');
     fake.mode('slow-blob');
     const wake = auto.wake();
-    await fake.parked(); // the download is in flight; the vault lock is NOT held, so this write goes through
+    await fake.parked();
     write(homeA, 'written during the download');
     fake.mode('ok');
     fake.release();
     await wake;
     expect(events.some((e) => e.type === 'pulled')).toBe(false);
     expect(contents(homeA)).toContain('written during the download');
-    expect(fs.existsSync(`${vaultPath(homeA)}.auto-pull.bak`)).toBe(false); // nothing was displaced, so no copy
-    // Both sides changed now (the server has the remote edit, we have ours): reported, not resolved.
+    expect(fs.existsSync(`${vaultPath(homeA)}.auto-pull.bak`)).toBe(false);
     expect(auto.status().state).toBe('diverged');
   });
 
@@ -526,14 +487,14 @@ describe('AutoSync (ADR 0044)', () => {
     await auto.runManual(() => pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) }));
     const before = fs.readFileSync(vaultPath(homeA));
     await otherDevicePushes('remote edit');
-    await auto.wake(); // a real fast-forward: the copy holds the pre-pull bytes
+    await auto.wake();
     const backup = `${vaultPath(homeA)}.auto-pull.bak`;
     expect(fs.readFileSync(backup).equals(before)).toBe(true);
-    fake.mode('garbage-blob'); // status still says the server is ahead (version + 5), the blob is junk
+    fake.mode('garbage-blob');
     await auto.wake();
     expect(auto.status().phase).toBe('error');
-    expect(fs.readFileSync(backup).equals(before)).toBe(true); // untouched by the failed attempt
-    expect(contents(homeA)).toContain('remote edit'); // and the live vault is intact
+    expect(fs.readFileSync(backup).equals(before)).toBe(true);
+    expect(contents(homeA)).toContain('remote edit');
   });
 
   it('a write that lands during the upload is pushed next, not dropped', async () => {
@@ -542,28 +503,21 @@ describe('AutoSync (ADR 0044)', () => {
     fake.mode('slow-put');
     const { auto, events, clock, tick } = engine({ debounceMs: 20 });
     write(homeA, 'first');
-    clock.fire(20); // the debounced push starts; not awaited, since the server holds its PUT
-    await fake.parked(); // the first upload is in flight, no vault lock held
+    clock.fire(20);
+    await fake.parked();
     write(homeA, 'second, during the upload');
     fake.mode('ok');
     fake.release();
-    await auto.whenIdle(); // the first push lands and sees the bytes moved on
+    await auto.whenIdle();
     expect(fake.version()).toBe(1);
     expect(auto.status().pushPending).toBe(true);
-    await tick(20); // the re-armed debounce pushes the second write
+    await tick(20);
     expect(fake.version()).toBe(2);
     expect(events.filter((e) => e.type === 'pushed')).toHaveLength(2);
     expect(auto.status().phase).toBe('synced');
     expect(auto.status().state).toBe('in-sync');
   });
 
-  /**
-   * E10, the fourth review's desktop kill shot. An offline Mac with one
-   * pending write used to gain a generation per backoff tick. Once any other
-   * device pushed, the Mac was diverged with its manual pull refused as a
-   * replay ("older than this one") and its push 409ing: no way out from the
-   * UI or the CLI. One logical push must cost exactly one generation.
-   */
   it('an offline retry loop costs exactly one generation, and the manual pull that follows still works', async () => {
     createVault(homeA, 'seed');
     configure(homeA);
@@ -573,10 +527,9 @@ describe('AutoSync (ADR 0044)', () => {
     const genBefore = generationAt(vaultPath(homeA));
     expect(loadSyncConfig()?.lastGeneration).toBe(genBefore);
 
-    // The server goes away with one write unpushed; the engine retries.
     fake.mode('crash');
     write(homeA, 'the pending local edit');
-    await tick(20 + 40 + 40 + 40); // the debounced attempt, then three retries
+    await tick(20 + 40 + 40 + 40);
     expect(auto.status().failures).toBe(4);
     auto.stop();
     expect(clock.pending()).toBe(0);
@@ -584,24 +537,17 @@ describe('AutoSync (ADR 0044)', () => {
 
     expect(generationAt(vaultPath(homeA))).toBe(genBefore + 1);
 
-    // Another device pushes: it bumps from the same base, so its generation
-    // is no higher than ours.
     await otherDevicePushes('remote edit');
 
     const localBytes = fs.readFileSync(vaultPath(homeA));
     const pull = await pullVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) });
     expect(pull.ok).toBe(true);
     expect(contents(homeA)).toContain('remote edit');
-    // The local edit is recoverable from the .bak the pull left behind.
     const bak = `${vaultPath(homeA)}.bak`;
     expect(fs.readFileSync(bak).equals(localBytes)).toBe(true);
     expect(contentsAt(bak)).toContain('the pending local edit');
   });
 
-  /**
-   * The 409 retry (another process on this machine refreshed the base) is one
-   * logical push too: the second attempt reuses the stamp the first made.
-   */
   it('the 409 retry pushes once more without a second generation bump', async () => {
     createVault(homeA, 'seed');
     configure(homeA);
@@ -613,19 +559,13 @@ describe('AutoSync (ADR 0044)', () => {
     write(homeA, 'an edit whose first PUT is refused');
     await tick(20);
 
-    expect(fake.version()).toBe(2); // the retry landed
+    expect(fake.version()).toBe(2);
     expect(events.filter((e) => e.type === 'pushed')).toHaveLength(1);
     expect(generationAt(vaultPath(homeA))).toBe(genBefore + 1);
     expect(loadSyncConfig()?.lastGeneration).toBe(genBefore + 1);
     expect(auto.status().phase).toBe('synced');
   });
 
-  /**
-   * A vault that is a symlink (into iCloud, onto an external disk) must stay a
-   * symlink. Renaming the pulled copy over the link replaced it with a regular
-   * file, and isAutoSyncVault's realpath check then read it as another vault
-   * and switched automatic sync off in silence (sixth review, hosts).
-   */
   it('a fast-forward pull writes through a symlinked vault instead of replacing it', async () => {
     const store = path.join(homeA, 'store');
     fs.mkdirSync(store);
@@ -639,7 +579,6 @@ describe('AutoSync (ADR 0044)', () => {
     configure(homeB);
 
     const { auto, events } = engine({ debounceMs: 10_000 });
-    // A push saves the vault (generation bump): the link survives that too.
     await auto.runManual(() => pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) }));
     expect(fs.lstatSync(vaultPath(homeA)).isSymbolicLink()).toBe(true);
 
@@ -650,7 +589,6 @@ describe('AutoSync (ADR 0044)', () => {
     expect(fs.lstatSync(vaultPath(homeA)).isSymbolicLink()).toBe(true);
     expect(fs.realpathSync(vaultPath(homeA))).toBe(fs.realpathSync(real));
     expect(contents(homeA)).toContain('written on the phone');
-    // The displaced copy and the rolling backup both sit beside the real file.
     expect(fs.existsSync(`${real}.auto-pull.bak`)).toBe(true);
     expect(fs.existsSync(`${real}.bak`)).toBe(true);
     expect(fs.existsSync(`${vaultPath(homeA)}.pulled.tmp`)).toBe(false);
@@ -673,7 +611,7 @@ describe('AutoSync (ADR 0044)', () => {
     });
     engines.push(auto);
     auto.notifyWrite(other);
-    expect(clock.pending()).toBe(0); // not even a debounce was armed
+    expect(clock.pending()).toBe(0);
     await clock.advance(60, auto);
     await auto.flush();
     await auto.wake();
@@ -688,7 +626,6 @@ describe('AutoSync (ADR 0044)', () => {
     write(homeA, 'first');
     await tick(20);
     expect(fake.version()).toBe(1);
-    // Simulate the lost record step: the server has v1 with these bytes, sync.json still says v0.
     const cfgPath = path.join(homeA, 'sync.json');
     const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
     fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg, lastVersion: 0, lastSha: 'f'.repeat(64), lastGeneration: null }));
@@ -697,22 +634,17 @@ describe('AutoSync (ADR 0044)', () => {
     expect(repaired.lastVersion).toBe(1);
     expect(repaired.lastSha).toBe(cfg.lastSha);
     expect(repaired.lastGeneration).toBe(cfg.lastGeneration);
-    // The next write pushes from the repaired base without a false diverged.
     write(homeA, 'second');
     await tick(20);
     expect(fake.version()).toBe(2);
     expect(auto.status().state).toBe('in-sync');
 
-    // Same tear, but the next event is a write rather than a wake. After the
-    // write the bytes no longer match the server, so the 409 reads as a real
-    // two-sided change and is reported, never resolved (recorded residual: a
-    // wake, which every host runs at start, is what repairs a torn record).
     fs.writeFileSync(cfgPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgPath, 'utf8')), lastVersion: 1 }));
     write(homeA, 'third');
     await tick(20);
     expect(fake.version()).toBe(2);
     expect(auto.status().state).toBe('diverged');
-    expect(contents(homeA)).toContain('third'); // the write is intact locally
+    expect(contents(homeA)).toContain('third');
   });
 
   it('ignores saves of other vault files', async () => {

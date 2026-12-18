@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Build the Keep Watch helper program (ADR 0082) into the folder Tauri ships
-# as Resources/keep-watch-helper/. presign.sh signs it; build.sh checks the
-# signed copy in the built app against the requirement root installs it with.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

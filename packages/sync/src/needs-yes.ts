@@ -1,12 +1,6 @@
 import { ClearReplacedError, UndoAnswerError, flatLine, parseProjectSlug, type MemoryEntry, type QuestionRecord, type Vault } from '@northkeep/core';
 import { NO_READABLE_TEXT, applyPendingToVault, planDownSync, type AppliedPending, type PendingSnapshot } from './connector-client.js';
 
-/**
- * ADR 0095: what waits for the user's yes, read from the connector's queues
- * and this device's vault, and the one-item Yes and Undo. No network here:
- * the caller fetches, holds the vault, and tells the connector afterwards.
- */
-
 /** Shown for an app whose name is empty once made safe, and for a forget, which records no app. */
 export const APP_UNKNOWN = 'a connected app';
 const APP_VALUE_MAX = 40;
@@ -177,7 +171,6 @@ export function listNeedsYes(opts: { vault: Vault; pending: PendingSnapshot }): 
   }
 
   for (const f of plan.forgets) {
-    // ADR 0093: a yes that also removes a combined memory is asked where both are shown.
     if (parseProjectSlug(f.scope) !== null || f.combined !== undefined) {
       waitingOnMac++;
       continue;
@@ -278,7 +271,6 @@ export function applyYesToVault(opts: {
   now?: Date;
 }): YesOutcome {
   const item = listNeedsYes(opts).items.find((i) => i.id === opts.itemId);
-  // An answer is settled in the vault alone, by applyAnswerToVault.
   if (item === undefined || item.request.kind === 'answer') return { status: 'gone' };
   if (item.hash !== opts.shownHash) return { status: 'changed', item };
   const request = item.request;
@@ -288,7 +280,6 @@ export function applyYesToVault(opts: {
   if (request.kind === 'replace') {
     const replaceId = request.replace_id;
     const done = applied.applied_replaces.find((r) => r.replace_id === replaceId);
-    // The vault refused the mark (it can never apply): the request is settled, and nothing was replaced.
     if (done === undefined) return { status: 'gone', applied };
     return { status: 'applied', applied, record: { id: item.id, kind: 'replace', at, old_id: done.old_id, new_id: done.new_id } };
   }
@@ -303,12 +294,6 @@ export interface YesAcks {
   later: { forgets: string[]; replaces: string[] } | null;
 }
 
-/**
- * ADR 0095 sections 4 and 5: a device that shares its vault through a sync
- * server acknowledges nothing it applied, because a later push from another
- * copy can still undo it. A device with the only copy acknowledges after its
- * own Cloud Connect push.
- */
 export function splitYesAcks(applied: AppliedPending, hasSyncServer: boolean): YesAcks {
   const appliedForgets = new Set(applied.applied_forgets);
   const appliedReplaces = new Set(applied.applied_replaces.map((r) => r.replace_id));
@@ -371,7 +356,6 @@ export function listAccepted(opts: { vault: Vault; records: YesRecord[]; now?: D
   return lines.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
-/** A void answer stays listed this long, so a lost Cloud answer is not silent. */
 const VOID_SHOWN_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** ADR 0092 section 11: every decided answer, each with an Undo where one exists. Text comes from the vault's live rows. */

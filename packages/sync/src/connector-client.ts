@@ -37,32 +37,12 @@ import { timeoutSignal } from './abort.js';
 import { throwIfDeleted } from './hosted-account.js';
 import { cloudRowKeepsPasses, milestonePassChanges, type MilestonePassChange } from './milestone-changes.js';
 
-/**
- * The hosted-connector client (ADR 0019, phase C2). Pushes the user's REAL vault
- * entries for the scopes they marked Shared to the connector server, so their
- * cloud AI apps can read them. Authenticates with the SAME connector token used
- * for /pair/start (Bearer; the server keys accounts on its sha256).
- *
- * Transport conventions mirror the sync client: `redirect:'error'` (a redirect
- * could re-send the token/content to an attacker's Location), `AbortSignal.
- * timeout`, and status-only error messages (never echo a response body).
- */
-
 const TIMEOUT_MS = 30_000;
 
-/**
- * What every surface says when an unshare did not reach the server (ADR 0061).
- * The scope stays marked Shared because the server still holds its copies.
- */
 export const UNSHARE_FAILED_MESSAGE =
   'Could not delete this scope from the connector server, so it is still marked Shared. ' +
   'Try again. If it keeps failing, contact support and we will delete it.';
 
-/**
- * The server delete succeeded but this device could not record the unshare
- * (ADR 0061 code review note 2). Unsharing again finishes it and deletes
- * nothing more on the server.
- */
 export const UNSHARE_LOCAL_SAVE_FAILED_MESSAGE =
   'The connector server deleted this scope, but this device could not save that it is now private, ' +
   'so it still shows as Shared here. Unshare it again to finish; nothing more will be deleted.';
@@ -131,9 +111,6 @@ export interface PushSharedResult {
 
 function authHeaders(deviceSecret: Buffer, entitlement?: string): Record<string, string> {
   const headers: Record<string, string> = { authorization: `Bearer ${deriveConnectorToken(deviceSecret)}` };
-  // The billing gate (ADR 0019 C3): the desktop forwards the anonymous
-  // "active subscriber" attestation it fetched from the sync server. Absent on a
-  // self-hosted / ungated connector — the header is optional.
   if (entitlement) headers['x-nb-entitlement'] = entitlement;
   return headers;
 }
@@ -225,17 +202,6 @@ export class ConnectorStalePushError extends Error {
   }
 }
 
-/**
- * "Make these scopes match": read the live (non-forgotten, non-superseded)
- * entries in each shared scope from the OPEN vault and PUT them so the server's
- * rows for those scopes become EXACTLY these. A vault entry the user forgot or
- * removed disappears server-side on the next push.
- *
- * `scopes` MUST be the user's configured shared-scope list, not the scopes that
- * happen to have entries — a scope emptied of its last memory must still be sent
- * so the server clears its now-stale rows.
- */
-// Names which cap a 413 hit using fixed text only; the server's own words are never echoed.
 export function capRejection(serverError: string): string {
   const lead = 'The connector server rejected the push: ';
   const count = /^Too many shared memories \((\d+)\)/.exec(serverError);
@@ -319,7 +285,6 @@ export async function pushSharedScopes(opts: {
   const entries: PushEntry[] = [];
   const rows: Array<{ id: string; scope: string; type: string; content: string; created_at: string; metadata: Record<string, unknown> | null }> = [];
   for (const scope of scopes) {
-    // list() excludes forgotten + superseded by default → live entries only.
     for (const e of opts.vault.list({ scope })) {
       rows.push(e);
       const page = extractLivingPageMeta(e);
@@ -342,7 +307,6 @@ export async function pushSharedScopes(opts: {
   for (const row of opts.vault.sharedScopeRows()) {
     if (scopes.includes(row.scope) && row.shared_at) shared_at[row.scope] = row.shared_at;
   }
-  // Null on a vault without the table: then the field is left out, which changes nothing on the connector.
   const answers = opts.vault.answerStatesForPush?.(scopes) ?? null;
   const res = await fetch(`${server}/client/entries`, {
     method: 'PUT',
@@ -358,7 +322,6 @@ export async function pushSharedScopes(opts: {
     redirect: 'error',
     signal: timeoutSignal(TIMEOUT_MS),
   });
-  // First, so a stale push is never read as the 409 re-encrypt or 412 tombstone error.
   if (res.status === 428) {
     const body = (await res.json().catch(() => ({}))) as { vault_version?: unknown };
     throw new ConnectorStalePushError(typeof body.vault_version === 'number' ? body.vault_version : null);
@@ -619,11 +582,6 @@ export interface DownSyncResult {
   held_tidy_acks: string[];
 }
 
-/**
- * What every sync surface tells the user about a held scope (ADR 0050
- * Decision 4). The second sentence is the one the fifth review required: the
- * user is choosing to let the app's document win.
- */
 export function holdMessage(slug: string): string {
   return (
     `A connected app wrote to project ${slug}, which is private on this device. ` +
@@ -653,12 +611,10 @@ export async function fetchPending(opts: { server: string; deviceSecret: Buffer;
   const wantPages = wantReplaces && opts.pages === true;
   const version: 2 | 3 | 4 | 5 | 6 = wantPages ? 6 : wantTidies ? 5 : wantAnswers ? 4 : wantReplaces ? 3 : 2;
   const first = await fetchPendingVersion(opts, version);
-  // A connector from before v3 reads `v=3` as no version and withholds project documents; ask again as v2.
   if (wantReplaces && first.replaces === null) {
     const legacy = await fetchPendingVersion(opts, 2);
     return { entries: legacy.entries, forgets: legacy.forgets, replaces: [], ...(wantAnswers ? { answers: [] } : {}), ...(wantTidies ? { tidies: [] } : {}) };
   }
-  // An older connector answers a newer version with the fields it knows: none of the rest wait there.
   return {
     entries: first.entries,
     forgets: first.forgets,
@@ -692,13 +648,10 @@ async function fetchPendingVersion(
     const r = raw as Record<string, unknown>;
     const server_id = asString(r.server_id);
     const content = asString(r.content);
-    // vault.remember trims the scope, so a padded name would take the
-    // non-project path and land inside a private project.
     const scope = asString(r.scope)?.trim() ?? '';
     if (!server_id || !content || !scope) continue;
     const page = version >= 6 && r.page !== undefined ? parseLivingPageMeta(r.page) : null;
     if (r.page !== undefined && version >= 6 && page === null) continue;
-    // Anything but a non-empty string is a legacy row: no base is ever inferred.
     const base = asString(r.base_revision);
     const app = tameOneLine(asString(r.app) ?? '', APP_NAME_MAX);
     entries.push({
@@ -801,7 +754,6 @@ function localHead(vault: Vault, project: string): LocalHead {
     return { kind: 'one', id: view.revision, content: view.content };
   } catch (err) {
     if (err instanceof ProjectHandoffError && err.code === 'not_found') return { kind: 'none' };
-    // project_conflict, or a head the reader cannot parse: never apply over it.
     return { kind: 'several' };
   }
 }
@@ -899,8 +851,6 @@ export function planDownSync(opts: { vault: Vault; pending: PendingSnapshot; add
   const heldScopes = new Set<string>();
   const applicable: PendingRow[] = [];
 
-  // ADR 0050 Decision 4: an unshared project scope is classified before any
-  // dedupe or apply, so the fold is the only path into it.
   for (const [scope, group] of groups) {
     if (parseProjectSlug(scope) === null || sharedHere.has(scope)) {
       for (const row of group) {
@@ -913,11 +863,8 @@ export function planDownSync(opts: { vault: Vault; pending: PendingSnapshot; add
     const working = group.filter((r) => r.type === 'working');
     const foldable = group.every((r) => isMemoryType(r.type)) && empty && working.length === 1
       && working[0]!.base_revision === BASE_NEW && !working[0]!.stale;
-    // ADR 0065 amends ADR 0050: a create carrying a passed milestone is held, never marked Shared on arrival.
     const forgedPass = foldable && !cloudRowKeepsPasses(null, working[0]!.content);
     if (foldable && (forgedPass || hasDeletedDocument(vault, scope))) {
-      // A create into a project deleted here is a question, not a fold: the
-      // scope is marked Shared only when the user takes the cloud version.
       const create = working[0]!;
       plan.conflicts.push(heldConflict(create, parseProjectSlug(scope)!, { kind: 'none' }, forgedPass ? 'milestones_changed' : 'deleted_here', false));
       const rest = group.length - 1;
@@ -936,8 +883,6 @@ export function planDownSync(opts: { vault: Vault; pending: PendingSnapshot; add
     heldScopes.add(scope);
   }
 
-  // A row this vault already took in, whose acknowledgement never landed. Without this a memory
-  // the user edited or forgot since would be added again as if it were new.
   const pulled = new Map<string, { live: string | null }>();
   for (const entry of vault.list({ includeForgotten: true, includeSuperseded: true })) {
     const serverId = (entry.metadata?.connector as { server_id?: unknown } | undefined)?.server_id;
@@ -949,7 +894,6 @@ export function planDownSync(opts: { vault: Vault; pending: PendingSnapshot; add
   }
   for (const serverId of vault.forgottenConnectorIds()) if (!pulled.has(serverId)) pulled.set(serverId, { live: null });
 
-  // Listed once per scope, not once per row: a backlog of thousands of rows held the vault lock for most of a minute.
   const liveByText = new Map<string, Map<string, MemoryEntry>>();
   const takenAway = vault.tidyTakesAway(pending.tidies ?? []);
   const liveWithText = (scope: string, content: string): MemoryEntry | undefined => {
@@ -1037,7 +981,6 @@ export function planDownSync(opts: { vault: Vault; pending: PendingSnapshot; add
       const before = pulled.get(row.server_id);
       if (dup) plan.dedupes.push({ server_id: row.server_id, local_entry_id: dup.id });
       else if (before !== undefined && before.live !== null) plan.dedupes.push({ server_id: row.server_id, local_entry_id: before.live });
-      // Forgotten or replaced here since: the connector's copy is deleted, never acked back into service.
       else if (before !== undefined) plan.discards.push({ server_id: row.server_id, scope: row.scope });
       else {
         plan.additions.push({
@@ -1064,18 +1007,14 @@ export function planDownSync(opts: { vault: Vault; pending: PendingSnapshot; add
       } else if (!row.stale && !legacy) {
         plan.dedupes.push({ server_id: row.server_id, local_entry_id: head.id });
       } else {
-        // An ack would rename the row to a head that may be behind the
-        // connector's and move its head backward (D1), so delete it by id.
         plan.discards.push({ server_id: row.server_id, scope: row.scope });
       }
       continue;
     }
-    // ADR 0065: the agent write rule against the local head, ahead of every other reason. A create is checked against no plan.
     if (head.kind !== 'several' && !cloudRowKeepsPasses(head.kind === 'one' ? head.content : null, row.content)) {
       conflict('milestones_changed');
       continue;
     }
-    // Every legacy row is also stale on the connector; legacy is the more useful label.
     if (legacy) {
       conflict('legacy');
       continue;
@@ -1094,8 +1033,6 @@ export function planDownSync(opts: { vault: Vault; pending: PendingSnapshot; add
       continue;
     }
     if (head.kind === 'none' && row.base_revision === BASE_NEW) {
-      // A document deleted here stops being the connector's head once pushed,
-      // so a held cloud create reads as current again; never bring it back unasked.
       if (hasDeletedDocument(vault, row.scope)) {
         conflict('deleted_here');
         continue;
@@ -1109,7 +1046,6 @@ export function planDownSync(opts: { vault: Vault; pending: PendingSnapshot; add
   for (const id of pending.forgets) {
     const reach = vault.forgetReach(id);
     if (reach === null) {
-      // Nothing to change here. The phone never acks a forget, so the Mac still sees it.
       if (additiveOnly) plan.deferred++;
       else plan.settled_forgets.push(id);
     } else if (additiveOnly) {
@@ -1175,7 +1111,6 @@ function planCloudReplaces(vault: Vault, queued: QueuedReplace[], plan: DownSync
     const isDocument = (oldSide.kind === 'live' && isProjectPaperwork(oldSide.entry)) || (newSide.kind === 'live' && isProjectPaperwork(newSide.entry));
     const restoredCopy = oldSide.kind === 'live' && isRestoredCopy(oldSide.entry);
     const sameRow = oldSide.kind === 'live' && newSide.kind === 'live' && oldSide.id === newSide.id;
-    // vault.markReplaced refuses each of these, every time: settle rather than ask the user about it forever.
     if (sameRow || isDocument || restoredCopy || scopeOf(oldSide) !== r.scope || scopeOf(newSide) !== r.scope) {
       plan.settled_replaces.push(r.replace_id);
       continue;
@@ -1193,10 +1128,8 @@ function planCloudReplaces(vault: Vault, queued: QueuedReplace[], plan: DownSync
 
 /** An AI app wrote this text, and a terminal or review screen shows it: no escapes, bidi or line breaks get through. */
 function reviewLine(text: string): string {
-  // Tamed before choosing: a first line of invisible characters must not show the user an empty quote.
   for (const line of text.split('\n')) {
     const shown = tameOneLine(line, 120).trim();
-    // Filler letters, blank braille and bare accents draw as nothing: a line needs a real letter or digit.
     if (/[\p{L}\p{N}]/u.test(shown.replace(/[\u115F\u1160\u3164\uFFA0]/g, ''))) return shown;
   }
   return NO_READABLE_TEXT;
@@ -1406,7 +1339,6 @@ export function applyPendingToVault(opts: {
   let replaced = 0;
   let forgotten = 0;
 
-  // Creates first, so a fold scope whose create is not applied takes none of its rows and is not marked.
   const toMark = new Set(plan.to_mark);
   const createdScopes = new Set<string>();
   const additions = [...plan.additions].sort((x, y) => Number(y.kind !== 'memory') - Number(x.kind !== 'memory'));
@@ -1435,7 +1367,6 @@ export function applyPendingToVault(opts: {
     if (a.kind === 'project') {
       const project = parseProjectSlug(a.scope)!;
       try {
-        // An AI app wrote this row (ADR 0065): the agent write rule runs, and a refusal is held below as a conflict.
         const view = opts.vault.replaceProjectContent({ project, expected_revision: null, content: a.content, source: `connector:${clientLabel}`, metadata }, { actor: 'agent' });
         acked.push({ server_id: a.server_id, local_entry_id: view.revision });
         createdScopes.add(a.scope);
@@ -1496,13 +1427,10 @@ export function applyPendingToVault(opts: {
       wrote = true;
     } catch (err) {
       if (!(err instanceof ProjectHandoffError)) throw err;
-      // A local save landed between the plan and the write: hold, never overwrite.
       conflicts.push({ ...heldConflict({ ...r, base_revision: r.local_revision }, r.project, localHead(opts.vault, r.project), 'moved', true), local_revision: null });
     }
   }
 
-  // The mark rides the same save that precedes the ack. Marking after the ack
-  // would leave a crash window whose residual never heals (ADR 0050).
   for (const scope of plan.to_mark) {
     if (!createdScopes.has(scope)) continue;
     opts.vault.setScopeShared(scope, true);
@@ -1517,8 +1445,6 @@ export function applyPendingToVault(opts: {
       unapprovedForgets.push(f);
       continue;
     }
-    // The user approved this forget in the review; cloud forgets still apply until K4 (ADR 0065 Decision 3).
-    // Worked out again here: an earlier yes in this sync may have forgotten the same memory.
     if (opts.vault.forgetReached(f.entry_id)) {
       forgotten++;
       wrote = true;
@@ -1527,7 +1453,6 @@ export function applyPendingToVault(opts: {
     appliedForgets.push(f.entry_id);
   }
 
-  // ADR 0085 D4/D5: after the additions, so a replace can name a memory this sync just added, and after forgets.
   const ackedReplaces = [...plan.settled_replaces];
   const appliedReplaces: Array<{ replace_id: string; old_id: string; new_id: string }> = [];
   const unapprovedReplaces: PlannedCloudReplace[] = [];
@@ -1539,12 +1464,10 @@ export function applyPendingToVault(opts: {
       unapprovedReplaces.push(r);
       continue;
     }
-    // An addition this run did not apply (a fold scope not taken): the replace waits for it, unacked.
     if ([r.old_id, r.new_id].some((id) => addedIds.has(id) && !localIds.has(id))) continue;
     const oldId = localIds.get(r.old_id) ?? r.old_id;
     const newId = localIds.get(r.new_id) ?? r.new_id;
     const liveIds = new Set(opts.vault.list({ scope: r.scope }).map((e) => e.id));
-    // Live at plan time, gone now (a forget approved in this run): it can never apply.
     if (!liveIds.has(oldId) || !liveIds.has(newId)) {
       ackedReplaces.push(r.replace_id);
       continue;
@@ -1552,7 +1475,6 @@ export function applyPendingToVault(opts: {
     try {
       opts.vault.markReplaced(oldId, newId);
     } catch {
-      // markReplaced's refusals do not change on a retry, so asking again would loop.
       ackedReplaces.push(r.replace_id);
       continue;
     }
@@ -1562,7 +1484,6 @@ export function applyPendingToVault(opts: {
     wrote = true;
   }
 
-  // ADR 0092 section 4: after additions and replaces, so an answer can name a row this sync added or a replace it left waiting.
   let answerAcks: string[] = [];
   let cloudAnswers = 0;
   if (opts.additiveOnly !== true && opts.pending.answers !== undefined && opts.vault.hasQuestions()) {
@@ -1583,7 +1504,6 @@ export function applyPendingToVault(opts: {
     if (took.records.length > 0) wrote = true;
   }
 
-  // ADR 0093: last, so a cleanup sees every row and answer this sync brought in.
   let tidyAcks: string[] = [];
   let cloudTidies = { applied: 0, refused: 0, undone: 0, undo_refused: 0, deferred: 0 };
   if (opts.additiveOnly !== true && opts.pending.tidies !== undefined && opts.pending.tidies.length > 0) {
@@ -1730,7 +1650,6 @@ export async function resolveConflict(opts: {
     }
     const head = localHead(opts.vault, opts.project!);
     const expected = opts.expected_revision !== undefined ? opts.expected_revision : head.kind === 'one' ? head.id : null;
-    // Take theirs is the owner's choice (ADR 0065 Decision 2); the conflict named every pass it changes.
     const view = opts.vault.replaceProjectContent({
       project: opts.project!,
       expected_revision: expected,
@@ -1738,9 +1657,6 @@ export async function resolveConflict(opts: {
       source: `connector:${clientLabel}`,
       metadata: { connector: { server_id: row.server_id } },
     }, { actor: 'owner' });
-    // A held create in a private scope (deleted_here, or milestones_changed per
-    // ADR 0065) is the ADR 0050 fold the user just approved: the mark rides the
-    // save that holds the applied create.
     if (row.shares_scope && !opts.vault.sharedScopes().includes(targetScope)) opts.vault.setScopeShared(targetScope, true);
     opts.vault.save();
     await postJson(opts, '/client/ack', { acked: [{ server_id: row.server_id, local_entry_id: view.revision }], forgets: [] }, 'ack');
@@ -1761,7 +1677,6 @@ export async function resolveConflict(opts: {
       memoryIds.push(kept);
       continue;
     }
-    // Non-working on purpose: a second working entry would make the document unreadable.
     const memory = opts.vault.remember({
       content: `# ${keptCloudVersionTitle(now)}\n\n${row.content}`,
       type: 'episodic',
