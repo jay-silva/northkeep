@@ -125,7 +125,6 @@ export {
 } from './project-export-run.js';
 export { ExportRefusal, GitCommandError, INDEX_NOT_REFRESHED, readRemotes, type RemoteInfo } from './git-plumbing.js';
 
-// Executed directly (Claude Desktop config / `northkeep serve`), not imported.
 if (process.argv[1]?.endsWith('mcp-server/dist/index.js')) {
   startServer().catch((err: unknown) => {
     console.error(err instanceof Error ? err.message : String(err));

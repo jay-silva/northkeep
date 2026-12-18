@@ -1,11 +1,6 @@
 import type { MemoryEntry } from '@northkeep/core';
 import type { MemoryCandidate } from '@northkeep/importers';
 
-/**
- * Lexical near-duplicate detection (token Jaccard). Deliberately simple:
- * catches "I take my coffee black" showing up in forty conversations.
- * Semantic (embedding) dedupe arrives with semantic retrieval.
- */
 const DUPLICATE_THRESHOLD = 0.6;
 const RELATED_THRESHOLD = 0.35;
 
@@ -51,7 +46,6 @@ export function dedupeCandidates(
       const similarity = jaccard(tokens, prior.tokens);
       if (similarity >= DUPLICATE_THRESHOLD) {
         duplicate = true;
-        // Keep the higher-confidence phrasing of the same fact.
         if (candidate.confidence > prior.candidate.confidence) {
           prior.candidate = candidate;
           prior.tokens = tokens;

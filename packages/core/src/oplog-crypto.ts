@@ -111,7 +111,6 @@ export function deriveBrainDeviceId(
   crypto: CryptoProvider = getPlatform().crypto,
 ): string {
   const msg = Buffer.from(`nk-brain-device-v1:${brainId}:${personalDeviceId}`, 'utf8');
-  // keyed BLAKE2b uses first 32 bytes of seed or full 64B Ed25519 sk hashed to 32B key first if > 64B
   const key = memberSigningSk.length > 64 ? Buffer.from(memberSigningSk.subarray(0, 64)) : Buffer.from(memberSigningSk);
   return crypto.generichash(msg, key).toString('hex');
 }
@@ -382,7 +381,6 @@ export function verifyBrainControlOp(params: {
     hlc: envelope.hlc,
     prev_op_hash: envelope.prev_op_hash,
   });
-  // Verify against exact envelope.payload bytes received, requiring canonical shape.
   const canonicalPayloadStr = canonicalJson(controlPayload);
   if (canonicalPayloadStr !== envelope.payload) {
     throw new VaultAuthError();

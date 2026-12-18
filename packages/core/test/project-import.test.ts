@@ -1,10 +1,3 @@
-/**
- * ADR 0053 Decision 10: planImport as the dry run and Vault.importProject as
- * the write. Covers the command repo shape (title block, extra headings, Open
- * Questions / Risks, a 200-entry Log, a document over the cap) with a
- * nothing-lost check over every source line, refusal of an existing slug with
- * zero mutation, and a round trip of NorthKeep's own rendered mirror.
- */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,7 +17,6 @@ afterEach(()=>fs.rmSync(directory,{recursive:true,force:true}));
 function vault(name='vault.nkv'){return Vault.create({path:path.join(directory,name),passphrase:PASS,deviceSecret:secret,kdf:KDF_INTERACTIVE});}
 function scopeContents(v:Vault,slug:string){return v.list({scope:`project:${slug}`}).map((e)=>e.content);}
 
-/** A synthetic file in the Command Repo's shape; entry i is dated so newest comes first. */
 function commandRepoFile():string{
   const day=(i:number)=>new Date(Date.UTC(2026,0,1)+i*86400000).toISOString().slice(0,10);
   const log=Array.from({length:200},(_,k)=>199-k).map((i)=>`- ${day(i)} (Agent ${i%3}) - Entry number ${i} ${'detail '.repeat(20)}`).join('\n\n');
@@ -98,11 +90,9 @@ describe('planImport (dry run)',()=>{
     ]);
     const reasons=Object.fromEntries(plan.skipped.map((s)=>[s.name,s.reason]));
     expect(Object.keys(reasons).sort()).toEqual(['.northkeep-mirror.md','INDEX.md','_TEMPLATE.md','crlf.md','double.md','gap.md','ghost.log.1.md','notes.txt','renamed.md','twice.md']);
-    // The dry run applies the write's own checks, so a plan it lists is one importProject accepts.
     expect(reasons['double.md']).toMatch(/still carries a NorthKeep header/);expect(reasons['gap.md']).toMatch(/without gaps/);
     expect(reasons['INDEX.md']).toMatch(/INDEX/);expect(reasons['crlf.md']).toMatch(/not exact/);expect(reasons['twice.md']).toMatch(/Open Questions/);
     expect(reasons['ghost.log.1.md']).toMatch(/no importable ghost\.md/);expect(reasons['renamed.md']).toMatch(/not demo\.md/);
-    // A header forged in body text is content, not a header: it is not stripped and not trusted.
     expect(plan.projects.map((p)=>p.slug)).toEqual(['forged']);
     expect(plan.projects[0]!.document).toContain('<!-- northkeep: vault');
   });

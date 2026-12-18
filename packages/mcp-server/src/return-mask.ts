@@ -1,16 +1,6 @@
 import { applyTier1, redact, type PseudonymMap, type Tier } from '@northkeep/redact';
 import { PROJECT_IDENTIFIER_KEYS, maskProjectFields } from './project-mask.js';
 
-/**
- * Return masking over MCP (ADR 0060 Decision 2). NORTHKEEP_REDACT_TIER picks
- * the tier applied to what the vault returns: 0 none, 1 secrets, 2 also names,
- * 3 also every date to the year. Any other value is refused, never read as 0.
- *
- * Tiers 2 and 3 run after the vault is closed. A field whose name masking
- * fails is retried once; at Tier 2 a second failure refuses the whole call,
- * at Tier 3 the deterministic layers still ran and the call says so.
- */
-
 export type ReturnTier = 0 | 1 | 2 | 3;
 
 export type ParsedReturnTier = { ok: true; tier: ReturnTier } | { ok: false; value: string; message: string };
@@ -46,7 +36,6 @@ export const DATE_KEYS: ReadonlySet<string> = new Set([
   'due_at', 'expires_at', 'review_after',
 ]);
 
-/** A whole string that is a full date or date-time, the structural catch-all for Tier 3. */
 const FULL_DATE = /^\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
 export interface MaskOutcome {
@@ -68,7 +57,6 @@ function hasWords(text: string): boolean {
   return /[\p{L}\p{N}]/u.test(text);
 }
 
-/** Pass 1: find names in one text and add them to the process map; one retry. */
 async function detectText(text: string, ctx: MaskContext): Promise<void> {
   if (!hasWords(text)) return;
   let r = await redact(text, { tier: ctx.tier, pseudonyms: ctx.pseudonyms });
@@ -79,7 +67,6 @@ async function detectText(text: string, ctx: MaskContext): Promise<void> {
   }
 }
 
-/** Pass 2: mask with every name the call found, in every field (code review F2). */
 async function renderText(text: string, ctx: MaskContext): Promise<string> {
   if (!hasWords(text)) return text;
   const r = await redact(text, { tier: ctx.tier, pseudonyms: ctx.pseudonyms, nerMode: 'replay-only' });
@@ -90,14 +77,8 @@ function yearOf(value: string): string {
   return value.slice(0, 4);
 }
 
-/**
- * kind 'memory': only `content` and `source` are user text; other leaves are
- * record fields. kind 'project': every leaf except identifier keys is user
- * text, exactly the fields the Tier-1 project walk masks.
- */
 function isUserText(kind: 'memory' | 'project', key: string | undefined): boolean {
   if (kind === 'memory') return key === 'content' || key === 'source' || key === 'subject' || key === 'object';
-  // `code` is our own error code in a refusal payload, never user text.
   return !(key !== undefined && (PROJECT_IDENTIFIER_KEYS.has(key) || key === 'code'));
 }
 
@@ -110,8 +91,6 @@ async function walk(
 ): Promise<unknown> {
   if (typeof value === 'string') {
     if (key !== undefined && HANDLE_KEYS.has(key)) return value;
-    // Temporal keys bypass NER (DATE_KEYS checked before isUserText, ADR 0102 Wound 1):
-    // untouched at Tier 2, collapsed to YYYY at Tier 3.
     if (key !== undefined && DATE_KEYS.has(key)) {
       if (ctx.tier === 3 && /^\d{4}/.test(value)) return yearOf(value);
       return value;
@@ -123,7 +102,6 @@ async function walk(
     return value;
   }
   if (Array.isArray(value)) {
-    // Arrays inherit their key: a list of scopes is a list of handles.
     const out: unknown[] = [];
     for (const item of value) out.push(await walk(item, kind, ctx, onText, key !== undefined && HANDLE_KEYS.has(key) ? key : undefined));
     return out;
@@ -163,12 +141,6 @@ export async function maskReturnPayload(
   return outcome!;
 }
 
-/**
- * Masks the parts of one reply, each failing on its own, so a part the name
- * model cannot read (a note riding on a project) does not fail the others.
- * Detection runs over every part before any is rendered, so a name found in
- * one part is masked in all of them (code review F2).
- */
 export async function maskReturnParts(
   parts: readonly { payload: unknown; kind: 'memory' | 'project' }[],
   tier: ReturnTier,

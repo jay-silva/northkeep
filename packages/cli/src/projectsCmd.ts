@@ -54,12 +54,6 @@ import {
 } from '@northkeep/mcp-server';
 import type { WithVault } from './shareCmd.js';
 
-/**
- * `northkeep projects compact`: free the space old project revisions take up
- * (ADR 0051). A run without --yes reports what would go and changes nothing,
- * because the text of those revisions is not recoverable afterwards.
- */
-
 const COLUMNS = [24, 12, 6, 10, 14] as const;
 
 function row(cells: readonly string[]): string {
@@ -124,11 +118,6 @@ export async function projectsCompactCmd(
   console.log('  Note: the previous vault state remains in vault.nkv.bak until the next write.');
 }
 
-/**
- * `northkeep projects update`: create or edit one project document from the
- * terminal. The acceptance steps for ADR 0053 create and change projects this
- * way, so the mirror can be exercised without an AI app attached.
- */
 export async function projectsUpdateCmd(
   slug: string,
   options: { title?: string; whatWhy?: string; status?: string; nextActions?: string; openQuestions?: string; decision?: string; log?: string },
@@ -173,26 +162,11 @@ function entries(n: number): string {
 export interface DeleteDeps {
   withVault: WithVault;
   fail: (m: string) => never;
-  /** Asks one question; null when there is no terminal to ask on. */
   ask: (question: string) => Promise<string | null>;
-  /**
-   * Deletes a shared project's scope from Cloud Connect before the local
-   * delete (ADR 0063 recheck R-S2). Throws when the server delete failed.
-   */
   unshare: (scope: string) => Promise<void>;
   out?: (line: string) => void;
 }
 
-/**
- * `northkeep projects delete`: forget every live entry in a project's scope,
- * archives and overflow included, so a slug left with archives only can be
- * imported again. Asks first, outside the vault lock, unless --yes.
- *
- * A shared project is deleted from Cloud Connect first and unmarked in the
- * same save as the local delete, so a cloud copy (a pending app write
- * included) cannot come back later without a prompt (ADR 0063 recheck R-S2).
- * If the server delete fails, nothing is deleted anywhere.
- */
 export async function projectsDeleteCmd(slug: string, options: { yes?: boolean }, deps: DeleteDeps): Promise<void> {
   const out = deps.out ?? ((line: string) => console.log(line));
   let scope: string;
@@ -239,7 +213,6 @@ export async function projectsDeleteCmd(slug: string, options: { yes?: boolean }
   out('  Note: the previous vault state remains in vault.nkv.bak until the next write.');
 }
 
-/** `northkeep projects history <slug>` (ADR 0063 D4): the versions a restore can bring back. */
 export async function projectsHistoryCmd(slug: string, withVault: WithVault, fail: (m: string) => never, out: (line: string) => void = (line) => console.log(line)): Promise<void> {
   type Outcome = { error: string } | { error?: undefined; view: ProjectView; blanked: number };
   const outcome: Outcome = await withVault((vault): Outcome => {
@@ -264,11 +237,6 @@ export async function projectsHistoryCmd(slug: string, withVault: WithVault, fai
   if (blanked > 0) out(`${blanked} older ${blanked === 1 ? 'version was' : 'versions were'} cleared to save space and cannot be restored.`);
 }
 
-/**
- * `northkeep projects restore <slug> <revision> [--yes]` (ADR 0063 D4): write
- * an earlier version's exact text back as the new current version. A preview
- * unless --yes. `expectedRevision` pins the current version the user saw.
- */
 export async function projectsRestoreCmd(
   slug: string,
   revision: string,
@@ -307,16 +275,11 @@ export async function projectsRestoreCmd(
   out(`✓ Restored project ${slug} to version ${outcome.from}. The new current version is ${outcome.revision}.`);
 }
 
-// ---- the local mirror (ADR 0053 M-A1) ------------------------------------------------------
-
 export interface MirrorDeps {
   home: string;
   vaultPath: string;
-  /** Opens the vault for this command; may prompt once. Never called by --scheduled or --schedule. */
   vaultRunner: () => Promise<VaultRunner>;
-  /** Tests only. The launchd job leaves it unset so the export layer never prompts. */
   scheduledRunner?: VaultRunner;
-  /** Tests only: how long the launchd run waits for the export lock. */
   scheduledLockWaitMs?: number;
   schedule?: { cliEntry: string; plistDir?: string; load?: boolean };
   out?: (line: string) => void;
@@ -328,15 +291,12 @@ export interface ExportCmdOptions {
   verify?: boolean;
   status?: boolean;
   schedule?: string;
-  /** With --schedule daily: the local time, HH:MM. */
   at?: string;
   scheduled?: boolean;
-  /** Test only: install or remove the plist without calling launchctl. */
   skipLaunchctl?: boolean;
   json?: boolean;
 }
 
-/** Plain text for an error from the export layer. Git's own output is never shown. */
 export function describeMirrorError(err: unknown): string {
   if (err instanceof ExportRefusal) {
     if (err.code === 'bad_blob') return 'NorthKeep refused a malformed file id from git; nothing was written for it';
@@ -345,7 +305,6 @@ export function describeMirrorError(err: unknown): string {
   if (err instanceof GitCommandError) {
     return `A git step (${err.verb}) ${err.reason === 'timeout' ? 'timed out' : 'failed'}. Check the mirror folder with git status, then try again`;
   }
-  // A system error's message names an absolute path; only its code is shown.
   const code = (err as NodeJS.ErrnoException | null)?.code;
   if (err instanceof Error && typeof code === 'string' && /^E[A-Z]+$/.test(code)) {
     return `A file operation failed (${code}). Check the permissions of the mirror folder and the NorthKeep folder, then try again`;
@@ -414,7 +373,6 @@ export async function projectsExportCmd(options: ExportCmdOptions, deps: MirrorD
   }
 }
 
-/** The launchd job: no prompt, no output. A failure is recorded in the state file by the export layer. */
 async function scheduledExport(deps: MirrorDeps): Promise<number> {
   try {
     const res = await exportProjects({
@@ -443,7 +401,6 @@ async function exportCmd(options: ExportCmdOptions, deps: MirrorDeps, out: (l: s
       ...(options.repo !== undefined ? { repo: options.repo } : {}),
     });
   } catch (e) {
-    // A new folder was named: the restore hint in the layer's wording fits an existing mirror, not this.
     if (e instanceof ExportRefusal && e.code === 'not_owned' && options.repo !== undefined && realOrSelf(options.repo) !== recorded) {
       throw new ExportRefusal(
         'not_owned',
@@ -487,7 +444,6 @@ async function verifyCmd(options: ExportCmdOptions, deps: MirrorDeps, out: (l: s
   return res.ok ? 0 : 1;
 }
 
-/** A stored ISO stamp in local time, e.g. "2026-09-23 12:00 EDT"; the raw text if it does not parse. */
 export function localStamp(iso: string, timeZone?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -532,7 +488,6 @@ async function statusCmd(options: ExportCmdOptions, deps: MirrorDeps, out: (l: s
   if (!state || state.refused.length === 0) out('Refused paths: none');
   else for (const r of state.refused) out(`Refused path: ${r.path}: ${refusalText(r.reason)}`);
   const failure = state?.last_failure;
-  // The record keeps the last failure after later successes; say so instead of implying it is current.
   const resolved = failure && state?.last_success && Date.parse(state.last_success.at) > Date.parse(failure.at);
   out(failure ? `Last failure: ${localStamp(failure.at)}, ${failure.code}${FAILURE_TEXT[failure.code] ? ` (${FAILURE_TEXT[failure.code]})` : ''}${resolved ? '. A later export succeeded' : ''}` : 'Last failure: none');
   if (remoteError !== null) out(`Remotes: could not be read. ${sentence(remoteError)}`);
@@ -545,7 +500,6 @@ async function statusCmd(options: ExportCmdOptions, deps: MirrorDeps, out: (l: s
 async function scheduleCmd(value: string, options: ExportCmdOptions, deps: MirrorDeps, out: (l: string) => void, err: (l: string) => void): Promise<number> {
   const sched = deps.schedule;
   if (!sched) throw new Error('The export schedule is not available from here');
-  // The launchd job cannot carry --vault, so it always opens the default vault.
   const defaultVault = path.join(deps.home, 'vault.nkv');
   if (value !== 'off' && path.resolve(deps.vaultPath) !== defaultVault) {
     err(`✗ The schedule exports only the default vault (${defaultVault}). Run --schedule without --vault.`);
@@ -589,11 +543,8 @@ async function scheduleCmd(value: string, options: ExportCmdOptions, deps: Mirro
   return 0;
 }
 
-// ---- import (ADR 0053 Decision 10) ---------------------------------------------------------
-
 const KNOWN_SECTIONS = new Set<string>(PROJECT_OWNED_SECTIONS);
 
-/** The summary for the file's own line, then one indented line per list, so long lists stay readable. */
 function planLines(p: ImportFilePlan): { summary: string; details: string[] } {
   const bytes = Buffer.byteLength(p.document, 'utf8').toLocaleString('en-US');
   const summary = [
@@ -604,7 +555,6 @@ function planLines(p: ImportFilePlan): { summary: string; details: string[] } {
   const details: string[] = [];
   const renamed = p.sections.filter((s) => s.from !== s.to).map((s) => `${s.from} stored as ${s.to}`);
   if (renamed.length > 0) details.push(`renamed: ${renamed.join(', ')}`);
-  // Unknown headings are shown so a heading split out of a code fence is visible before --write.
   const docLines = p.document.split('\n');
   const other = p.sections.filter(
     (s, i) => s.from === s.to && !KNOWN_SECTIONS.has(s.to) && !(i === 0 && docLines.includes(`# ${s.from}`)),
@@ -634,7 +584,6 @@ export async function projectsImportCmd(
   const write = options.write === true;
   let res: ImportRunResult;
   try {
-    // The dry run opens the vault too, read only, so a slug that is taken shows now rather than at --write.
     const runner: VaultRunner = await deps.vaultRunner();
     res = await importProjects(options.from, { write, vaultPath: deps.vaultPath, withVault: runner });
   } catch (e) {
@@ -675,12 +624,6 @@ export async function projectsImportCmd(
   return refused > 0 ? 1 : 0;
 }
 
-/**
- * One key for the whole command: resolved from the environment or Keychain,
- * or one passphrase prompt, checked with a single open. Resolving here, before
- * the export layer runs, keeps a human typing from holding the export lock and
- * keeps import from asking once per file.
- */
 export async function promptOnceRunner(
   vaultPath: string,
   getPassphrase: (prompt: string) => Promise<string>,
@@ -725,11 +668,6 @@ export async function promptOnceRunner(
   return { runner, keyForPush: resolved !== null ? Buffer.from(key) : null, key: () => Buffer.from(key), dispose: () => memzero(key) };
 }
 
-/**
- * `northkeep projects board` (ADR 0054): the owner's view of every project,
- * read-only. No connection, so no grant to narrow; no call-log row, like
- * every CLI read. Masks under NORTHKEEP_REDACT_TIER the way the MCP tool does.
- */
 export async function projectsBoardCmd(
   options: { staleDays?: string; json?: boolean },
   withVault: WithVault,
@@ -746,8 +684,6 @@ export async function projectsBoardCmd(
   const board = await withVault((vault) =>
     collectBoard(vault, { granted: undefined, now: new Date(), staleDays, currentSessionId: '', readLog: readCallLogStrict }).board,
   );
-  // The same parser and walk the MCP server uses (ADR 0060 Decision 2): 2 and
-  // 3 mask, a failed Tier 2 prints nothing, and a typo is refused.
   const parsed = parseReturnRedactionTier();
   if (!parsed.ok) fail(parsed.message);
   const result = await maskReturnPayload(board, 'project', parsed.ok ? parsed.tier : 0, {});
@@ -769,7 +705,6 @@ function sectionLines<T>(title: string, section: BoardSection<T>, row: (r: T) =>
   return lines;
 }
 
-/** Every string here is already made safe and capped by the board, so it is printed as is. */
 export function renderBoard(board: ProjectBoard): string[] {
   const lines = [
     `Project board, ${board.generated_at.slice(0, 10)}. Stale means no activity for more than ${board.stale_days} ${board.stale_days === 1 ? 'day' : 'days'}.`,

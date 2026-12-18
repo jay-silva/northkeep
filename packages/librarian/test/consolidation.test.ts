@@ -10,7 +10,6 @@ function entry(id: string, content: string, extra: Partial<MemoryEntry> = {}): M
 
 describe('guided consolidation suggestions', () => {
   it('handles the real local qwen response without accepting its singleton or inventing numeric wording', async () => {
-    // Synthetic qwen2.5:14b response observed 2026-09-10; UUIDs rebased to fixture IDs.
     const entries = ['Keep summaries concise.', 'Use bullets for action items.', 'For technical reviews, include reasoning and examples.', 'Use a 1.5 line-height for draft documents.', 'Use 15 points for section titles.'].map((content, index) => entry(String(index), content));
     const group = (indexes: number[], proposed_content: string, explanation: string, question = '') => ({
       source_ids: indexes.map(String), evidence: indexes.map(index => ({ source_id: String(index), quote: entries[index]!.content })), proposed_content, explanation, question,

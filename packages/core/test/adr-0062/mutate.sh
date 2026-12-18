@@ -1,8 +1,4 @@
 #!/bin/bash
-# Mutation check for the ADR 0062 block (mutants M1 to M14 from the first code review, adr-0062-code-r1;
-# X1 to X9 survivors from its recheck, adr-0062-code-r2-recheck).
-# Each mutant edits packages/core/src, reruns the block and lists the tests that fail; a mutant
-# no test catches fails the script. packages/core/src must be committed; it is restored after.
 set -u
 export NORTHKEEP_HOME="$(mktemp -d)" NORTHKEEP_NO_KEYCHAIN=1
 unset DATABASE_URL CONNECTOR_KEK_PEPPER

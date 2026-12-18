@@ -48,9 +48,9 @@ describe('sanitizeCandidates', () => {
     const sloppy = JSON.stringify({
       memories: [
         { type: 'opinions', content: 'Unknown type becomes semantic.', confidence: 5 },
-        { type: 'semantic', content: 'ok' }, // too short — dropped
-        { content: 42 }, // not a string — dropped
-        { type: 'semantic', content: 'x'.repeat(3000) }, // too long — dropped
+        { type: 'semantic', content: 'ok' },
+        { content: 42 },
+        { type: 'semantic', content: 'x'.repeat(3000) },
       ],
     });
     const result = sanitizeCandidates(sloppy, conv);
@@ -109,18 +109,15 @@ describe('groundIdentityClaims (mis-attribution backstop)', () => {
   });
 
   it('drops identity + identity-asserting claims when the source has no first-person marker', () => {
-    // A pasted patient report: no "I am / my" anywhere.
     const patientReport =
       'Review this PCR: Donna Hitchcock, a 77-year-old female with macular degeneration, presented with vision changes.';
     const candidates = [
       cand('identity', 'The user is Donna Hitchcock, a 77-year-old female with macular degeneration.'),
       cand('semantic', 'The user has macular degeneration.'),
-      // Possessive form on a non-identity type — must also be dropped.
       cand('semantic', "The user's diagnosis is macular degeneration."),
       cand('procedural', 'Prefers PCR narratives that paint the full picture.'),
     ];
     const kept = groundIdentityClaims(candidates, patientReport);
-    // Every identity/identity-asserting claim about a third party is gone.
     expect(kept.map((c) => c.content)).toEqual(['Prefers PCR narratives that paint the full picture.']);
   });
 
@@ -135,8 +132,6 @@ describe('groundIdentityClaims (mis-attribution backstop)', () => {
   });
 
   it('keeps progressive-verb activity statements — "is <verb>ing" is not an identity claim', () => {
-    // Regression (m6 e2e): no FACT_PATTERN marker in the message, yet the
-    // memory is an activity, not an identity assertion. It must survive.
     const message = 'Ask Bob Henderson to file it — and what coffee do I take?';
     const candidates = [
       cand('semantic', 'The user is planning a sailing trip with their lawyer.'),
@@ -148,11 +143,11 @@ describe('groundIdentityClaims (mis-attribution backstop)', () => {
   it('still drops copular identity claims and "is being" clinical shapes without a first-person marker', () => {
     const patientReport = 'PCR narrative: patient presented with chest pain, treated and transported.';
     const candidates = [
-      cand('semantic', 'The user is Donna Hitchcock.'), // copular + name
-      cand('semantic', 'The user is a nurse at St. Luke’s.'), // copular + class
-      cand('semantic', 'The user is 77 years old.'), // copular + age
-      cand('semantic', 'The user is being treated for chest pain.'), // the pasted-report progressive
-      cand('semantic', 'The user is King of the grill.'), // -ing SUFFIX on a noun: known residual, documented
+      cand('semantic', 'The user is Donna Hitchcock.'),
+      cand('semantic', 'The user is a nurse at St. Luke’s.'),
+      cand('semantic', 'The user is 77 years old.'),
+      cand('semantic', 'The user is being treated for chest pain.'),
+      cand('semantic', 'The user is King of the grill.'),
     ];
     const kept = groundIdentityClaims(candidates, patientReport);
     expect(kept.map((c) => c.content)).toEqual(['The user is King of the grill.']);
@@ -183,8 +178,8 @@ describe('dedupe', () => {
     const existing = [entry('The user takes their coffee black.'), entry('The user owns one rental property in New Bedford Massachusetts.')];
     const result = dedupeCandidates(
       [
-        candidate('The user takes coffee black.'), // duplicate of vault entry
-        candidate('The user owns three rental buildings in New Bedford Massachusetts.'), // related — possible conflict
+        candidate('The user takes coffee black.'),
+        candidate('The user owns three rental buildings in New Bedford Massachusetts.'),
       ],
       existing,
     );
@@ -202,7 +197,7 @@ describe('runImport', () => {
     );
     expect(result.degraded).toBe(true);
     expect(result.conversationsProcessed).toBe(2);
-    expect(result.candidates).toHaveLength(1); // deduped across conversations
+    expect(result.candidates).toHaveLength(1);
     expect(result.duplicatesDropped).toBe(1);
   });
 
@@ -238,7 +233,7 @@ describe('ollamaUrl loopback enforcement', () => {
     for (const url of [
       'http://evil.example.com:11434',
       'http://localhost@evil.com:11434', // userinfo trick — hostname is evil.com
-      'http://127.0.0.1.evil.com:11434', // lookalike subdomain
+      'http://127.0.0.1.evil.com:11434',
     ]) {
       withUrl(url, () => expect(() => ollamaUrl(), url).toThrow(/never leaves this machine/));
     }
@@ -275,8 +270,7 @@ describe('redirect hardening', () => {
       const { createOllamaClient } = await import('../src/ollama.js');
       const client = createOllamaClient();
       await expect(client.generateJson('secret plaintext')).rejects.toThrow();
-      expect(hits).toContain('/api/generate'); // it reached the hostile server…
-      // …but the failure proves the body was never forwarded to Location.
+      expect(hits).toContain('/api/generate');
     } finally {
       if (prev === undefined) delete process.env.NORTHKEEP_OLLAMA_URL;
       else process.env.NORTHKEEP_OLLAMA_URL = prev;

@@ -1,6 +1,3 @@
-// Writes the T4b fixture with the v0.22.0 core: checkpoint X, a memory edit that copies
-// X's receipt forward, then checkpoint Z on the edited revision. No ledger anywhere.
-//   OLD=<v0.22.0 checkout, built> OUT=<fixtures dir> node make-v0220-fixture.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadCore, requireTempHome } from './temp-home.mjs';

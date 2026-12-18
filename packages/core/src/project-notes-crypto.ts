@@ -1,9 +1,3 @@
-/**
- * Sealing for the notes file (ADR 0072 D1). XChaCha20-Poly1305 through the
- * platform provider, as the vault uses. Each row's readable columns are its
- * associated data, so a row moved to another project, sender or position
- * fails to open instead of showing up somewhere it was never written.
- */
 import { decrypt, encrypt, NONCE_BYTES } from './crypto.js';
 import { getPlatform } from './platform-context.js';
 import type { CryptoProvider } from './crypto-provider.js';

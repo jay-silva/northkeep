@@ -1,10 +1,3 @@
-/**
- * ADR 0053 M-A1 renderer: the header and its strict parser, the document and
- * log files with the part-size rule, the INDEX table's escaping and cut, the
- * staleness line, the commit message, and renderMirror against a real vault
- * (byte-identical double render, a conflicted project). Pure renderers are fed
- * synthetic views, which is how an archive over 64 KiB is built cheaply.
- */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
