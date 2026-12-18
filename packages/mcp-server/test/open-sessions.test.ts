@@ -3,11 +3,6 @@ import type { CallLogEntry } from '../src/log.js';
 import { openSessions } from '../src/open-sessions.js';
 import { tameOneLine } from '../src/text-safe.js';
 
-/**
- * ADR 0052 Decision 2. openSessions is pure over call-log rows, so every case
- * here is a hand-built log: no vault, no server, no wall clock.
- */
-
 const NOW = new Date('2026-09-21T12:00:00.000Z');
 const SCOPE = 'project:northkeep';
 const CURRENT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -169,10 +164,6 @@ describe('openSessions', () => {
   });
 });
 
-/**
- * The call log is a plain local file, so every row is untrusted input to a
- * brief the model reads. A malformed field skips its row and never throws.
- */
 describe('openSessions rejects a forged call-log row', () => {
   const bad = (extra: Record<string, unknown>): CallLogEntry =>
     ({ ...row('2026-09-20T09:00:00.000Z', 'project_resume', A), ...extra }) as CallLogEntry;
@@ -195,7 +186,6 @@ describe('openSessions rejects a forged call-log row', () => {
     const host = open[0]!.host;
     expect(host).not.toMatch(/[\u0000-\u001f\u007f]/);
     expect(JSON.stringify(open)).not.toContain('\\n');
-    // Item 4: the injected heading can no longer open a line of the brief.
     expect(host.split('\n')).toHaveLength(1);
   });
 
@@ -251,10 +241,6 @@ describe('openSessions rejects a forged call-log row', () => {
   });
 });
 
-/**
- * Round 2: a timestamp is a string from the same untrusted file as the host,
- * and it was echoed into the brief instead of being re-serialized.
- */
 describe('openSessions re-serializes the timestamps it emits', () => {
   const at = (ts: unknown): CallLogEntry =>
     ({ ...row('2026-09-20T09:00:00.000Z', 'project_resume', A), ts }) as CallLogEntry;
@@ -288,10 +274,6 @@ describe('openSessions re-serializes the timestamps it emits', () => {
   });
 });
 
-/**
- * Round 2: the old class stopped at U+007F, so every format character above it
- * reached the brief. tameOneLine is the one place that decides now.
- */
 const NEL = String.fromCharCode(0x85);
 const LS = String.fromCharCode(0x2028);
 const PS = String.fromCharCode(0x2029);
@@ -331,7 +313,6 @@ describe('tameOneLine removes every terminator and format character', () => {
 
   it('keeps a plain name intact and caps in UTF-16 units without cutting a pair', () => {
     expect(tameOneLine('claude-code', 80)).toBe('claude-code');
-    // Astral code points take two units: a cap of 3 fits one whole pair, never half of the second.
     const grin = String.fromCodePoint(0x1f600);
     expect(tameOneLine(grin.repeat(4), 3)).toBe(grin);
     expect(tameOneLine(grin.repeat(4), 4)).toBe(grin.repeat(2));
@@ -354,7 +335,6 @@ describe('tameOneLine drops unpaired surrogates and caps in UTF-16 units', () =>
     const tamed = tameOneLine(emoji, 80);
     expect(tamed.length).toBeLessThanOrEqual(80);
     expect(tamed).toBe('\ud83d\ude00'.repeat(40));
-    // 41 units of ASCII leave 39: nineteen whole pairs fit, the twentieth would split.
     const mixed = tameOneLine('a'.repeat(41) + emoji, 80);
     expect(mixed.length).toBe(79);
     expect(mixed).toBe('a'.repeat(41) + '\ud83d\ude00'.repeat(19));
@@ -385,11 +365,9 @@ describe('ADR 0060 D7: pending rows and recorded writers', () => {
 
   it('C18: pending rows never open or close a session, in this build and in the pre-0060 derivation', async () => {
     const { openSessions: oldOpenSessions } = await import('./fixtures/open-sessions-pre-0060.js');
-    // A read that only has a pending row opened nothing.
     const onlyPending = [pending('2026-09-20T09:00:00.000Z', 'project_resume', A, 'r1')];
     expect(openSessions(onlyPending, SCOPE, CURRENT, NOW)).toEqual([]);
     expect(oldOpenSessions(onlyPending, SCOPE, CURRENT, NOW)).toEqual([]);
-    // A completed read followed by a write that only has a pending row stays open.
     const writePending = [
       pending('2026-09-20T09:00:00.000Z', 'project_resume', A, 'r2'),
       row('2026-09-20T09:00:00.000Z', 'project_resume', A, { phase: 'done', call_id: 'r2' }),

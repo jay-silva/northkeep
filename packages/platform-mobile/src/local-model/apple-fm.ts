@@ -7,30 +7,10 @@ import type {
   LocalModel,
 } from './types.js';
 
-/**
- * AppleFMModel — primary on-device backend (ADR 0020).
- *
- * Bridges Apple's Foundation Models (Apple Intelligence, iOS 26+, A17 Pro / M-series
- * hardware) to our LocalModel seam via @react-native-ai/apple, which exposes an
- * AI-SDK LanguageModel. We drive it with the Vercel AI SDK `ai` package so we get
- * streaming + native guided generation for free.
- *
- * Why Apple is primary: the model is part of the OS (no gigabyte download, no model
- * file to ship) and inference is NPU-accelerated. Guided generation (constrained
- * decoding) would be the ideal path for the Tier-2 NER JSON, but the 0.12.0 bridge
- * breaks it — see generateStructured below for the prompt-then-parse workaround.
- *
- * REQUIREMENTS (verified July 2026): iOS 26+, Apple Intelligence enabled, capable
- * hardware (iPhone 15 Pro / A17 Pro or newer, or M-series iPad). `isAvailable()`
- * returns false on everything else — the loud path to LlamaRnModel or Tier-1.
- *
- * DEVICE-UNVERIFIED: not yet run on hardware. See types.ts.
- */
 export class AppleFMModel implements LocalModel {
   readonly backend = 'apple' as const;
   readonly label = 'Apple Intelligence';
 
-  /** Synchronous native capability probe; wrapped async to fit the interface. */
   async isReady(): Promise<boolean> {
     try {
       return apple.isAvailable();
@@ -98,7 +78,6 @@ export class AppleFMModel implements LocalModel {
       model: apple(),
       messages: [{ role: 'user', content: prompt }],
     });
-    // Salvage: strip code fences / stray prose down to the outermost object.
     const start = text.indexOf('{');
     const end = text.lastIndexOf('}');
     const sliced = start >= 0 && end > start ? text.slice(start, end + 1) : text;

@@ -19,31 +19,6 @@ import { HostedDataDeletedError } from './hosted-account.js';
 import { trySyncPersonalV2IfMigrated } from './v2/auto-v2.js';
 import { UpgradeRequiredError } from './v2/client.js';
 
-/**
- * Automatic sync (ADR 0044). One engine per host process (GUI server, MCP
- * server, CLI). It turns two signals into sync traffic without a button press:
- *
- *   notifyWrite()  the vault was saved in this process → a debounced push
- *   wake()         launch / unlock / foreground → one status request, then a
- *                  FAST-FORWARD-ONLY pull, or a push if we are the ones ahead
- *
- * The one rule that keeps this safe: an automatic pull runs only when the
- * local vault is unchanged since its last sync AND the server is ahead
- * (`syncState` says 'behind'). 'diverged' is surfaced, never resolved here;
- * the desktop hands conflicts to the human exactly as the manual buttons do.
- * A vault with no recorded post-sync baseline counts as changed.
- *
- * Failures back off (30 s, 2 min, 10 min, then hourly). A 402 (subscription)
- * or 403 (private server) pauses the engine: retrying a paywall is noise.
- * `resume()` lifts it at once, and the manual push/pull routes and the
- * server-config route call it. A pause ALSO expires after PAUSE_RETRY_MS
- * (10 min): the next wake() or notifyWrite() after that lifts it and makes one
- * more attempt, because a headless host (the standalone MCP server) has no
- * button to press and would otherwise never push again for the life of the
- * session (sixth review, MCP kill shot). A fresh 402 pauses again for another
- * ten minutes. Every timer is cleared on stop() and nothing runs while locked.
- */
-
 export type AutoSyncPhase = 'off' | 'idle' | 'pending' | 'syncing' | 'synced' | 'error' | 'paused';
 
 export interface AutoSyncStatus {
@@ -91,12 +66,6 @@ export interface AutoSyncOptions {
   onEvent?: (event: AutoSyncEvent) => void;
   /** Push debounce after a write. ADR 0044 default: 5 s. */
   debounceMs?: number;
-  /**
-   * Longest a write may wait behind a stream of newer writes before it is
-   * pushed anyway. A pure trailing-edge debounce starves under a session
-   * that saves faster than the debounce (adversarial review 2026-09-03, C3c).
-   * Default 30 s.
-   */
   maxWaitMs?: number;
   /** Retry schedule after a failure; the last value repeats. */
   backoffMs?: readonly number[];
@@ -118,7 +87,6 @@ export interface AutoSyncClock {
   clearTimeout(handle: unknown): void;
 }
 
-/** Real time. Timers are unref'd: they must never keep a CLI or a shutting-down server alive. */
 const SYSTEM_CLOCK: AutoSyncClock = {
   now: () => Date.now(),
   setTimeout: (fn, ms) => {
@@ -131,13 +99,11 @@ const SYSTEM_CLOCK: AutoSyncClock = {
 
 const DEFAULT_DEBOUNCE_MS = 5_000;
 const DEFAULT_MAX_WAIT_MS = 30_000;
-/** How long a 402/403 pause holds before a wake or a write is allowed one more attempt. */
 export const PAUSE_RETRY_MS = 600_000;
 /** Suffix of the copy an automatic pull keeps beside the vault (never overwritten by an ordinary save). */
 export const AUTO_PULL_BACKUP_SUFFIX = '.auto-pull.bak';
 const DEFAULT_BACKOFF_MS: readonly number[] = [30_000, 120_000, 600_000, 3_600_000];
 
-/** The engine's wording for the one case automation refuses. The GUI and CLI phrase the same fact their own way; none asserts that this machine changed. */
 export const DIVERGED_MESSAGE =
   "This machine's vault differs from the server's newer copy. Pull first (your current vault is kept as a .bak), then Push.";
 
@@ -151,11 +117,8 @@ export class AutoSync {
   private readonly backoffMs: readonly number[];
   private readonly pauseRetryMs: number;
   private readonly clock: AutoSyncClock;
-  /** When the current pause started; null when not paused. */
   private pausedAt: number | null = null;
-  /** When the oldest unpushed write happened; bounds the debounce. */
   private firstPendingAt: number | null = null;
-  /** The last automatic pull, for status lines ("pulled v7, previous copy kept at ..."). */
   private lastPull: { version: number; backupPath: string; at: string } | null = null;
 
   private phase: AutoSyncPhase = 'idle';
@@ -166,16 +129,12 @@ export class AutoSync {
   private pausedReason: 'subscription' | 'private' | 'upgrade' | 'deleted' | null = null;
   private pullRefusal: PullDropReport | null = null;
 
-  /** A write happened that has not been pushed yet. */
   private pushPending = false;
-  /** Set while the engine itself is saving (push bumps the generation): those saves are not writes to push. */
   private inOwnOperation = false;
   private debounceTimer: unknown = null;
   private retryTimer: unknown = null;
-  /** Serializes operations: a wake never overlaps a push. */
   private chain: Promise<void> = Promise.resolve();
   private stopped = false;
-  /** False for any vault other than the account's default one: the engine then does nothing (review 2026-09-03, C3). */
   private readonly eligible: boolean;
 
   constructor(options: AutoSyncOptions) {
@@ -198,7 +157,7 @@ export class AutoSync {
     this.pushPending = true;
     if (this.firstPendingAt === null) this.firstPendingAt = this.clock.now();
     this.expirePause();
-    if (this.pausedReason !== null) return; // stays pending until resume() or the pause expires
+    if (this.pausedReason !== null) return;
     if (this.phase !== 'syncing') this.phase = 'pending';
     this.armDebounce();
   }
@@ -210,8 +169,6 @@ export class AutoSync {
    */
   wake(): Promise<void> {
     if (!this.eligible) return Promise.resolve();
-    // A pause older than pauseRetryMs is lifted here, so a headless host gets
-    // one more attempt per ten minutes instead of nothing for the session.
     this.expirePause();
     return this.enqueue(() => this.runWake());
   }
@@ -255,16 +212,9 @@ export class AutoSync {
           this.firstPendingAt = null;
           this.settle('in-sync');
         } else {
-          // Bytes differ from the server's: a write landed during the manual
-          // operation (or it was a pull and a write followed). Push it next.
           this.rearmAfterManual();
         }
       } catch (err) {
-        // The same question on the failure path. A write that landed while a
-        // manual Push or Pull was failing was swallowed by inOwnOperation and
-        // then dropped, because only the success path re-checked the hash
-        // (sixth review, desktop flesh wound). The op failing says nothing
-        // about whether the bytes on disk still match the server's.
         if (this.matchesRecordedSha()) {
           this.phase = this.pushPending ? 'pending' : 'idle';
         } else {
@@ -312,19 +262,11 @@ export class AutoSync {
     };
   }
 
-  // --- internals ---
-
-  /**
-   * True when the file on disk still hashes to the sha recorded for the last
-   * sync, i.e. there is nothing to push. A missing config or a null lastSha
-   * counts as "not matching", so a machine with no baseline pushes.
-   */
   private matchesRecordedSha(): boolean {
     const config = loadSyncConfig();
     return config?.lastSha !== null && config?.lastSha === this.localSha();
   }
 
-  /** Mark a write pending after a manual operation and put it on the debounce. */
   private rearmAfterManual(): void {
     this.pushPending = true;
     if (this.firstPendingAt === null) this.firstPendingAt = this.clock.now();
@@ -341,8 +283,6 @@ export class AutoSync {
   private armDebounce(): void {
     if (this.stopped) return;
     this.clearDebounce();
-    // Trailing-edge debounce, capped: a write never waits more than maxWaitMs
-    // behind newer writes.
     const now = this.clock.now();
     const deadline = (this.firstPendingAt ?? now) + this.maxWaitMs;
     const delay = Math.max(0, Math.min(this.debounceMs, deadline - now));
@@ -379,11 +319,6 @@ export class AutoSync {
     }, delay);
   }
 
-  /**
-   * @param ignoreBackoff true for the scheduled retry itself and for flush();
-   *   a write that lands during a backoff window waits for the retry instead of
-   *   hammering a failing server.
-   */
   private async runPush(ignoreBackoff = false): Promise<void> {
     if (this.stopped || !this.pushPending || this.pausedReason !== null) return;
     if (!ignoreBackoff && this.nextRetryAt !== null && this.clock.now() < this.nextRetryAt) return;
@@ -394,7 +329,6 @@ export class AutoSync {
     }
     const key = this.getMasterKey();
     if (key === null) {
-      // Locked: the write stays pending and the next unlock's wake() drains it.
       this.phase = 'pending';
       return;
     }
@@ -418,8 +352,6 @@ export class AutoSync {
           return;
         }
       }
-      // A write that left the bytes identical to the last sync (or a stale
-      // pending flag) is nothing to upload.
       if (this.matchesRecordedSha()) {
         this.pushPending = false;
         this.firstPendingAt = null;
@@ -431,16 +363,8 @@ export class AutoSync {
         this.afterPush(result.version);
         return;
       }
-      // 409: the server moved past the base we pushed from. Re-read where we
-      // stand. If the server already holds these bytes there is nothing to do;
-      // if another process on this machine merely refreshed the base, push
-      // once more from it; a real two-sided change is reported, never
-      // resolved here. The human resolves it, as before.
       const s = await syncState({ vaultPath: this.vaultPath, deviceSecret });
       if (s.state === 'in-sync') {
-        // The server already holds these bytes: a previous push landed but
-        // its record step was lost (a process that exited mid-upload). Repair
-        // the record so the next push has the right base.
         this.repairRecord(s, key);
         this.pushPending = false;
         this.firstPendingAt = null;
@@ -453,9 +377,6 @@ export class AutoSync {
           this.afterPush(again.version);
           return;
         }
-        // Twice refused from a base the server itself reported: the server
-        // was restored from a backup or wiped under us. Say so and back off
-        // rather than parking silently (review 2026-09-03, E7).
         this.pushPending = true;
         throw new Error(
           'The sync server refused this base version twice; it may have been restored or reset. Pull, then Push, from the app or CLI.',
@@ -478,7 +399,7 @@ export class AutoSync {
       return;
     }
     const key = this.getMasterKey();
-    if (key === null) return; // locked: verification needs the key; report the age only
+    if (key === null) return;
     this.phase = 'syncing';
     this.inOwnOperation = true;
     try {
@@ -510,15 +431,6 @@ export class AutoSync {
       const s = await syncState({ vaultPath: this.vaultPath, deviceSecret });
       switch (s.state) {
         case 'behind': {
-          // Fast-forward: the server is ahead and this file is untouched since
-          // its last sync. pullVault verifies the download opens with our key
-          // before it replaces anything, re-checks under the vault lock that
-          // the file still hashes to what we decided on (a write that landed
-          // during the download throws LocalChangedError and nothing is
-          // replaced), and keeps the displaced copy at a path ordinary saves
-          // never touch, written only when the swap happens.
-          // Beside the real file, which is where the rolling .bak lands too
-          // when the vault is a symlink.
           const backupPath = resolveVaultLink(this.vaultPath) + AUTO_PULL_BACKUP_SUFFIX;
           let pulled;
           try {
@@ -528,8 +440,6 @@ export class AutoSync {
               masterKey: key,
               expectLocalSha: s.localSha ?? undefined,
               keepCopyAt: backupPath,
-              // ADR 0063 D6, load-bearing: the phone's last-writer-wins re-push
-              // leaves this Mac "behind" a copy without its work.
               refuseDrops: true,
             });
           } catch (err) {
@@ -538,7 +448,6 @@ export class AutoSync {
               return;
             }
             if (!(err instanceof LocalChangedError)) throw err;
-            // Someone wrote while we downloaded. Decide again from the new bytes.
             const again = await syncState({ vaultPath: this.vaultPath, deviceSecret });
             if (again.state === 'ahead') {
               this.pushPending = true;
@@ -561,7 +470,6 @@ export class AutoSync {
         }
         case 'ahead':
         case 'no-remote':
-          // We hold edits the server lacks (or the server is empty): push.
           this.pushPending = true;
           this.inOwnOperation = false;
           memzero(key);
@@ -572,24 +480,17 @@ export class AutoSync {
           this.settle('in-sync');
           return;
         default:
-          // diverged, no-local, no-config: report, never act.
           this.reportState(s.state);
           return;
       }
     } catch (err) {
       this.fail(err, () => this.runWake());
     } finally {
-      memzero(key); // harmless when the 'ahead' branch already zeroed it
+      memzero(key);
       this.inOwnOperation = false;
     }
   }
 
-  /**
-   * A push landed. The upload held no vault lock, so a write may have landed
-   * meanwhile (and the save hook was ignored while our operation ran): if the
-   * file no longer hashes to what the server holds, it is pending again and
-   * goes on the next debounce (review 2026-09-03, D8).
-   */
   private afterPush(version: number): void {
     const recorded = loadSyncConfig()?.lastSha ?? null;
     const now = this.localSha();
@@ -601,12 +502,6 @@ export class AutoSync {
     if (stillPending) this.armDebounce();
   }
 
-  /**
-   * Bytes match the server but the recorded version or hash does not: a push
-   * landed and the process exited before recording it (the sync.json write
-   * runs after the upload). Record what the server reports, with the
-   * generation read from the file, so nothing later reads as diverged.
-   */
   private repairRecord(
     s: { remoteVersion: number | null; remoteSha: string | null; localSha: string | null },
     key: Buffer,
@@ -661,7 +556,6 @@ export class AutoSync {
     }
   }
 
-  /** Surfaced like diverged: a human decides, and nothing retries on a timer. */
   private reportPullRefused(err: PullWouldDropError): void {
     this.state = 'behind';
     this.failures = 0;
@@ -697,13 +591,6 @@ export class AutoSync {
     this.scheduleRetry(retry);
   }
 
-  /**
-   * Lift a pause that has held longer than pauseRetryMs, so the next wake or
-   * write makes one more attempt. A fresh 402/403 pauses again, emitting the
-   * same 'paused' event, so a host that logs events still says why. Called
-   * only from wake() and notifyWrite(): flush() at exit must NOT lift a pause,
-   * because reporting the still-pending write is what the exit line is for.
-   */
   private expirePause(): void {
     if (this.pausedReason === null || this.pausedAt === null) return;
     if (this.clock.now() - this.pausedAt < this.pauseRetryMs) return;

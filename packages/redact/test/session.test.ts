@@ -18,7 +18,6 @@ describe('ADR 0060 1.3: one tagged numbering per review run', () => {
     expect(a.wire).toBe('mail [k7q2:EMAIL_1]');
     expect(b.wire).toBe('mail [k7q2:EMAIL_2] and [k7q2:EMAIL_1]');
     expect([...b.issued].sort()).toEqual(['[k7q2:EMAIL_1]', '[k7q2:EMAIL_2]']);
-    // Old code: two separate calls both number from 1 and collide.
     expect(applyTier1('carol@example.com').text).toBe(applyTier1('bob@example.com').text);
   });
 
@@ -63,7 +62,6 @@ describe('ADR 0060 1.3: one tagged numbering per review run', () => {
 describe('ADR 0060 code review F2: detect across the run, then render', () => {
   it('A-W2 (redact side): a name found in a later memory is masked in an earlier one too', async () => {
     const { detectContentInSession, renderInSession } = await import('../src/index.js');
-    // Finds the name only in the sentence that mentions the clinic.
     const clinicOnly = {
       available: async () => true,
       generateJson: async (prompt: string) => {

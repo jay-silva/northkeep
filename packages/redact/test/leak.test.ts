@@ -3,11 +3,6 @@ import { redact } from '../src/index.js';
 import { applyTier1 } from '../src/tier1.js';
 import { LEAK_CORPUS, survivingWindow } from './corpus.js';
 
-/**
- * THE LEAK TEST (CLAUDE.md engineering standard). A corpus of seeded secrets
- * through Tier-1 — zero misses allowed. This is the CI gate that must pass on
- * every commit.
- */
 describe('leak test — zero Tier-1 misses', () => {
   it('masks every seeded secret in isolation', () => {
     const missed: string[] = [];
@@ -18,9 +13,6 @@ describe('leak test — zero Tier-1 misses', () => {
     expect(missed, `LEAKED ${missed.length} secrets:\n${missed.join('\n')}`).toEqual([]);
   });
 
-  // `includes(secret)` passes when only part of a key is masked, which is how
-  // a body with `-` or `_` used to fail (ADR 0059). Keys must be masked whole,
-  // and no 8-char window of any secret may survive.
   it('masks every API key as one whole span and leaves no 8-char window of any secret', () => {
     const partial: string[] = [];
     for (const { kind, secret, sentence } of LEAK_CORPUS) {

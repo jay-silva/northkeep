@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KNOWN_PROVIDERS, getProvider } from '../src/provider-catalog.js';
 
-/** The curated onboarding registry (M9b, ADR 0014) — public metadata only. */
-
 const EXPECTED_IDS = ['anthropic', 'openai', 'google', 'xai', 'openrouter', 'meta'];
 
 describe('KNOWN_PROVIDERS', () => {

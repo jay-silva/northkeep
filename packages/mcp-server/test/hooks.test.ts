@@ -52,7 +52,6 @@ describe('Agent hooks installer and runtime orient hook (ADR 0105)', () => {
     const r1 = installHooks('claude', { claudeSettingsPath });
     expect(r1.alreadyInstalled).toBe(false);
     expect(fs.existsSync(`${claudeSettingsPath}.northkeep-bak`)).toBe(true);
-    // Idempotent second install
     expect(installHooks('claude', { claudeSettingsPath }).alreadyInstalled).toBe(true);
 
     installHooks('codex', { codexHooksPath });
@@ -61,13 +60,11 @@ describe('Agent hooks installer and runtime orient hook (ADR 0105)', () => {
     const statuses = hooksStatusAll({ claudeSettingsPath, codexHooksPath, projectDir });
     expect(statuses.every((s) => s.installed)).toBe(true);
 
-    // Existing hook + unrelated settings preserved
     const claudeJson = JSON.parse(fs.readFileSync(claudeSettingsPath, 'utf8'));
     expect(claudeJson.theme).toBe('dark');
     expect(claudeJson.hooks.SessionStart).toHaveLength(2);
     expect(claudeJson.hooks.Stop).toHaveLength(1);
 
-    // Uninstall removes only NorthKeep hooks
     expect(uninstallHooks('claude', { claudeSettingsPath }).removed).toBe(true);
     const afterClaude = JSON.parse(fs.readFileSync(claudeSettingsPath, 'utf8'));
     expect(afterClaude.theme).toBe('dark');
@@ -83,7 +80,6 @@ describe('Agent hooks installer and runtime orient hook (ADR 0105)', () => {
   it('runOrientHook emits SessionStart context and Stop reminder on unlocked vault, and stays silent when locked or redacted', async () => {
     const vaultPath = path.join(home, 'vault.nkv');
 
-    // Missing vault -> silent
     expect(
       await runOrientHook({
         host: 'claude-code',
@@ -111,7 +107,6 @@ describe('Agent hooks installer and runtime orient hook (ADR 0105)', () => {
     v.save();
     v.close();
 
-    // Locked (no master key) -> silent
     expect(
       await runOrientHook({
         host: 'claude-code',
@@ -124,7 +119,6 @@ describe('Agent hooks installer and runtime orient hook (ADR 0105)', () => {
     const header = Vault.readHeader(vaultPath);
     process.env.NORTHKEEP_MASTER_KEY = deriveMasterKey(passphrase, secret, header.salt, header.kdf).toString('hex');
 
-    // SessionStart emits project context for matching repo
     const claudeOut = await runOrientHook({
       host: 'claude-code',
       vaultPath,
@@ -135,7 +129,6 @@ describe('Agent hooks installer and runtime orient hook (ADR 0105)', () => {
     expect(parsedClaude.hookSpecificOutput.hookEventName).toBe('SessionStart');
     expect(parsedClaude.hookSpecificOutput.additionalContext).toContain('My App');
 
-    // Cursor uses additional_context field
     const cursorOut = await runOrientHook({
       host: 'cursor',
       vaultPath,
@@ -144,7 +137,6 @@ describe('Agent hooks installer and runtime orient hook (ADR 0105)', () => {
     });
     expect(JSON.parse(cursorOut).additional_context).toContain('My App');
 
-    // Stop hook emits project wrap reminder
     const stopOut = await runOrientHook({
       host: 'claude-code',
       vaultPath,
@@ -153,7 +145,6 @@ describe('Agent hooks installer and runtime orient hook (ADR 0105)', () => {
     });
     expect(JSON.parse(stopOut).hookSpecificOutput.additionalContext).toContain('project_wrap');
 
-    // Scoped grant hides ungranted project -> no alerts, silent
     process.env.NORTHKEEP_SCOPES = 'personal';
     const scopedOut = await runOrientHook({
       host: 'claude-code',
@@ -164,7 +155,6 @@ describe('Agent hooks installer and runtime orient hook (ADR 0105)', () => {
     expect(scopedOut).toBe('');
     delete process.env.NORTHKEEP_SCOPES;
 
-    // Redaction active -> silent
     process.env.NORTHKEEP_REDACT_TIER = '1';
     expect(
       await runOrientHook({
