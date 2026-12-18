@@ -6,12 +6,6 @@ import { isEncryptedRow } from '../src/crypto.js';
 import { maintenanceConfigFromEnv, runMaintenance } from '../src/maintenance.js';
 import { pgliteAsNeon } from './adr0061-support.js';
 
-/**
- * ADR 0061 Decision 3, claims 14-16: the purge deletes exactly the rows
- * isEncryptedRow rejects, is idempotent, and never runs without both explicit
- * flags or while legacy passthrough is allowed.
- */
-
 const HOSTILE = [
   '',
   'nkc1',
@@ -22,9 +16,9 @@ const HOSTILE = [
   '﻿nkc1:x',
   '​nkc1:x',
   ' nkc1:x',
-  'nкc1:x', // Cyrillic ka lookalike
-  'ｎkc1:x', // fullwidth n
-  'nkc1：x', // fullwidth colon
+  'nкc1:x',
+  'ｎkc1:x',
+  'nkc1：x',
   'nkc%:x',
   'nkc_:x',
   'nkc\\1:x',
@@ -90,7 +84,7 @@ for (const kind of ['memory', 'pglite'] as const) {
         () => {},
       );
       expect(r!.purged).toBeGreaterThan(0);
-    }, 30_000); // several pglite databases; slow CI runners took 5.3 s
+    }, 30_000);
   });
 }
 

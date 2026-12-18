@@ -13,17 +13,6 @@ import { router } from 'expo-router';
 import { useVaultSession } from '../src/lib/vault-session';
 import { Button, ErrorNote, FieldLabel, colors, type } from '../src/ui';
 
-/**
- * Create a brand-new vault on this phone (M6-2b), no Mac required. Passphrase
- * rules mirror the desktop `northkeep init` exactly: minimum 8 characters, and
- * a confirmation that must match. The session generates the device secret on
- * device and creates the vault with core Vault.create; see vault-session
- * createVault.
- *
- * NEEDS ON-DEVICE VALIDATION: create runs two synchronous Argon2id derives at
- * MODERATE cost (create + open), which block the JS thread; the busy spinner
- * covers it, but the real duration is only measurable on hardware.
- */
 const MIN_PASSPHRASE = 8;
 
 export default function CreateVault() {
@@ -53,11 +42,6 @@ export default function CreateVault() {
       await session.createVault(passphrase, { enableBiometricCache: enableBiometrics });
       setPassphrase('');
       setConfirm('');
-      // Phase A: the backup step is mandatory for a phone-only user (losing the
-      // phone before the secret is saved elsewhere means losing the vault).
-      // Onboarding mode is signalled by the session's one-shot justCreatedVault
-      // flag (set inside createVault), never by a URL param: params are
-      // deep-linkable and must not be able to skip the auth gate.
       router.replace('/backup-secret');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

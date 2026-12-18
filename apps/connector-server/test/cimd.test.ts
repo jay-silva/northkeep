@@ -86,7 +86,6 @@ describe('client metadata URL checks', () => {
 
   it('accepts Claude\'s published document and keeps only the grants this server supports', async () => {
     const claudeId = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
-    // Copied from that URL on 2026-10-15.
     const claudeDoc = {
       client_id: claudeId,
       client_name: 'Claude',
