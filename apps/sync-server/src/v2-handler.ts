@@ -54,7 +54,6 @@ export async function handleV2Route(
   const capBytes = options.capBytes ?? DEFAULT_CAP_BYTES;
   const partLimit = maxParts(capBytes);
 
-  // A brain ends for every member when its owner deletes their hosted data (ADR 0107).
   const ended = async (ownerHash: string | null): Promise<SyncResponse | null> =>
     ownerHash !== null && ownerHash !== tokenHash && (await options.isClosed?.(ownerHash))
       ? json(404, { error: 'Brain not found.' })
@@ -65,7 +64,6 @@ export async function handleV2Route(
     if (gone) return gone;
   }
 
-  // Pairing response & read for invited peers: checks invitee token instead of personal allowlist/brain ownership yet.
   const pairingRespondMatch = /^\/api\/v2\/brains\/([0-9a-f]{64})\/pairing\/([^/]+)\/respond$/.exec(pathname);
   if (pairingRespondMatch && req.method === 'POST') {
     const body = parseJsonBody(req.body);
@@ -103,11 +101,9 @@ export async function handleV2Route(
     return json(200, { pairing });
   }
 
-  // Clients send their plain account id; rows live under a per-token name (ADR 0109).
   const storageName = async (sentId: string, isGenesis = false): Promise<string> =>
     resolveStorageName(tokenHash, sentId, await storage.getV2StorageName(tokenHash), isGenesis);
 
-  // Check whether target is a Shared Brain so owner billing applies (ADR 0103 §8.3).
   const gateTarget = async (targetId?: string): Promise<SyncResponse | null> => {
     let billingTokenHash = tokenHash;
     if (targetId) {
@@ -123,7 +119,6 @@ export async function handleV2Route(
     return (await ended(ownerHash)) ?? checkAccessGate(ownerHash ?? tokenHash, options);
   };
 
-  // Only these two routes take target_id from the query. Anywhere else it must not pick who pays.
   const readsQueryTarget = req.method === 'GET' && (pathname === '/api/v2/ops' || pathname === '/api/v2/status');
   const sentQueryId = (readsQueryTarget && searchParams.get('target_id')) || undefined;
   if (sentQueryId !== undefined && !/^[0-9a-f]{64}$/.test(sentQueryId)) {
@@ -361,7 +356,6 @@ export async function handleV2Route(
     };
   }
 
-  // --- Shared Brain management routes ---
   if (pathname === '/api/v2/brains' && req.method === 'POST') {
     const body = parseJsonBody(req.body);
     if (!body) return json(400, { error: 'Invalid JSON body.' });

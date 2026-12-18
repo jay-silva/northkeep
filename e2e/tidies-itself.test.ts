@@ -9,13 +9,6 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { Vault, deriveMasterKey, loadDeviceSecret } from '@northkeep/core';
 import { startUiServer, type RunningUiServer } from '../apps/web/dist/server.js';
 
-/**
- * ADR 0093 acceptance, the Mac part (milestone 6): real MCP clients, the real
- * local web API and the CLI's export over one throwaway vault, fictional facts
- * only. Every step prints the call and the reply, so a run is its own
- * evidence. The Cloud part is apps/connector-server/test/adr0093-tidies-itself.test.ts.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 const PASSPHRASE = 'tidies itself e2e passphrase';
@@ -72,13 +65,11 @@ async function ui(step: string, route: string, body?: unknown, authenticated = t
 const save = async (content: string, scope = 'personal', client = app): Promise<string> =>
   (JSON.parse(((await client.callTool({ name: 'memory_remember', arguments: { content, type: 'semantic', scope, distinct: true } })).content as Array<{ text: string }>)[0]!.text) as { stored: { id: string } }).stored.id;
 
-/** The save tool refuses an exact repeat, so the repeats come from the CLI, as an import would leave them. */
 function cliSave(content: string): string {
   const out = execFileSync(process.execPath, [cliPath, 'remember', content, '--type', 'semantic'], { env: { ...env, NORTHKEEP_PASSPHRASE: PASSPHRASE }, encoding: 'utf8' });
   return out.trim().split(/\s+/).pop()!;
 }
 
-/** Every page of the scan, as an app would read it. */
 async function scanAll(step: string, args: Record<string, unknown> = {}): Promise<Row[]> {
   const rows: Row[] = [];
   let cursor: string | null = null;
@@ -101,7 +92,6 @@ const liveIn = (doc: Exported) => doc.memories.filter((m) => m.validity.supersed
 beforeAll(async () => {
   expect(fs.existsSync(cliPath), 'run pnpm build first').toBe(true);
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'northkeep-tidy-'));
-  // Never a real vault: refuse to run anywhere but the system temp folder.
   expect(fs.realpathSync(home).startsWith(fs.realpathSync(os.tmpdir()))).toBe(true);
   process.env.NORTHKEEP_HOME = home;
   process.env.NORTHKEEP_NO_KEYCHAIN = '1';

@@ -11,8 +11,6 @@ import { InMemoryStorage } from '../src/storage.js';
 import { asNeon } from './pglite-neon.js';
 import { APP, DAY, makeSigner, month, notification, type Signer, type Tx } from './apple-signer.js';
 
-/** ADR 0110: subscriptions bought in the iPhone app, on real Postgres, signed by a stand-in for Apple. */
-
 const ANA = 'ana-token-'.padEnd(40, 'a');
 const BEN = 'ben-token-'.padEnd(40, 'b');
 const CAL = 'cal-token-'.padEnd(40, 'c');

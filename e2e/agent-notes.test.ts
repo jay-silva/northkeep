@@ -9,11 +9,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Vault, deriveMasterKey, loadDeviceSecret } from '@northkeep/core';
 
-/**
- * ADRs 0072 and 0079: real server processes over stdio, named as different AI
- * apps, sharing one notes file on a temp home; then the real CLI hook.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 const PASSPHRASE = 'adr 0072 notes e2e passphrase';

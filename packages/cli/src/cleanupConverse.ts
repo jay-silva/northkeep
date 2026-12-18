@@ -73,12 +73,6 @@ function readMcpServerIds(mcpJsonPath: string): string[] {
   }
 }
 
-/**
- * Removes legacy Converse secret stores (`brave-search`, `northkeep-mcp-oauth`)
- * and orphaned config JSONs (`mcp.json`, `tools.json`, `routing.json`,
- * `permissions.json`, `budget.json`), while preserving `providers.json` and
- * model endpoint keys in `northkeep-provider-key` for Mac cloud memory review.
- */
 export function cleanupConverse(deps: CleanupConverseDeps = {}): CleanupConverseResult {
   const home = deps.home ?? northkeepHome();
   const canUseKeychain = (deps.keychainAvailable ?? defaultKeychainAvailable)();

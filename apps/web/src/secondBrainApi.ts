@@ -1,8 +1,3 @@
-/**
- * Second-brain routes for Living Pages, Gardener & Inbox triage, Delta Sync (v2),
- * and Shared Brains. Inherits session-token checks from server.ts and error
- * mapping from api.ts.
- */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import {
@@ -282,8 +277,6 @@ export async function handleSecondBrainApi(
   query: URLSearchParams,
   body: Buffer,
 ): Promise<SecondBrainApiResponse | null> {
-  // --- Living Pages (ADR 0101) ---
-
   if (method === 'GET' && route === '/api/pages/compiler-status') {
     const state = await ollamaState().catch(() => 'not-installed' as const);
     const available = state === 'ready' ? await createOllamaClient().available().catch(() => false) : false;
@@ -597,8 +590,6 @@ export async function handleSecondBrainApi(
     );
   }
 
-  // --- Gardener & Inbox (ADR 0102) ---
-
   if (method === 'GET' && route === '/api/gardener') {
     const withinDays = parseBoundedInt(query.get('within_days'), 14, 1, 365);
     const staleDays = parseBoundedInt(query.get('stale_days'), 14, 1, 365);
@@ -682,8 +673,6 @@ export async function handleSecondBrainApi(
       }),
     });
   }
-
-  // --- Delta Sync (v2) & Shared Brains (ADR 0103) ---
 
   if (method === 'GET' && route === '/api/sync/v2/status') {
     const cfg = loadSyncConfig();

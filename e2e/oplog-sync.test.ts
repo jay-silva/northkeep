@@ -122,7 +122,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     carolDeviceSecret = generateDeviceSecret();
     carolCreds = deriveSyncCreds(carolDeviceSecret);
 
-    // Only Jay pays ($10/mo subscription); Ryan and Carol are unpaid peers!
     await storage.upsertSubscription({
       tokenHash: jayTokenHash,
       stripeCustomerId: 'cus_jay_e2e',
@@ -160,7 +159,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     macInit.save();
     macInit.close();
 
-    // Clone initial v1 vault onto iPhone and iPad before v2 migration
     fs.copyFileSync(macVaultPath, iphoneVaultPath);
     fs.copyFileSync(macVaultPath, ipadVaultPath);
 
@@ -183,7 +181,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     });
     expect(fs.existsSync(mig.backupPath)).toBe(true);
 
-    // Pre-v2 clients hit HTTP 426 on all v1 vault routes after migration
     const legacyBlobRes = await fetch(`${serverUrl}/api/blob`, {
       headers: { authorization: `Bearer ${jayCreds.token}` },
     });
@@ -193,7 +190,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     });
     expect(legacyStatusRes.status).toBe(426);
 
-    // Offline iPhone creates earlier entry A
     const iphoneVault = Vault.openWithKey(iphoneVaultPath, Buffer.from(masterKey));
     const earlierMs = Date.now() - 60_000;
     const entryA = iphoneVault.remember({
@@ -215,7 +211,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     });
     iphoneVault.save();
 
-    // Offline Mac creates F and IMMEDIATELY forgets F before seeing earlier entry A
     const entryF = macVault.remember({
       content: 'Short lived secret to forget',
       type: 'semantic',
@@ -245,11 +240,9 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     });
     macVault.save();
 
-    // Push iPhone -> Push Mac -> Both pull & converge!
     const pushIphone = await pushOplogV2(iphoneVault, jayOpts, { targetId: jayCreds.accountId, clientCursor: 0 });
     expect(pushIphone.latestSeq).toBe(1);
 
-    // Mac pulls earlier A BEFORE pushing F (tests create+forget F vs earlier A)
     const macPull = await pullOplogV2(macVault, jayOpts, {
       targetId: jayCreds.accountId,
       since: 0,
@@ -275,13 +268,11 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     expect(iphoneF.forgotten_at).not.toBeNull();
     expect(iphoneF.entry_hash).toBe(entryF.entry_hash);
 
-    // Rows live under a per-token name (ADR 0109), so ask the account row for it.
     const account = await db.query('SELECT account_id FROM sync_v2_accounts WHERE token_hash = $1', [jayTokenHash]);
     const stored = (account.rows[0] as { account_id: string }).account_id;
     const opsStored = await db.query('SELECT COUNT(*)::int AS c FROM sync_v2_ops WHERE target_id = $1', [stored]);
     expect((opsStored.rows[0] as { c: number }).c).toBeGreaterThan(0);
 
-    // Compact on Mac at seq 3 -> server purges pre-forget ops from sync_v2_ops while keeping genesis snapshot!
     const compact = await compactOplogV2(macVault, jayOpts, {
       targetId: jayCreds.accountId,
       snapshotSeq: 3,
@@ -301,7 +292,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     );
     expect(genesisRows.rows).toHaveLength(1);
 
-    // Lagging 3rd device (iPad) creates offline entry I at cursor 0 -> hits 410 -> rebases cleanly!
     const ipadVault = Vault.openWithKey(ipadVaultPath, Buffer.from(masterKey));
     const entryI = ipadVault.remember({
       content: 'Offline iPad note across compaction',
@@ -360,7 +350,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
   });
 
   it('runs full Shared Brain flow (Jay paid + Ryan/Carol unpaid): SAS match, signed ops, forged-control rejection, zero personal bleed, revoke+rotate epoch 2, and offline peer 409/410 rebase', async () => {
-    // Unpaid Ryan cannot open a personal v2 vault without subscribing (402)
     await expect(v2GetStatus(ryanOpts)).rejects.toThrow(SubscriptionRequiredError);
 
     const jayVaultPath = path.join(tmpDir, 'jay-brain.nkv');
@@ -385,17 +374,14 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
 
     const jayPersonal = jayVault.list()[0]!;
 
-    // 1. Jay creates Shared Brain 'family'
     const created = await createSharedBrainClient({
       vault: jayVault,
       opts: jayOpts,
       localScopeName: 'family',
     });
 
-    // Cross-boundary rescope refusal (ST-4)
     expect(() => jayVault.rescope(jayPersonal.id, 'family')).toThrow(/Shared Brain boundaries/i);
 
-    // 2. Pair Ryan with SAS confirmation (both sides match 6 digits + 6 words)
     const pRyan = await startBrainPairingClient({ opts: jayOpts, identity: created.identity });
     const rRyan = await respondBrainPairingClient({ opts: ryanOpts, brainId: created.brainId, pairingId: pRyan.pairingId });
     const aRyan = await approveBrainMemberClient({ vault: jayVault, opts: jayOpts, identity: created.identity, pairingId: pRyan.pairingId });
@@ -417,7 +403,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     });
     expect(joinedRyan.epoch).toBe(1);
 
-    // 3. Pair Carol too (so we can verify an active 3rd offline peer rebasing across Ryan's revocation!)
     const pCarol = await startBrainPairingClient({ opts: jayOpts, identity: created.identity });
     const rCarol = await respondBrainPairingClient({ opts: carolOpts, brainId: created.brainId, pairingId: pCarol.pairingId });
     await approveBrainMemberClient({ vault: jayVault, opts: jayOpts, identity: created.identity, pairingId: pCarol.pairingId });
@@ -435,7 +420,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
       memberKxSkB64: rCarol.kxSkB64,
     });
 
-    // 4. Ryan (UNPAID) pushes a signed Shared Brain op -> succeeds via Jay's owner billing!
     const ryanBrainKey = Buffer.from(ryanVault.getScopeKey(created.scopeId, 1)!.scope_key_b64, 'base64');
     const ryanSk = Buffer.from(joinedRyan.identity.member_signing_sk_b64, 'base64');
     const ryanEntry = ryanVault.remember({
@@ -466,7 +450,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     expect(jayVault.verifyChain()).toEqual({ ok: true });
     expect(ryanVault.verifyChain()).toEqual({ ok: true });
 
-    // 5. Forged brain_control op signed by Ryan's key instead of pinned owner_signing_pk MUST fail!
     const { envelope: forgedEnv } = signBrainControlOp({
       op_id: randomUUID(),
       device_id: 'attacker-dev',
@@ -491,7 +474,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
       }),
     ).toThrow(VaultAuthError);
 
-    // 6. Carol writes an offline op on epoch 1 BEFORE Jay revokes Ryan and rotates to epoch 2!
     const carolKey1 = Buffer.from(carolVault.getScopeKey(created.scopeId, 1)!.scope_key_b64, 'base64');
     const carolSk = Buffer.from(joinedCarol.identity.member_signing_sk_b64, 'base64');
     const carolOfflineEntry = carolVault.remember({
@@ -513,7 +495,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     });
     carolVault.save();
 
-    // Jay revokes Ryan -> server rotates to epoch 2 & commits new brain_snapshot_v1
     const rev = await revokeAndRotateBrainClient({
       vault: jayVault,
       opts: jayOpts,
@@ -522,7 +503,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     });
     expect(rev.nextEpoch).toBe(2);
 
-    // Verify zero personal bleed in encrypted epoch-2 Shared Brain snapshot!
     const dlBrainSnap = await v2DownloadSnapshot(jayOpts, rev.snapshotId);
     const jayKey2 = Buffer.from(jayVault.getScopeKey(created.scopeId, 2)!.scope_key_b64, 'base64');
     const decodedSnap = unpackEncryptedV2Snapshot({
@@ -537,7 +517,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     expect(JSON.stringify(decodedSnap)).not.toContain('My private PIN 4829');
     expect(JSON.stringify(decodedSnap)).toContain('Weekend dinner at 7pm');
 
-    // Ryan's subsequent push is rejected (HTTP 403 revoked)!
     const ryanAfterEntry = ryanVault.remember({ content: 'After revoke', type: 'semantic', scope: 'family', source: 'cli' });
     enqueueSealedV2Op(ryanVault, {
       envelopeKind: 'scope_op',
@@ -554,7 +533,6 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
       pushOplogV2(ryanVault, ryanOpts, { targetId: created.brainId, clientCursor: 1 }),
     ).rejects.toThrow(/HTTP 403/);
 
-    // Carol syncs: fetches /control FIRST, unwraps epoch 2 key, rebases & re-signs offline op under epoch 2, pushes!
     const carolSync = await syncSharedBrainClient({ vault: carolVault, opts: carolOpts, brainId: created.brainId });
     expect(carolSync.epoch).toBe(2);
     expect(carolSync.pushedOps).toBe(1);

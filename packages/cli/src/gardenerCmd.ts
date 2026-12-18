@@ -23,11 +23,6 @@ function parseIntOpt(raw: string | undefined, fallback: number, min: number, max
   return n;
 }
 
-/**
- * `northkeep gardener` / `northkeep brief`: read-only review of due/expiring items,
- * stale or state-mismatched projects, abandoned >48h open sessions, inbox items,
- * and unresolved contradictions/questions.
- */
 export async function gardenerCmd(
   options: GardenerCmdOptions,
   withVault: WithVault,
@@ -47,7 +42,6 @@ export async function gardenerCmd(
         }
       }
     } catch {
-      // Call log unavailable or unreadable; omit open sessions cleanly.
     }
     return buildGardenerReport(vault, {
       now,

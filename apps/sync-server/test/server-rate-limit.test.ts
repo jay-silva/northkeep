@@ -4,12 +4,6 @@ import type { AddressInfo } from 'node:net';
 import { createSyncServer } from '../src/server.js';
 import { InMemoryStorage } from '../src/storage.js';
 
-/**
- * Wiring test: the throttle must actually gate the real node:http server,
- * before auth and storage, and key by account so one abuser can't starve
- * another.
- */
-
 const TOKEN_A = 'a'.repeat(64);
 const TOKEN_B = 'b'.repeat(64);
 
@@ -42,26 +36,23 @@ describe('sync server rate limiting (HTTP wiring)', () => {
 
   it('429s an account over the limit, with Retry-After, without starving others', async () => {
     await start('3');
-    for (let i = 0; i < 3; i++) expect((await status(TOKEN_A)).status).toBe(404); // vault not pushed yet, but allowed through
+    for (let i = 0; i < 3; i++) expect((await status(TOKEN_A)).status).toBe(404);
     const blocked = await status(TOKEN_A);
     expect(blocked.status).toBe(429);
     expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
-    // A different account is keyed independently and unaffected.
     expect((await status(TOKEN_B)).status).toBe(404);
   });
 
   it('throttles tokenless requests by IP at 4x the account cap (webhook flood path)', async () => {
-    await start('2'); // account cap 2 → IP ceiling 8
+    await start('2');
     const hit = (): Promise<Response> =>
       fetch(`${base}/api/webhook`, { method: 'POST', body: 'x' });
-    // Billing is off in this harness so the route 404s — what matters is the
-    // limiter engages before dispatch and flips to 429.
     for (let i = 0; i < 8; i++) expect((await hit()).status).not.toBe(429);
     expect((await hit()).status).toBe(429);
   });
 
   it('rotating random bearer tokens cannot mint fresh keys past the IP ceiling', async () => {
-    await start('2'); // account cap 2 → IP ceiling 8
+    await start('2');
     for (let i = 0; i < 8; i++) {
       const r = await status(String(i).repeat(64));
       expect(r.status).not.toBe(429);
@@ -70,11 +61,10 @@ describe('sync server rate limiting (HTTP wiring)', () => {
   });
 
   it('non-/api/ paths are throttled too — no unthrottled bypass (review H1)', async () => {
-    await start('2'); // account cap 2 → IP ceiling 8
+    await start('2');
     const hit = (path: string): Promise<Response> => fetch(`${base}${path}`);
     for (let i = 0; i < 8; i++) expect((await hit('/nope')).status).not.toBe(429);
     expect((await hit('/nope')).status).toBe(429);
-    // The static billing pages share the same IP ceiling.
     expect((await hit('/billing/success')).status).toBe(429);
   });
 
