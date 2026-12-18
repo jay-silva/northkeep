@@ -4,16 +4,6 @@ import path from 'node:path';
 import { stripControlChars } from './types.js';
 import type { ImportedConversation, ImportedMessage, MemoryCandidate } from './types.js';
 
-/**
- * Claude import handles two shapes:
- *  - the claude.ai data export (ZIP containing conversations.json, or the
- *    JSON itself): conversations with chat_messages → runs through the same
- *    extraction pipeline as ChatGPT;
- *  - a memory export / "what do you know about me" text file (.md/.txt):
- *    already-distilled statements, parsed directly into candidates (still
- *    subject to user review — nothing skips that).
- */
-
 interface ClaudeMessage {
   sender?: string;
   text?: string;
@@ -122,7 +112,7 @@ export function parsePasteFile(filePath: string): MemoryCandidate[] {
     candidates.push({
       type: match[1]!.toLowerCase() as MemoryCandidate['type'],
       content,
-      confidence: 0.7, // model-recalled, unverified by the user yet
+      confidence: 0.7,
       origin: { source: 'paste' },
     });
   }

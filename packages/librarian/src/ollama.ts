@@ -1,11 +1,3 @@
-/**
- * Minimal Ollama client over Node's built-in fetch — no dependencies.
- *
- * INVARIANT (#1, ADR 0003): plaintext conversation content goes to this URL,
- * so the URL must be loopback. NORTHKEEP_OLLAMA_URL exists for tests and
- * non-default ports, but any non-loopback host is refused outright — there
- * is deliberately no override.
- */
 import { hostPlatform, ollamaStartHint, thisDevicePhrase, type Embedder } from '@northkeep/core';
 
 const DEFAULT_URL = 'http://127.0.0.1:11434';
@@ -134,13 +126,10 @@ export function createOllamaClient(): OllamaClient {
       return vec;
     },
     async pull(model: string, onProgress?: (p: PullProgress) => void): Promise<void> {
-      // First streaming handler in this client. redirect:'error' as elsewhere —
-      // a 307 from a hostile squatter must never re-send our request body.
       const res = await fetch(`${base}/api/pull`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name: model, stream: true }),
-        // Pulls stream for minutes over gigabytes; give a generous overall cap.
         signal: AbortSignal.timeout(60 * 60_000),
         redirect: 'error',
       });
@@ -152,7 +141,6 @@ export function createOllamaClient(): OllamaClient {
       let buffer = '';
       const drain = (chunk: string): void => {
         buffer += chunk;
-        // Emit every COMPLETE line; the partial tail stays buffered across chunks.
         let nl: number;
         while ((nl = buffer.indexOf('\n')) >= 0) {
           const line = buffer.slice(0, nl);
@@ -166,8 +154,8 @@ export function createOllamaClient(): OllamaClient {
         if (done) break;
         drain(decoder.decode(value, { stream: true }));
       }
-      drain(decoder.decode()); // flush any multi-byte remainder
-      const tail = parseOllamaProgressLine(buffer); // final line without a newline
+      drain(decoder.decode());
+      const tail = parseOllamaProgressLine(buffer);
       if (tail) onProgress?.(tail);
     },
   };
@@ -200,21 +188,15 @@ export async function ollamaState(): Promise<'not-installed' | 'no-models' | 're
       signal: AbortSignal.timeout(2000),
       redirect: 'error',
     });
-    if (!res.ok) return 'no-models'; // reachable daemon, unexpected reply — not "uninstalled"
+    if (!res.ok) return 'no-models';
     const body = (await res.json()) as { models?: unknown };
     const count = Array.isArray(body.models) ? body.models.length : 0;
     return count > 0 ? 'ready' : 'no-models';
   } catch {
-    // ECONNREFUSED / DNS / timeout — the port isn't answering: treat as absent.
     return 'not-installed';
   }
 }
 
-/**
- * True when loopback Ollama lists `tag` (exact name, or a name that starts
- * with that tag). Standalone on purpose: not part of OllamaClient, so existing
- * fixtures that only implement available + generateJson keep compiling.
- */
 export async function hasOllamaModel(tag: string): Promise<boolean> {
   const base = ollamaUrl();
   try {

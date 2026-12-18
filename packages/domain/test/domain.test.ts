@@ -40,7 +40,6 @@ describe('domain shared rules', () => {
   it('computes UTF-8 byte caps without Node Buffer', () => {
     expect(sharedEntryCapBytes('personal')).toBe(SHARED_ENTRY_CAP_BYTES);
     expect(sharedEntryCapBytes('project:alpha')).toBe(SHARED_PROJECT_ENTRY_CAP_BYTES);
-    // 3000 emoji = 12000 UTF-8 bytes > 8192 cap, even though string.length is 6000.
     expect(sharedEntryTooLargeMessage('personal', '😀'.repeat(3000))).toContain('Nothing was saved');
     expect(sharedEntryTooLargeMessage('project:alpha', '😀'.repeat(3000))).toBeNull();
   });

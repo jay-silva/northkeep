@@ -1,7 +1,3 @@
-/**
- * Apply helpers for a memory review pass (ADR 0043). The model never calls these.
- * Report-only transformations. Vault mutations must use reviewSession (ADR 0046).
- */
 import type { Vault } from '@northkeep/core';
 import { findProposal, proposalFingerprint, type ReviewReport } from './reviewReport.js';
 import type { ReviewKind, ReviewProposal } from './reviewSchema.js';

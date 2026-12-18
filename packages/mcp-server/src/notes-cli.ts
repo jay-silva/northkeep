@@ -1,10 +1,3 @@
-/**
- * `northkeep notes` (ADR 0072 D5, ADR 0079 D5): one hook command for Claude
- * Code, Codex and Cursor, and the owner's view. The hook reads only the OS key
- * store, never prompts, prints nothing when it cannot help or when a redaction
- * tier is set, and writes only its shown rows and one call-log row. It never
- * opens the vault or its lock.
- */
 import crypto, { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,7 +26,6 @@ export type HookHost = 'claude-code' | 'codex' | 'cursor';
 interface HookHostSpec {
   idField: 'session_id' | 'conversation_id';
   idGate: RegExp;
-  /** Accepted events; false where delivery is best effort, so printing there records nothing. */
   events: ReadonlyMap<string, boolean>;
   output: (event: string, context: string) => unknown;
 }
@@ -43,7 +35,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VENDOR_ID = /^[A-Za-z0-9_.:-]{4,128}$/;
 const hookSpecificOutput = (event: string, context: string) => ({ hookSpecificOutput: { hookEventName: event, additionalContext: context } });
 
-/** The design record's host table (docs/design/agent-conversations.md, Hooks). */
 const HOOK_HOSTS: ReadonlyMap<string, HookHostSpec> = new Map<HookHost, HookHostSpec>([
   ['claude-code', {
     idField: 'session_id', idGate: UUID, output: hookSpecificOutput,
@@ -60,16 +51,13 @@ const HOOK_HOSTS: ReadonlyMap<string, HookHostSpec> = new Map<HookHost, HookHost
   }],
 ]);
 
-/** One hook call that passed its host's gates. */
 export interface HookRequest {
   host: HookHost;
   event: string;
   readerKey: string;
-  /** Whether what this call prints is recorded as shown. */
   recordsShown: boolean;
 }
 
-/** Null for an unknown host, input that is not a JSON object, an id that fails the gate, or an event the host does not send. */
 export function parseHookInput(host: string, stdin: string): HookRequest | null {
   const spec = HOOK_HOSTS.get(host);
   if (spec === undefined) return null;
@@ -103,7 +91,6 @@ function quoteRoot(text: string | undefined): string {
   return ` (re "${Array.from(text).slice(0, ROOT_QUOTE_CHARS).join('')}")`;
 }
 
-/** One line per note; `rootText` adds the thread root's opening words to a reply. */
 function line(n: NoteView, rootText?: string): string {
   if (n.kind === 'claim') return `- Claim: ${n.from} holds "${n.subject ?? ''}" until ${n.expires_at ?? ''}${n.text ? ` (${n.text})` : ''}`;
   if (n.kind === 'release') return `- ${n.from} released "${n.subject ?? ''}"${n.text ? ` (${n.text})` : ''}`;
@@ -112,11 +99,6 @@ function line(n: NoteView, rootText?: string): string {
   return `- Note from ${n.from}${to}: ${n.text}`;
 }
 
-/**
- * What one hook call prints for a block, in its host's shape, and the note ids
- * to record as shown: exactly the notes printed, or none where delivery is
- * best effort. `roots` maps note ids to their text, for reply context.
- */
 export function renderHook(request: HookRequest, project: string, block: NotesBlock, roots: ReadonlyMap<string, string>): { output: string; shown: string[] } {
   const short = (n: NoteView): NoteView => ({ ...n, text: clip(n.text) });
   const context = [
@@ -152,7 +134,6 @@ function stampPath(readerKey: string): string {
   return path.join(northkeepHome(), 'notes-hook', name);
 }
 
-/** True when the last recorded check was recent enough to skip. The stamp holds no content. */
 function throttled(readerKey: string, seconds: number, now: Date): boolean {
   try {
     return now.getTime() - fs.statSync(stampPath(readerKey)).mtimeMs < seconds * 1000;
@@ -180,7 +161,6 @@ export function runNotesHook(options: NotesHookOptions): string {
 }
 
 function hookOutput(options: NotesHookOptions): string {
-  // Notes are not masked, so the hook stays silent under any redaction tier.
   const tier = parseReturnRedactionTier();
   if (!tier.ok || tier.tier !== 0) return '';
   const now = options.now ?? new Date();
@@ -205,9 +185,7 @@ function hookOutput(options: NotesHookOptions): string {
     const rows = notes.read(options.project);
     const { block } = notesForReader(rows, { readerKey, host, shown: notes.shownFor(readerKey, options.project) }, now);
     const { output, shown } = block === null ? { output: '', shown: [] } : renderHook(request, options.project, block, rootTexts(rows));
-    // Recorded before printing: if this write fails the hook prints nothing and the notes stay unseen.
     notes.markShown(options.project, readerKey, host, shown, now);
-    // A best-effort call must not throttle the call that actually delivers.
     if (options.minIntervalSeconds !== undefined && request.recordsShown) touchStamp(readerKey);
     if (block === null) return '';
     const printed = [...block.active_claims, ...block.notes];
@@ -225,7 +203,6 @@ function hookOutput(options: NotesHookOptions): string {
 
 const OWNER_VIEW_THREADS = 20;
 
-/** Claims are listed above with their ids and are never recorded as shown, so they carry no receipt. */
 function ownerLine(n: NoteView): string {
   const receipt = n.kind === 'claim' ? '' : n.seen_by?.length ? ` | seen by ${n.seen_by.join(', ')}` : ' | not seen yet';
   return `${n.created_at.slice(0, 16)} ${line(n)}${receipt}`;
