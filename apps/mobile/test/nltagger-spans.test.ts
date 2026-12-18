@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { spansToEntitiesJson, type NlTaggerSpan } from '../src/lib/nltagger-spans';
 
-/**
- * The pure NLTagger span -> {"entities":[...]} mapping (the on-device name net
- * that replaced the Apple FM NER path). NLTagger returns structured spans, so
- * there is no model JSON to parse; this module only validates/dedups them into
- * the exact contract applyTier2 already consumes. Pure logic, tested under Node.
- * The native tagNames call is the only part that needs a device build.
- */
-
 function parse(json: string): { entities: NlTaggerSpan[] } {
   return JSON.parse(json) as { entities: NlTaggerSpan[] };
 }
@@ -70,7 +62,6 @@ describe('spansToEntitiesJson', () => {
   it('ignores malformed span records without throwing', () => {
     const out = parse(spansToEntitiesJson([
       { text: 'Real Name', kind: 'person' },
-      // Malformed shapes a defensive caller might pass through from native.
       null as unknown as NlTaggerSpan,
       { text: 42 as unknown as string, kind: 'person' },
       { text: 'No Kind', kind: undefined as unknown as string },

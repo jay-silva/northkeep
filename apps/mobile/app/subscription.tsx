@@ -24,13 +24,6 @@ const PRIVACY_URL = 'https://northkeep.ai/privacy';
 
 type Busy = 'buy' | 'restore' | 'manage' | null;
 
-/**
- * Buy, restore and manage the subscription (ADR 0110). The only price shown is
- * the one the App Store reports. Nothing is offered until the server has said
- * that neither seller is billing this vault.
- *
- * NEEDS ON-DEVICE VALIDATION: the purchase sheet and Apple's manage page.
- */
 export default function Subscription() {
   const { status, isDemo } = useVaultSession();
   const usable = status === 'unlocked' && !isDemo;
@@ -41,7 +34,6 @@ export default function Subscription() {
   const [deleted, setDeleted] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
-  // State updates late; two quick taps must not start two purchases.
   const acting = useRef(false);
   useAnnounce(message);
 
@@ -78,7 +70,6 @@ export default function Subscription() {
     await refresh();
     setBusy(null);
     acting.current = false;
-    // Last, because an answer given while this is still running would be dropped.
     if (result?.kind === 'ask-move') askToMove();
   }
 

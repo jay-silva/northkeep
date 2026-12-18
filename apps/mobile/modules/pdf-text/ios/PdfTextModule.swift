@@ -3,23 +3,6 @@ import PDFKit
 import Vision
 import UIKit
 
-/**
- * On-device PDF text extraction (replaces the pdf.js/unpdf path that fatally
- * crashed Hermes on build 13). Two layers, both fully local:
- *
- *   1. PDFKit text layer: `PDFPage.string` for pages that carry real text.
- *   2. Vision OCR fallback: pages with NO text layer (scans/photos) are
- *      rendered to a bitmap and run through VNRecognizeTextRequest.
- *
- * Errors are thrown as coded Exceptions so the JS side maps them to honest
- * user-facing reasons instead of crashing: ERR_PDF_URI / ERR_PDF_READ /
- * ERR_PDF_PROTECTED. An empty result (no text anywhere) is returned as
- * text: "" and handled in JS ('no-text'), not thrown.
- *
- * OCR is capped at OCR_PAGE_LIMIT pages per document (accurate-mode OCR costs
- * roughly a second per page on device); `ocrLimited: true` tells the JS side
- * to say so honestly rather than silently dropping pages.
- */
 public class PdfTextModule: Module {
   private static let OCR_PAGE_LIMIT = 30
 
@@ -49,7 +32,6 @@ public class PdfTextModule: Module {
           parts.append(layerText)
           continue
         }
-        // No text layer: OCR the rendered page.
         if ocrPages >= PdfTextModule.OCR_PAGE_LIMIT {
           ocrSkipped += 1
           continue
@@ -68,7 +50,7 @@ public class PdfTextModule: Module {
         do {
           try handler.perform([request])
         } catch {
-          continue // one bad page never sinks the document
+          continue
         }
         let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
         if !lines.isEmpty {

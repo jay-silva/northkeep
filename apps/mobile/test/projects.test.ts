@@ -14,10 +14,6 @@ import { entriesReader, filterProjectRows, projectDetail, projectRows, textBlock
 import { DEMO_PASSPHRASE, seedDemoVault } from '../src/lib/demo-vault.js';
 import { plantWorkingRow } from '../../../packages/core/test/support/plant-working-row.js';
 
-/**
- * The Projects tab's data mapping, driven through a real Vault the way the
- * phone's session builds its entries list (vault.list().reverse()).
- */
 function provenance(host: string) {
   return {
     [PROJECT_PROVENANCE_METADATA_KEY]: {
@@ -57,7 +53,6 @@ describe('projects data mapping', () => {
       { project: slug, expected_revision: null, what_why: `Why ${slug}`, status },
       new Date('2026-09-01T00:00:00.000Z'),
     ).content;
-    // created_at has millisecond resolution; step past it so "newest" is unambiguous.
     const start = Date.now();
     while (Date.now() <= start + 1) { /* wait */ }
     return plantWorkingRow(vault, { content, type: 'working', scope: `project:${slug}`, source: 'test', ...extra });
@@ -71,7 +66,6 @@ describe('projects data mapping', () => {
     writeProject('beta', 'Beta just started.');
 
     const rows = projectRows(entries());
-    // beta was written last, so its created_at is newest.
     expect(rows.map((r) => r.slug)).toEqual(['beta', 'alpha']);
     expect(rows[1]).toMatchObject({
       slug: 'alpha',

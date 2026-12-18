@@ -39,12 +39,6 @@ import { classifyConnectorError } from '../src/lib/connect-flow';
 import { useVaultSession } from '../src/lib/vault-session';
 import { Button, ErrorNote, colors, type, useAnnounce } from '../src/ui';
 
-/**
- * The Review tab (ADR 0095): what an AI app asked to change that needs a yes,
- * and what this phone already said yes to, each with an Undo where one
- * exists. Saved text is drawn only inside labelled boxes; every other word is
- * a fixed string from review-view.ts. The decisions live in review-flow.ts.
- */
 export default function Review() {
   const session = useVaultSession();
   const [view, setView] = useState<ReviewView | null>(null);
@@ -52,7 +46,6 @@ export default function Review() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  /** Cards whose "Show all" has been opened. */
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const [since, setSince] = useState(0);
   useAnnounce(notice);
@@ -62,7 +55,6 @@ export default function Review() {
     try {
       const next = await session.review.refresh({ looked: true });
       setView(next);
-      // The first look on this visit sets the line; later refreshes here keep it.
       setSince((n) => Math.max(n, next.chat_since));
     } catch (err) {
       const outcome = classifyConnectorError(err);
@@ -84,7 +76,6 @@ export default function Review() {
     setRefreshing(false);
   }
 
-  /** Run one decision, show what it said, and read the list again. */
   async function act(id: string, run: () => Promise<ReviewResult | void>) {
     setBusyId(id);
     setError(null);

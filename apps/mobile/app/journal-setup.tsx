@@ -1,7 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-// expo-clipboard (build 18): the deprecated RN core Clipboard is gone from the
-// app. No timed clear here: journal prompts are instructions, not secrets.
 import * as Clipboard from 'expo-clipboard';
 import { Redirect, router } from 'expo-router';
 import {
@@ -15,15 +13,6 @@ import {
 import { useVaultSession } from '../src/lib/vault-session';
 import { Button, ErrorNote, colors, type } from '../src/ui';
 
-/**
- * "Let your AI apps keep a journal" (Phase B WS3): the phone walkthrough of
- * the published northkeep.ai/start step 9 recipe. The strings live in the
- * pure, audited src/lib/journal-recipe.ts.
- *
- * ORDER IS LOAD-BEARING: the connector's memory_remember is fail-closed to
- * scopes that already have at least one shared row, so step 1 seeds a memory
- * BEFORE step 2 shares the scope. The screen keeps that order explicit.
- */
 export default function JournalSetup() {
   const session = useVaultSession();
   const [busy, setBusy] = useState(false);
@@ -92,9 +81,6 @@ export default function JournalSetup() {
         <Text style={styles.done}>Done. The "conversations" scope is shared.</Text>
       ) : (
         <>
-          {/* Disabled until step 1 created the scope: the connector write is
-              fail-closed, so sharing an EMPTY scope would break with "The 0
-              memories in...". The order note above is load-bearing. */}
           <Button
             title="Share the conversations scope"
             kind={scopeExists ? 'primary' : 'secondary'}

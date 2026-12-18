@@ -29,11 +29,6 @@ import {
   weight,
 } from '../src/ui';
 
-/**
- * Settings: sync configuration, Cloud Connect, device status, vault recovery,
- * diagnostics, and session controls. Second Brain screens live in their own
- * Brain tab.
- */
 export default function Settings() {
   const session = useVaultSession();
   const [serverUrl, setServerUrl] = useState('');
@@ -48,7 +43,6 @@ export default function Settings() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // On focus, not once: deleting hosted data turns sync off from another screen.
   useFocusEffect(useCallback(() => {
     void (async () => {
       const url = await loadSyncServerUrl();

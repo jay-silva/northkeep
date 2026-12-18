@@ -5,7 +5,6 @@ import {
 
 let cached: Promise<LocalModelResolution> | null = null;
 
-/** Memoized on-device model detection used by `model-eval.tsx` diagnostics. */
 export function getLocalModel(): Promise<LocalModelResolution> {
   if (!cached) cached = detectLocalModel();
   return cached;
