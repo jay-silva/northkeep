@@ -157,6 +157,19 @@ function isAllowedRedirect(uri: string): boolean {
   return url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost');
 }
 
+/**
+ * ChatGPT lists every method it can use and names private_key_jwt as its
+ * preference, then uses one this server advertises. So a list decides when
+ * there is one; the single field decides only without it (MCP SEP-3149).
+ */
+function offersPublicSignIn(doc: Record<string, unknown>): boolean {
+  const methods = doc.token_endpoint_auth_methods_supported;
+  if (methods === undefined) {
+    return doc.token_endpoint_auth_method === undefined || doc.token_endpoint_auth_method === 'none';
+  }
+  return Array.isArray(methods) && methods.length <= 16 && methods.every((m) => typeof m === 'string') && methods.includes('none');
+}
+
 function asClient(clientId: string, body: unknown): OAuthClientInformationFull {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new CimdError('Client metadata was not a JSON object.');
   const doc = body as Record<string, unknown>;
@@ -170,8 +183,8 @@ function asClient(clientId: string, body: unknown): OAuthClientInformationFull {
     if (typeof uri !== 'string' || !isAllowedRedirect(uri)) throw new CimdError('A redirect URI was refused.');
     redirectUris.push(uri);
   }
-  if (doc.token_endpoint_auth_method !== undefined && doc.token_endpoint_auth_method !== 'none') {
-    throw new CimdError('Client metadata must use token_endpoint_auth_method none.');
+  if (!offersPublicSignIn(doc)) {
+    throw new CimdError('Client metadata must offer token_endpoint_auth_method none.');
   }
   // A document may list grants we do not offer (Claude lists jwt-bearer). We keep only ours,
   // and the token endpoint answers anything else with unsupported_grant_type.

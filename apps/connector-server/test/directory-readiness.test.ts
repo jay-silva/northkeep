@@ -302,6 +302,68 @@ describe('Claude signs in with its published client id', () => {
   });
 });
 
+describe('ChatGPT signs in with its published client id', () => {
+  const CHATGPT_ID = 'https://chatgpt.com/oauth/probe123/client.json';
+  const CHATGPT_REDIRECT = 'https://chatgpt.com/connector/oauth/probe123';
+  // Copied from CHATGPT_ID on 2026-12-19. Only the network fetch is stubbed; parsing is the real code.
+  const chatgptDoc = {
+    client_id: CHATGPT_ID,
+    client_uri: 'https://chatgpt.com/',
+    redirect_uris: [CHATGPT_REDIRECT],
+    client_name: 'ChatGPT',
+    token_endpoint_auth_method: 'private_key_jwt',
+    token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+    token_endpoint_auth_signing_alg: 'RS256',
+    jwks_uri: 'https://chatgpt.com/oauth/jwks.json',
+  };
+
+  it('opens the consent page, gets a token without a client secret, and calls a tool', async () => {
+    clearCimdCache();
+    const port = await freePort();
+    const previous = process.env.PUBLIC_URL;
+    process.env.PUBLIC_URL = `http://127.0.0.1:${port}`;
+    const base = process.env.PUBLIC_URL;
+    const app = createConnectorServer(new InMemoryConnectorStorage(), {
+      cimd: (clientId) => resolveCimdClient(clientId, {
+        fetch: async () => new Response(JSON.stringify(chatgptDoc), { status: 200 }),
+        lookupHost: async () => ['104.18.32.47'],
+        now: Date.now,
+      }),
+    });
+    const srv = await listen(app, port);
+    try {
+      const authorize = (redirectUri: string) => fetch(`${base}/authorize?${new URLSearchParams({
+        response_type: 'code',
+        client_id: CHATGPT_ID,
+        redirect_uri: redirectUri,
+        code_challenge: 'abc',
+        code_challenge_method: 'S256',
+        resource: `${base}/mcp`,
+      })}`);
+      const page = await authorize(CHATGPT_REDIRECT);
+      expect(page.status).toBe(200);
+      expect(await page.text()).toContain(CHATGPT_ID);
+      expect((await authorize('https://chatgpt.com/connector/oauth/someone-else')).status).toBe(400);
+
+      const token = await connectAiApp(base, crypto.randomBytes(32), `${base}/mcp`, { clientId: CHATGPT_ID, redirectUri: CHATGPT_REDIRECT });
+      expect(token).not.toBe('');
+      const ok = await mcpToolCall(base, token, 'memory_list', {});
+      expect(ok.isError).toBe(false);
+
+      // ChatGPT picks from the methods both sides list, so this must offer none and not private_key_jwt.
+      const meta = await fetch(`${base}/.well-known/oauth-authorization-server`).then((r) => r.json()) as { token_endpoint_auth_methods_supported: string[] };
+      expect(meta.token_endpoint_auth_methods_supported).toContain('none');
+      expect(meta.token_endpoint_auth_methods_supported).not.toContain('private_key_jwt');
+    } finally {
+      if (previous === undefined) delete process.env.PUBLIC_URL;
+      else process.env.PUBLIC_URL = previous;
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+});
+
 describe('connector rate limit', () => {
   let server: Server;
   let base = '';
