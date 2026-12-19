@@ -78,6 +78,9 @@ function compareRows(a: ProjectRow, b: ProjectRow, sort: 'recent' | 'name'): num
   return a.updatedAt < b.updatedAt ? 1 : -1;
 }
 
+/** Longer than two lines on the widest phone, so the screen ends the text with "…", not a cut word. */
+const STATUS_MAX_CHARS = 400;
+
 /** Every project on this phone: conflicting projects first, then newest update first. */
 export function projectRows(entries: readonly MemoryEntry[]): ProjectRow[] {
   const rows = listProjectOverview(entriesReader(entries)).map((p): ProjectRow => {
@@ -85,7 +88,7 @@ export function projectRows(entries: readonly MemoryEntry[]): ProjectRow[] {
     if (p.conflict) notes.push('Open NorthKeep on your Mac to choose which version to keep.');
     if (p.draft) notes.push('Draft, not yet confirmed');
     if (p.imported) notes.push('Imported; the date is when it was imported');
-    const line = p.status === null ? '' : boardStatusLine(p.status);
+    const line = p.status === null ? '' : boardStatusLine(p.status, STATUS_MAX_CHARS);
     return {
       slug: p.project,
       name: p.title ?? p.project,

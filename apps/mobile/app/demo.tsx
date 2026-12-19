@@ -3,7 +3,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Redirect, Stack, router } from 'expo-router';
 import type { MemoryEntry } from '@northkeep/core';
 import { useVaultSession } from '../src/lib/vault-session';
-import { Button, colors } from '../src/ui';
+import { Button, colors, useFullBleed } from '../src/ui';
 
 /**
  * Demo browser (M6-2b). Shows the synthetic sample vault built by
@@ -30,6 +30,8 @@ export default function Demo() {
     };
   }, []);
 
+  const bleed = useFullBleed();
+
   // If we somehow land here without an active demo (e.g. deep link), bounce back.
   if (!session.isDemo) return <Redirect href="/onboarding" />;
 
@@ -37,7 +39,7 @@ export default function Demo() {
     <View style={styles.screen}>
       <Stack.Screen options={{ title: 'Demo', headerBackVisible: false }} />
 
-      <View style={styles.banner}>
+      <View style={[styles.banner, bleed]}>
         <Text style={styles.bannerTitle}>This is a demo</Text>
         <Text style={styles.bannerBody}>
           These memories are made up, just to show how NorthKeep looks. Nothing here is real and
