@@ -1,7 +1,3 @@
-/**
- * ADR 0084: what memory search skips, which words count as a match, ranking,
- * save-hold checks, and excerpts. Shared across core and the hosted connector.
- */
 import { isProjectLogArchive, parseProjectSlug } from './project-doc.js';
 import { isLivingPageDoc, isLivingPageProposal } from './living-page-doc.js';
 
@@ -33,11 +29,6 @@ export function searchTerms(text: string): Set<string> {
   return terms;
 }
 
-/**
- * ADR 0090 D1. Counting every query word the same let a row that shared only
- * the user's name outrank the answer. The 10 keeps a tiny vault from calling
- * a word rare on two rows' evidence.
- */
 export function wordWeights(queryTerms: ReadonlySet<string>, rows: ReadonlyArray<ReadonlySet<string>>): Map<string, number> {
   const weights = new Map<string, number>();
   for (const term of queryTerms) {
@@ -110,11 +101,6 @@ export function checkSave<T extends { content: string }>(content: string, candid
   return { identical: null, held: held.slice(0, SAVE_HOLD_LIST).map((entry) => entry.row) };
 }
 
-/**
- * A long row matches many query words by sheer size. The share taken off is
- * capped at 30%: at half, a long memory that held every word of the question
- * fell behind short ones holding one (ADR 0090 D3).
- */
 export function lengthPenalty(distinctWords: number): number {
   return Math.min(0.3, 0.1 * Math.log2(Math.max(1, distinctWords / 64)));
 }
@@ -230,11 +216,6 @@ export function rankSharedEntries<T extends { type: string; scope: string; conte
 export const EXCERPT_OVER = 500;
 const EXCERPT_LENGTH = 400;
 
-/**
- * Long session notes filled a cloud app's context: one search returned
- * twenty memories, several of them pages long. A long memory is cut to the
- * stretch holding the most query words; `fetch` still returns all of it.
- */
 export function excerptFor(content: string, query: string): { text: string; cut: boolean } {
   const flat = content.replace(/\s+/g, ' ').trim();
   if (flat.length <= EXCERPT_OVER) return { text: content, cut: false };

@@ -155,7 +155,6 @@ describe('ADR 0101 Living Pages sync client', () => {
     expect(pushedPage).toBeDefined();
     expect(pushedPage!.page?.key).toBe('person:riley');
 
-    // Plain memory over 8 KB in personal is still blocked by oversizeSharedEntries
     const oversize = oversizeSharedEntries([
       { id: 'big-plain', scope: 'personal', type: 'semantic', content: 'y'.repeat(9000), created_at: new Date().toISOString(), metadata: null },
     ]);
@@ -168,7 +167,6 @@ describe('ADR 0101 Living Pages sync client', () => {
     vault.setScopeShared('personal', true);
     vault.save();
 
-    // 1. Cloud creates a new Living Page (BASE_NEW)
     const meta1 = samplePageMeta('person:ada', 'Ada', [m.id]);
     pendingStubEntries = [
       {
@@ -182,7 +180,7 @@ describe('ADR 0101 Living Pages sync client', () => {
       },
     ];
     const snapV3 = await fetchPending({ server: baseUrl, deviceSecret });
-    expect(snapV3.entries).toEqual([]); // v=3 does not receive pages
+    expect(snapV3.entries).toEqual([]);
     const first = await applyDownSync({ server: baseUrl, deviceSecret, vault });
     expect(requestedPendingUrls).toContain('/client/pending?v=6');
     expect(first.added).toBe(1);
@@ -190,7 +188,6 @@ describe('ADR 0101 Living Pages sync client', () => {
     expect(localV1.content).toContain('Ada has a cabin in Bend');
     expect(ackedCalls.at(-1)!.acked).toEqual([{ server_id: 'conn_page_new', local_entry_id: localV1.revision }]);
 
-    // 2. Cloud fast-forwards from localV1.revision -> needs approval, then applies
     pendingStubEntries = [
       {
         server_id: 'conn_page_ff',
@@ -210,7 +207,6 @@ describe('ADR 0101 Living Pages sync client', () => {
     const localV2 = vault.getLivingPage({ key: 'person:ada', scope: 'personal' });
     expect(localV2.content).toContain('two cabins');
 
-    // 3. Conflict: local moves to localV3 while cloud edited against localV2
     const localV3 = vault.updateLivingPage({
       key: 'person:ada',
       scope: 'personal',
@@ -241,7 +237,6 @@ describe('ADR 0101 Living Pages sync client', () => {
       local_revision: localV3.revision,
     });
 
-    // Resolve with keep-mine first (verify episodic archive & discard)
     const kept = await resolveConflict({
       server: baseUrl,
       deviceSecret,
@@ -255,7 +250,6 @@ describe('ADR 0101 Living Pages sync client', () => {
     expect(kept.memory_ids).toHaveLength(1);
     expect(discardedIds).toContain('conn_page_conflict');
 
-    // Now test take-theirs on a moved conflict
     pendingStubEntries = [
       {
         server_id: 'conn_page_conflict_2',

@@ -28,7 +28,7 @@ function mine(record: HostedRecord): HostedRecord {
   try {
     return recordFor(record, loadDeviceSecret());
   } catch {
-    return record; // No identity on this computer yet.
+    return record;
   }
 }
 

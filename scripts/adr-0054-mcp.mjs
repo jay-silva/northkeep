@@ -1,7 +1,3 @@
-// Disposable MCP client for the ADR 0054 acceptance script. It refuses to run
-// unless NORTHKEEP_HOME is the acceptance script's throwaway home, so it can
-// never open the owner's vault or append to the owner's call log. Each run is
-// a new server process, so a new session id, like a new AI app session.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';

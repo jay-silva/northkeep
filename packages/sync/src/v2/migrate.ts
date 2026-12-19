@@ -187,7 +187,6 @@ function stageGenesisDiffOps(params: {
     const genesisScopes = new Set<string>(genesisEntries.map((e) => e.scope));
     const announcedCustomScopes = new Set<string>();
 
-    // Pass 0: emit custom-scope announcements before any scope_op so peers can derive keys cleanly.
     const candidateCustomScopes = new Set<string>();
     for (const local of localEntries) {
       if (local.scope) candidateCustomScopes.add(local.scope);
@@ -231,7 +230,6 @@ function stageGenesisDiffOps(params: {
       }
     }
 
-    // Pass 1: emit missing remember/page_edit ops (creation hashes untouched).
     for (const local of localEntries) {
       const gen = genesisById.get(local.id);
       const scopeId = deriveScopeId(local.scope, scopeIdKey, crypto);
@@ -290,7 +288,6 @@ function stageGenesisDiffOps(params: {
       }
     }
 
-    // Pass 2: emit forget and supersede edges after all missing nodes exist.
     for (const local of localEntries) {
       const gen = genesisById.get(local.id);
       if (!gen && local.forgotten_at !== null) continue;
@@ -350,7 +347,6 @@ function stageGenesisDiffOps(params: {
       }
     }
 
-    // Compare shared scopes (fail closed if an unexpected missing scope row is encountered).
     const allScopes = new Set([...localShared, ...genShared]);
     const ctrlKey = Buffer.from(params.vaultSyncKey);
     try {

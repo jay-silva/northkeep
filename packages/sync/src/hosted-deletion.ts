@@ -88,7 +88,6 @@ export async function runDeletion(ports: DeletionPorts, shown: number | 'any'): 
   const results = await closeHosted({ servers, deviceSecret: secret, shown, countedAt });
   const record = recordResults(recordFor(await ports.loadRecord(), secret), results);
   const done = hostedDone(record);
-  // The record first: if this stops here, the next look at the progress turns the rest off.
   await ports.saveRecord(done ? { ...keepUnclosed(record, servers), turning_off: true } : record);
   if (done) await finishTurningOff(ports, SERVICES);
   return { results, done };
@@ -100,13 +99,11 @@ async function finishTurningOff(ports: DeletionPorts, services: readonly HostedS
   if (wasOn) await ports.saveRecord(rest);
 }
 
-/** A server in use that did not confirm goes on the list the person can come back to. */
 function keepUnclosed(record: HostedRecord, servers: readonly HostedServer[]): HostedRecord {
   const left = servers.filter((s) => ![...record.closed, ...record.moved_from].some((k) => sameServer(k, s)));
   return left.length === 0 ? record : { ...record, moved_from: [...record.moved_from, ...left] };
 }
 
-/** One server from the remembered list, only when the person picks it. */
 export async function deleteRemembered(ports: DeletionPorts, server: HostedServer, shown: number | 'any'): Promise<CloseResult> {
   const secret = await ports.deviceSecret();
   const [result] = await closeHosted({ servers: [server], deviceSecret: secret, shown });
@@ -131,7 +128,6 @@ export async function deletionProgress(ports: DeletionPorts): Promise<DeletionPr
   const secret = await ports.deviceSecret();
   const before = recordFor(await ports.loadRecord(), secret);
   const { record: answers, unanswered } = await refreshClosed(before, secret);
-  // A deletion may have finished while the servers were answering, so the answers go onto the record as it is now.
   const now = recordFor(await ports.loadRecord(), secret);
   const record: HostedRecord = {
     ...now,
@@ -149,7 +145,6 @@ export async function deletionProgress(ports: DeletionPorts): Promise<DeletionPr
       const url = saved[service];
       if (url === null) return record.turning_off === true;
       const server = { service, url };
-      // A server of the person's own, set after the deletion, is theirs to keep.
       return includes(record.closed, server) || (record.turning_off === true && includes(record.moved_from, server));
     });
     if (off.length > 0) await finishTurningOff(ports, off);

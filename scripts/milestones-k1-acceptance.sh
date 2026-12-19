@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# ADR 0065 K1 owner acceptance: project milestones. One step per call, run from
-# the repository root after `pnpm -r build`. Every step uses a throwaway vault
-# under /tmp/nk-k1-acceptance and never opens ~/.northkeep. The AI app is a
-# disposable MCP client (scripts/milestones-k1-mcp.mjs) that refuses any other home.
 set -u
 L=/tmp/nk-k1-acceptance
 CLI="$(pwd)/packages/cli/dist/index.js"

@@ -1,4 +1,3 @@
-// Synthetic-only local acceptance fixture. Never opens an existing vault.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,6 +55,5 @@ saveReviewReport(assembleReviewReport({
 vault.close();
 deviceSecret.fill(0);
 const server = await startUiServer({ vaultPath });
-// This token and passphrase protect only newly generated synthetic data.
 console.log(JSON.stringify({ synthetic: true, url: server.url, passphrase, fixture_dir: fixtureDir }));
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await server.close(); process.exit(0); });

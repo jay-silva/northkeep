@@ -614,8 +614,6 @@ export async function syncSharedBrainClient(params: {
   let pulledOps = 0;
   let rebased = false;
 
-  // If lagging behind compacted_before_seq (or first join when snapshot exists and cursor === 0),
-  // run Snapshot + Tail pull via rebaseOn410Or409 if needed.
   const pullOpsWithVerification = async (): Promise<void> => {
     while (true) {
       const page = await v2FetchJson<{
@@ -663,7 +661,6 @@ export async function syncSharedBrainClient(params: {
   };
 
   if (cursor === 0 && chain.latestSnapshotId && chain.compactedBeforeSeq >= 0) {
-    // Pull latest snapshot cleanly on first sync or catch-up if compacted
     if (chain.compactedBeforeSeq > 0) {
       const rb = await rebaseOn410Or409({
         vault: params.vault,
