@@ -26,10 +26,6 @@ import {
   weight,
 } from '../../src/ui';
 
-/**
- * Memory detail: read-only view of one entry with calm reading card, collapsible
- * provenance hashes, and in-place Edit / Forget actions.
- */
 export default function MemoryDetail() {
   const session = useVaultSession();
   const { id } = useLocalSearchParams<{ id: string }>();

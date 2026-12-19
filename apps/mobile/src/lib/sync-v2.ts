@@ -1,8 +1,3 @@
-/**
- * Expo / Hermes runtime bindings for Delta Sync (v2).
- * Uses expo/fetch raced against createDeadline (so stalled reads reject
- * reliably on iOS) and pure-JS @noble/hashes SHA-256 (avoiding node:crypto).
- */
 import { fetch } from 'expo/fetch';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -28,10 +23,6 @@ export function mobileV2Sha256Hex(bytes: Uint8Array): string {
   return bytesToHex(sha256(bytes));
 }
 
-/**
- * Wraps expo/fetch so response.text() / response.arrayBuffer() are raced
- * against our explicit deadline timer (matching sync.ts / deadline.ts).
- */
 export function createMobileV2Fetch(timeoutMs = V2_TIMEOUT_MS): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const reqDeadline = createDeadline(timeoutMs, STALLED_MESSAGE);

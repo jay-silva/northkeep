@@ -1,19 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDeadline } from '../src/lib/deadline';
 
-/**
- * The bug this guards against is a SILENT HANG, not a wrong answer, so every
- * test here asserts that an operation TERMINATES.
- *
- * expo/fetch's `arrayBuffer()` is `waitFor(states: [.bodyCompleted])`, and that
- * listener only fires on a transition into a listed state. A dropped connection
- * — and `AbortController.abort()` itself — lands on `.errorReceived`, which is
- * terminal and not listed, so the promise never resolves AND never rejects. A
- * timeout that merely aborts therefore does nothing at all: the await sits there
- * forever, the spinner turns forever, and no error ever reaches the classifier.
- *
- * `new Promise(() => {})` below is that response body.
- */
 describe('createDeadline', () => {
   const NEVER = <T,>(): Promise<T> => new Promise<T>(() => {});
 
@@ -59,13 +46,11 @@ describe('createDeadline', () => {
   });
 
   it('covers EVERY await in one operation, not just the first', async () => {
-    // The original bug: the timer was cleared once the response HEAD arrived, so
-    // the body download ran unprotected. One scope must survive across awaits.
     vi.useFakeTimers();
     try {
       const d = createDeadline(5_000, 'stalled');
-      await expect(d.race(Promise.resolve('head'))).resolves.toBe('head'); // first await wins
-      const assertion = expect(d.race(NEVER<ArrayBuffer>())).rejects.toThrow('stalled'); // body stalls
+      await expect(d.race(Promise.resolve('head'))).resolves.toBe('head');
+      const assertion = expect(d.race(NEVER<ArrayBuffer>())).rejects.toThrow('stalled');
       await vi.advanceTimersByTimeAsync(5_000);
       await assertion;
       d.done();
@@ -81,23 +66,19 @@ describe('createDeadline', () => {
       await expect(d.race(Promise.resolve(1))).resolves.toBe(1);
       d.done();
       await vi.advanceTimersByTimeAsync(10_000);
-      expect(d.signal.aborted).toBe(false); // never fired
+      expect(d.signal.aborted).toBe(false);
     } finally {
       vi.useRealTimers();
     }
   });
 
   it('an expiry after a successful finish is not an unhandled rejection', async () => {
-    // The loser of Promise.race stays pending; if the deadline later rejects
-    // with nobody attached, Node reports an unhandled rejection and the app
-    // logs noise on every slow-but-successful transfer.
     vi.useFakeTimers();
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
     try {
       const d = createDeadline(1_000, 'stalled');
       await expect(d.race(Promise.resolve('done'))).resolves.toBe('done');
-      // Deliberately do NOT call done(), so the timer fires with no listener.
       await vi.advanceTimersByTimeAsync(2_000);
       await Promise.resolve();
       expect(unhandled).not.toHaveBeenCalled();

@@ -25,15 +25,6 @@ import {
 import { useVaultSession } from '../../src/lib/vault-session';
 import { Button, ErrorNote, FieldLabel, colors, type } from '../../src/ui';
 
-/**
- * Connection details (Wave 3): the connector server, the connector URL for your
- * AI apps, the custom-server "Advanced" option, and your share id. These were at
- * the TOP of the old single Cloud Connect scroll, ahead of the decisions that
- * matter; tucking them onto their own screen calms the hub. The https-or-loopback
- * rule (assertConnectorUrl) and the share-id derivation are unchanged.
- *
- * Entry: /sharing/connection.
- */
 export default function ConnectionDetails() {
   const session = useVaultSession();
 
@@ -73,7 +64,6 @@ export default function ConnectionDetails() {
     setServerNotice(null);
     void (async () => {
       try {
-        // Same https-or-loopback rule as desktop (@northkeep/sync).
         const normalized = assertConnectorUrl(serverInput.trim()).toString().replace(/\/$/, '');
         await saveConnectorServerUrl(normalized);
         setSavedServer(normalized);
@@ -150,12 +140,6 @@ export default function ConnectionDetails() {
   );
 }
 
-/**
- * The beta "share id": tokenHash(deriveConnectorToken(deviceSecret)), the same
- * value `northkeep share id` prints on desktop and the connector allowlist
- * stores. Derivation goes through the platform seam (BLAKE2b) + noble sha256;
- * the secret buffer is zeroed immediately after.
- */
 async function computeShareId(): Promise<string | null> {
   try {
     const hex = await loadDeviceSecretHex();

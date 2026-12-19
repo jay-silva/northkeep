@@ -47,19 +47,6 @@ import {
   hasConversationsScope,
 } from '../src/lib/journal-recipe.js';
 
-/**
- * Phase B Cloud Connect orchestration. The load-bearing assertions:
- *  - the share id equals node:crypto's sha256 hex (the server-side tokenHash),
- *    since mobile computes it with @noble/hashes instead of node:crypto;
- *  - share ROLLS BACK the local mark when the push fails (no phantom Shared
- *    badge), and unshare KEEPS the mark when the server delete fails (the
- *    server really still holds the copies);
- *  - sync-now never pushes to Cloud Connect (ADR 0063 D1), and a share
- *    push is stamped with the sync-server copy the phone holds, or refused;
- *  - every user-facing string is steering-clean and em-dash-free.
- */
-
-/** In-memory SharedScopeStore fake that records every save for rollback assertions. */
 function memStore(initial: string[] = []) {
   let scopes = [...initial];
   const saves: string[][] = [];
@@ -73,7 +60,6 @@ function memStore(initial: string[] = []) {
   return { store, saves, get: () => [...scopes] };
 }
 
-/** runShareScope's ports over a memStore: in sync with no stamp, the mark saved locally, each step logged in order. */
 function sharePorts(
   store: SharedScopeStore,
   over: Partial<ShareScopePorts> = {},
@@ -98,12 +84,11 @@ function sharePorts(
   return { ports, steps };
 }
 
-/** Things that must never reach a mobile user (App Store steering + the em-dash rule). */
 function expectSteeringClean(text: string) {
-  expect(text).not.toMatch(/\$\s*\d/); // no price
-  expect(text).not.toMatch(/https?:|www\./i); // no link or website
-  expect(text).not.toMatch(/subscribe\b/i); // no purchase verb ("subscribed" is fine)
-  expect(text).not.toMatch(/[—–]/); // no em or en dashes anywhere in user copy
+  expect(text).not.toMatch(/\$\s*\d/);
+  expect(text).not.toMatch(/https?:|www\./i);
+  expect(text).not.toMatch(/subscribe\b/i);
+  expect(text).not.toMatch(/[—–]/);
 }
 
 describe('shareIdFromConnectorToken', () => {
@@ -150,8 +135,6 @@ describe('scopeRows', () => {
       { scope: 'work' },
       { scope: 'personal' },
     ];
-    // 'conversations' is shared but currently empty: it still needs a row so
-    // the user can turn it off.
     expect(scopeRows(entries, ['conversations', 'work'])).toEqual([
       { scope: 'conversations', count: 0, shared: true },
       { scope: 'personal', count: 1, shared: false },
@@ -178,7 +161,6 @@ describe('runShareScope', () => {
       'conversations',
     );
     expect(outcome).toEqual({ kind: 'shared', scope: 'conversations', pushed: 7 });
-    // The push must carry the FULL shared list, not just the new scope.
     expect(pushedWith).toEqual([[ 'conversations', 'work' ]]);
     expect(get()).toEqual(['conversations', 'work']);
   });
@@ -200,18 +182,10 @@ describe('runShareScope', () => {
       expect(outcome.message).toContain(CONNECTOR_SUBSCRIPTION_HINT);
       expectSteeringClean(outcome.message);
     }
-    // Mark then rollback: the store ends exactly where it started.
     expect(saves).toEqual([['conversations', 'work'], ['work']]);
     expect(get()).toEqual(['work']);
   });
 
-  /**
-   * REGRESSION (ADR 0038 review F1): the scope was ALREADY shared — e.g. marked
-   * on the Mac and synced into the vault while this screen's state was stale —
-   * and the user taps Share again, and the push fails. Rolling back would
-   * unmark a legitimately shared scope with NO server delete: every device
-   * would then claim Private while the connector still holds the rows.
-   */
   it('never rolls back a scope that was already shared before the call', async () => {
     const { store, get } = memStore(['conversations', 'work']);
     const outcome = await runShareScope(
@@ -220,10 +194,10 @@ describe('runShareScope', () => {
             throw new Error('Connector server returned HTTP 500 on push.');
           },
       }).ports,
-      'work', // already in the store
+      'work',
     );
     expect(outcome.kind).toBe('failed');
-    expect(get()).toEqual(['conversations', 'work']); // mark untouched
+    expect(get()).toEqual(['conversations', 'work']);
   });
 
   it('rollback removes only its OWN scope, keeping a concurrent writer\'s mark', async () => {
@@ -231,9 +205,6 @@ describe('runShareScope', () => {
     const outcome = await runShareScope(
       sharePorts(store, {
           pushScopes: async () => {
-            // While the push is in flight, a concurrent writer marks another
-            // scope. The rollback must not blind-overwrite with the stale
-            // pre-push snapshot and erase it.
             await store.save(['concurrent', 'conversations', 'work']);
             throw new Error('Connector server returned HTTP 500 on push.');
           },
@@ -241,8 +212,6 @@ describe('runShareScope', () => {
       'conversations',
     );
     expect(outcome.kind).toBe('failed');
-    // Only 'conversations' (this call's own mark) is removed; the concurrent
-    // writer's 'concurrent' mark and the pre-existing 'work' both survive.
     expect(get()).toEqual(['concurrent', 'work']);
   });
 
@@ -345,7 +314,7 @@ describe('runUnshareScope', () => {
       'conversations',
     );
     expect(outcome.kind).toBe('failed');
-    expect(saves).toEqual([]); // never touched
+    expect(saves).toEqual([]);
     expect(get()).toEqual(['conversations']);
   });
 });
@@ -383,15 +352,13 @@ describe('runConnectorSyncNow', () => {
     });
   });
 
-  // --- ADR 0050 Decision 5: a paired phone folds from an empty shared list ---
-
   it('reports the scope the fold marked Shared when paired with nothing shared', async () => {
     const { store } = memStore([]);
     const outcome = await runConnectorSyncNow({
       store,
       paired: async () => true,
       downSync: async () => {
-        await store.save(['project:hosted-thing']); // the fold marked it
+        await store.save(['project:hosted-thing']);
         return { added: 1, forgotten: 0, deduped: 0, held: 0, held_scopes: [] };
       },
     });
@@ -430,7 +397,6 @@ describe('runConnectorSyncNow', () => {
     });
     const summary = connectorSyncSummary(outcome as never);
     expect(summary).toContain(holdMessage('held-one'));
-    // The slug, not the scope: "project project:held-one" would be the bug.
     expect(summary).not.toContain('project:project:');
     expectSteeringClean(summary);
   });
@@ -457,7 +423,6 @@ describe('phoneVaultStamp (ADR 0063 D5 on the phone)', () => {
   const status = { version: 7, sha256: 'a'.repeat(64) };
 
   it('hashes the sync server URL exactly as the desktop does, for the stored and the unnormalized form', () => {
-    // The desktop hashes sync.json's URL, which setSyncServer stores as URL.toString() without the trailing slash.
     expect(vaultServerHashForPhone('https://sync.example.test')).toBe(vaultServerHash('https://sync.example.test'));
     expect(vaultServerHashForPhone('https://sync.example.test/')).toBe(vaultServerHash('https://sync.example.test'));
     expect(vaultServerHashForPhone('HTTPS://Sync.Example.Test')).toBe(vaultServerHash('https://sync.example.test'));

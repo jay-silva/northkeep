@@ -14,22 +14,6 @@ import {
   userFacingSyncError,
 } from '../src/lib/sync-errors.js';
 
-/**
- * WS4 neutral subscription activation. The load-bearing assertion here is
- * NEGATIVE: the sync server's CLI-flavored 402 copy (a price and a CLI
- * subscribe command) must never pass through to a mobile user, in any form the
- * error can arrive. App Store steering rules: no selling, no purchase link, no
- * price, no website.
- */
-
-/**
- * The exact string @northkeep/sync's SubscriptionRequiredError carries today.
- * DRIFT WATCH: hardcoded on purpose (this test stays dependency-free, so do
- * NOT import it); the source of truth is the SubscriptionRequiredError
- * constructor in packages/sync/src/client.ts. If that copy changes, update
- * this constant to match or the negative steering assertions test the wrong
- * string.
- */
 const CLI_402_MESSAGE =
   'This sync server requires a $10/month subscription. Run "northkeep sync subscribe".';
 
@@ -39,13 +23,12 @@ function subscriptionError(): Error {
   return err;
 }
 
-/** Things that must never reach a mobile user in subscription copy. */
 function expectSteeringClean(text: string) {
   expect(text).not.toContain('northkeep sync subscribe');
-  expect(text).not.toMatch(/\$\s*\d/); // no price
-  expect(text).not.toMatch(/https?:|www\./i); // no link or website
-  expect(text).not.toMatch(/subscribe\b/i); // no purchase verb ("subscribed" is fine)
-  expect(text).not.toMatch(/[—–]/); // no em or en dashes anywhere in user copy
+  expect(text).not.toMatch(/\$\s*\d/);
+  expect(text).not.toMatch(/https?:|www\./i);
+  expect(text).not.toMatch(/subscribe\b/i);
+  expect(text).not.toMatch(/[—–]/);
 }
 
 describe('classifySyncError: subscription-required (HTTP 402)', () => {
@@ -70,9 +53,6 @@ describe('classifySyncError: subscription-required (HTTP 402)', () => {
   });
 
   it('catches the connector client 402 shapes (Phase B: plain Errors, no error name)', () => {
-    // pushSharedScopes / startPairing / unshareScope fall through to the
-    // generic "HTTP 402" message; applyDownSync has its own wording with
-    // NO "HTTP 402" token in it. Both must classify as subscription-required.
     for (const msg of [
       'Connector server returned HTTP 402 on push.',
       'Connector server returned HTTP 402 on pairing.',
@@ -88,7 +68,7 @@ describe('classifySyncError: subscription-required (HTTP 402)', () => {
     for (const err of [
       subscriptionError(),
       new Error(CLI_402_MESSAGE),
-      CLI_402_MESSAGE, // non-Error throw carrying the string
+      CLI_402_MESSAGE,
     ]) {
       expectSteeringClean(userFacingSyncError(err));
     }
@@ -155,10 +135,6 @@ describe('classifySyncError: other kinds', () => {
     }
   });
 
-  // REGRESSION (the "could not reach the sync server" bug): a TypeError raised
-  // by our own code before any socket opens must NOT be dressed up as a network
-  // failure. Hermes' Buffer.subarray() drops .equals, and the resulting
-  // TypeError told the user to check their wifi while the server was healthy.
   it('does not disguise a non-transport TypeError as a connection failure', () => {
     const bug = new TypeError('blob.subarray(...).equals is not a function');
     const result = classifySyncError(bug);
@@ -185,7 +161,6 @@ describe('the neutral copy itself stays steering-clean', () => {
       SUBSCRIPTION_ACTIVATION_HINT,
       PRIVATE_BETA_MESSAGE,
       NETWORK_FAILURE_MESSAGE,
-      // Wave 2 dignified paywall copy shares the same steering net.
       SYNC_LOCAL_SAFE_REASSURANCE,
       SYNC_MANAGED_OUTSIDE_APP,
       SYNC_SUBSCRIPTION_RECHECK,

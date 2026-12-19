@@ -24,10 +24,6 @@ import { MAX_SCALE_DENSE } from '../src/lib/type-scale';
 import { useVaultSession } from '../src/lib/vault-session';
 import { ErrorNote, SearchField, SyncPill, colors, type, weight } from '../src/ui';
 
-/**
- * Memories: browse, filter by scope, and keyword search over Vault.list().
- * Pull-to-refresh syncs deltas on v2 or verifies-before-replacing on v1.
- */
 export default function Memories() {
   const session = useVaultSession();
   const [query, setQuery] = useState('');

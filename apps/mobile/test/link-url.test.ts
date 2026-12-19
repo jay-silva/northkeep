@@ -6,7 +6,6 @@ import {
   parseManualSecret,
 } from '../src/lib/link-url.js';
 
-// A fixed 32-byte secret for round-trip assertions.
 const SECRET = Buffer.from(
   '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff',
   'hex',
@@ -97,7 +96,6 @@ describe('decodeDeviceSecret', () => {
   });
 
   it('rejects base64 with invalid characters instead of silently skipping them', () => {
-    // Buffer.from(_, 'base64') alone would ignore the '!' and decode the rest.
     expect(() => decodeDeviceSecret(`${SECRET_B64.slice(0, 10)}!${SECRET_B64.slice(11)}`)).toThrow(
       LinkParseError,
     );

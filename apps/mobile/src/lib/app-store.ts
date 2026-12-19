@@ -1,11 +1,5 @@
 import type { StorePort, StoreTransaction } from './subscription-flow';
 
-/**
- * The App Store through modules/app-subscription. Null when this build has no
- * such module (Android, an older build), and the screen then sells nothing.
- *
- * NEEDS ON-DEVICE VALIDATION: the purchase sheet and Apple's manage page.
- */
 interface Native extends Omit<StorePort, 'onTransaction'> {
   addListener(event: 'onTransaction', listener: (tx: StoreTransaction) => void): { remove(): void };
 }
