@@ -87,9 +87,9 @@ export function isProjectDone(status: string): boolean {
   return /^(?:done|complete|completed)(?:$|[.:!])/i.test(boardStatusLine(status));
 }
 
-export function boardStatusLine(status: string): string {
+export function boardStatusLine(status: string, maxChars = BOARD_STATUS_MAX_CHARS): string {
   for (const line of splitBoardLines(status)) {
-    const tamed = tameBoardText(line, BOARD_STATUS_MAX_CHARS);
+    const tamed = tameBoardText(line, maxChars);
     if (tamed.length > 0) return tamed;
   }
   return '';

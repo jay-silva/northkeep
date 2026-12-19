@@ -270,12 +270,13 @@ export function SyncPill({
       ? `Sync status: ${s.label}.${showDetail ? ` ${detail}` : ''}`
       : null;
   useAnnounce(spoken);
+  const bleed = useFullBleed();
 
   // Always-present label so the dot's color is legible to VoiceOver.
   const a11yLabel = `Sync status: ${s.label}.${showDetail ? ` ${detail}` : ''}`;
 
   return (
-    <View style={styles.syncWrap} accessibilityLiveRegion="polite">
+    <View style={[styles.syncWrap, bleed]} accessibilityLiveRegion="polite">
       <View style={styles.syncHeaderRow}>
         <View style={styles.syncRow} accessible accessibilityLabel={a11yLabel}>
           {status === 'syncing' ? (
@@ -298,6 +299,38 @@ export function SyncPill({
       </View>
       {showDetail ? <Text style={styles.syncDetail}>{detail}</Text> : null}
     </View>
+  );
+}
+
+/** Lets a colored strip reach the screen edges while its text stays in the readable column. */
+export function useFullBleed() {
+  const { paddingLeft, paddingRight } = useReadableSides();
+  return {
+    marginLeft: -paddingLeft,
+    marginRight: -paddingRight,
+    paddingLeft: paddingLeft + 16,
+    paddingRight: paddingRight + 16,
+  };
+}
+
+/** The open iPhone Duo starts the title at the screen edge; this starts it at the readable column. */
+export function ColumnTitle({ children }: { children: string }) {
+  const { paddingLeft } = useReadableSides();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  // iOS centers this view between its own 20-point left margin and the right inset,
+  // so the width decides where the text starts.
+  const barMargin = 20;
+  const titleWidth = width - insets.left - insets.right + barMargin - 2 * (paddingLeft + 16 - insets.left);
+  return (
+    <Text
+      accessibilityRole="header"
+      maxFontSizeMultiplier={MAX_SCALE_DENSE}
+      numberOfLines={1}
+      style={{ fontSize: 17, fontWeight: weight.semibold, color: colors.text, width: titleWidth }}
+    >
+      {children}
+    </Text>
   );
 }
 
