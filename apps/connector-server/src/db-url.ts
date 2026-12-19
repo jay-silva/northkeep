@@ -1,13 +1,3 @@
-/**
- * Resolve the Postgres connection string from the environment (copied from
- * apps/sync-server/src/db-url.ts). Different Vercel storage integrations inject
- * it under different names — DATABASE_URL, POSTGRES_URL, or a prefixed
- * `<PREFIX>_URL`. The value never leaves the deploy environment; this only reads
- * process.env.
- *
- * NOTE (ADR 0016): the connector uses a SEPARATE Neon database from the sync
- * server, so the deploy environment points these vars at the connector DB.
- */
 export function resolveDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string | null {
   for (const name of ['DATABASE_URL', 'POSTGRES_URL', 'POSTGRES_PRISMA_URL', 'DATABASE_POSTGRES_URL']) {
     const value = env[name];

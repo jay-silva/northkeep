@@ -23,12 +23,6 @@ import {
   withEnv,
 } from './adr0061-support.js';
 
-/**
- * ADR 0061 Decision 2, claims 8-13, 21-23, 27 and 28: client secrets are held
- * as a hash only, checked in constant time by our code behind a req.ip-keyed
- * limiter, and nothing stored authenticates. Real SDK 1.29.0 router, real app.
- */
-
 const maint = { run: false, purge: false, notes: ['test'] };
 const dummyRefresh = (clientId: string, secret?: string) =>
   form({ grant_type: 'refresh_token', refresh_token: 'not-a-real-token', client_id: clientId, client_secret: secret });
@@ -70,7 +64,6 @@ async function storedClient(store: ConnectorStorage, db: PGlite | null, id: stri
   return r.rows[0] ? { json: r.rows[0].client_json, hash: r.rows[0].client_secret_hash } : null;
 }
 
-/** A pre-0061 confidential client JSON exactly as the old server stored it. */
 function legacyClientJson(id: string, secret: string, name = 'legacy'): string {
   return JSON.stringify({
     redirect_uris: [REDIRECT_URI],
@@ -85,7 +78,6 @@ function legacyClientJson(id: string, secret: string, name = 'legacy'): string {
   });
 }
 
-/** Call the SDK's own authenticateClient directly; returns 'ACCEPTED' or the error description. */
 async function sdkAuth(clientsStore: OAuthRegisteredClientsStore, body: Record<string, string>): Promise<string> {
   const mw = authenticateClient({ clientsStore });
   return new Promise((resolve) => {
@@ -214,7 +206,6 @@ for (const kind of ['memory', 'pglite'] as const) {
         expect(r.status).toBe(400);
         expect(r.json.error).toBe('invalid_client');
       }
-      // The right secret on a path variant still reaches the grant.
       const ok = await postForm(base, '/TOKEN', dummyRefresh(reg.client_id, reg.client_secret), { 'x-forwarded-for': '10.2.0.1' });
       expect(ok.json.error).toBe('invalid_grant');
     });
@@ -246,7 +237,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       await rawClientRow(store, db, 'broken', '{"client_secret": "x"', null);
       await rawClientRow(store, db, 'sentinel-nohash', legacyClientJson('sentinel-nohash', `${SECRET_SENTINEL_PREFIX}abc`), null);
 
-      // Before: the not-yet-migrated rows already authenticate through our check.
       for (const [id, s] of [['legacy-hash', s1], ['legacy-nohash', s2], ['legacy-name', s3], ['legacy-nul', s4]]) {
         const r = await postForm(base, '/token', dummyRefresh(id!, s), { 'x-forwarded-for': `10.3.0.${id!.length}` });
         expect(r.json.error, id).toBe('invalid_grant');
@@ -255,7 +245,7 @@ for (const kind of ['memory', 'pglite'] as const) {
         const n = await db.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM oauth_clients WHERE position('"client_secret":"' in client_json) > 0 AND position('"client_secret":"nkcs-scrubbed:' in client_json) = 0`,
         );
-        expect(n.rows[0]!.n).toBe(4); // the four legacy rows; the broken row's spaced key and the sentinel row do not match
+        expect(n.rows[0]!.n).toBe(4);
       }
 
       const first = await migrateClientSecrets(store);
@@ -271,7 +261,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect(second.migrated).toBe(0);
       expect(second.unparsable).toBe(1);
 
-      // Claim 22: sentinel with no hash is refused with and without a secret.
       for (const secret of [undefined, `${SECRET_SENTINEL_PREFIX}abc`, 'abc']) {
         const r = await postForm(base, '/token', dummyRefresh('sentinel-nohash', secret), { 'x-forwarded-for': '10.5.0.1' });
         expect(r.status).toBe(400);
@@ -279,8 +268,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       }
 
       if (db) {
-        // Claims 23 and 28: the text-only part B queries run despite NUL and
-        // lone surrogates, and count nothing left after the migration.
         const q = await db.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM oauth_clients WHERE position('"client_secret":"' in client_json) > 0 AND position('"client_secret":"nkcs-scrubbed:' in client_json) = 0`,
         );
@@ -368,5 +355,4 @@ describe('ADR 0061 /token and /revoke limiter', () => {
   });
 });
 
-// Keep the type import used under isolatedModules.
 export type _Unused = OAuthClientInformationFull;

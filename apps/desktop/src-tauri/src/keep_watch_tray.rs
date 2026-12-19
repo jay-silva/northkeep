@@ -1,8 +1,3 @@
-// Keep Watch menu bar menu (ADR 0080), macOS only. Every rule lives in the
-// local server; this menu reads /api/keep-watch and posts the same actions
-// the Settings page does, over loopback with the session token the shell
-// already holds. No new network access.
-
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::Arc;
@@ -13,7 +8,6 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
-// 44x44 RGBA, black on clear, used as a template image so macOS tints it.
 const ICON_OFF: &[u8] = include_bytes!("../icons/tray-keepwatch-off.rgba");
 const ICON_ON: &[u8] = include_bytes!("../icons/tray-keepwatch-on.rgba");
 
@@ -27,7 +21,6 @@ struct Local {
 }
 
 impl Local {
-    /// Parses the announced `http://127.0.0.1:PORT/?token=T` URL.
     fn from_url(url: &str) -> Option<Self> {
         let rest = url.strip_prefix("http://127.0.0.1:")?;
         let (port, query) = rest.split_once("/?token=")?;
@@ -73,7 +66,6 @@ fn minutes_left(ends_at: &str) -> Option<i64> {
     Some(((ends - now) / 60).max(0))
 }
 
-/// Seconds since the epoch for an ISO string like 2026-10-21T16:00:00.000Z.
 fn chrono_free_parse(iso: &str) -> Option<i64> {
     let (date, time) = iso.split_once('T')?;
     let mut d = date.split('-').map(|p| p.parse::<i64>().ok());
@@ -81,7 +73,6 @@ fn chrono_free_parse(iso: &str) -> Option<i64> {
     let mut t = time.trim_end_matches('Z').split(':');
     let (hh, mm) = (t.next()?.parse::<i64>().ok()?, t.next()?.parse::<i64>().ok()?);
     let ss = t.next()?.split('.').next()?.parse::<i64>().ok()?;
-    // Days from civil (Howard Hinnant's algorithm).
     let y2 = if m <= 2 { y - 1 } else { y };
     let era = y2.div_euclid(400);
     let yoe = y2 - era * 400;
@@ -155,8 +146,6 @@ fn open_quick_capture(app: &AppHandle, base_url: &str) {
     }
 }
 
-/// Builds the menu bar tray on macOS with Quick Capture HUD, Today navigation,
-/// and Keep Watch controls when supported.
 pub fn install(app: &AppHandle, url: &str) -> tauri::Result<()> {
     let Some(local) = Local::from_url(url) else { return Ok(()) };
     let local = Arc::new(local);
@@ -219,7 +208,6 @@ pub fn install(app: &AppHandle, url: &str) -> tauri::Result<()> {
                                 s["allow_battery"].as_bool().unwrap_or(false)
                             )
                         };
-                        // A refusal (unplugged, hot, helper disabled) is explained on the page.
                         if local.post(&body).map(|r| r.get("error").is_some()).unwrap_or(true) && !on {
                             open_settings(&app);
                         }

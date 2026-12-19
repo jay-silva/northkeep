@@ -9,8 +9,6 @@ import { InMemoryConnectorStorage } from '../src/storage.js';
 import { RANKING_CASES } from '../../../packages/core/test/ranking-cases.js';
 import { seedEncryptedEntry, testAccountDek } from './helpers.js';
 
-// ADR 0090 on the hosted connector. Every fact here is fictional.
-
 const row = (content: string, extra: { confirmed?: boolean; scope?: string; type?: string } = {}) =>
   ({ type: extra.type ?? 'semantic', scope: extra.scope ?? 'personal', content, ...(extra.confirmed ? { confirmed: true } : {}) });
 const top = (rows: ReturnType<typeof row>[], query: string, limit = 8): string[] => rankSharedEntries(rows, query, limit).map((r) => r.content);

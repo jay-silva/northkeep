@@ -1,4 +1,3 @@
-// Security review 2026-10-22: each test asserts the safe behavior; all failed on main 356285b.
 import { afterEach, describe, expect, it } from 'vitest';
 import crypto from 'node:crypto';
 import type { Server } from 'node:http';
