@@ -25,13 +25,14 @@ this policy and, for material changes, tell you before the change takes effect
   your encrypted vault, sharing a scope with the connector, the subscription
   screen in the iPhone app, which also sends Apple's record of any NorthKeep
   purchase on your Apple Account to the sync server when you unlock your vault,
-  a check for requests waiting for your yes (on an iPhone that uses Cloud
-  Connect, when you open the app, at most once every 15 minutes, or its Review
-  tab), reaching an AI provider you connect on a Mac for a cloud memory review,
-  or, on the Mac, a local model download you click (performed by Ollama) or an
-  update check when you click "Check for updates" (which asks GitHub, where we
-  publish releases, for the latest version). We do not collect usage data, and
-  there are no third-party trackers in it.
+  deleting your hosted data and checking its progress, a check for requests
+  waiting for your yes (on an iPhone that uses Cloud Connect, when you open the
+  app, at most once every 15 minutes, or its Review tab), reaching an AI
+  provider you connect on a Mac for a cloud memory review, or, on the Mac, a
+  local model download you click (performed by Ollama) or an update check when
+  you click "Check for updates" (which asks GitHub, where we publish releases,
+  for the latest version). We do not collect usage data, and there are no
+  third-party trackers in it.
 - If you use our **optional hosted sync**, our server stores an **encrypted
   blob it cannot decrypt** plus the bookkeeping needed to serve it (such as a
   version number, its size, a checksum, and when it last changed), never a key,
@@ -113,8 +114,8 @@ each message, any grace period Apple gives, when Apple told us a subscription
 had ended, and when you moved it to another vault. A refund message we cannot
 match to an account is kept without one until after that paid period ends. We do
 not store the price or country in those messages. These records stay after a
-subscription ends, until you use "Delete my hosted data" or ask us to delete
-them.
+subscription ends. "Data retention and deletion" below says which ones "Delete
+my hosted data" removes, and when.
 
 ## Website waitlist (optional)
 
@@ -395,8 +396,10 @@ UK, the GDPR's 72-hour notification rule, without undue delay.
   account from that moment. Usually about an hour later, both services erase the
   synced copy of your vault, everything you shared, the request log, the
   sign-ins of your connected apps, and any shared brain you own, which ends for
-  all its members. The vault on each of your devices stays, with sharing turned
-  off. You can also ask us at support@northkeep.ai.
+  all its members. The vault on each of your devices stays. The device you
+  delete from also marks every scope private; other devices may still show
+  scopes as Shared, but nothing is sent. You can also ask us at
+  support@northkeep.ai.
 - **What we keep after that deletion:** the hash of your account token, the time
   you asked, the time we erased, whether there was data, and a count of erase
   attempts, so the account stays closed. If you ever started a purchase in the
@@ -408,9 +411,9 @@ UK, the GDPR's 72-hour notification rule, without undue delay.
 - **Deleting does not cancel a subscription.** Cancel it with Apple or through
   the Stripe billing portal, wherever you bought it. We keep the billing record
   until the seller can no longer charge you, then delete it. If Apple refunded a
-  period that has not ended, we keep Apple's IDs and dates for that payment, and
-  the random ID, until after that period ends. Stripe's and Apple's own records
-  are not deleted by this.
+  period that has not ended, we keep Apple's IDs and dates for that payment
+  until after that period ends. Stripe's and Apple's own records are not deleted
+  by this.
 - **Connector data only:** unshare scopes as described above.
 - Deletion removes data from our live databases. A copy can remain in our
   database provider's backups until those backups expire under its retention
