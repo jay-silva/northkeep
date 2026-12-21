@@ -3,7 +3,8 @@
 > This is a Jay-enters-in-App-Store-Connect checklist, not code. It maps
 > NorthKeep's actual data handling (see `legal/PRIVACY.md`, `KNOWN-LIMITS.md`,
 > CLAUDE.md invariants #1, #2 and #5) to the App Store Connect "App Privacy"
-> questionnaire. It covers the iPhone app only (checked on 0.34.0, build 42). Four
+> questionnaire. It covers the iPhone app only (draft for the build with in-app
+> subscriptions and deletion). Four
 > items are judgment calls, flagged for counsel below; item 3 (Cloud Connect)
 > now carries a recommendation. Not legal advice.
 
@@ -44,9 +45,9 @@ servers from the phone is:
 
 Converse (BYOK cloud chat and Apple Intelligence on-device chat) was removed
 after `v0.32-legacy-converse` (ADR 0104), so the iPhone app has no AI chat
-or BYOK provider key path. This build has no in-app purchase, so the app
-itself creates no billing record; the app never touches card or email data
-(Stripe-hosted checkout happens off-app on desktop/web).
+or BYOK provider key path. A purchase in the app goes through Apple. The app
+sends Apple a random ID our server made for the account, and sends our server the
+transaction Apple signed (ADR 0110). The app never touches card or email data.
 
 ## Start here: is there ANY collection in the reviewed build?
 
@@ -70,8 +71,8 @@ identifier. Every row not marked Yes is "Not Collected".
 | User Content: Customer Support | No (see judgment call 4) | | | | The sync-access screen opens a `mailto:` draft in the user's own mail app with the account id in the body (`apps/mobile/src/lib/sync-support-mail.ts`); the app transmits nothing itself. |
 | User Content: Emails or Text Messages, Photos or Videos, Audio Data, Gameplay Content | No | | | | The camera only scans the Mac's link QR code; nothing is stored or sent. |
 | Contact Info (Name, Email, Phone, Physical Address, Other) | No | | | | No account for local use; no sign-up in the app. |
-| Financial Info (Payment, Credit, Other) | No | | | | Card and email are entered on Stripe-hosted checkout off-app; the app has no purchase flow. See judgment call 2. |
-| Purchases: Purchase History | No | | | | No in-app purchase; the Stripe billing mapping is created by desktop/web checkout, not by this app. |
+| Financial Info (Payment, Credit, Other) | No | | | | Apple takes the payment for an in-app purchase, and Stripe for a web one. Neither gives the app or us card details. See judgment call 2. |
+| **Purchases: Purchase History** | **Yes** | **Yes** | No | App Functionality | The sync server stores Apple's IDs for the subscription and each payment, the paid-through date, any refund date and the renewal setting, keyed on the account hash (`apps/sync-server/src/apple-billing.ts`). No price, name or country is stored. |
 | Health & Fitness | No | | | | |
 | Location (Precise, Coarse) | No | | | | No location API is used. |
 | Sensitive Info | No | | | | NorthKeep does not ask for it. Anything a user types into a memory is covered by Other User Content. |
@@ -131,7 +132,8 @@ identifier. Every row not marked Yes is "Not Collected".
      log is not only a record of third-party apps' reads. It also records the
      iPhone app's own Cloud Connect actions (each push of shared scopes, each
      unshare, each download confirmation) with the time, the counts and the
-     connector account hash, and keeps those rows with no deletion route. That
+     connector account hash, and keeps those rows until the user deletes their
+     hosted data (ADR 0107). That
      is stored, linked to a User ID, and describes how the user used the app,
      so the recommendation is now to disclose Usage Data: Product Interaction
      (Collected Yes, Linked Yes, Tracking No, App Functionality), as entered
@@ -155,5 +157,5 @@ you enter in App Store Connect (`site/privacy.html` is the published copy and
 must say the same thing). As of the 0.22.0 legal redlines, the policy describes
 the iPhone app, the iPhone Keychain, sync, Cloud Connect uploads and
 downloads, and the support email; publish that version before submitting. If
-the app later adds in-app purchase, analytics, web tools or any other network
+the app later adds analytics, web tools or any other network
 path, this label must be revised before that build ships.
