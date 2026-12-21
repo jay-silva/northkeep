@@ -140,12 +140,11 @@ export async function shareAddCmd(
     fail(`Nothing was shared. ${message(err)}`);
   }
   const entitlement = await maybeEntitlement(deviceSecret);
-  const wasShared = await deps.withVault((vault) => {
+  const marks = await deps.withVault((vault) => {
     foldSidecarScopesIntoVault(vault);
-    const was = vault.sharedScopes().includes(scope);
-    vault.setScopeShared(scope, true);
+    const added = vault.markScopesShared([scope]);
     vault.save();
-    return was;
+    return added;
   });
   let result: PushSharedResult | null;
   try {
@@ -156,11 +155,11 @@ export async function shareAddCmd(
       deviceSecret,
       ...(entitlement ? { entitlement } : {}),
       error: err,
-      added: wasShared ? [] : [scope],
+      added: marks.map((m) => m.scope),
     });
     if (undo.length > 0) {
       await deps.withVault((vault) => {
-        vault.setScopeShared(scope, false);
+        vault.undoShareMarks(marks);
         vault.save();
       });
       fail(`Sharing failed. The mark was rolled back, nothing is shared: ${message(err)}`);

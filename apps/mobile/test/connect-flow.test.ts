@@ -40,6 +40,7 @@ import {
   selectAllScopes,
   shareAllTotals,
   PHONE_PUSH_UNKNOWN_MESSAGE,
+  PHONE_SHARE_STALE_MESSAGE,
   type SharedScopeStore,
   unshareFailureText,
 } from '../src/lib/connect-flow.js';
@@ -100,12 +101,13 @@ function sharePorts(
       const added = share.filter((s) => !before.includes(s));
       const shared = [...before, ...added].sort();
       if (added.length > 0) await store.save(shared);
-      return { added, shared };
+      return { added: added.map((scope) => ({ scope, unshared_at: null })), shared };
     },
     pushScopes: async () => ({ pushed: 0 }),
     marksToUndo: async (_error, added) => added,
-    unmark: async (scopes) => {
+    unmark: async (marks) => {
       steps.push('unmark');
+      const scopes = marks.map((m) => m.scope);
       await store.save((await store.load()).filter((s) => !scopes.includes(s)));
     },
     syncVault: async () => {
@@ -283,7 +285,7 @@ describe('ADR 0111: Share all on the phone', () => {
       },
       marksToUndo: async () => [],
     });
-    expect(await runShareScopes(ports)).toEqual({ kind: 'unknown', message: PHONE_PUSH_UNKNOWN_MESSAGE });
+    expect(await runShareScopes(ports)).toEqual({ kind: 'kept', message: PHONE_PUSH_UNKNOWN_MESSAGE });
     expect(get()).toEqual(['a', 'b', 'work']);
     expect(steps).toEqual(['stamp', 'mark', 'vault push']);
     expect(PHONE_PUSH_UNKNOWN_MESSAGE).toContain('Send again');
@@ -301,6 +303,48 @@ describe('ADR 0111: Share all on the phone', () => {
       }).ports,
     );
     expect(outcome.kind).toBe('failed');
+    expect(get()).toEqual(['a']);
+  });
+
+  it('another device pushing first keeps the marks and says so', async () => {
+    const { store, get } = memStore([]);
+    const { ports } = sharePorts(store, ['a'], {
+      pushScopes: async () => {
+        throw new ConnectorStalePushError(9);
+      },
+    });
+    expect(await runShareScopes(ports)).toEqual({ kind: 'kept', message: PHONE_SHARE_STALE_MESSAGE });
+    expect(get()).toEqual(['a']);
+    expect(PHONE_SHARE_STALE_MESSAGE).toContain('stay marked Shared');
+  });
+
+  it('a refused push still takes its marks back when Cloud Connect cannot be asked', async () => {
+    const { store, get } = memStore(['work']);
+    const outcome = await runShareScopes(
+      sharePorts(store, ['a'], {
+        pushScopes: async () => {
+          throw new Error('refused before sending');
+        },
+        marksToUndo: async () => {
+          throw new Error('refused before asking');
+        },
+      }).ports,
+    );
+    expect(outcome.kind).toBe('failed');
+    expect(get()).toEqual(['work']);
+  });
+
+  it('says the marks stay when they could not be taken back', async () => {
+    const { store, get } = memStore([]);
+    const { ports } = sharePorts(store, ['a'], {
+      pushScopes: async () => {
+        throw new Error('Connector server returned HTTP 400 on push.');
+      },
+      unmark: async () => {
+        throw new Error('Unlock the vault before changing sharing.');
+      },
+    });
+    expect((await runShareScopes(ports)).kind).toBe('kept');
     expect(get()).toEqual(['a']);
   });
 

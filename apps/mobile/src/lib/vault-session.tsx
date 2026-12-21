@@ -26,6 +26,7 @@ import {
   type RetrieveOptions,
   type ScoredEntry,
   type ShareableScopes,
+  type ShareMark,
 } from '@northkeep/core';
 import {
   acceptMobileLivingPageProposal,
@@ -296,9 +297,9 @@ export interface VaultSession {
   /** ADR 0111: what the Share all list offers; null while locked. */
   connectorShareable(): ShareableScopes | null;
   /** Mark scopes Shared in one gated step, on this phone only. `change` returns the marks it added. */
-  connectorMarkShared(change: (vault: Vault) => string[]): Promise<{ added: string[]; shared: string[] }>;
+  connectorMarkShared(change: (vault: Vault) => ShareMark[]): Promise<{ added: ShareMark[]; shared: string[] }>;
   /** Take back exactly these marks, then run the normal push after a save. */
-  connectorUnmarkShared(scopes: string[]): Promise<void>;
+  connectorUnmarkShared(marks: ShareMark[]): Promise<void>;
   /** Which added marks a refused push may take back (@northkeep/sync marksToUndo). */
   connectorMarksToUndo(error: unknown, added: string[]): Promise<string[]>;
   /** "Make these scopes match exactly": PUT the real plaintext entries of every listed scope, with the stamp read first. */
@@ -1582,10 +1583,11 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
 
   const connectorShareStamp = useCallback(async (): Promise<VaultStamp | undefined> => {
     if (!vaultRef.current) throw new Error('Unlock the vault before sharing.');
-    const syncServerUrl = await loadSyncServerUrl();
-    if (!syncServerUrl) return phoneVaultStamp({ syncServerUrl: null, status: null, localSha: null });
+    // First, so a phone that may not send (its hosted data was deleted) marks nothing.
     const { secret } = await connectorContext();
     try {
+      const syncServerUrl = await loadSyncServerUrl();
+      if (!syncServerUrl) return phoneVaultStamp({ syncServerUrl: null, status: null, localSha: null });
       const status = await fetchRemoteStatus({ serverUrl: syncServerUrl, deviceSecretHex: secret.toString('hex') });
       const localSha = await vaultGate.run(() => hashVaultFile(vaultPath()));
       return phoneVaultStamp({ syncServerUrl, status, localSha });
@@ -1655,13 +1657,13 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
   const connectorShareable = useCallback((): ShareableScopes | null => vaultRef.current?.shareableScopes() ?? null, []);
 
   const connectorMarkShared = useCallback(
-    async (change: (vault: Vault) => string[]): Promise<{ added: string[]; shared: string[] }> =>
+    async (change: (vault: Vault) => ShareMark[]): Promise<{ added: ShareMark[]; shared: string[] }> =>
       vaultGate.run(async () => {
         const vault = vaultRef.current;
         if (!vault) throw new Error('Unlock the vault before sharing.');
         const wasDirty = await loadLocalDirty();
         await saveLocalDirty(true); // under the gate, before the save (see addMemory)
-        let added: string[];
+        let added: ShareMark[];
         try {
           added = change(vault);
         } catch (err) {
@@ -1676,12 +1678,12 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
   );
 
   const connectorUnmarkShared = useCallback(
-    async (scopes: string[]): Promise<void> => {
+    async (marks: ShareMark[]): Promise<void> => {
       await vaultGate.run(async () => {
         const vault = vaultRef.current;
         if (!vault) throw new Error('Unlock the vault before changing sharing.');
         await saveLocalDirty(true); // under the gate, before the save (see addMemory)
-        for (const scope of scopes) vault.setScopeShared(scope, false);
+        vault.undoShareMarks(marks);
         vault.save();
       });
       await pushAfterSave();

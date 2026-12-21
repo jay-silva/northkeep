@@ -30,6 +30,7 @@ import {
   SHARED_TOTAL_MAX_BYTES,
   ShareListChangedError,
   type ShareableScopes,
+  type ShareMark,
 } from '@northkeep/core';
 import {
   connectorMcpUrl,
@@ -70,6 +71,10 @@ export const PHONE_NOT_IN_SYNC_MESSAGE =
 /** HTTP 428 on the phone: the connector holds a copy from a newer vault version. */
 export const PHONE_STALE_PUSH_MESSAGE =
   'Another device pushed a newer copy to Cloud Connect. Let this phone finish syncing, then share again.';
+
+/** The same 428 while sharing: the marks were kept, and the button to finish is on this screen. */
+export const PHONE_SHARE_STALE_MESSAGE =
+  'Another device pushed a newer copy to Cloud Connect. These scopes stay marked Shared. Let this phone finish syncing, then tap Send again.';
 
 /** The push went out and no answer proved what Cloud Connect stored (ADR 0111 D5). */
 export const PHONE_PUSH_UNKNOWN_MESSAGE =
@@ -234,8 +239,8 @@ export interface SharedScopeStore {
 
 export type ShareScopesOutcome =
   | { kind: 'shared'; scopes: string[]; pushed: number }
-  /** No answer proved what Cloud Connect stored, so the scopes stay marked Shared (ADR 0111 D5). */
-  | { kind: 'unknown'; message: string }
+  /** The scopes stay marked Shared and Send again finishes it (ADR 0111 D5). */
+  | { kind: 'kept'; message: string }
   | ConnectorFailure;
 
 export interface ShareScopesPorts {
@@ -249,7 +254,7 @@ export interface ShareScopesPorts {
    * Mark the chosen scopes in the vault, on this phone only, in one step under
    * the vault gate. Returns the marks it added and every scope now shared.
    */
-  mark(): Promise<{ added: string[]; shared: string[] }>;
+  mark(): Promise<{ added: ShareMark[]; shared: string[] }>;
   /**
    * Push the plaintext entries of ALL shared scopes ("make these scopes match
    * exactly") with the stamp read before the mark.
@@ -258,7 +263,7 @@ export interface ShareScopesPorts {
   /** Which of the added marks a refused push may take back (@northkeep/sync marksToUndo). */
   marksToUndo(error: unknown, added: string[]): Promise<string[]>;
   /** Take back exactly these marks, then push the vault as every edit does. */
-  unmark(scopes: string[]): Promise<void>;
+  unmark(marks: ShareMark[]): Promise<void>;
   /** Carry the marks to the sync server: the normal push after a save. */
   syncVault(): Promise<void>;
 }
@@ -273,7 +278,7 @@ export interface ShareScopesPorts {
  */
 export async function runShareScopes(ports: ShareScopesPorts): Promise<ShareScopesOutcome> {
   let stamp: VaultStamp | undefined;
-  let marked: { added: string[]; shared: string[] };
+  let marked: { added: ShareMark[]; shared: string[] };
   try {
     stamp = await ports.stamp();
     marked = await ports.mark();
@@ -284,14 +289,22 @@ export async function runShareScopes(ports: ShareScopesPorts): Promise<ShareScop
   try {
     ({ pushed } = await ports.pushScopes(marked.shared, stamp));
   } catch (err) {
-    const undo = await ports.marksToUndo(err, marked.added);
-    if (undo.length > 0) await ports.unmark(undo);
-    if (undo.length < marked.added.length) await syncQuietly(ports);
-    if (err instanceof ConnectorPushUnknownError) return { kind: 'unknown', message: PHONE_PUSH_UNKNOWN_MESSAGE };
+    const stale = err instanceof ConnectorStalePushError;
+    const keep = stale || err instanceof ConnectorPushUnknownError;
+    const added = marked.added.map((m) => m.scope);
+    try {
+      // When even the question fails, a refused push still takes its marks back.
+      const undo = keep ? [] : await ports.marksToUndo(err, added).catch(() => added);
+      if (undo.length > 0) await ports.unmark(marked.added.filter((m) => undo.includes(m.scope)));
+      if (undo.length < added.length) await syncQuietly(ports);
+    } catch {
+      return { kind: 'kept', message: PHONE_PUSH_UNKNOWN_MESSAGE }; // the marks could not be taken back
+    }
+    if (keep) return { kind: 'kept', message: stale ? PHONE_SHARE_STALE_MESSAGE : PHONE_PUSH_UNKNOWN_MESSAGE };
     return classifyConnectorError(err);
   }
   await syncQuietly(ports);
-  return { kind: 'shared', scopes: marked.added, pushed };
+  return { kind: 'shared', scopes: marked.added.map((m) => m.scope), pushed };
 }
 
 /** A failed vault push must not undo a mark; the next save or wake pushes it, and the sync line says why. */

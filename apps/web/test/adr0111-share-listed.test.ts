@@ -83,9 +83,9 @@ describe('ADR 0111: sharing the ticked scopes (desktop)', () => {
   });
 
   it('a refused push takes back only its own marks, and keeps one Cloud Connect holds', async () => {
-    connector(() => new Response('{}', { status: 402 }), ['b']);
+    connector(() => new Response('{}', { status: 413 }), ['b']);
     const res = await call('/api/share/add-listed', listed('a', 'b'));
-    expect(res.status).toBe(402);
+    expect(res.status).toBe(400);
     expect(await shared()).toEqual(['b', 'old']);
   });
 
@@ -110,7 +110,9 @@ describe('ADR 0111: sharing the ticked scopes (desktop)', () => {
 
   it('keeps the marks when another device pushed meanwhile (428)', async () => {
     connector(() => Response.json({ vault_version: 9 }, { status: 428 }));
-    expect((await call('/api/share/add-listed', listed('a'))).status).toBe(428);
+    const res = await call('/api/share/add-listed', listed('a'));
+    expect(res.status).toBe(428);
+    expect((res.body as { error: string }).error).toContain('stays marked Shared');
     expect(await shared()).toEqual(['a', 'old']);
   });
 

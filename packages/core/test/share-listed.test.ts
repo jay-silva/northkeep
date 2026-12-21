@@ -53,7 +53,7 @@ describe('ADR 0111: the Share all list', () => {
   it('marks exactly the ticked scopes and reports only the marks it added', () => {
     for (const s of ['a', 'b', 'c']) add(s, s);
     vault.setScopeShared('a', true);
-    expect(vault.shareListed([{ scope: 'a', count: 1 }, { scope: 'b', count: 1 }])).toEqual(['b']);
+    expect(vault.shareListed([{ scope: 'a', count: 1 }, { scope: 'b', count: 1 }])).toEqual([{ scope: 'b', unshared_at: null }]);
     expect(vault.sharedScopes()).toEqual(['a', 'b']);
   });
 
@@ -68,10 +68,27 @@ describe('ADR 0111: the Share all list', () => {
     expect(vault.sharedScopes()).toEqual([]);
   });
 
-  it('remembers that sharing was turned off before', () => {
-    add('a', '1');
-    vault.setScopeShared('a', true);
-    vault.setScopeShared('a', false);
-    expect(vault.shareableScopes().scopes[0]!.turned_off_before).toBe(vault.hasSchema10Support());
+  it('tells a scope the person turned off from one whose share failed', () => {
+    vault.close();
+    vault = Vault.create({ path: path.join(dir, 'v10.nkv'), passphrase: 'share listed', deviceSecret: Buffer.alloc(32, 4), kdf: KDF_INTERACTIVE });
+    vault.ensureSchema10();
+    add('off', '1');
+    add('failed', '1');
+    vault.setScopeShared('off', true);
+    vault.setScopeShared('off', false);
+    const before = () => vault.shareableScopes().scopes.map((s) => [s.scope, s.turned_off_before]);
+    expect(before()).toEqual([['failed', false], ['off', true]]);
+    const marks = vault.markScopesShared(['off', 'failed']);
+    expect(vault.sharedScopes()).toEqual(['failed', 'off']);
+    vault.undoShareMarks(marks);
+    expect(vault.sharedScopes()).toEqual([]);
+    expect(before()).toEqual([['failed', false], ['off', true]]);
+  });
+
+  it('refuses to share one scope whose name could never be unshared, and leaves shared ones alone', () => {
+    vault.setScopeShared('old name', true);
+    expect(vault.markScopesShared(['old name'])).toEqual([]);
+    expect(() => vault.markScopesShared(['ok', '..'])).toThrow(/cannot be shared/);
+    expect(vault.sharedScopes()).toEqual(['old name']);
   });
 });

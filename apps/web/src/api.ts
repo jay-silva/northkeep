@@ -17,6 +17,7 @@ import {
   SHARED_ENTRIES_MAX,
   SHARED_TOTAL_MAX_BYTES,
   ShareListChangedError,
+  type ShareMark,
   type ShareableScopes,
   loadDeviceSecret,
   memzero,
@@ -1063,11 +1064,7 @@ async function dispatch(
     const { scope } = parseJson<{ scope?: string }>(body);
     const targetScope = typeof scope === 'string' ? scope.trim() : '';
     if (!isShareableScopeName(targetScope)) return bad(400, 'Invalid scope.');
-    return shareScopes(session, (vault) => {
-      if (vault.sharedScopes().includes(targetScope)) return [];
-      vault.setScopeShared(targetScope, true);
-      return [targetScope];
-    });
+    return shareScopes(session, (vault) => vault.markScopesShared([targetScope]));
   }
 
   // ADR 0111: the scopes ticked in the Share all list, each with the count it showed.
@@ -2330,16 +2327,16 @@ function describePlanForPage(plan: DownSyncPlan, times: Map<string, string>): Re
  * this call added and Cloud Connect does not hold (ADR 0111 D4). `mark` runs
  * under the vault lock and returns the scopes it newly marked.
  */
-async function shareScopes(session: UiSession, mark: (vault: Vault) => string[]): Promise<ApiResponse> {
+async function shareScopes(session: UiSession, mark: (vault: Vault) => ShareMark[]): Promise<ApiResponse> {
   const config = loadConnectorConfig();
   if (!config) return bad(400, 'Set a connector server first.');
   const deviceSecret = deviceSecretOrError();
   if (!session.isUnlocked()) throw new LockedError();
   await assertDeviceCanPush({ vaultPath: session.vaultPath, deviceSecret });
   const entitlement = await maybeEntitlement(deviceSecret);
-  let added: string[];
+  let marks: ShareMark[];
   try {
-    added = await session.withVault((vault) => {
+    marks = await session.withVault((vault) => {
       foldSidecarScopesIntoVault(vault);
       const marked = mark(vault);
       vault.save();
@@ -2349,6 +2346,7 @@ async function shareScopes(session: UiSession, mark: (vault: Vault) => string[])
     if (err instanceof ShareListChangedError) return bad(409, err.message);
     throw err;
   }
+  const added = marks.map((m) => m.scope);
   try {
     const result = await manualPush(session, config.server, deviceSecret, entitlement);
     return ok({ shared: added, pushed: result?.pushed ?? 0, scopes: result?.scopes ?? [] });
@@ -2356,13 +2354,16 @@ async function shareScopes(session: UiSession, mark: (vault: Vault) => string[])
     const undo = await marksToUndo({ server: config.server, deviceSecret, ...(entitlement ? { entitlement } : {}), error: err, added });
     if (undo.length > 0) {
       await session.withVault((vault) => {
-        for (const scope of undo) vault.setScopeShared(scope, false);
+        vault.undoShareMarks(marks.filter((m) => undo.includes(m.scope)));
         vault.save();
       });
     }
     if (err instanceof ConnectorPushUnknownError) return { status: 502, body: { error: err.message, code: 'push_unknown' } };
     if (err instanceof ConnectorTombstoneError) return bad(412, err.message);
-    if (err instanceof ConnectorStalePushError || err instanceof ConnectorPushBlockedError) throw err;
+    if (err instanceof ConnectorStalePushError) {
+      return { status: 428, body: { error: `${err.message} What you just shared stays marked Shared.`, code: 'stale_push', reset_route: '/api/share/push' } };
+    }
+    if (err instanceof ConnectorPushBlockedError) throw err;
     const msg = err instanceof Error ? err.message : String(err);
     if (/HTTP 402/.test(msg)) {
       return bad(402, `The connector server requires an active subscription to share. ${LAPSED_UNSHARE_HINT}`);

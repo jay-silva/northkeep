@@ -15,7 +15,7 @@ import {
   unshareFailureText,
 } from '../../src/lib/connect-flow';
 import { loadConnectorPairedAt } from '../../src/lib/secure-store';
-import type { ShareableScopes, Vault } from '@northkeep/core';
+import { isShareableScopeName, type ShareableScopes, type ShareMark, type Vault } from '@northkeep/core';
 import { useVaultSession } from '../../src/lib/vault-session';
 import { Button, ErrorNote, FieldLabel, colors, type } from '../../src/ui';
 
@@ -50,7 +50,6 @@ export default function ManageScopes() {
   // ADR 0111: the Share all list as it was opened; the counts shown are the counts sent.
   const [shareAll, setShareAll] = useState<ShareableScopes | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
-  const [sendAgain, setSendAgain] = useState(false);
   // ONE mutual exclusion across share / unshare / sync-now, so a share push
   // can never re-upload a scope an unshare is revoking (see the file header).
   const [connectorBusy, setConnectorBusy] = useState<'share' | 'unshare' | 'sync' | null>(null);
@@ -80,7 +79,7 @@ export default function ManageScopes() {
   // Vault-backed (ADR 0038): marks live in the vault and sync to every device.
   const store: SharedScopeStore = session.connectorScopeStore;
 
-  function share(mark: (vault: Vault) => string[]) {
+  function share(mark: (vault: Vault) => ShareMark[]) {
     if (connectorBusy) return;
     setConnectorBusy('share');
     setScopeError(null);
@@ -95,16 +94,13 @@ export default function ManageScopes() {
         syncVault: () => session.connectorSyncVault(),
       });
       setSharedScopes(await store.load());
-      setConnectorBusy(null);
+      setShareAll(null);
       if (outcome.kind === 'failed') {
-        setShareAll(null);
         setScopeError(outcome);
         return;
       }
       setPendingShare(null);
-      setShareAll(null);
-      setSendAgain(outcome.kind === 'unknown');
-      if (outcome.kind === 'unknown') {
+      if (outcome.kind === 'kept') {
         setScopeError({ kind: 'failed', errorKind: 'network', message: outcome.message });
         return;
       }
@@ -115,15 +111,11 @@ export default function ManageScopes() {
       setScopeNotice(
         `${what} ${outcome.pushed} ${outcome.pushed === 1 ? 'memory' : 'memories'} on the connector now match your vault.`,
       );
-    })();
+    })().finally(() => setConnectorBusy(null));
   }
 
   function onConfirmShare(scope: string) {
-    share((vault) => {
-      if (vault.sharedScopes().includes(scope)) return [];
-      vault.setScopeShared(scope, true);
-      return [scope];
-    });
+    share((vault) => vault.markScopesShared([scope]));
   }
 
   function onConfirmShareAll(list: ShareableScopes) {
@@ -160,7 +152,6 @@ export default function ManageScopes() {
       setPendingUnshare(null);
       if (outcome.kind === 'unshared') {
         setSharedScopes(await store.load());
-        setSendAgain(false);
         setScopeNotice(`"${outcome.scope}" is private again. The server copies were deleted.`);
       } else {
         // Each failure message says what is true about the server copies.
@@ -212,7 +203,7 @@ export default function ManageScopes() {
       {rows.length === 0 ? (
         <Text style={styles.footnote}>No scopes yet. Add memories, then share a scope here.</Text>
       ) : null}
-      {rows.some((r) => !r.shared) && !shareAll ? (
+      {!shareAll && rows.some((r) => !r.shared && r.scope !== 'inbox' && isShareableScopeName(r.scope)) ? (
         <Button
           title="Share all"
           kind="secondary"
@@ -325,9 +316,10 @@ export default function ManageScopes() {
       ) : null}
 
       {scopeError ? <ErrorNote message={scopeError.message} /> : null}
-      {sendAgain ? (
+      {sharedScopes.length > 0 && !shareAll && !pendingShare && !pendingUnshare ? (
         <Button
           title="Send again"
+          kind="secondary"
           onPress={() => share(() => [])}
           busy={connectorBusy === 'share'}
           disabled={connectorBusy !== null}

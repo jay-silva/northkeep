@@ -1293,17 +1293,19 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   turn on is never sent. Turning one on requires an explicit, loud confirmation,
   and a shared scope shows a SHARED badge everywhere it appears. "Share all"
   (ADR 0111, from Mac and phone 0.35.0) lists the private scopes with their
-  counts, all unticked, and shares only the ones you tick; scopes you make later
-  start private. One exception
+  counts, all unticked, and shares only the ones you tick. "Select all" skips a
+  scope whose sharing was turned off before, but an older vault did not record
+  that, so read the list. Scopes you make later start private. One exception
   (ADR 0050): a project a connected app creates in a scope that is empty on
   this device is marked Shared without a dialog when it arrives (see M14).
-- **A share that fails part-way can stay marked Shared.** If the connection drops
-  or the server fails before NorthKeep learns the result, the scope keeps its
-  SHARED badge, because a copy may be on the server. Sync now on a Mac, or Send
-  again on the iPhone, finishes it; turning sharing off deletes any copy. Before
-  0.35.0 the badge was removed in that case, so a copy could stay on the server
-  unseen. If a share failed on an older version, share that scope again and turn
-  it off.
+- **A share that fails part-way can stay marked Shared.** If the connection
+  drops or the server fails before NorthKeep learns the result, or another
+  device sent a newer copy first, the scope keeps its SHARED badge, because a
+  copy may be on the server or the next push will send it. Sync now on a Mac,
+  or Send again on the iPhone, finishes it; turning sharing off deletes any
+  copy. Before 0.35.0 the badge was removed in that case, so a copy could stay
+  on the server unseen. If a share failed on an older version, share that scope
+  again and turn it off.
 - **A breach of the connector database alone yields ciphertext, not content.**
   Stolen database or backups, an insider with database-only access, or legal
   process against the database alone get encrypted content they cannot read (plus

@@ -269,7 +269,8 @@
     font-size: 9px; padding: 1px 5px; letter-spacing: .06em; vertical-align: middle; margin-left: 6px; }
   .scoperow { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
   .scoperow:first-child { border-top: none; }
-  .scoperow .sname { font-weight: 600; }
+  .scoperow .sname { font-weight: 600; overflow-wrap: anywhere; }
+  .scoperow .muted { white-space: nowrap; }
   .scoperow .grow { flex: 1; }
   /* The share control reads as an on/off chip: muted when off, green when on,
      so a glance down the list shows exactly which scopes are shared. */
@@ -470,7 +471,7 @@
     .review-compare { grid-template-columns:1fr; }
     .review-choice { grid-template-columns:22px minmax(0,1fr); }
     .review-choice small { grid-column:2; }
-    .page-head { display:grid; }
+    .page-head { display:grid; justify-items:start; }
     .page-head h2 { font-size:29px; }
     .memory-workspace { display:block; }
     .vault-summary { align-items:flex-start; flex-wrap:wrap; }
@@ -1793,7 +1794,7 @@
         <li><strong>Cloud Connect</strong> gives your AI apps the scopes you share. They read them in full, and our server briefly decrypts them to answer.</li>
       </ul>
       <details style="margin-top:8px">
-        <summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600">What our server can see</summary>
+        <summary style="cursor:pointer;padding:12px 0;font-weight:600">What our server can see</summary>
         <div>Shared memories are stored encrypted, and the database holds no key that can read them. The key is rebuilt for each request from your app's own credential plus a secret on our server, so this is not end-to-end encryption. The server can always see each shared scope's name, how many memories it holds, and when they change.</div>
       </details>
     </div>
@@ -7401,6 +7402,11 @@
     const over = status.shareable.shared.count + count > status.share_limits.count || status.shareable.shared.bytes + sum('bytes') > status.share_limits.bytes;
     return { scopes: picked.length, count, over };
   }
+  // No status means this page stopped waiting; the share may still finish.
+  function shareFailureText(e) {
+    return e.status ? e.message : 'NorthKeep has not answered yet. A scope marked Shared may have been sent. Look again in a minute, then use Sync now.';
+  }
+
   function openShareAll(returnTo) {
     const s = shareAllStatus;
     const ticked = new Set();
@@ -7452,13 +7458,14 @@
           await api('/api/share/add-listed', { method: 'POST', json: { scopes } });
           closeGuardDialog(); await loadSharing();
         } catch (e) {
-          if (e.code === 'push_unknown' || e.status === 409) {
-            closeGuardDialog(); await loadSharing(); $('shareScopeErr').textContent = e.message; return;
+          if (e.message === 'locked') { closeGuardDialog(); return; }
+          if (e.status === 402) {
+            update(); subscribe.hidden = false;
+            err.textContent = 'Sharing needs the $10/month hosted subscription (the same one that covers Sync). Subscribe, then share again.';
+            return;
           }
-          update();
-          if (e.status === 402) subscribe.hidden = false;
-          err.textContent = e.status === 402 ? 'Sharing needs the $10/month hosted subscription (the same one that covers Sync). Subscribe, then share again.'
-            : e.message === 'locked' ? 'Your vault is locked. Unlock it, then share again.' : e.message;
+          // The marks may have changed, so the list behind this dialog is read again.
+          closeGuardDialog(); await loadSharing(); $('shareScopeErr').textContent = shareFailureText(e);
         }
       });
       row.append(cancel, subscribe, share);
@@ -7502,8 +7509,8 @@
     } catch (e) {
       yes.disabled = false;
       yes.textContent = yesLabel;
-      if (e.code === 'push_unknown') {
-        closeShareConfirm(); await loadSharing(); $('shareScopeErr').textContent = e.message;
+      if (e.code === 'push_unknown' || e.code === 'stale_push' || (!e.status && e.message !== 'locked')) {
+        closeShareConfirm(); await loadSharing(); $('shareScopeErr').textContent = shareFailureText(e);
       } else if (e.status === 402) {
         // Sharing rides the same $10/mo hosted subscription as Sync. Reveal a
         // Subscribe action; leave Share visible so a retry works once the

@@ -39,6 +39,7 @@ export {
   SHARED_ENTRIES_MAX,
   SHARED_TOTAL_MAX_BYTES,
   ShareListChangedError,
+  type ShareMark,
   isShareableScopeName,
   type ShareableScope,
   type ShareableScopes,

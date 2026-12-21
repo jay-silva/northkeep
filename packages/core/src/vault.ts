@@ -402,6 +402,12 @@ export function isShareableScopeName(scope: string): boolean {
   return /^[a-z0-9:_.-]{1,64}$/i.test(scope) && scope !== '.' && scope !== '..';
 }
 
+/** A Shared mark one call added, with what it replaced, so a refused share can put it back. */
+export interface ShareMark {
+  scope: string;
+  unshared_at: string | null;
+}
+
 export class ShareListChangedError extends Error {
   readonly scope: string;
   constructor(scope: string) {
@@ -4912,9 +4918,9 @@ export class Vault {
    * ADR 0111 D3: mark exactly the scopes the person ticked, as a delta. Throws
    * ShareListChangedError, marking nothing, when a scope is no longer offered
    * or holds more than the list showed. Returns the marks this call added; the
-   * caller saves, and removes only those if the push is refused.
+   * caller saves, and undoes only those if the push is refused.
    */
-  shareListed(listed: ReadonlyArray<{ scope: string; count: number }>): string[] {
+  shareListed(listed: ReadonlyArray<{ scope: string; count: number }>): ShareMark[] {
     const offered = new Map(this.shareableScopes().scopes.map((s) => [s.scope, s]));
     const already = new Set(this.sharedScopes());
     const add: string[] = [];
@@ -4924,8 +4930,33 @@ export class Vault {
       if (now === undefined || now.blocked !== null || now.count > count) throw new ShareListChangedError(scope);
       if (!add.includes(scope)) add.push(scope);
     }
-    for (const scope of add) this.setScopeShared(scope, true);
-    return add;
+    return this.markScopesShared(add);
+  }
+
+  /** Mark scopes Shared, refusing a name that could never be unshared. Returns only the marks it added. */
+  markScopesShared(scopes: readonly string[]): ShareMark[] {
+    this.assertOpen();
+    const already = new Set(this.sharedScopes());
+    const add = scopes.map((s) => s.trim()).filter((s) => !already.has(s));
+    const bad = add.find((s) => !isShareableScopeName(s));
+    if (bad !== undefined) {
+      throw new Error(`"${bad}" cannot be shared. Use only letters, numbers and : _ . - in the name, up to 64 characters.`);
+    }
+    return add.map((scope) => {
+      const row = this.hasSchema10Support()
+        ? (this.db.prepare('SELECT unshared_at FROM scopes WHERE scope = ?').get(scope) as { unshared_at: string | null } | undefined)
+        : undefined;
+      this.setScopeShared(scope, true);
+      return { scope, unshared_at: row?.unshared_at ?? null };
+    });
+  }
+
+  /** Put back what these marks replaced. A failed share is not the person turning sharing off. */
+  undoShareMarks(marks: readonly ShareMark[]): void {
+    for (const { scope, unshared_at } of marks) {
+      this.setScopeShared(scope, false);
+      if (this.hasSchema10Support()) this.db.prepare('UPDATE scopes SET unshared_at = ? WHERE scope = ?').run(unshared_at, scope);
+    }
   }
 
   private assertNotReservedScope(scope: string): void {
