@@ -43,7 +43,18 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<Runn
     }
   };
 
+  const vaultFileId = (): string | null => {
+    try {
+      const st = fs.statSync(vaultPath, { bigint: true });
+      return `${st.ino}:${st.size}:${st.mtimeNs}`;
+    } catch {
+      return null;
+    }
+  };
+  let knownVaultFile = vaultFileId();
+
   const unsubscribeSaveHook = onVaultSave((savedPath) => {
+    if (path.resolve(savedPath) === path.resolve(vaultPath)) knownVaultFile = vaultFileId();
     session.autoSync.notifyWrite(savedPath);
     session.connectorAutoPush.notifyWrite(savedPath);
     broadcastEvent('vault', 'local-save');
@@ -73,7 +84,13 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<Runn
 
   watchDir(vaultDir, vaultBase, () => {
     if (vaultWatchTimer) clearTimeout(vaultWatchTimer);
-    vaultWatchTimer = setTimeout(() => broadcastEvent('vault', 'external'), 300).unref();
+    vaultWatchTimer = setTimeout(() => {
+      // The watcher also fires for this app's own saves, which the save hook already announced.
+      const current = vaultFileId();
+      if (current === knownVaultFile) return;
+      knownVaultFile = current;
+      broadcastEvent('vault', 'external');
+    }, 300).unref();
   });
   watchDir(homeDir, 'call-log.jsonl', () => {
     if (logWatchTimer) clearTimeout(logWatchTimer);

@@ -253,4 +253,48 @@ describe('Command Center API & SSE live stream (M2)', () => {
     expect(received).toContain('"kind":"vault"');
     ac.abort();
   });
+
+  it('says another app changed the vault only when this app did not', async () => {
+    liveServer = await startUiServer({ vaultPath, port: 0 });
+    const parsed = new URL(liveServer.url);
+    const token = parsed.searchParams.get('token')!;
+    const origin = `${parsed.protocol}//${parsed.host}`;
+    const headers = { 'X-NorthKeep-Token': token, 'Content-Type': 'application/json' };
+    await fetch(`${origin}/api/unlock`, { method: 'POST', headers, body: JSON.stringify({ passphrase: pass }) });
+
+    const ac = new AbortController();
+    const sse = await fetch(`${origin}/api/events`, { headers, signal: ac.signal });
+    let received = '';
+    const decoder = new TextDecoder();
+    const reader = sse.body!.getReader();
+    const pump = (async () => {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        received += decoder.decode(value);
+      }
+    })().catch(() => undefined);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 1200));
+
+    try {
+      await settle();
+      received = '';
+      const saved = await fetch(`${origin}/api/capture`, {
+        method: 'POST', headers, body: JSON.stringify({ content: 'My own note.', type: 'semantic' }),
+      });
+      expect(saved.status).toBe(200);
+      await settle();
+      expect(received).toContain('"detail":"local-save"');
+      expect(received).not.toContain('"detail":"external"');
+
+      received = '';
+      fs.copyFileSync(vaultPath, `${vaultPath}.other`);
+      fs.renameSync(`${vaultPath}.other`, vaultPath);
+      await settle();
+      expect(received).toContain('"detail":"external"');
+    } finally {
+      ac.abort();
+      await pump;
+    }
+  }, 20_000);
 });
