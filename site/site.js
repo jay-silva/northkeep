@@ -10,3 +10,10 @@ document.addEventListener('DOMContentLoaded', function () {
     if (e.target.closest('a') && menu.matches(':popover-open')) menu.hidePopover();
   });
 });
+// A link to an optional part of a page opens that part.
+function openLinked() {
+  var el = location.hash && document.getElementById(location.hash.slice(1));
+  if (el && el.tagName === 'DETAILS') { el.open = true; el.scrollIntoView(); }
+}
+addEventListener('DOMContentLoaded', openLinked);
+addEventListener('hashchange', openLinked);

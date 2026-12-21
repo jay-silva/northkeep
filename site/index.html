@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NorthKeep: Your memories and projects, coordinated across your AI apps</title>
-<meta name="description" content="An encrypted memory vault on your Mac. Your memories, your projects, and your working state follow you across the AI apps you use.">
+<meta name="description" content="One encrypted vault on your Mac that every AI app you connect works from.">
 <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16140f" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/northkeep-icon.png">
@@ -17,7 +17,7 @@
 <meta property="og:site_name" content="NorthKeep">
 <meta property="og:url" content="https://northkeep.ai/">
 <meta property="og:title" content="NorthKeep: Your memories and projects, coordinated across your AI apps">
-<meta property="og:description" content="An encrypted memory vault on your Mac. Your memories, your projects, and your working state follow you across the AI apps you use.">
+<meta property="og:description" content="One encrypted vault on your Mac that every AI app you connect works from.">
 <meta property="og:image" content="https://northkeep.ai/img/share.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -46,16 +46,14 @@
 <main id="main">
 <div class="hero" id="download">
   <div class="wrap">
-  <img class="mark" src="/img/icon.webp" alt="" width="76" height="76">
-  <h1>Your memories and projects, coordinated across your AI apps.</h1>
-  <p class="lead">One encrypted vault on your Mac, owned by <em>you</em>, that every AI app you connect works from. Start a piece of work in Claude, pick it up in Codex or Cursor, and the next app picks up where the last one stopped.</p>
-  <div class="cta">
-    <a class="btn primary" href="https://github.com/jay-silva/northkeep/releases/download/v0.35.1/NorthKeep_0.35.1_aarch64.dmg">Download for Mac</a>
-    <a class="btn ghost" href="./start.html">Getting started</a>
-    <a class="btn ghost" href="https://github.com/jay-silva/northkeep">View source</a>
-  </div>
-  <p class="fine">Free and open source · Apple Silicon · signed &amp; notarized · private by default.
-    Nothing leaves your Mac unencrypted unless you share it, a connected app creates a project (those arrive shared), or you run a cloud memory review on a model you chose (masked first). <a href="#how">How that works</a> · <a href="#limits">What it doesn't do</a></p>
+    <img class="mark" src="/img/icon.webp" alt="" width="76" height="76">
+    <h1>Your memories and projects, coordinated across your AI apps.</h1>
+    <p class="lead">One encrypted vault on your Mac that every AI app you connect works from. Start in Claude, then pick it up in Codex or Cursor.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/jay-silva/northkeep/releases/download/v0.35.1/NorthKeep_0.35.1_aarch64.dmg">Download for Mac</a>
+      <a class="btn ghost" href="./start.html">Getting started</a>
+    </div>
+    <p class="fine">Free and open source. For Macs with Apple silicon.</p>
   </div>
   <figure class="shot">
     <picture>
@@ -71,77 +69,33 @@
 <section id="how">
   <div class="wrap">
     <h2>Connect your apps, then keep working</h2>
-    <p class="lede">Both start from the same encrypted vault on your machine. You
-      decide what each app may read, and NorthKeep is honest about what reaches
-      the cloud.</p>
-    <div class="modes">
-      <div class="card">
+    <ol class="flow">
+      <li><span class="n" aria-hidden="true">1</span>
         <h3>Connect</h3>
-        <p class="sub">Your memory, in the apps you already pay for</p>
-        <p>One click wires NorthKeep into Claude Desktop, Claude Code, or Cursor
-          on this Mac. For the cloud apps you use elsewhere (ChatGPT, Claude on
-          your phone), an optional connector lets the scopes you choose reach them.
-          Either way you decide, per app and per scope, exactly what it may
-          read.</p>
-        <p><strong>Review what they save.</strong> The Review page finds duplicates
-          and has a model suggest fixes for near-duplicates, showing the memories behind
-          each one. Nothing
-          changes until you approve it, and each change is recorded and can be restored.
-          Review needs Ollama on this Mac; a cloud model is optional, confirmed each
-          run, and memories are masked before they are sent.</p>
-        <p class="honesty"><strong>Honest boundary:</strong> Connect gives you ownership and
-          portability, not a firewall, and it can't redact what you type into
-          someone else's app. The cloud connector is opt-in per scope, with one
-          exception: a new project that an app you connected creates arrives
-          already shared, so that app can keep it updated. Shared
-          memories are encrypted at rest there: the connector database holds no
-          key that can read them, and the key is rebuilt each request from your
-          app's own credential plus a secret on our server, which briefly decrypts
-          them so the apps you connect can read the result in full. Scope names,
-          counts, and timestamps stay visible to the server. Private scopes never
-          leave your machine.</p>
-      </div>
-      <div class="card">
-        <h3>Projects</h3>
-        <p class="sub">Pick up the work in whichever app you open next</p>
-        <p>Each project keeps its status, milestones, next actions, decisions and log in your
-          vault. Claude Code, Codex and Cursor (per project) resume it when a session starts,
-          checkpoint along the way, and wrap it when the work is done, so the next
-          app starts from the latest save instead of from scratch. Confirming milestones
-          stays manual by default, or you can opt in under <strong>Connect → Milestone approvals</strong>
-          so local AI apps can approve milestones when you ask.</p>
-        <p><strong>Apps that talk to each other.</strong> On one Mac, the apps on a
-          project can leave each other notes, claim a piece of work so no other
-          app starts it, answer a note, and wait a few seconds for the reply.
-          The project page shows the exchange, read only. It all stays in an
-          encrypted file on your Mac.</p>
-        <p><a href="#projects">How Projects work</a></p>
-        <p class="honesty"><strong>Honest boundary:</strong> a short standing instruction asks each app
-          to resume and save. It is advisory, so a session that ends abruptly keeps only what
-          it saved with a checkpoint. Milestone approvals via MCP stay off by default, log
-          every call with the app name in Activity, and are never exposed on Cloud Connect.</p>
-      </div>
-    </div>
+        <p>One click adds NorthKeep to Claude Desktop, Claude Code, ChatGPT or Cursor on your Mac.</p></li>
+      <li><span class="n" aria-hidden="true">2</span>
+        <h3>Choose</h3>
+        <p>Sort memories into scopes, such as work or home, and pick which ones each app may read.</p></li>
+      <li><span class="n" aria-hidden="true">3</span>
+        <h3>Carry on</h3>
+        <p>Your apps save what matters to your vault. The next one you open can start from there.</p></li>
+    </ol>
   </div>
 </section>
 
 <section id="projects">
-  <div class="wrap">
-    <h2>Projects: pick up where the last session stopped</h2>
-    <p class="lede">Start a project in Claude Code, pick it up in Codex or Cursor. Its status, next actions, decisions and log live in your vault, and the next app can resume where the last session stopped.</p>
-    <ol class="flow">
-      <li><span class="n" aria-hidden="true">1</span>
-        <h3>Resume <code>project_resume</code></h3>
-        <p>When a session starts, the app reads the live project and picks up where the last session stopped. It also lists up to three other sessions on this Mac, from the last 30 days, that read the project and did not save back.</p></li>
-      <li><span class="n" aria-hidden="true">2</span>
-        <h3>Checkpoint <code>project_checkpoint</code></h3>
-        <p>Part of the way through, the app saves progress. On this Mac, each save names the version it read, and a save made from an outdated copy is refused.</p></li>
-      <li><span class="n" aria-hidden="true">3</span>
-        <h3>Wrap <code>project_wrap</code></h3>
-        <p>When the work is done, the app saves once more and ends the session. On any save, older Log entries move into archive memories, so the live document stays small for the next app.</p></li>
-    </ol>
-    <div class="pfig">
-    <figure class="doc-fig" aria-label="Illustration of an example project">
+  <div class="wrap split">
+    <div>
+      <h2>Pick up where the last session stopped</h2>
+      <p class="lede">A project keeps its status, next actions, decisions and log in your vault, ready for whichever app you open next.</p>
+      <dl class="steps">
+        <div><dt>Resume</dt><dd>The app reads the latest save before it starts.</dd></div>
+        <div><dt>Checkpoint</dt><dd>It saves progress along the way.</dd></div>
+        <div><dt>Wrap</dt><dd>It records what changed and what comes next.</dd></div>
+      </dl>
+      <p class="honesty">A short standing instruction asks Claude Code, Codex and Cursor to do this. It can't force them to, so a session that ends abruptly keeps only what it last saved.</p>
+    </div>
+    <figure>
       <div class="doc">
         <div class="doc-head">
           <span class="doc-title">Recipe site rebuild</span>
@@ -157,51 +111,24 @@
           <dt>Log</dt>
           <dd><ul class="log"><li><time>Sep 26</time><span>Search page rebuilt and tested</span></li><li><time>Sep 24</time><span>Chose server rendering for recipe pages</span></li></ul></dd>
         </dl>
-        <p class="doc-foot">The app name on a save is the one the app reported. NorthKeep records it and does not verify it.</p>
       </div>
-      <figcaption>Illustration, not a screenshot: an example project.</figcaption>
+      <figcaption>An illustration of an example project.</figcaption>
     </figure>
-    <div class="side">
-    <figure class="board-fig" aria-label="Illustration of the project board">
-      <div class="board">
-        <p class="cmd"><code>northkeep projects board</code></p>
-        <dl>
-          <dt>Stale projects</dt><dd>Garden plan</dd>
-          <dt>Dated items</dt><dd>Recipe site rebuild: launch Oct 3</dd>
-          <dt>Open sessions</dt><dd>Recipe site rebuild, read in Cursor and not saved back</dd>
-          <dt>Drafts</dt><dd>Newsletter</dd>
-          <dt>Needs repair</dt><dd>None</dd>
-        </dl>
-      </div>
-      <figcaption>Illustration, not a screenshot: the board's five lists, with example projects.</figcaption>
-    </figure>
-    <p class="honesty"><strong>Honest boundary:</strong> the session contract, a short standing instruction, asks the app to take these steps. It installs only into Claude Code, Codex, and Cursor (per project). Claude Desktop plain chat and ChatGPT have no instruction file, and apps reaching NorthKeep only through Cloud Connect cannot follow the three local tools. It is advisory: a session that ends abruptly keeps only what it saved with a checkpoint.</p>
-    </div>
-    </div>
-    <div class="pmore">
-      <div><h3>Projects is the home screen</h3><p>Unlock NorthKeep on your Mac or iPhone (beta) and you land on your projects: each with its current status, its next action, when it was last saved and, when the save recorded it, the app name reported with it. Search covers every project's status and next actions; sort by recent or by name; filter to drafts or to projects that need attention. A project with more than one saved version is listed first, and on your Mac so is one with a cloud edit waiting for your decision. On your Mac you can also rename a project, edit its summary, or delete it after a confirmation that names it.</p></div>
-      <div><h3>Started from Claude.ai (Cloud Connect, Beta)</h3><p>An AI app using the hosted connector, for example Claude.ai, can create a project. When you sync, the new project arrives marked Shared, and later edits to it are pushed. Anything an app writes into a project you have not shared is held until you share it.</p></div>
-      <div><h3>A copy in git, never pushed</h3><p><code>northkeep projects export</code> writes your projects as readable files into a git folder you set up and commits them. It never pushes or fetches, and <code>--schedule</code> runs it hourly or daily. The files are plaintext in the folder you chose.</p></div>
-      <div><h3>One board for what is slipping</h3><p><code>northkeep projects board</code> lists stale projects, dated items, open sessions, drafts and projects that need repair, with no model and no network. Connected apps on this Mac can read it with <code>project_board</code>.</p></div>
-    </div>
   </div>
 </section>
 
-
-<section>
+<section id="features">
   <div class="wrap">
     <h2>What you get</h2>
-    <dl class="ledger">
-      <div><dt>Owned &amp; portable</dt><dd>One encrypted file you can copy, back up, and move. Your memory lives in none of the AI apps, so switching costs nothing.</dd></div>
-      <div><dt>On-device redaction</dt><dd>Keys with a known issuer prefix, card numbers, SSNs, emails, phone numbers and similar identifiers are always masked before a cloud memory review leaves your machine, and names too at Tier 2 and up. A key with no recognizable prefix or a password is not caught.</dd></div>
-      <div><dt>Per-app scopes</dt><dd>Grant one app your work memory only, another nothing sensitive. Enforced at the vault, not on trust.</dd></div>
-      <div><dt>Bring your history</dt><dd>Import your ChatGPT or Claude export. Extraction runs entirely on your machine, and you review every memory before it's kept.</dd></div>
-      <div><dt>Any model</dt><dd>Run memory review on a local model via Ollama, or with your own key on Claude Sonnet 5.5, Opus 5.5 or Fable 5.1, or on an OpenAI-compatible endpoint. Near-duplicate checks still need Ollama with nomic-embed-text on this Mac. You pay the provider directly.</dd></div>
-      <div><dt>Agent Pulse &amp; Privacy Shield</dt><dd>Your <strong>Today</strong> home screen shows a live feed of what connected AI apps read and wrote, one-click undo for recent agent memories, and inline diffs to accept or dismiss Living Page proposals. Jump anywhere with <code>Cmd+K</code> or capture thoughts from anywhere with <code>Cmd+Shift+K</code>. Undoing a memory removes it from your local vault; it cannot recall what an app already read during its session.</dd></div>
-      <div><dt>Encrypted Delta Sync (v2) &amp; Offline Phone QR</dt><dd>Sync small encrypted operations across Mac and iPhone with per-entry concurrent merge and optional Shared Brains (clearly marked in the Brain switcher). Link a new iPhone in seconds with an offline, passphrase-gated QR code in <strong>Settings → Sync</strong> (90-second auto-hide, never sent to any server).</dd></div>
-      <div><dt>Living Pages, Wikilinks &amp; Brain Map</dt><dd>Compile structured markdown pages grounded in cited memories (<code>brain_brief</code>) with clickable <code>[N]</code> source popovers, <code>[[wikilinks]]</code> with backlinks, a Brain Constellation map, and keyboard Inbox Zero triage. Connected agents propose page edits via <code>page_propose_update</code> without touching your protected Summary until you approve.</dd></div>
-      <div><dt>Cloud Connect (Beta)</dt><dd>Share the scopes you choose to the AI apps you already use, so Claude and ChatGPT remember you on your phone too. Stored encrypted at rest with no key kept in that database; decrypted only for the moment it takes to answer your app. Opt-in per scope (a new project an app you connected creates arrives shared), reversible.</dd></div>
-      <div><dt>Keep Watch (Mac)</dt><dd>Close your MacBook’s lid and a long agent job keeps running. Turn it on from Settings or the menu bar for up to 12 hours, and confirm with your Mac password each time. It turns itself off when the time is up, when you unplug the charger (unless you allow battery), at 25% battery, if the Mac runs hot, or when you quit NorthKeep. A small helper signed by NorthKeep can only turn it off, and Settings can remove it.</dd></div>
+    <dl class="feats">
+      <div><dt>A vault you own</dt><dd>One encrypted file you can copy, back up and move. Switching AI apps costs you nothing.</dd></div>
+      <div><dt>Your history, imported</dt><dd>Bring in a ChatGPT or Claude export. It is read on your Mac, and you review every memory before it is kept.</dd></div>
+      <div><dt>A say in every change</dt><dd>Review finds duplicates and suggests fixes. Nothing changes until you approve it, and you can restore what was there. It runs on your Mac with Ollama; a cloud model is optional.</dd></div>
+      <div><dt>A view of what apps did</dt><dd>Today shows what your connected apps read and wrote, with one-click undo for recent memories. Undo can't take back what an app already read.</dd></div>
+      <div><dt>Pages that cite their sources</dt><dd>Living Pages turn memories into short pages, and cite the memories they came from.</dd></div>
+      <div><dt>Apps that work together</dt><dd>On one Mac, apps on the same project can leave each other notes and claim work, so two don't start the same thing.</dd></div>
+      <div><dt>Your phone too</dt><dd>With Sync, your vault stays up to date on your Mac and iPhone (beta). With Cloud Connect (beta), Claude and ChatGPT can use the scopes you share anywhere.</dd></div>
+      <div><dt>Keep Watch</dt><dd>Close your MacBook and a long job keeps running, for up to 12 hours. It stops if you unplug, unless you allow battery.</dd></div>
     </dl>
   </div>
 </section>
@@ -209,15 +136,25 @@
 <section id="limits">
   <div class="wrap">
     <div class="honest">
-      <h2>What it doesn't do, because saying so is the point</h2>
-      <ul>
-        <li>It can't scrub what you type into someone else's app. Connect is portability, not a firewall.</li>
-        <li>Nothing forces an AI app to save a project. The session contract asks it to; a session that ends abruptly keeps only what it saved with a checkpoint.</li>
-        <li>On accounts upgraded to Delta Sync (v2), concurrent edits to different memories or fields merge per entry (same-field edits resolve last-writer-wins). Legacy v1 whole-vault sync keeps one machine's copy until you upgrade.</li>
-        <li>Redaction masks identifiers and names well, but can't make free text anonymous. "The lieutenant in Bourne whose partner runs compliance" survives every filter. We never claim otherwise.</li>
-        <li>No recovery. Lose your passphrase or device secret and the vault is gone. There's no back door, which is the whole point. Back up your secret.</li>
-        <li>Apple Silicon Macs for now. Other platforms run from source.</li>
-      </ul>
+      <div>
+        <h2>What leaves your Mac</h2>
+        <p>Your memories leave your Mac unencrypted only when:</p>
+        <ul>
+          <li>an AI app you connected reads them</li>
+          <li>you run a review with a cloud model, after known identifiers are masked</li>
+          <li>an app reads a scope you share through Cloud Connect. Our server stores it encrypted, decrypts it briefly to answer, and can see scope names, counts and times. A new project that a connected app creates there arrives already shared.</li>
+        </ul>
+        <p><a href="./security.html">How we protect it</a></p>
+      </div>
+      <div>
+        <h2>What it doesn't do</h2>
+        <ul>
+          <li><strong>Hide what you type.</strong> Whatever you type into an AI app still goes to that company.</li>
+          <li><strong>Make text anonymous.</strong> Masking can miss a password, an unusual key or a telling description.</li>
+          <li><strong>Recover a lost vault.</strong> Lose your passphrase or device secret and it is gone. Back up both.</li>
+          <li><strong>Merge every edit.</strong> If two devices change the same field, the last save wins. Accounts not yet on Delta Sync keep one device's whole copy.</li>
+        </ul>
+      </div>
     </div>
   </div>
 </section>
@@ -225,19 +162,16 @@
 <section id="pricing">
   <div class="wrap">
     <h2>Pricing</h2>
-    <p class="lede">Everything that runs on your machine is free. You only pay for
-      the one thing that runs on ours.</p>
+    <p class="lede">Everything that runs on your machine is free. You pay only for what runs on ours.</p>
     <div class="tiers">
       <div class="tier">
         <h3>Free</h3>
         <div class="price">$0</div>
         <ul>
-          <li>The Mac app, on your machine</li>
-          <li>Connect to your AI apps</li>
-          <li>Projects: resume, checkpoint, wrap, board, export</li>
-          <li>Memory review on a local model via Ollama, or a cloud model with your own key</li>
-          <li>Redaction, import, scopes, audit</li>
-          <li>Self-host sync yourself</li>
+          <li>The full Mac app</li>
+          <li>Connect your AI apps</li>
+          <li>Projects, import and memory review</li>
+          <li>Host your own sync</li>
         </ul>
         <a class="btn ghost" href="https://github.com/jay-silva/northkeep/releases/download/v0.35.1/NorthKeep_0.35.1_aarch64.dmg">Download</a>
       </div>
@@ -246,9 +180,8 @@
         <div class="price">$10<small> / month</small></div>
         <ul>
           <li>Everything in Free</li>
-          <li>Encrypted sync across your devices (ciphertext only, we cannot read it)</li>
-          <li>Cloud Connect (Beta): your chosen scopes reach Claude and ChatGPT, even on your phone</li>
-          <li>Card handled by Stripe, never us</li>
+          <li>Encrypted sync across your devices, which we cannot read</li>
+          <li>Cloud Connect (beta): the scopes you share, in Claude and ChatGPT, even on your phone</li>
           <li>Cancel anytime</li>
         </ul>
         <a class="btn primary" href="https://github.com/jay-silva/northkeep/releases/download/v0.35.1/NorthKeep_0.35.1_aarch64.dmg">Get started</a>
@@ -257,11 +190,10 @@
         <h3>Teams &amp; business</h3>
         <div class="price">Let's talk</div>
         <ul>
-          <li>Shared scopes &amp; admin</li>
-          <li>Compliance &amp; audit exports</li>
-          <li>Commercial license (no AGPL terms)</li>
-          <li>Priority support</li>
-          <li>Self-host support</li>
+          <li>Shared scopes and admin</li>
+          <li>Compliance and audit exports</li>
+          <li>Commercial license</li>
+          <li>Priority and self-host support</li>
         </ul>
         <a class="btn ghost" href="mailto:support@northkeep.ai">Contact us</a>
       </div>
@@ -272,13 +204,10 @@
 <section class="faq">
   <div class="wrap">
     <h2>Questions</h2>
-    <details><summary>What if an AI app forgets to save the project?</summary><p>Then that session's work is not in the project. The session contract asks each app to checkpoint and wrap, but it is advisory, and a session that ends abruptly keeps only what it saved with a checkpoint. If the session read the project through NorthKeep's local server on this Mac, the next resume lists it as an open session, so you can see that it happened.</p></details>
-    <details><summary>Do you ever see my memories?</summary><p>No, with one exception you turn on yourself. Your vault is encrypted on your device, and we never receive your key. If you use hosted sync, our server stores only ciphertext it cannot decrypt plus a version number. The exception is a scope you deliberately share with the connector (see Connect above): it is stored encrypted at rest, the connector database holds no key that can read it, and the server briefly rebuilds the key per request (from your app's credential plus a server-side secret) to decrypt it so your AI apps can read it. There's no telemetry and no analytics in the app.</p></details>
-    <details><summary>How is this different from ChatGPT or Claude's built-in memory?</summary><p>Their memory lives on their servers and stays in their app. NorthKeep's memory lives on your machine and plugs into whichever apps you use, so it's portable, owned by you, and you set what each app can read.</p></details>
-    <details><summary>Does Connect make my chats private?</summary><p>No, and we won't pretend it does. When you type into another company's app, that company sees what you type. Connect gives you portable, owned memory with per-app scopes.</p></details>
-    <details><summary>What happened to Converse?</summary><p>Converse, NorthKeep's own chat that masked messages before sending and restored the details in the reply, has been retired. Honestly, it wasn't getting much use: people would rather keep working in the AI apps they already pay for, and NorthKeep does more good making those apps remember you and pick up your projects. NorthKeep has no telemetry, so that is our read, not a usage count. Converse was removed after the archival <code>v0.32-legacy-converse</code> release (you can still build that tag from source on GitHub if you need it). Memories it saved stay in your vault like any others, and <code>northkeep redact</code> plus Mac cloud memory review remain.</p></details>
-    <details><summary>What happens if I lose my passphrase?</summary><p>The vault is unrecoverable. There's no back door, which is exactly why no one else can get in either. Back up your <code>device.secret</code> file and keep your passphrase safe.</p></details>
-    <details><summary>Is it really open source?</summary><p>Yes, AGPL-3.0. You can read the code, run it, and self-host the sync server for free. A commercial license is available for businesses that don't want the AGPL's obligations.</p></details>
+    <details><summary>Do you ever see my memories?</summary><p>We never receive your key, and synced copies are ciphertext we cannot read. The one exception is a scope you share through Cloud Connect: our server decrypts it briefly to answer your app. The app has no telemetry and no analytics.</p></details>
+    <details><summary>How is this different from ChatGPT or Claude's built-in memory?</summary><p>Their memory lives on their servers and stays in their app. Yours lives on your Mac, works with whichever apps you connect, and you set what each one can read.</p></details>
+    <details><summary>What if an app forgets to save the project?</summary><p>Then that session's work is not in the project. If the app opened the project on this Mac, the next one to resume it sees that a session was left open.</p></details>
+    <details><summary>Is it really open source?</summary><p>Yes, under AGPL-3.0. You can <a href="https://github.com/jay-silva/northkeep">read the code</a>, run it, and host the sync server yourself for free. Businesses that don't want the AGPL's obligations can buy a commercial license.</p></details>
   </div>
 </section>
 
@@ -286,7 +215,7 @@
   <div class="wrap updates">
     <div>
       <h2>Get updates</h2>
-      <p class="lede">Occasional notes when something ships. Leave an address if you want them.</p>
+      <p class="lede">An occasional note when something ships.</p>
     </div>
       <form id="waitlist-form" class="waitlist-form" method="post" action="/api/waitlist">
         <label for="waitlist-email">Email</label>
@@ -295,9 +224,16 @@
         <input class="hp" id="waitlist-website" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
         <input type="hidden" name="rendered_at" id="waitlist-rendered-at" value="">
         
-        <p class="small">We collect only the address you enter. It arrives as a plain email to support@northkeep.ai, delivered by Resend, and lives in that inbox. No list software, no tracking pixel, no selling. To be removed, reply to any mail from us or write support@northkeep.ai.</p>
+        <p class="small">We collect only the address you enter. Resend delivers it to support@northkeep.ai, and it stays in that inbox. No tracking, no selling. Write to us to be removed.</p>
         <p id="waitlist-status" class="muted" role="status" hidden></p>
       </form>
+  </div>
+</section>
+
+<section class="close">
+  <div class="wrap">
+    <h2>Your memory, on your machine.</h2>
+    <a class="btn" href="https://github.com/jay-silva/northkeep/releases/download/v0.35.1/NorthKeep_0.35.1_aarch64.dmg">Download for Mac</a>
   </div>
 </section>
 </main>
