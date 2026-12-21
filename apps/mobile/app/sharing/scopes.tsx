@@ -1,18 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import {
   applySyncOutcome,
   canSyncNow,
   runConnectorSyncNow,
-  runShareScope,
+  runShareScopes,
   runUnshareScope,
   scopeRows,
+  selectAllScopes,
+  shareAllTotals,
   type ConnectorFailure,
   type SharedScopeStore,
   unshareFailureText,
 } from '../../src/lib/connect-flow';
 import { loadConnectorPairedAt } from '../../src/lib/secure-store';
+import { isShareableScopeName, type ShareableScopes, type ShareMark, type Vault } from '@northkeep/core';
 import { useVaultSession } from '../../src/lib/vault-session';
 import { Button, ErrorNote, FieldLabel, colors, type } from '../../src/ui';
 
@@ -44,6 +47,9 @@ export default function ManageScopes() {
 
   const [pendingShare, setPendingShare] = useState<string | null>(null);
   const [pendingUnshare, setPendingUnshare] = useState<string | null>(null);
+  // ADR 0111: the Share all list as it was opened; the counts shown are the counts sent.
+  const [shareAll, setShareAll] = useState<ShareableScopes | null>(null);
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   // ONE mutual exclusion across share / unshare / sync-now, so a share push
   // can never re-upload a scope an unshare is revoking (see the file header).
   const [connectorBusy, setConnectorBusy] = useState<'share' | 'unshare' | 'sync' | null>(null);
@@ -73,34 +79,63 @@ export default function ManageScopes() {
   // Vault-backed (ADR 0038): marks live in the vault and sync to every device.
   const store: SharedScopeStore = session.connectorScopeStore;
 
-  function onConfirmShare(scope: string) {
+  function share(mark: (vault: Vault) => ShareMark[]) {
     if (connectorBusy) return;
     setConnectorBusy('share');
     setScopeError(null);
     setScopeNotice(null);
     void (async () => {
-      const outcome = await runShareScope(
-        {
-          store,
-          stamp: () => session.connectorShareStamp(),
-          markLocal: (scopes) => session.connectorScopeStore.saveLocal(scopes),
-          pushScopes: (scopes, stamp) => session.connectorPushScopes(scopes, stamp),
-          syncVault: () => session.connectorSyncVault(),
-        },
-        scope,
-      );
-      setConnectorBusy(null);
-      if (outcome.kind === 'shared') {
-        setSharedScopes(await store.load());
-        setPendingShare(null);
-        setScopeNotice(
-          `"${outcome.scope}" is shared. ${outcome.pushed} ${outcome.pushed === 1 ? 'memory' : 'memories'} on the connector now match your vault.`,
-        );
-      } else {
-        // The local mark was rolled back by runShareScope; the row stays Private.
+      const outcome = await runShareScopes({
+        stamp: () => session.connectorShareStamp(),
+        mark: () => session.connectorMarkShared(mark),
+        pushScopes: (scopes, stamp) => session.connectorPushScopes(scopes, stamp),
+        marksToUndo: (error, added) => session.connectorMarksToUndo(error, added),
+        unmark: (scopes) => session.connectorUnmarkShared(scopes),
+        syncVault: () => session.connectorSyncVault(),
+      });
+      setSharedScopes(await store.load());
+      setShareAll(null);
+      if (outcome.kind === 'failed') {
         setScopeError(outcome);
+        return;
       }
-    })();
+      setPendingShare(null);
+      if (outcome.kind === 'kept') {
+        setScopeError({ kind: 'failed', errorKind: 'network', message: outcome.message });
+        return;
+      }
+      const what =
+        outcome.scopes.length === 1 ? `"${outcome.scopes[0]}" is shared.`
+        : outcome.scopes.length > 1 ? `${outcome.scopes.length} scopes are shared.`
+        : 'Sent.';
+      setScopeNotice(
+        `${what} ${outcome.pushed} ${outcome.pushed === 1 ? 'memory' : 'memories'} on the connector now match your vault.`,
+      );
+    })().finally(() => setConnectorBusy(null));
+  }
+
+  function onConfirmShare(scope: string) {
+    share((vault) => vault.markScopesShared([scope]));
+  }
+
+  function onConfirmShareAll(list: ShareableScopes) {
+    const listed = list.scopes.filter((s) => ticked.has(s.scope)).map(({ scope, count }) => ({ scope, count }));
+    share((vault) => vault.shareListed(listed));
+  }
+
+  function onOpenShareAll() {
+    setScopeError(null);
+    setScopeNotice(null);
+    setPendingShare(null);
+    setPendingUnshare(null);
+    setTicked(new Set());
+    setShareAll(session.connectorShareable());
+  }
+
+  function onTick(scope: string) {
+    const next = new Set(ticked);
+    if (!next.delete(scope)) next.add(scope);
+    setTicked(next);
   }
 
   function onConfirmUnshare(scope: string) {
@@ -168,6 +203,26 @@ export default function ManageScopes() {
       {rows.length === 0 ? (
         <Text style={styles.footnote}>No scopes yet. Add memories, then share a scope here.</Text>
       ) : null}
+      {!shareAll && rows.some((r) => !r.shared && r.scope !== 'inbox' && isShareableScopeName(r.scope)) ? (
+        <Button
+          title="Share all"
+          kind="secondary"
+          onPress={onOpenShareAll}
+          disabled={connectorBusy !== null}
+          style={styles.shareAllButton}
+        />
+      ) : null}
+      {shareAll ? (
+        <ShareAllCard
+          list={shareAll}
+          ticked={ticked}
+          busy={connectorBusy !== null}
+          onTick={onTick}
+          onSelectAll={() => setTicked(new Set(selectAllScopes(shareAll)))}
+          onShare={() => onConfirmShareAll(shareAll)}
+          onCancel={() => setShareAll(null)}
+        />
+      ) : null}
       {rows.map((row) => (
         <View key={row.scope} style={styles.scopeRow}>
           <View style={styles.scopeName}>
@@ -183,6 +238,7 @@ export default function ManageScopes() {
             onValueChange={(next) => {
               setScopeError(null);
               setScopeNotice(null);
+              setShareAll(null);
               if (next) {
                 setPendingUnshare(null);
                 setPendingShare(row.scope); // the confirm card drives the real change
@@ -260,6 +316,16 @@ export default function ManageScopes() {
       ) : null}
 
       {scopeError ? <ErrorNote message={scopeError.message} /> : null}
+      {sharedScopes.length > 0 && !shareAll && !pendingShare && !pendingUnshare ? (
+        <Button
+          title="Send again"
+          kind="secondary"
+          onPress={() => share(() => [])}
+          busy={connectorBusy === 'share'}
+          disabled={connectorBusy !== null}
+          style={styles.stackedButton}
+        />
+      ) : null}
       {scopeNotice ? <Text style={styles.notice}>{scopeNotice}</Text> : null}
 
       <FieldLabel>Sync app-written memories</FieldLabel>
@@ -287,6 +353,86 @@ export default function ManageScopes() {
       {syncError ? <ErrorNote message={syncError.message} /> : null}
       {syncResult ? <Text style={styles.notice}>{syncResult}</Text> : null}
     </ScrollView>
+  );
+}
+
+/** The Share all list (ADR 0111): unticked to start, and only the ticked names are shared. */
+function ShareAllCard(props: {
+  list: ShareableScopes;
+  ticked: ReadonlySet<string>;
+  busy: boolean;
+  onTick: (scope: string) => void;
+  onSelectAll: () => void;
+  onShare: () => void;
+  onCancel: () => void;
+}) {
+  const { list, ticked, busy } = props;
+  const total = shareAllTotals(list, ticked);
+  return (
+    <View style={styles.confirmCard}>
+      <Text style={styles.confirmTitle}>Share all</Text>
+      <Text style={styles.confirmBody}>
+        Tick the scopes your AI apps may read in full. Nothing is shared until you tap Share.
+      </Text>
+      <Button
+        title="Select all"
+        kind="secondary"
+        onPress={props.onSelectAll}
+        disabled={busy || selectAllScopes(list).length === 0}
+      />
+      <View style={styles.tickList}>
+        {list.scopes.map((s) => {
+          const on = ticked.has(s.scope);
+          const why =
+            s.blocked === 'too_large' ? '. One is too large to share. Shorten it first.'
+            : s.blocked === 'name' ? '. This name cannot be shared.'
+            : s.turned_off_before ? '. Sharing was turned off before, so Select all skips it.'
+            : '';
+          const count = `${s.count} ${s.count === 1 ? 'memory' : 'memories'}${why}`;
+          return (
+            <Pressable
+              key={s.scope}
+              onPress={() => props.onTick(s.scope)}
+              disabled={busy || s.blocked !== null}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: on, disabled: busy || s.blocked !== null }}
+              accessibilityLabel={`${s.scope}, ${count}`}
+              style={styles.tickRow}
+            >
+              <View style={[styles.tickBox, on && styles.tickBoxOn, s.blocked !== null && styles.tickBoxOff]}>
+                <Text style={styles.tickMark}>{on ? '✓' : ''}</Text>
+              </View>
+              <View style={styles.scopeName}>
+                <Text style={styles.scopeTitle}>{s.scope}</Text>
+                <Text style={styles.scopeCount}>{count}</Text>
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Text style={styles.confirmBody} accessibilityLiveRegion="polite">
+        {total.over
+          ? 'That is more than Cloud Connect can hold (5,000 memories or 4 MB in all). Untick some scopes.'
+          : total.scopes === 0
+            ? 'Nothing is ticked.'
+            : `${total.count} ${total.count === 1 ? 'memory' : 'memories'} will be copied off this phone.`}
+      </Text>
+      <Text style={styles.footnote}>
+        Cloud Connect stores them encrypted and briefly decrypts them to answer your apps. It can
+        always see scope names, counts, sizes and when they change. This applies on every device
+        that syncs this vault. Scopes you make later start private. If a connected app saved
+        something to a private project, sharing that project lets it in. Turning sharing off for a
+        scope deletes it from our server.
+      </Text>
+      <Button
+        title={total.scopes === 0 ? 'Share' : `Share ${total.scopes} ${total.scopes === 1 ? 'scope' : 'scopes'}`}
+        onPress={props.onShare}
+        busy={busy}
+        disabled={busy || total.scopes === 0 || total.over}
+        style={styles.stackedButton}
+      />
+      <Button title="Cancel" kind="secondary" onPress={props.onCancel} disabled={busy} style={styles.stackedButton} />
+    </View>
   );
 }
 
@@ -324,4 +470,19 @@ const styles = StyleSheet.create({
   confirmTitle: { ...type.headline, color: colors.text, marginBottom: 8 },
   confirmBody: { ...type.subhead, color: colors.text, marginBottom: 8 },
   stackedButton: { marginTop: 12 },
+  shareAllButton: { marginBottom: 12 },
+  tickList: { marginVertical: 12 },
+  tickRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingVertical: 6 },
+  tickBox: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: colors.muted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tickBoxOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  tickBoxOff: { opacity: 0.35 },
+  tickMark: { ...type.footnote, color: colors.bg, fontWeight: '700' },
 });

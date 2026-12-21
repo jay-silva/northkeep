@@ -1867,7 +1867,7 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
       title: 'Confirm project milestone',
       description:
         'Confirm (approve) a project milestone as passed, stamping it confirmed by the user (same effect as clicking Confirm or Mark passed in the NorthKeep app). ' +
-        'Off by default: requires the owner to enable "Allow local AI apps to confirm milestones via MCP" in NorthKeep (Connect -> Desktop) or run "northkeep projects mcp-confirm on". ' +
+        'Off by default: requires the owner to enable "Let connected AI apps confirm milestones" in NorthKeep (Connect) or run "northkeep projects mcp-confirm on". ' +
         'Only call this when the user explicitly asks you to approve or confirm the milestone, or under explicit user instructions. Logged with your app name in Activity.',
       inputSchema: {
         project: projectSlugSchema.describe('Project slug, e.g. "northkeep"'),

@@ -218,7 +218,21 @@ export default function Settings() {
       <ErrorNote message={error} />
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
-      <FieldLabel style={styles.firstLabel}>Sync</FieldLabel>
+      <FieldLabel style={styles.firstLabel}>Cloud Connect</FieldLabel>
+      <SectionCard>
+        <NavRow
+          icon="cloud-outline"
+          title="Cloud Connect"
+          subtitle="Share chosen scopes with Claude, ChatGPT, or Manus"
+          onPress={() => router.push('/sharing')}
+          isLast
+        />
+      </SectionCard>
+      <Text style={styles.footnote}>
+        Private until you share. Unsharing deletes the server's copy.
+      </Text>
+
+      <FieldLabel>Sync</FieldLabel>
       <SectionCard>
         <View style={styles.cardPad}>
           <View style={styles.syncStatusTop}>
@@ -306,21 +320,6 @@ export default function Settings() {
           isLast
         />
       </SectionCard>
-
-      <FieldLabel>Cloud Connect</FieldLabel>
-      <SectionCard>
-        <NavRow
-          icon="cloud-outline"
-          title="Cloud Connect"
-          subtitle="Share chosen scopes with Claude, ChatGPT, or Manus"
-          onPress={() => router.push('/sharing')}
-          isLast
-        />
-      </SectionCard>
-      <Text style={styles.footnote}>
-        Private by default: you pick each scope, confirm what leaves this phone, and can unshare
-        anytime.
-      </Text>
 
       {session.isDemo ? null : (
         <>
