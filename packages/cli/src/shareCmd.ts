@@ -18,6 +18,7 @@ import {
   loadSyncConfig,
   manualConnectorPush,
   markConnectorPaired,
+  marksToUndo,
   planDownSync,
   planNeedsConfirmation,
   resolveConflict,
@@ -150,14 +151,21 @@ export async function shareAddCmd(
   try {
     result = await pushNow(cfg, deviceSecret, entitlement, deps);
   } catch (err) {
-    if (!wasShared) {
+    const undo = await marksToUndo({
+      server: cfg.server,
+      deviceSecret,
+      ...(entitlement ? { entitlement } : {}),
+      error: err,
+      added: wasShared ? [] : [scope],
+    });
+    if (undo.length > 0) {
       await deps.withVault((vault) => {
         vault.setScopeShared(scope, false);
         vault.save();
       });
       fail(`Sharing failed. The mark was rolled back, nothing is shared: ${message(err)}`);
     }
-    fail(`Push failed: '${scope}' stays Shared (it already was): ${message(err)}`);
+    fail(`Push failed: '${scope}' stays Shared, because Cloud Connect holds or may hold it: ${message(err)}`);
   }
   console.log(
     `✓ Scope '${scope}' is now Shared. Pushed ${result?.pushed ?? 0} memories across ${result?.scopes.length ?? 0} shared scope(s).`,

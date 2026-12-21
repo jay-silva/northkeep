@@ -1063,6 +1063,13 @@
   .proposal-row { flex-direction:column; align-items:stretch; gap:8px; padding:12px 0; }
   .proposal-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
   .proposal-preview { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:400 12px/1.5 var(--mono); white-space:pre-wrap; max-height:220px; overflow:auto; margin-top:6px; }
+  .share-all-list { max-height:38vh; overflow-y:auto; margin:12px 0; border:1px solid var(--line); border-radius:10px; }
+  .share-all-row { display:flex; align-items:center; gap:12px; min-height:52px; padding:6px 14px; cursor:pointer; }
+  .share-all-row + .share-all-row { border-top:1px solid var(--line); }
+  .share-all-row input { width:20px; height:20px; flex:none; }
+  .share-all-row strong { display:block; overflow-wrap:anywhere; }
+  .share-all-row small { color:var(--muted); font-size:13px; }
+  .share-all-facts { margin:0 0 14px; padding-left:18px; font-size:13px; line-height:1.5; color:var(--muted); }
   .omnibar-dialog { width:min(620px, calc(100vw - 24px)); padding:0; overflow:hidden; }
   .omnibar-head { display:flex; align-items:center; gap:10px; padding:12px 14px; border-bottom:1px solid var(--line); }
   .omnibar-head input { flex:1; border:0; background:transparent; min-height:40px; font-size:15px; padding:0 4px; box-shadow:none; }
@@ -1804,6 +1811,7 @@
       <p class="muted" style="margin:0 0 12px;font-size:13px">Every scope is <strong>private</strong> until you share it, and unsharing deletes it from our server.
         One exception: a new project an AI app creates, which <span data-place>this computer</span> does not have yet, is marked Shared when it arrives, and later edits to it are pushed.
         What an app writes into one of your private projects is held until you share it.</p>
+      <div class="row" id="shareAllRow" hidden style="margin:0 0 12px"><button class="btn" id="shareAllBtn" type="button" style="min-height:44px">Share all…</button></div>
       <div id="shareScopeList"><p class="muted">Loading…</p></div>
       <div class="err" id="shareScopeErr"></div>
     </div>
@@ -7330,6 +7338,8 @@
   function renderShareScopes(s) {
     const list = $('shareScopeList');
     list.textContent = '';
+    shareAllStatus = s;
+    $('shareAllRow').hidden = !(s.configured && s.unlocked && s.shareable && s.shareable.scopes.some((x) => !x.blocked));
     if (!s.configured) {
       list.appendChild(el('p', 'muted', 'Set a connector server above to start sharing.'));
       return;
@@ -7381,6 +7391,83 @@
     }
   }
 
+  // ADR 0111. The list starts unticked: Select all ticks boxes in plain view,
+  // and only the ticked names, with the counts shown, are sent.
+  let shareAllStatus = null;
+  function shareAllTotals(status, ticked) {
+    const picked = status.shareable.scopes.filter((x) => ticked.has(x.scope));
+    const sum = (key) => picked.reduce((n, x) => n + x[key], 0);
+    const count = sum('count');
+    const over = status.shareable.shared.count + count > status.share_limits.count || status.shareable.shared.bytes + sum('bytes') > status.share_limits.bytes;
+    return { scopes: picked.length, count, over };
+  }
+  function openShareAll(returnTo) {
+    const s = shareAllStatus;
+    const ticked = new Set();
+    const boxes = [];
+    openGuardDialog('Share all', 'share-all-dialog', (body) => {
+      body.appendChild(el('p', undefined, 'Tick the scopes your AI apps may read in full. Nothing is shared until you press Share.'));
+      const all = el('button', 'btn', 'Select all'); all.type = 'button'; all.style.minHeight = '44px'; all.setAttribute('data-autofocus', '');
+      const list = el('div', 'share-all-list'); list.setAttribute('role', 'group'); list.setAttribute('aria-label', 'Private scopes');
+      const total = el('p', undefined, ''); total.setAttribute('role', 'status');
+      const err = el('div', 'err'); err.setAttribute('role', 'alert');
+      const share = el('button', 'btn primary', 'Share'); share.type = 'button';
+      const update = () => {
+        const t = shareAllTotals(s, ticked);
+        total.textContent = t.over
+          ? 'That is more than Cloud Connect can hold (5,000 memories or 4 MB in all). Untick some scopes.'
+          : t.scopes === 0 ? 'Nothing is ticked.' : t.count + (t.count === 1 ? ' memory' : ' memories') + ' will be copied off ' + devicePlace() + '.';
+        share.textContent = t.scopes === 0 ? 'Share' : 'Share ' + t.scopes + (t.scopes === 1 ? ' scope' : ' scopes');
+        share.disabled = t.scopes === 0 || t.over;
+      };
+      for (const x of s.shareable.scopes) {
+        const row = el('label', 'share-all-row');
+        const box = document.createElement('input'); box.type = 'checkbox'; box.disabled = Boolean(x.blocked);
+        box.addEventListener('change', () => { if (box.checked) ticked.add(x.scope); else ticked.delete(x.scope); update(); });
+        const text = el('span');
+        text.append(el('strong', undefined, x.scope), el('small', undefined, x.count + (x.count === 1 ? ' memory' : ' memories')
+          + (x.blocked === 'too_large' ? '. One is too large to share. Shorten it first.'
+            : x.blocked === 'name' ? '. This name cannot be shared.'
+            : x.turned_off_before ? '. Sharing was turned off before, so Select all skips it.' : '')));
+        row.append(box, text); list.appendChild(row);
+        if (!x.blocked && !x.turned_off_before) boxes.push({ box, scope: x.scope });
+      }
+      all.disabled = boxes.length === 0;
+      all.addEventListener('click', () => { for (const b of boxes) { b.box.checked = true; ticked.add(b.scope); } update(); });
+      const facts = el('ul', 'share-all-facts');
+      for (const line of [
+        'Cloud Connect stores them encrypted and briefly decrypts them to answer your apps. It can always see scope names, counts and when they change.',
+        'This applies on every device that syncs this vault. Scopes you make later start private.',
+        'If a connected app saved something to a private project, sharing that project lets it in.',
+        'You can turn sharing off for any scope, which deletes it from our server.',
+      ]) facts.appendChild(el('li', undefined, line));
+      const row = el('div', 'row'); row.style.justifyContent = 'flex-end';
+      const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', closeGuardDialog);
+      const subscribe = el('button', 'btn primary', 'Subscribe to share'); subscribe.type = 'button'; subscribe.hidden = true;
+      subscribe.addEventListener('click', () => subscribeToShare(subscribe, err));
+      share.addEventListener('click', async () => {
+        const scopes = s.shareable.scopes.filter((x) => ticked.has(x.scope)).map((x) => ({ scope: x.scope, count: x.count }));
+        err.textContent = ''; share.disabled = true; share.textContent = 'Sharing…';
+        try {
+          await api('/api/share/add-listed', { method: 'POST', json: { scopes } });
+          closeGuardDialog(); await loadSharing();
+        } catch (e) {
+          if (e.code === 'push_unknown' || e.status === 409) {
+            closeGuardDialog(); await loadSharing(); $('shareScopeErr').textContent = e.message; return;
+          }
+          update();
+          if (e.status === 402) subscribe.hidden = false;
+          err.textContent = e.status === 402 ? 'Sharing needs the $10/month hosted subscription (the same one that covers Sync). Subscribe, then share again.'
+            : e.message === 'locked' ? 'Your vault is locked. Unlock it, then share again.' : e.message;
+        }
+      });
+      row.append(cancel, subscribe, share);
+      body.append(all, list, total, facts, err, row);
+      update();
+    }, returnTo);
+  }
+  $('shareAllBtn').addEventListener('click', (e) => openShareAll(e.currentTarget));
+
   function askShareConfirm(scope, count) {
     pendingShareScope = scope;
     $('shareConfirmTitle').textContent = "Share the '" + scope + "' scope?";
@@ -7415,7 +7502,9 @@
     } catch (e) {
       yes.disabled = false;
       yes.textContent = yesLabel;
-      if (e.status === 402) {
+      if (e.code === 'push_unknown') {
+        closeShareConfirm(); await loadSharing(); $('shareScopeErr').textContent = e.message;
+      } else if (e.status === 402) {
         // Sharing rides the same $10/mo hosted subscription as Sync. Reveal a
         // Subscribe action; leave Share visible so a retry works once the
         // subscription is active (the desktop re-fetches its entitlement).
@@ -7428,20 +7517,20 @@
       }
     }
   });
-  $('shareConfirmSubscribe').addEventListener('click', async () => {
-    const btn = $('shareConfirmSubscribe');
+  $('shareConfirmSubscribe').addEventListener('click', () => subscribeToShare($('shareConfirmSubscribe'), $('shareConfirmErr')));
+  async function subscribeToShare(btn, errNode) {
     btn.disabled = true;
     try {
       const r = await api('/api/sync/subscribe', { method: 'POST' });
       // Same guard as openStripe(), but keep any error in THIS dialog.
       if (typeof r.url === 'string' && /^https:\/\//i.test(r.url)) openExternal(r.url);
-      else $('shareConfirmErr').textContent = 'The server returned an unexpected checkout link. Not opening it.';
+      else errNode.textContent = 'The server returned an unexpected checkout link. Not opening it.';
     } catch (e) {
-      if (e.message !== 'locked') $('shareConfirmErr').textContent = e.message;
+      if (e.message !== 'locked') errNode.textContent = e.message;
     } finally {
       btn.disabled = false;
     }
-  });
+  }
 
   // Unshare goes through the same in-app confirm overlay as Share — never
   // window.confirm, which is unreliable in the desktop webview and made the

@@ -25,6 +25,7 @@ import {
   type RememberInput,
   type RetrieveOptions,
   type ScoredEntry,
+  type ShareableScopes,
 } from '@northkeep/core';
 import {
   acceptMobileLivingPageProposal,
@@ -51,6 +52,7 @@ import {
   fetchPending,
   listAccepted,
   listNeedsYes,
+  marksToUndo,
   pushSharedScopes,
   startPairing,
   undoAnswerInVault,
@@ -291,6 +293,14 @@ export interface VaultSession {
    * live sync-server status reports; undefined with no sync server.
    */
   connectorShareStamp(): Promise<VaultStamp | undefined>;
+  /** ADR 0111: what the Share all list offers; null while locked. */
+  connectorShareable(): ShareableScopes | null;
+  /** Mark scopes Shared in one gated step, on this phone only. `change` returns the marks it added. */
+  connectorMarkShared(change: (vault: Vault) => string[]): Promise<{ added: string[]; shared: string[] }>;
+  /** Take back exactly these marks, then run the normal push after a save. */
+  connectorUnmarkShared(scopes: string[]): Promise<void>;
+  /** Which added marks a refused push may take back (@northkeep/sync marksToUndo). */
+  connectorMarksToUndo(error: unknown, added: string[]): Promise<string[]>;
   /** "Make these scopes match exactly": PUT the real plaintext entries of every listed scope, with the stamp read first. */
   connectorPushScopes(scopes: string[], stamp: VaultStamp | undefined): Promise<{ pushed: number }>;
   /** The normal push after a save, for the share mark once Cloud Connect accepted it. */
@@ -306,7 +316,7 @@ export interface VaultSession {
    * marks without the push, for a share that pushes the vault only after
    * Cloud Connect accepted it.
    */
-  connectorScopeStore: { load(): Promise<string[]>; save(scopes: string[]): Promise<void>; saveLocal(scopes: string[]): Promise<void> };
+  connectorScopeStore: { load(): Promise<string[]>; save(scopes: string[]): Promise<void> };
   /**
    * Apply app-written additions to the open vault (ADR 0063 D1: never a
    * replace or a forget), refresh the entry list, and run the normal
@@ -1642,6 +1652,56 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     });
   }, []);
 
+  const connectorShareable = useCallback((): ShareableScopes | null => vaultRef.current?.shareableScopes() ?? null, []);
+
+  const connectorMarkShared = useCallback(
+    async (change: (vault: Vault) => string[]): Promise<{ added: string[]; shared: string[] }> =>
+      vaultGate.run(async () => {
+        const vault = vaultRef.current;
+        if (!vault) throw new Error('Unlock the vault before sharing.');
+        const wasDirty = await loadLocalDirty();
+        await saveLocalDirty(true); // under the gate, before the save (see addMemory)
+        let added: string[];
+        try {
+          added = change(vault);
+        } catch (err) {
+          await saveLocalDirty(wasDirty); // nothing was marked
+          throw err;
+        }
+        if (added.length === 0) await saveLocalDirty(wasDirty);
+        else vault.save();
+        return { added, shared: vault.sharedScopes() };
+      }),
+    [],
+  );
+
+  const connectorUnmarkShared = useCallback(
+    async (scopes: string[]): Promise<void> => {
+      await vaultGate.run(async () => {
+        const vault = vaultRef.current;
+        if (!vault) throw new Error('Unlock the vault before changing sharing.');
+        await saveLocalDirty(true); // under the gate, before the save (see addMemory)
+        for (const scope of scopes) vault.setScopeShared(scope, false);
+        vault.save();
+      });
+      await pushAfterSave();
+    },
+    [pushAfterSave],
+  );
+
+  const connectorMarksToUndo = useCallback(
+    async (error: unknown, added: string[]): Promise<string[]> => {
+      const { secret, server } = await connectorContext();
+      try {
+        const entitlement = await maybeConnectorEntitlement(secret);
+        return await marksToUndo({ server, deviceSecret: secret, ...(entitlement ? { entitlement } : {}), error, added });
+      } finally {
+        memzero(secret);
+      }
+    },
+    [connectorContext, maybeConnectorEntitlement],
+  );
+
   const connectorScopeStore = useMemo(
     () => ({
       load: async (): Promise<string[]> => {
@@ -1699,7 +1759,6 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         const open = vaultRef.current;
         return open ? open.sharedScopes() : [];
       },
-      saveLocal: saveMarks,
       save: async (scopes: string[]): Promise<void> => {
         await saveMarks(scopes);
         // Same save-then-push every vault mutation runs: this is what carries
@@ -2135,6 +2194,10 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       signOutWipe,
       getMemory,
       connectorShareStamp,
+      connectorShareable,
+      connectorMarkShared,
+      connectorUnmarkShared,
+      connectorMarksToUndo,
       connectorPushScopes,
       connectorSyncVault: pushAfterSave,
       connectorUnshareScope,
@@ -2185,6 +2248,10 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       signOutWipe,
       getMemory,
       connectorShareStamp,
+      connectorShareable,
+      connectorMarkShared,
+      connectorUnmarkShared,
+      connectorMarksToUndo,
       connectorPushScopes,
       pushAfterSave,
       connectorUnshareScope,

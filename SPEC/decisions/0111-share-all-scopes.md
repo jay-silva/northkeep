@@ -1,31 +1,34 @@
 # ADR 0111: Share all scopes from one list
 
-Status: Proposed 2026-12-21 (Jay: "A 'Share All' button for the scopes") · Review: pending
+Status: Proposed 2026-12-21 (Jay: "A 'Share All' button for the scopes") · Review: pending recheck
 
 ## Context
-Cloud Connect shares one scope at a time, each with its own confirmation. A person with many collections repeats the same dialog for each. Jay wants one button. Invariant #1 says a scope is shared only when the person explicitly, individually marks it, loudly confirmed.
+Cloud Connect shares one scope at a time, each with its own dialog. Jay wants one button. Invariant #1 says a scope is shared only when the person explicitly, individually marks it, loudly confirmed.
 
 ## Decision
-- D1: A "Share all" button sits above the scope list on the Mac and the iPhone. It shares nothing. It opens one confirmation that names every scope it would share, each with its memory count and its own checkbox, ticked. The confirm button says how many are ticked.
-- D2: Core offers `shareableScopes()`: scopes with at least one live memory that are not shared, minus the private inbox, reserved scopes and Shared Brains, which `setScopeShared` already refuses. Both apps list exactly that.
-- D3: The app sends the ticked names. The Mac's server refuses the whole request if any name is not in `shareableScopes()` or already shared at that moment, so nothing is shared that the list did not show.
-- D4: All ticked scopes are marked in one vault save and go in one push. Cloud Connect takes a push whole or not at all. If it refuses, the marks this request added are removed, and marks that were there before stay.
-- D5: If the push times out, the app cannot know whether it landed. The marks stay, and the app says so: the scopes show as Shared, Sync now finishes the job, and unsharing removes them.
-- D6: It covers only scopes that exist now. A scope made later starts private, as today. There is no standing setting (that is ADR 0086, not built).
-- D7: No AI app, MCP tool or command can start it.
+- D1: "Share all" opens one list of the private scopes, each with its memory count and its own checkbox, **unticked**. "Select all" ticks them in view. It skips scopes whose sharing was turned off before. The Share button says how many are ticked. Invariant #1 is unchanged.
+- D2: Core's `shareableScopes()` makes the list for both apps. It leaves out the inbox, reserved scopes and Shared Brains. A name Cloud Connect cannot unshare, or a memory over its size limit, shows a reason and cannot be ticked. A total over 5,000 memories or 4 MB cannot be sent.
+- D3: The app sends the ticked names with the counts shown. Core checks and marks them in one step under the vault lock. If a scope is gone, blocked, or holds more than was shown, nothing is marked.
+- D4: One save and one push. When the push is refused, only the marks this call added are taken back, never one Cloud Connect already holds memories for.
+- D5: When no answer proves what happened (a timeout, a dropped connection, a server error) or another device pushed meanwhile, the marks stay and the app says so. The Mac finishes with Sync now. The iPhone offers "Send again".
+- D6: D4 and D5 also replace the rollback for sharing one scope, on the Mac, the iPhone and the command line. Before, a failed push could leave memories on the server with no Shared badge.
+- D7: It covers only scopes listed at that moment. It adds no tool for AI apps and no standing setting.
 
 ## Consequences
 - Easier: one decision instead of many.
-- Harder: one tap can send far more, so the list and the counts must be read. A push over Cloud Connect's limits fails whole, and the person shares fewer.
-- As with any share, rows a connected app saved to a private project and that were held are released when it is shared.
+- Harder: one press can send far more, so the counts must be read. One refused scope stops the whole push.
+- Sharing a private project lets in what a connected app saved there, as today.
 
 ## Rejected
-- A setting that shares every new scope: it sends what the person has not seen.
-- One confirmation with only a total: the person could not see what they agreed to.
-- Leaving everything unticked: that is the list we have today.
+- Starting ticked: the person's act would be unticking.
+- Skipping scopes an AI app created: a local app that can write memories can already write into a shared scope, so this protects little and would skip most scopes.
+- A setting that shares new scopes: it sends what the person has not seen.
 
 ## What leaves the machine
-The memories in the ticked scopes, to the same Cloud Connect account, encrypted at rest there as for any shared scope. No new recipient and no new kind of content.
+The memories in the ticked scopes, to the same Cloud Connect account, encrypted at rest there. No new recipient and no new kind of content.
+
+## Review
+2026-12-21, first pass, against code: NOT CLEARED. It found the badge problem in D6, an undetectable timeout, no retry on the iPhone, an unchecked iPhone path, and a pre-ticked list that broke invariant #1. All five are answered above.
 
 ## Links
-Extends: 0019, 0038, 0063 · Related: 0086, 0103
+Extends: 0019, 0038, 0063 · Related: 0050, 0086, 0103
