@@ -80,11 +80,19 @@ describe('what the screen offers', () => {
     expect((await view(reply)).kind).toBe(kind);
   });
 
+  it('tells a vault on the free list it needs no subscription', async () => {
+    expect(viewMessage(await view({ status: 404, body: {} }))).toBe(
+      'This vault does not need a subscription on this sync server.',
+    );
+  });
+
   it('offers nothing when the server fails or the App Store is silent', async () => {
     await expect(view({ status: 500, body: {} })).rejects.toThrow('500');
     expect(await view(status({}), null)).toMatchObject({ kind: 'for-sale', price: null });
     const w = world({ replies: { '/api/subscription': status({}) } });
-    expect(await loadSubscription(w.server, null)).toEqual({ kind: 'unavailable' });
+    const none = await loadSubscription(w.server, null);
+    expect(none).toEqual({ kind: 'unavailable', free: false });
+    expect(viewMessage(none)).toBe('There is nothing to buy here for this vault.');
   });
 
   it('never names a web price, a site or a link', async () => {

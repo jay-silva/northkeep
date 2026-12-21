@@ -239,7 +239,7 @@ const REVISION_MISSING_MSG = 'Nothing was saved: call project_get first and pass
 const OTHER_ACCOUNT_HINT =
   'This connection reaches one NorthKeep account. If the user expects this project to exist, it may not be shared ' +
   'in NorthKeep, or this app may be connected to a different NorthKeep account: do not create it. Ask the user to ' +
-  'share it, or to reconnect this app with a pairing code from NorthKeep (Connect, then Cloud).';
+  'share it, or to reconnect this app with a pairing code from Cloud Connect in NorthKeep.';
 
 /** Shown instead of "no project" when the only cloud versions are waiting for the user (ADR 0063 D1). */
 function waitingForReviewMessage(project: string): string {

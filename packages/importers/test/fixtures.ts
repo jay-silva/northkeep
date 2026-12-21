@@ -1,6 +1,3 @@
-/** Synthetic ChatGPT export shapes for tests — structure mirrors the real
- * conversations.json (mapping tree, branches from regeneration). */
-
 export function chatgptConversationsFixture(): unknown[] {
   return [
     {
@@ -23,7 +20,6 @@ export function chatgptConversationsFixture(): unknown[] {
           parent: 'n0',
           children: ['n2', 'n2b'],
         },
-        // n2b is an abandoned branch (regenerated answer) — must be ignored.
         n2b: {
           id: 'n2b',
           message: {

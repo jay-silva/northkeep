@@ -98,7 +98,7 @@ describe('ADR 0103 asymmetric crypto, AAD framing, and Schema 1.0 causal DAG', (
     expect(() =>
       unwrapScopeKeyForMember({
         brainId,
-        epoch: 3, // wrong epoch fails AAD
+        epoch: 3,
         memberId: 'ryan',
         recipientKxSk: bobKx.secretKey,
         wrappedB64: wrapped,
@@ -174,7 +174,6 @@ describe('ADR 0103 asymmetric crypto, AAD framing, and Schema 1.0 causal DAG', (
     expect(opened.opHash).toBe(sealed.opHash);
     expect(opened.opPayload.kind).toBe('remember');
 
-    // Every header field in AAD must reject tampering.
     const tamperFields: Array<Partial<OplogEnvelope>> = [
       { target_id: '2'.repeat(64) },
       { envelope_kind: 'vault_control' },
@@ -197,7 +196,6 @@ describe('ADR 0103 asymmetric crypto, AAD framing, and Schema 1.0 causal DAG', (
       ).toThrow(VaultAuthError);
     }
 
-    // brain_control verification rejects forged owner signature or non-canonical JSON.
     const controlPayload: BrainControlPayload = {
       kind: 'brain_member_add',
       brain_id: targetId,
@@ -257,10 +255,8 @@ describe('ADR 0103 asymmetric crypto, AAD framing, and Schema 1.0 causal DAG', (
 
   it('supports Schema 1.0 causal DAG with Mac create+forget F before pulling earlier iPhone entry A', () => {
     const v = Vault.create({ path: vaultPath, passphrase: PASSPHRASE, deviceSecret: secret, kdf: KDF_INTERACTIVE });
-    // Reserved internal scopes refused.
     expect(() => v.remember({ type: 'semantic', scope: '__vault_control__', content: 'bad scope' })).toThrow(/reserved/i);
 
-    // Register a Shared Brain identity and verify cross-boundary rescope & auto-share are refused.
     v.upsertBrainIdentity({
       brain_id: 'b'.repeat(64),
       scope_id: 'c'.repeat(64),
@@ -284,12 +280,10 @@ describe('ADR 0103 asymmetric crypto, AAD framing, and Schema 1.0 causal DAG', (
     expect(() => v.rescope(personal.id, 'shared:team')).toThrow(/personal and Shared Brain/i);
     expect(() => v.setScopeShared('shared:team', true)).toThrow(/Shared Brain scopes/i);
 
-    // Mac creates and forgets F locally.
     const f = v.remember({ type: 'semantic', scope: 'personal', content: 'Secret F forgotten on Mac' });
     const fHashBeforeForget = f.entry_hash;
     v.forget(f.id, { actor: 'owner' });
 
-    // iPhone created A offline (branching from GENESIS_HASH with an EARLIER timestamp!).
     const earlierIso = new Date(Date.now() - 60_000).toISOString();
     const entryA: MemoryEntry = {
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -323,14 +317,11 @@ describe('ADR 0103 asymmetric crypto, AAD framing, and Schema 1.0 causal DAG', (
       },
     );
 
-    // Multi-branch DAG verifies cleanly AND F keeps its immutable creation hash!
     expect(v.verifyChain()).toEqual({ ok: true });
     expect(v.getChainHeads().sort()).toEqual([entryA.entry_hash, fHashBeforeForget].sort());
     expect(v.export().northkeep_export.chain_heads).toHaveLength(2);
     expect(v.export().northkeep_export.schema_version).toBe('1.0');
 
-    // Concurrent supersede vs forget flags parent_forgotten without breaking hashes,
-    // and concurrent scope_mark (share=1 vs share=0 at equal HLC) fails closed to private.
     v.applyRemoteOp(
       { kind: 'scope_mark', scope: 'personal', data: { scope: 'work', shared: true, shared_at: earlierIso } },
       {

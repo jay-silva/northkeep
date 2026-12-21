@@ -1,7 +1,3 @@
-/**
- * ADR 0105: `brain_context` repo-aware, token-budgeted session orientation builder.
- * Pure over an unlocked Vault instance + optional pre-ranked memory results.
- */
 import { buildGardenerReport, formatGardenerBriefLines, type GardenerReport } from './gardener.js';
 import {
   NORTHKEEP_DATA_HEADER,
@@ -254,7 +250,6 @@ export function buildBrainContext(vault: Vault, options: BuildBrainContextOption
 
   const pendingProposalsCount = vault.listLivingPageProposals({ allowedScopes: options.allowedScopes }).length;
 
-  // Allocate character budget cleanly inside `<northkeep-data>...</northkeep-data>`.
   const envelopeOverhead = NORTHKEEP_DATA_HEADER.length + '\n<northkeep-data>\n\n</northkeep-data>'.length;
   let remaining = Math.max(200, maxChars - envelopeOverhead);
   let truncated = false;

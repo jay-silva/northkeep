@@ -182,3 +182,29 @@ describe('Automatic pull refusal line (ADR 0063 D6)', () => {
     expect(line).toBe('The copy on your sync server would remove or undo 2 items on this device, so it was not pulled automatically. Use Pull to review what would change on this Mac.');
   });
 });
+
+describe('Share all (ADR 0111)', () => {
+  it('shows the button only when something private can be shared', () => {
+    const nodes = new Map<string, Record<string, unknown>>();
+    const node = (): Record<string, unknown> => ({ appendChild: () => {}, append: () => {}, addEventListener: () => {} });
+    const $ = (id: string) => nodes.get(id) ?? nodes.set(id, node()).get(id)!;
+    const context = vm.createContext({ $, el: node, document: { createElement: node, createTextNode: node }, Set, Boolean });
+    vm.runInContext(`let shareAllStatus = null; ${functionSource('renderShareScopes')}; this.render = renderShareScopes;`, context);
+    const hiddenFor = (s: Record<string, unknown>) => { context.render(s); return ($('shareAllRow') as { hidden: boolean }).hidden; };
+    const base = { configured: true, unlocked: true, shared_scopes: [], vault_scopes: ['a'], counts: { a: 1 } };
+    expect(hiddenFor({ ...base, shareable: { scopes: [{ scope: 'a', blocked: null }] } })).toBe(false);
+    expect(hiddenFor({ ...base, shareable: { scopes: [{ scope: 'a', blocked: 'name' }] } })).toBe(true);
+    expect(hiddenFor({ ...base, shareable: { scopes: [] } })).toBe(true);
+    expect(hiddenFor({ ...base, unlocked: false, shareable: null })).toBe(true);
+  });
+
+  it('counts what is already shared toward the limits, and starts with nothing ticked', () => {
+    const context = vm.createContext({});
+    vm.runInContext(`${functionSource('shareAllTotals')}; this.totals = shareAllTotals;`, context);
+    const s = { share_limits: { count: 5000, bytes: 100 }, shareable: { shared: { count: 4999, bytes: 90 }, scopes: [{ scope: 'a', count: 1, bytes: 10 }, { scope: 'b', count: 1, bytes: 1 }] } };
+    expect({ ...context.totals(s, new Set()) }).toEqual({ scopes: 0, count: 0, over: false });
+    expect(context.totals(s, new Set(['a'])).over).toBe(false);
+    expect(context.totals(s, new Set(['a', 'b'])).over).toBe(true);
+    expect(functionSource('openShareAll')).toContain('const ticked = new Set();');
+  });
+});

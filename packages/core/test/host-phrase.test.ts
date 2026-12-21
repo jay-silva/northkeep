@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { devicePhrase, ollamaStartCommand, ollamaStartHint, thisDevicePhrase, yourDevicePhrase } from '../src/host-phrase.js';
 
-// The phone's JavaScript engine has no Node platform: process.platform is undefined there.
 const phone = undefined as unknown as NodeJS.Platform;
 
 describe('host phrases off Node', () => {

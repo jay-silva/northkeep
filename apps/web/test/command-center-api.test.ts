@@ -183,7 +183,6 @@ describe('Command Center API & SSE live stream (M2)', () => {
     const listAfter = await handleApi(session, 'GET', '/api/pages/proposals', new URLSearchParams(), Buffer.alloc(0));
     expect((listAfter.body as { proposals: unknown[] }).proposals).toHaveLength(0);
 
-    // Stage a second proposal and dismiss it
     let secondId = '';
     await session.withVault((vault) => {
       const cur = vault.getLivingPage({ key: 'topic:atlas', scope: 'personal' });

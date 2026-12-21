@@ -37,18 +37,12 @@ describe('plain-text extraction', () => {
   });
 
   it('throws a typed ExtractionError on invalid UTF-8', async () => {
-    // 0xFF is not valid UTF-8; fatal decoding must reject it.
     const bad = new Uint8Array([0xff, 0xfe, 0x00]);
     await expect(extractText(bad, 'broken.txt')).rejects.toBeInstanceOf(ExtractionError);
   });
 });
 
 describe('PDF extraction (local, no network)', () => {
-  // The fixture is a tiny hand-built PDF containing "Hello NorthKeep 42".
-  // We stub global fetch to throw for the duration of these tests: if unpdf /
-  // pdf.js tried any network I/O to parse an in-memory buffer, the call would
-  // fail. It succeeds, which demonstrates by construction that extraction is
-  // local-only (NorthKeep invariant #1).
   const realFetch = globalThis.fetch;
   beforeEach(() => {
     globalThis.fetch = (() => {
@@ -77,7 +71,7 @@ describe('unsupported types', () => {
     const err = await extractText(new Uint8Array(), 'photo.png').catch((e) => e);
     expect(err).toBeInstanceOf(UnsupportedFileTypeError);
     expect((err as UnsupportedFileTypeError).extension).toBe('png');
-    expect((err as Error).message).toMatch(/\.pdf/); // message names supported types
+    expect((err as Error).message).toMatch(/\.pdf/);
   });
 
   it('throws UnsupportedFileTypeError for .docx (deferred to future work)', async () => {

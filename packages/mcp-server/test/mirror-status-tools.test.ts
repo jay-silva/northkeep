@@ -8,7 +8,6 @@ import { exportProjects, type VaultRunner } from '../src/project-export-run.js';
 import { createServer } from '../src/server.js';
 import { initRepo, makeLab, type Lab } from './git-fixture.js';
 
-// ADR 0053 Decision 7: project_list and project_resume carry the mirror line.
 const ENV = ['NORTHKEEP_HOME', 'NORTHKEEP_MASTER_KEY', 'NORTHKEEP_SCOPES', 'NORTHKEEP_NO_KEYCHAIN', 'NORTHKEEP_OLLAMA_URL'];
 const LINE = /^mirror last exported \d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z \([^)]*\); \d+ projects? changed since$/;
 
@@ -64,7 +63,6 @@ async function seed(): Promise<void> {
   });
 }
 
-/** Configures a mirror in the temp home, then changes both projects after the export. */
 async function exportThenChangeBoth(): Promise<number> {
   const repo = fs.realpathSync(initRepo(lab));
   let spawns = 0;
@@ -127,7 +125,6 @@ describe('mirror_status on project_list and project_resume (ADR 0053 Decision 7)
     const resumed = await call(mcp, 'project_resume', { project: 'alpha' });
     const listed = await call(mcp, 'project_list', {});
     setGitSpawnObserver(null);
-    // Present, so the zero is not a summary that failed and was dropped.
     expect(resumed.mirror_status).toMatch(LINE);
     expect(listed.mirror_status).toMatch(LINE);
     expect(spawns).toBe(0);

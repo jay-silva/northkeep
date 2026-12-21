@@ -1,16 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, StyleSheet, ScrollView, Text, View, type AppStateStatus } from 'react-native';
-import { Stack } from 'expo-router';
+import { ActivityIndicator, AppState, StyleSheet, ScrollView, Text, View, useWindowDimensions, type AppStateStatus } from 'react-native';
+import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { initMobilePlatform } from '../src/platform';
 import { VaultSessionProvider, useVaultSession } from '../src/lib/vault-session';
-import { colors } from '../src/ui';
+import { ColumnTitle, READABLE_WIDTH, colors, useReadableSides } from '../src/ui';
 import { BottomNav } from '../src/BottomNav';
 import { REVIEW_TITLE } from '../src/lib/review-view';
 import { wipeConverseSecrets } from '../src/lib/secure-store';
 import { appStore } from '../src/lib/app-store';
 import { deliver, sendOwned } from '../src/lib/subscription-flow';
 import { subscriptionServer } from '../src/lib/subscription-server';
+
+// The light default theme showed as a gray strip above the header on the closed iPhone Duo.
+const theme = {
+  ...DarkTheme,
+  colors: { ...DarkTheme.colors, background: colors.bg, card: colors.bg, text: colors.text, border: colors.border, primary: colors.accent },
+};
 
 function LockOnBackground({ children }: { children: React.ReactNode }) {
   const session = useVaultSession();
@@ -87,6 +93,10 @@ function PrivacyCover() {
 }
 
 export default function RootLayout() {
+  const sides = useReadableSides();
+  const { width, height } = useWindowDimensions();
+  // A phone held sideways is also wide, but there iOS centers the title.
+  const openDuo = width > READABLE_WIDTH && height > 600;
   // Register the platform adapters once at startup (async: the RN libsodium
   // binding must reach sodium.ready first). Gate the screens until it resolves
   // so nothing touches the vault before getPlatform() is set; a failure shows a
@@ -149,61 +159,65 @@ export default function RootLayout() {
   }
 
   return (
-    <VaultSessionProvider>
-      <SendPurchases />
-      <LockOnBackground>
-        <StatusBar style="light" />
-        <View style={{ flex: 1, backgroundColor: colors.bg }}>
-          <View style={{ flex: 1 }}>
-            <Stack
-              screenOptions={{
-                headerStyle: { backgroundColor: colors.bg },
-                headerTintColor: colors.text,
-                contentStyle: { backgroundColor: colors.bg },
-              }}
-            >
-              <Stack.Screen name="index" options={{ headerShown: false }} />
-              <Stack.Screen name="onboarding" options={{ title: 'Back', headerShown: false }} />
-              <Stack.Screen name="device-link" options={{ title: 'Link your Mac' }} />
-              <Stack.Screen name="create-vault" options={{ title: 'Start a new vault' }} />
-              {/* Phase A phone-first onboarding: mandatory backup step after
-                  create-vault (the screen itself hides back on first run), then
-                  the optional enable-sync step. Both also reachable from Settings. */}
-              <Stack.Screen name="backup-secret" options={{ title: 'Recovery secret' }} />
-              <Stack.Screen name="sync-setup" options={{ title: 'Sync' }} />
-              <Stack.Screen name="subscription" options={{ title: 'Subscription' }} />
-              <Stack.Screen name="delete-hosted" options={{ title: 'Delete hosted data' }} />
-              <Stack.Screen name="demo" options={{ title: 'Demo', headerBackVisible: false }} />
-              <Stack.Screen name="unlock" options={{ title: 'Unlock', headerBackVisible: false }} />
-              <Stack.Screen name="memories" options={{ title: 'Memories', headerBackVisible: false }} />
-              <Stack.Screen name="memory/new" options={{ title: 'Add memory', presentation: 'modal' }} />
-              <Stack.Screen name="memory/[id]" options={{ title: 'Memory' }} />
-              {/* Section screens: no back arrow — the bottom nav switches between them. */}
-              <Stack.Screen name="projects" options={{ title: 'Projects', headerBackVisible: false }} />
-              <Stack.Screen name="project/[slug]" options={{ title: 'Project' }} />
-              {/* ADR 0095: what needs a yes. The screen draws its own "Review" heading. */}
-              <Stack.Screen name="review" options={{ title: REVIEW_TITLE, headerBackVisible: false }} />
-              <Stack.Screen name="brain" options={{ title: 'Second Brain', headerBackVisible: false }} />
-              <Stack.Screen name="settings" options={{ title: 'Settings', headerBackVisible: false }} />
-              <Stack.Screen name="model-eval" options={{ title: 'On-device model eval' }} />
-              {/* Phase B Cloud Connect (Wave 3): a hub that routes to focused
-                  sub-screens. Pushed from Settings; the journal guide deep-links
-                  straight to sharing/scopes. All keep the back arrow. */}
-              <Stack.Screen name="sharing/index" options={{ title: 'Cloud Connect' }} />
-              <Stack.Screen name="sharing/scopes" options={{ title: 'Manage sharing' }} />
-              <Stack.Screen name="sharing/pair" options={{ title: 'Pair an AI app' }} />
-              <Stack.Screen name="sharing/connection" options={{ title: 'Connection details' }} />
-              <Stack.Screen name="journal-setup" options={{ title: 'AI journal' }} />
-              <Stack.Screen name="pages" options={{ title: 'Living Pages' }} />
-              <Stack.Screen name="capture" options={{ title: 'Quick Capture' }} />
-              <Stack.Screen name="brains" options={{ title: 'Shared Brains' }} />
-            </Stack>
+    <ThemeProvider value={theme}>
+      <VaultSessionProvider>
+        <SendPurchases />
+        <LockOnBackground>
+          <StatusBar style="light" />
+          <View style={{ flex: 1, backgroundColor: colors.bg }}>
+            <View style={{ flex: 1 }}>
+              <Stack
+                screenOptions={{
+                  headerStyle: { backgroundColor: colors.bg },
+                  headerTintColor: colors.text,
+                  ...(openDuo ? { headerTitle: ({ children }) => <ColumnTitle>{children}</ColumnTitle> } : {}),
+                  // iPhone Duo open and sideways: a readable column, clear of side insets.
+                  contentStyle: { backgroundColor: colors.bg, ...sides },
+                }}
+              >
+                <Stack.Screen name="index" options={{ headerShown: false }} />
+                <Stack.Screen name="onboarding" options={{ title: 'Back', headerShown: false }} />
+                <Stack.Screen name="device-link" options={{ title: 'Link your Mac' }} />
+                <Stack.Screen name="create-vault" options={{ title: 'Start a new vault' }} />
+                {/* Phase A phone-first onboarding: mandatory backup step after
+                    create-vault (the screen itself hides back on first run), then
+                    the optional enable-sync step. Both also reachable from Settings. */}
+                <Stack.Screen name="backup-secret" options={{ title: 'Recovery secret' }} />
+                <Stack.Screen name="sync-setup" options={{ title: 'Sync' }} />
+                <Stack.Screen name="subscription" options={{ title: 'Subscription' }} />
+                <Stack.Screen name="delete-hosted" options={{ title: 'Delete hosted data' }} />
+                <Stack.Screen name="demo" options={{ title: 'Demo', headerBackVisible: false }} />
+                <Stack.Screen name="unlock" options={{ title: 'Unlock', headerBackVisible: false }} />
+                <Stack.Screen name="memories" options={{ title: 'Memories', headerBackVisible: false }} />
+                <Stack.Screen name="memory/new" options={{ title: 'Add memory', presentation: 'modal' }} />
+                <Stack.Screen name="memory/[id]" options={{ title: 'Memory' }} />
+                {/* Section screens: no back arrow — the bottom nav switches between them. */}
+                <Stack.Screen name="projects" options={{ title: 'Projects', headerBackVisible: false }} />
+                <Stack.Screen name="project/[slug]" options={{ title: 'Project' }} />
+                {/* ADR 0095: what needs a yes. The screen draws its own "Review" heading. */}
+                <Stack.Screen name="review" options={{ title: REVIEW_TITLE, headerBackVisible: false }} />
+                <Stack.Screen name="brain" options={{ title: 'Second Brain', headerBackVisible: false }} />
+                <Stack.Screen name="settings" options={{ title: 'Settings', headerBackVisible: false }} />
+                <Stack.Screen name="model-eval" options={{ title: 'On-device model eval' }} />
+                {/* Phase B Cloud Connect (Wave 3): a hub that routes to focused
+                    sub-screens. Pushed from Settings; the journal guide deep-links
+                    straight to sharing/scopes. All keep the back arrow. */}
+                <Stack.Screen name="sharing/index" options={{ title: 'Cloud Connect' }} />
+                <Stack.Screen name="sharing/scopes" options={{ title: 'Manage sharing' }} />
+                <Stack.Screen name="sharing/pair" options={{ title: 'Pair an AI app' }} />
+                <Stack.Screen name="sharing/connection" options={{ title: 'Connection details' }} />
+                <Stack.Screen name="journal-setup" options={{ title: 'AI journal' }} />
+                <Stack.Screen name="pages" options={{ title: 'Living Pages' }} />
+                <Stack.Screen name="capture" options={{ title: 'Quick Capture' }} />
+                <Stack.Screen name="brains" options={{ title: 'Shared Brains' }} />
+              </Stack>
+            </View>
+            <BottomNav />
+            <PrivacyCover />
           </View>
-          <BottomNav />
-          <PrivacyCover />
-        </View>
-      </LockOnBackground>
-    </VaultSessionProvider>
+        </LockOnBackground>
+      </VaultSessionProvider>
+    </ThemeProvider>
   );
 }
 

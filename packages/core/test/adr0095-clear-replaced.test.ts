@@ -4,11 +4,6 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ClearReplacedError, KDF_INTERACTIVE, Vault, flatLine, generateDeviceSecret } from '../src/index.js';
 
-/**
- * ADR 0095 D5 and section 3: the undo of a replace, and the one-line form of
- * text an AI app may have written. Temp files and fictional data only.
- */
-
 const OP1 = '11111111-1111-4111-8111-111111111111';
 const OP2 = '22222222-2222-4222-8222-222222222222';
 let dir = '';

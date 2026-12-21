@@ -117,7 +117,6 @@ const BUNDLED = '/Applications/NorthKeep.app/Contents/Resources/keep-watch-helpe
 
 const heartbeat = () => path.join(home, 'keep-watch', 'heartbeat');
 
-/** One run of the real helper's rule: no fresh heartbeat with a marker present means off. */
 function helperRuns(): void {
   if (!mac.marker) return;
   const fresh = fs.existsSync(heartbeat()) && now / 1000 - fs.statSync(heartbeat()).mtimeMs / 1000 <= 90;

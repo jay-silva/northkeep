@@ -6,8 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KDF_INTERACTIVE, Vault, generateDeviceSecret, getProjectView } from '@northkeep/core';
 import { milestoneLines, projectsMilestonesCmd, projectsPassCmd, type PassDeps } from '../src/milestonesCmd.js';
 
-/** ADR 0065 K1: `northkeep projects milestones` and `northkeep projects pass`. Temp homes only. */
-
 const CLI_DIST = path.resolve(__dirname, '..', 'dist', 'index.js');
 const PASS = 'synthetic cli milestones passphrase';
 const deviceSecret = generateDeviceSecret();

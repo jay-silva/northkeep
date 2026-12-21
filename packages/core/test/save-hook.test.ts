@@ -20,9 +20,9 @@ describe('onVaultSave (ADR 0044 after-save hook)', () => {
       throw new Error('observer bug');
     });
     const v = Vault.create({ path: p, passphrase: 'pw', deviceSecret, kdf: KDF_INTERACTIVE });
-    expect(seen).toEqual([p]); // create() saves once
+    expect(seen).toEqual([p]);
     v.remember({ content: 'x', type: 'semantic' });
-    expect(() => v.save()).not.toThrow(); // the throwing listener never fails the save
+    expect(() => v.save()).not.toThrow();
     expect(seen).toEqual([p, p]);
     off();
     offThrower();

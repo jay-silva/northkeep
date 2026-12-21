@@ -78,6 +78,8 @@ export {
   BASE_NEW,
   cloudReplaceLine,
   ConnectorStalePushError,
+  ConnectorPushUnknownError,
+  marksToUndo,
   ConnectorOversizeError,
   oversizeSharedEntries,
   type OversizeSharedEntry,

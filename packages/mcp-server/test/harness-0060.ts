@@ -7,12 +7,6 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { KDF_INTERACTIVE, Vault, deriveMasterKey, generateDeviceSecret } from '@northkeep/core';
 import { createServer } from '../src/server.js';
 
-/**
- * Shared set-up for the ADR 0060 server tests: a throwaway NORTHKEEP_HOME and
- * vault, an in-process client, and a fetch stub that answers the loopback
- * name and embedding model. Nothing here reaches a real service.
- */
-
 export interface Harness {
   home: string;
   vaultPath: string;
@@ -27,7 +21,6 @@ export type NerMode = 'ok' | 'offline' | ((text: string, call: number) => 'ok' |
 const ENV_KEYS = ['NORTHKEEP_HOME', 'NORTHKEEP_MASTER_KEY', 'NORTHKEEP_SCOPES', 'NORTHKEEP_NO_KEYCHAIN', 'NORTHKEEP_REDACT_TIER', 'NORTHKEEP_OLLAMA_URL'];
 
 export function names(): string[] {
-  // 'invalid_request': a real 3B model once tagged our own error code as an org.
   return ['Zyler Okonkwo', 'Quennell Abernathy-Vos', 'invalid_request'];
 }
 

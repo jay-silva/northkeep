@@ -25,7 +25,6 @@ function fakeVaultBlob(size = 200): Buffer {
   return b;
 }
 
-/** A fake Stripe: verifyWebhook parses the body as the event when signature is 'good'. */
 function fakeGateway(subInfo: SubscriptionInfo = { status: 'active', currentPeriodEnd: nowSec + 3600 }): StripeGateway {
   return {
     async createCheckoutSession(a) {
@@ -59,7 +58,7 @@ describe('subscriptionActive', () => {
     const cases: Array<[string, number, boolean]> = [
       ['active', nowSec + 3600, true],
       ['trialing', nowSec + 3600, true],
-      ['active', nowSec - 3600, false], // expired
+      ['active', nowSec - 3600, false],
       ['canceled', nowSec + 3600, false],
       ['past_due', nowSec + 3600, false],
     ];
@@ -127,7 +126,6 @@ describe('handleWebhook', () => {
     expect(out.handled).toBe(true);
     const sub = await s.getSubscription(HASH);
     expect(sub).toMatchObject({ tokenHash: HASH, stripeCustomerId: 'cus_9', stripeSubscriptionId: 'sub_9', status: 'active' });
-    // The account can now sync.
     expect(await subscriptionActive(HASH, s, NOW)).toBe(true);
   });
 
@@ -188,7 +186,6 @@ describe('handleWebhook', () => {
       currentPeriodEnd: nowSec + 3600,
     });
     const gw = fakeGateway();
-    // A deleted event with NO period field in either shape (worst case).
     const event = Buffer.from(
       JSON.stringify({
         type: 'customer.subscription.deleted',
@@ -209,7 +206,6 @@ describe('handleWebhook', () => {
       status: 'active',
       currentPeriodEnd: nowSec + 3600,
     });
-    // A late retry of an old event: says incomplete with a period already past.
     const gw = fakeGateway({ status: 'active', currentPeriodEnd: nowSec + 3600 });
     const stale = Buffer.from(
       JSON.stringify({
@@ -277,7 +273,6 @@ describe('handleWebhook', () => {
       JSON.stringify({ type: 'customer.subscription.deleted', object: { id: 'sub_9', status: 'canceled' } }),
     );
     await handleWebhook(deleted, 'good', fakeGateway(), s);
-    // The update's fetch saw the subscription before the cancellation.
     const late = Buffer.from(
       JSON.stringify({ type: 'customer.subscription.updated', object: { id: 'sub_9', status: 'active' } }),
     );
@@ -314,7 +309,6 @@ describe('handleWebhook', () => {
     const gw = fakeGateway();
     const event = Buffer.from(JSON.stringify({ type: 'checkout.session.completed', object: {} }));
     await expect(handleWebhook(event, 'FORGED', gw, s)).rejects.toBeInstanceOf(WebhookSignatureError);
-    // Nothing was written.
     expect(await s.getSubscription(HASH)).toBeNull();
   });
 
@@ -328,7 +322,7 @@ describe('handleWebhook', () => {
           client_reference_id: HASH,
           customer: 'cus_9',
           subscription: 'sub_9',
-          customer_email: 'jay@example.com', // present on the event; must NOT be stored
+          customer_email: 'jay@example.com',
         },
       }),
     );

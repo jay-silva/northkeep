@@ -1,13 +1,5 @@
 import { DEVICE_SECRET_BYTES } from '@northkeep/core';
 
-/**
- * Wire format of the device secret, shared verbatim with desktop
- * (platform-node/src/platform.ts): 64 lowercase-or-uppercase hex characters
- * encoding exactly 32 bytes. The QR link payload (northkeep://link/v1?ds=...)
- * and SecureStore both carry this hex string, so a phone-derived master key is
- * bit-for-bit the desktop's. Pure module: Node-testable.
- */
-
 export function encodeDeviceSecretHex(secret: Uint8Array): string {
   if (secret.length !== DEVICE_SECRET_BYTES) {
     throw new Error(`device secret must be ${DEVICE_SECRET_BYTES} bytes`);

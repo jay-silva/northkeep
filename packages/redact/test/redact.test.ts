@@ -26,7 +26,7 @@ describe('Tier-1 behavior', () => {
   it('does not mask a non-Luhn 16-digit number as a card', () => {
     expect(luhnValid('4111111111111112')).toBe(false);
     const { text } = applyTier1('Order number 4111111111111112 shipped.');
-    expect(text).toContain('4111111111111112'); // not a valid card → left alone
+    expect(text).toContain('4111111111111112');
   });
 
   it('leaves ordinary prose untouched', () => {
@@ -37,7 +37,7 @@ describe('Tier-1 behavior', () => {
   it('marks Tier-1 secrets as non-restorable', async () => {
     const result = await redact('SSN 123-45-6789.', { tier: 1 });
     expect(result.replacements[0]!.restorable).toBe(false);
-    expect(restore(result.redacted, result.replacements)).toBe(result.redacted); // stays masked
+    expect(restore(result.redacted, result.replacements)).toBe(result.redacted);
   });
 });
 
@@ -124,10 +124,8 @@ describe('Tier-1 issuer-prefixed tokens (ADR 0059)', () => {
     const mixed = 'gh' + 'p_' + 'x'.repeat(19) + 'FakeTest0Key9FakeT';
     expect(isRepeatedFillPlaceholder(mixed)).toBe(false);
     expect(applyTier1(`t ${mixed} u`).text).toBe('t [API_KEY_1] u');
-    // The longest prefix (PyPI, 20 chars) still fits the exemption's allowance.
     const longPrefixFill = 'pypi-' + 'AgE' + 'IcHlwaS5vcmc' + 'x'.repeat(50);
     expect(applyTier1(`t ${longPrefixFill} u`).text).toBe(`t ${longPrefixFill} u`);
-    // Twenty-one non-run characters is past the allowance, so it stays masked.
     const pastAllowance = 'gh' + 'p_' + 'FakeTest0Key9FakeT' + 'x'.repeat(30);
     expect(isRepeatedFillPlaceholder(pastAllowance)).toBe(false);
     expect(applyTier1(`t ${pastAllowance} u`).text).toBe('t [API_KEY_1] u');
@@ -172,7 +170,6 @@ describe('Tier-2 pseudonymization (mocked local model)', () => {
     expect(result.tierApplied).toBe(2);
     expect(result.redacted).toBe('Draft a letter to Person-1 at Org-1 about the filing.');
 
-    // The model's reply comes back with pseudonyms; restore puts names back.
     const modelReply = 'Dear Person-1, regarding Org-1, we confirm the filing.';
     expect(restore(modelReply, result.replacements)).toBe(
       'Dear Bob Henderson, regarding Acme Corp, we confirm the filing.',
@@ -184,7 +181,7 @@ describe('Tier-2 pseudonymization (mocked local model)', () => {
     const a = await redact('Meet Bob Henderson.', { tier: 2, pseudonyms: map }, fakeOllama([{ text: 'Bob Henderson', kind: 'person' }]));
     const b = await redact('Bob Henderson called again.', { tier: 2, pseudonyms: map }, fakeOllama([{ text: 'Bob Henderson', kind: 'person' }]));
     expect(a.redacted).toContain('Person-1');
-    expect(b.redacted).toContain('Person-1'); // same entity, same pseudonym
+    expect(b.redacted).toContain('Person-1');
   });
 
   it('still applies Tier-1 to secrets the NER left behind', async () => {
@@ -202,7 +199,6 @@ describe('Tier-2 pseudonymization (mocked local model)', () => {
     const result = await redact('Letter to Bob Henderson.', { tier: 2 }, null);
     expect(result.tier2Degraded).toBe(true);
     expect(result.tierApplied).toBe(1);
-    // Names are NOT pseudonymized (Tier-2 unavailable) — caller must warn.
     expect(result.redacted).toContain('Bob Henderson');
   });
 
@@ -212,8 +208,8 @@ describe('Tier-2 pseudonymization (mocked local model)', () => {
       generateJson: async () => 'Sure! Here are the entities I found: Bob and Acme.',
     };
     const result = await redact('Meet Bob Henderson at Acme Corp.', { tier: 2 }, babbling);
-    expect(result.tier2Degraded).toBe(true); // must NOT report success
-    expect(result.redacted).toContain('Bob Henderson'); // names passed through — flagged
+    expect(result.tier2Degraded).toBe(true);
+    expect(result.redacted).toContain('Bob Henderson');
   });
 
   it('ignores hallucinated spans the model did not quote from the text', async () => {
@@ -222,6 +218,6 @@ describe('Tier-2 pseudonymization (mocked local model)', () => {
       { tier: 2 },
       fakeOllama([{ text: 'Nonexistent Person', kind: 'person' }]),
     );
-    expect(result.redacted).toBe('A short note.'); // span not in text → skipped
+    expect(result.redacted).toBe('A short note.');
   });
 });

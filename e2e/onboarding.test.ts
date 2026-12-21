@@ -5,13 +5,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-/**
- * M7d acceptance — first-run onboarding. The consumer path: the server starts
- * with NO vault on disk (the future DMG double-click), the page detects it via
- * /api/status.vault_exists, and POST /api/setup/create builds the device
- * secret + vault exactly like `northkeep init`, then unlocks the session.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const serverPath = path.join(repoRoot, 'apps', 'web', 'dist', 'server.js');
 const PASSPHRASE = 'onboarding e2e passphrase';
@@ -39,7 +32,6 @@ async function api(
 beforeAll(async () => {
   expect(fs.existsSync(serverPath), 'run pnpm build first').toBe(true);
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'northkeep-onboarding-'));
-  // NO `northkeep init` here — the whole point is starting from nothing.
 
   server = spawn(process.execPath, [serverPath], {
     env: {
@@ -79,7 +71,6 @@ describe('first-run onboarding', () => {
     expect(status.status).toBe(200);
     expect(status.body.vault_exists).toBe(false);
     expect(status.body.unlocked).toBe(false);
-    // No vault file, no device secret on disk yet.
     expect(fs.existsSync(path.join(home, 'vault.nkv'))).toBe(false);
     expect(fs.existsSync(path.join(home, 'device.secret'))).toBe(false);
   });
@@ -103,7 +94,6 @@ describe('first-run onboarding', () => {
     expect(created.status).toBe(200);
     expect(created.body.created).toBe(true);
     expect(created.body.unlocked).toBe(true);
-    // The passphrase (and no key material) must never come back.
     expect(JSON.stringify(created.body)).not.toContain(PASSPHRASE);
 
     expect(fs.existsSync(path.join(home, 'vault.nkv'))).toBe(true);
@@ -113,7 +103,6 @@ describe('first-run onboarding', () => {
     expect(status.body.vault_exists).toBe(true);
     expect(status.body.unlocked).toBe(true);
 
-    // The session is genuinely unlocked: vault reads work without a further unlock.
     const memories = await api('/api/memories');
     expect(memories.status).toBe(200);
     expect(Array.isArray(memories.body.memories)).toBe(true);
@@ -125,7 +114,6 @@ describe('first-run onboarding', () => {
       json: { passphrase: 'another passphrase entirely' },
     });
     expect(again.status).toBe(409);
-    // And the original passphrase still opens it after a lock.
     await api('/api/lock', { method: 'POST', json: {} });
     expect((await api('/api/memories')).status).toBe(423);
     const unlock = await api('/api/unlock', { method: 'POST', json: { passphrase: PASSPHRASE } });

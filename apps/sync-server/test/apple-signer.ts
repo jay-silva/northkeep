@@ -54,7 +54,6 @@ export interface Tx {
   [field: string]: unknown;
 }
 
-/** One charged month. */
 export function month(id: string, signedDate: number, over: Partial<Tx> = {}): Tx {
   return {
     bundleId: APP.bundleId,

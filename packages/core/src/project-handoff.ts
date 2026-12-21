@@ -33,24 +33,14 @@ import {
   type PassedMilestone,
 } from './project-milestones.js';
 
-/**
- * Every section a reader takes by name; a duplicate of any of them makes the
- * project unreadable, and none of them can be the project title.
- */
-/** Detail for a later AI session; the app folds it away so the summary stays readable. */
 export const AGENT_DETAIL_HEADING = 'For the Next Agent';
 export const PROJECT_OWNED_SECTIONS = [...PROJECT_SECTION_HEADINGS, 'Open Questions', 'Files', MILESTONES_HEADING, AGENT_DETAIL_HEADING] as const;
 
-/** Row source of a head written by `northkeep projects import` (vault.ts importProject). */
 export const PROJECT_IMPORT_SOURCE = 'northkeep:project-import';
 export const PROJECT_HANDOFF_METADATA_KEY = 'northkeep_project_handoff_v1';
-/** Reserved metadata key for the writer of a project head (ADR 0052 Decision 1). */
 export const PROJECT_PROVENANCE_METADATA_KEY = 'northkeep_provenance_v1';
-/** Reserved key on live project heads: the newest checkpoint and wrap operation ids (ADR 0062). */
 export const PROJECT_OPERATIONS_METADATA_KEY = 'northkeep_operations_v1';
-/** ADR 0063 D4: on a restored head, the revision its text came from. */
 export const PROJECT_RESTORE_METADATA_KEY = 'northkeep_restore_v1';
-/** ADR 0063 D4: compaction (ADR 0051) blanked the text, so there is nothing to restore. */
 export const PROJECT_RESTORE_BLANKED_MESSAGE = 'That version was cleared to save space (NorthKeep keeps the newest five versions of each project), so it cannot be restored.';
 export const PROJECT_OPERATIONS_LIMIT = 16;
 export const PROJECT_REVISION_SUMMARY_LIMIT = 20;
@@ -58,7 +48,6 @@ export const PROJECT_HANDOFF_METADATA_VERSION = 1;
 export const PROJECT_HISTORY_LIMIT = 20;
 export const PROJECT_FILE_LIMIT = 40;
 export const PROJECT_FIELD_MAX_CHARS = PROJECT_DOC_MAX_CHARS;
-/** ADR 0089: where an agent saved what it saw when it ran the acceptance test itself. */
 export const PROJECT_EVIDENCE_MAX_CHARS = 300;
 
 export type ProjectHandoffMode = 'checkpoint' | 'wrap';
@@ -119,7 +108,6 @@ export interface ProjectCheckpointRequest {
   vault_id:string; project:string; mode:ProjectHandoffMode; operation_id:string; expected_revision:string;
   status:string; completed:string; next_actions:string; decision?:string; open_questions?:string; agent_detail?:string; files?:ProjectFileReference[];
   writer?:ProjectWriter;
-  /** ADR 0065: report the current milestone passed; stamped (agent). */
   milestone_passed?:string;
   /** ADR 0089: only with milestone_passed; appended to the Log entry. */
   evidence?:string;
@@ -134,9 +122,7 @@ export interface ProjectUpdateRequest {
   writer?:ProjectWriter;
   /** True only on creation; false removes the draft line from an existing document. */
   draft?:boolean;
-  /** ADR 0065: the open part of the plan, through replacePlan. */
   milestones?:MilestonePlanInput;
-  /** ADR 0065: the current milestone passed, stamped (agent) with the save date. */
   milestone_passed?:string;
 }
 export interface ProjectHandoffReceipt {
@@ -153,11 +139,6 @@ export interface ProjectHandoffMetadata {
 /** One remembered checkpoint or wrap save; `saved_at` equals the head's created_at (ADR 0062 Decision 1). */
 export interface ProjectOperationRecord { operation_id:string; request_fingerprint:string; saved_at:string }
 
-/**
- * Who a vault write is for (ADR 0065 Decision 2). The vault cannot tell an AI
- * app from the user, so every caller says which it is; the agent write rule
- * runs only for 'agent'. There is no default on purpose.
- */
 export type WriteActor = 'agent' | 'owner';
 export interface WriteActorOptions { actor: WriteActor }
 export function writeActor(options:WriteActorOptions):WriteActor {
@@ -167,7 +148,6 @@ export function writeActor(options:WriteActorOptions):WriteActor {
 }
 export const PROJECT_DOCUMENT_FORGET_MESSAGE='This memory is a project document. An AI app cannot forget it; the user can delete the project in the NorthKeep app or with northkeep projects delete.';
 export const PROJECT_DOCUMENT_REPLACE_MESSAGE='This memory is a project document or an archive of one. A memory cannot replace it; change the project with project_update.';
-/** ADR 0085 D1: the app writing a row, recorded on the row it writes. */
 export interface WriterStamp { source?: string; sourceModel?: string | null }
 export const PROJECT_DOCUMENT_RETYPE_MESSAGE='This memory is a project document, so an AI app cannot change its type or move it. Change the project with project_update.';
 
@@ -178,9 +158,7 @@ export class ProjectHandoffError extends Error {
 export interface ProjectVaultReader { list(filter?:Record<string,unknown>):MemoryEntry[]; getVaultId():string; sharedScopes():string[] }
 
 function fail(message:string):never { throw new ProjectHandoffError('invalid_request',message); }
-/** The rule a section field broke, in plain words, or null. Each refusal names the field and the rule. */
 export const projectTextProblem = domainProjectTextProblem;
-/** ADR 0089: evidence is one line and only travels with milestone_passed. It gets its own Log line, so it never meets text in completed. */
 export function projectEvidenceProblem(request:{evidence?:unknown;milestone_passed?:unknown}):string|null {
   const evidence=request.evidence; if(evidence===undefined)return null;
   if(request.milestone_passed===undefined)return 'evidence goes with milestone_passed: send both, or leave evidence out.';
@@ -227,22 +205,18 @@ export function validateProjectFileReferences(files:ProjectFileReference[]):Proj
   });
 }
 
-/** The level-1 title is never a section, so a project titled like one cannot be read or written as it. */
 const isTitle=(doc:ProjectDoc,index:number):boolean=>index===0&&doc.sections[0]!.level===1;
-/** Milestones is level 2 only, as in project-milestones.ts, so both read the same section (review wound W4). */
 function sectionsNamed(doc:ProjectDoc,title:string){ return doc.sections.filter((s,i)=>s.title===title&&!isTitle(doc,i)&&(title!==MILESTONES_HEADING||s.level===2)); }
 function owned(doc:ProjectDoc,title:string):string {
   const matches=sectionsNamed(doc,title); if(matches.length>1) fail(`Project document has duplicate ${title} sections.`); return matches[0]?.body??'';
 }
 function setSection(doc:ProjectDoc,title:string,body:string):void { const found=sectionsNamed(doc,title)[0]; if(found) found.body=body; else doc.sections.push({level:2,title,body}); }
-/** Only a level-2 heading holds the plan; a new section goes right after Current Status. */
 function setMilestonesSection(doc:ProjectDoc,body:string):void {
   const found=sectionsNamed(doc,MILESTONES_HEADING)[0];
   if(found){found.body=body;return;}
   const status=doc.sections.findIndex((s,i)=>s.title==='Current Status'&&!isTitle(doc,i));
   doc.sections.splice(status===-1?doc.sections.length:status+1,0,{level:2,title:MILESTONES_HEADING,body});
 }
-/** Why a project document cannot be read, or null. Every write checks its result with this before commit. */
 export function projectDocProblem(content:string):string|null {
   try{const doc=parseProjectDoc(content);for(const h of PROJECT_OWNED_SECTIONS)owned(doc,h);return null;}
   catch(error){if(error instanceof ProjectHandoffError)return error.message;throw error;}
@@ -255,9 +229,7 @@ export function parseProjectFiles(text:string):ProjectFileReference[]|null {
 export function formatProjectFiles(files:ProjectFileReference[]):string { return `${FILES_FENCE}\n${exactCanonicalJson(validateProjectFileReferences(files))}\n\`\`\``; }
 
 const SESSION_ID_PATTERN=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-/** Invisible characters steer whoever reads the block back, so they never enter it. */
 const UNSAFE_WRITER_CHARS=/[\p{Cc}\p{Cf}\u2028\u2029]/u;
-/** A lone surrogate half is not a character; JSON escapes it and a reader sees a gap. */
 const UNPAIRED_SURROGATE=/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const unsafeWriterText=(value:string):boolean=>UNSAFE_WRITER_CHARS.test(value)||UNPAIRED_SURROGATE.test(value);
 /** Refuses rather than sanitizes: a host that sends junk should learn it did. */
@@ -332,7 +304,6 @@ function isOperationRecord(value:unknown):value is ProjectOperationRecord {
     &&typeof r.request_fingerprint==='string'&&/^[0-9a-f]{64}$/.test(r.request_fingerprint)
     &&typeof r.saved_at==='string'&&Number.isFinite(Date.parse(r.saved_at));
 }
-/** ADR 0062 Decision 1: a malformed element carries an id only as a bare equal string or an own, equal `operation_id` string. */
 function malformedCarriesId(value:unknown,id:string):boolean {
   if(typeof value==='string')return value===id;
   if(value===null||typeof value!=='object'||Array.isArray(value)||!Object.hasOwn(value,'operation_id'))return false;
@@ -347,7 +318,6 @@ export function readProjectOperations(entry:Pick<MemoryEntry,'metadata'>,id?:str
 }
 export function projectReceiptMode(entry:MemoryEntry):ProjectHandoffMode|undefined { try{return readProjectHandoffMetadata(entry)?.mode;}catch{return undefined;} }
 
-/** The display title is a level-1 heading that opens the document; owned sections stay level 2. */
 export function getProjectTitle(doc:ProjectDoc):string|null {
   const first=doc.sections[0]; return first&&first.level===1?first.title:null;
 }

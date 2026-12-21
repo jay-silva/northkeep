@@ -1,6 +1,3 @@
-// Reads a `vitest --reporter=verbose` log of the ADR 0062 block (NO_COLOR=1) and prints one line
-// per test: pass or fail and, for a failure, the value the test received.
-//   node vitest-report.mjs <log> <label>
 import fs from 'node:fs';
 
 const [log, label] = process.argv.slice(2);

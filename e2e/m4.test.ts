@@ -7,13 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-/**
- * M4 acceptance — the professional demo:
- *  - a connection granted only "personal" cannot see or write client scopes
- *  - denials and disclosures are recorded
- *  - the audit log exports as CSV/JSON with provider, grant, scope, entry ids
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 const PASSPHRASE = 'm4 e2e passphrase';
@@ -73,9 +66,8 @@ describe('M4 acceptance — scopes + audit', () => {
       const retrieve = JSON.parse(text(await client.callTool({
         name: 'memory_retrieve', arguments: { query: 'Henderson settlement confidential' },
       }))) as { results: unknown[] };
-      expect(retrieve.results).toHaveLength(0); // cannot cross the grant
+      expect(retrieve.results).toHaveLength(0);
 
-      // Even naming the forbidden scope explicitly returns nothing.
       const scoped = JSON.parse(text(await client.callTool({
         name: 'memory_retrieve', arguments: { query: 'Acme merger', scope: 'client:acme' },
       }))) as { results: unknown[] };
@@ -108,7 +100,6 @@ describe('M4 acceptance — scopes + audit', () => {
     } finally {
       await client.close();
     }
-    // The denial is in the audit trail.
     const audit = cli(['audit', '--format', 'json']);
     const rows = JSON.parse(audit) as Array<{ tool: string; denied?: boolean; granted_scopes?: string[] }>;
     const denial = rows.find((x) => x.tool === 'memory_remember' && x.denied);
@@ -117,7 +108,7 @@ describe('M4 acceptance — scopes + audit', () => {
   });
 
   it('full-access (owner) connection sees everything', async () => {
-    const client = await connect(); // no grant → full
+    const client = await connect();
     try {
       const list = JSON.parse(text(await client.callTool({ name: 'memory_list', arguments: {} }))) as { memories: unknown[] };
       expect(list.memories).toHaveLength(3);
@@ -132,8 +123,7 @@ describe('M4 acceptance — scopes + audit', () => {
     for (const col of ['timestamp', 'provider', 'tool', 'denied', 'granted_scopes', 'disclosed_scopes', 'disclosed_ids']) {
       expect(header).toContain(col);
     }
-    expect(csv).toContain('scoped-e2e-client'); // the MCP client name was captured
-    // No memory CONTENT ever appears in the audit — ids and scope labels only.
+    expect(csv).toContain('scoped-e2e-client');
     expect(csv).not.toContain('settlement is confidential');
     expect(csv).not.toContain('coffee is black');
   });
@@ -152,7 +142,7 @@ describe('M4 acceptance — scopes + audit', () => {
       const r = JSON.parse(text(await client.callTool({ name: 'memory_retrieve', arguments: { query: 'client card file' } }))) as { results: Array<{ content: string }> };
       const hit = r.results.find((x) => x.content.includes('Client card'));
       expect(hit).toBeDefined();
-      expect(hit!.content).not.toContain('4111 1111 1111 1111'); // masked before it left
+      expect(hit!.content).not.toContain('4111 1111 1111 1111');
       expect(hit!.content).toContain('[CREDIT_CARD_1]');
     } finally {
       await client.close();

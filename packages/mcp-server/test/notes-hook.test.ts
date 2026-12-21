@@ -162,7 +162,6 @@ describe('ADR 0079 hook output per host', () => {
 
 describe('ADR 0079 owner view', () => {
   const at = (minute: number) => new Date(`2026-10-21T09:${String(minute).padStart(2, '0')}:00.000Z`);
-  // NotesFile.open purges receipts older than 30 days by the real clock; pin it so these fixed dates stay recent.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(at(30));

@@ -28,21 +28,12 @@ export const TEXT_EXTENSIONS: ReadonlySet<string> = new Set([
   'log',
 ]);
 
-/**
- * Upper bound on returned text length. Deliberately generous: the chat message
- * cap downstream is ~32k, but a full patient care report can be large and the
- * caller is responsible for the final trim. We only guard against a patholog-
- * ically huge document exhausting memory in the redaction pipeline.
- */
 export const MAX_OUTPUT_CHARS = 200_000;
 
-/** Lowercased extension without the leading dot; `''` when there is none. */
 function extensionOf(filename: string): string {
   return extname(filename).replace(/^\./, '').toLowerCase();
 }
 
-/** Cap `text` at {@link MAX_OUTPUT_CHARS}, recording the original length when
- * we actually cut it. */
 function capText(text: string, kind: ExtractKind): ExtractResult {
   if (text.length > MAX_OUTPUT_CHARS) {
     return { text: text.slice(0, MAX_OUTPUT_CHARS), kind, truncatedFrom: text.length };
@@ -77,7 +68,6 @@ export async function extractText(
   if (TEXT_EXTENSIONS.has(ext)) {
     let text: string;
     try {
-      // `fatal: true` so invalid UTF-8 is a clear error, not silent mojibake.
       text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     } catch (cause) {
       throw new ExtractionError(
@@ -107,8 +97,6 @@ export async function extractText(
   }
 
   if (ext === 'docx') {
-    // DOCX is deferred to a future version (ADR 0016, "Future work"). Throw a
-    // typed error so the UI can tell the user plainly rather than failing oddly.
     throw new UnsupportedFileTypeError(
       ext,
       filename,

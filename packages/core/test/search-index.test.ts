@@ -107,7 +107,6 @@ describe('encrypted local search sidecar (index.nkx, ADR 0102)', () => {
     const target = v.remember({ type: 'semantic', scope: 'personal', content: `Secret note containing ${SENTINEL} inside.` });
     v.remember({ type: 'semantic', scope: 'personal', content: 'Retained harmless entry about gardening.' });
 
-    // Create a project with history to test deleteProject and compactProjectHistory.
     v.updateProject(
       {
         project: 'canary-proj',
@@ -128,7 +127,6 @@ describe('encrypted local search sidecar (index.nkx, ADR 0102)', () => {
       },
       { actor: 'owner' },
     );
-    // Build enough revisions to test compactProjectHistory + reconcile/purge.
     for (let i = 2; i <= 7; i += 1) {
       compactView = v.updateProject(
         {
@@ -178,7 +176,6 @@ describe('encrypted local search sidecar (index.nkx, ADR 0102)', () => {
       memzero(skAfter);
     }
 
-    // Fail-safe unlink if index.nkx is corrupted when forget() runs.
     const victim = v.remember({ type: 'semantic', scope: 'personal', content: 'Temporary entry before corrupt sidecar.' });
     v.save();
     fs.writeFileSync(indexPath, Buffer.from('corrupted-nkx-bytes'));
@@ -202,7 +199,6 @@ describe('encrypted local search sidecar (index.nkx, ADR 0102)', () => {
     const sk = deriveSearchKey(master);
     memzero(master);
     try {
-      // Simulate concurrent forget + save while embedder computes outside vault.nkv.lock.
       let stepped = false;
       const backfill = await backfillSearchIndexVectors({
         vaultPath,
@@ -232,7 +228,6 @@ describe('encrypted local search sidecar (index.nkx, ADR 0102)', () => {
       expect(backfill.aborted).toBe(true);
       expect(backfill.reason).toContain('vault nonce changed');
 
-      // Also verify lockEpoch / checkAbort aborts immediately before writing.
       let epoch = 0;
       const abortedByLock = await v.backfillSearchIndex(
         {
@@ -266,7 +261,6 @@ describe('encrypted local search sidecar (index.nkx, ADR 0102)', () => {
       },
     };
 
-    // Partial coverage (only 1 of 2 candidates embedded) must NOT claim semantic mode.
     await v.syncSearchIndex({ model: embedder.model });
     const master = keyFor();
     const sk = deriveSearchKey(master);
@@ -279,11 +273,10 @@ describe('encrypted local search sidecar (index.nkx, ADR 0102)', () => {
           type: e1.type,
           entryHash: e1.entry_hash,
           content: e1.content,
-          contentHash: '', // will fill from vault
+          contentHash: '',
         },
       ];
       void partialDocs;
-      // Compute partial backfill using the public Vault.backfillSearchIndex only on 1 entry:
       const single = await backfillSearchIndexVectors({
         vaultPath,
         vaultId: v.getVaultId(),
@@ -315,7 +308,6 @@ describe('encrypted local search sidecar (index.nkx, ADR 0102)', () => {
       memzero(sk);
     }
 
-    // Complete coverage upgrades to semantic mode and finds synonym "vehicle" -> "car".
     const full = await v.backfillSearchIndex(embedder);
     expect(full.committed).toBe(true);
     expect(full.vectorCoverage).toBe('complete');
@@ -327,7 +319,6 @@ describe('encrypted local search sidecar (index.nkx, ADR 0102)', () => {
     expect(semSearch.results.map((r) => r.entry.id)).not.toContain(e2.id);
     v.close();
 
-    // Driver lacking ENABLE_FTS5 (e.g., sql.js) degrades cleanly to keyword fallback.
     const realSqlite = getPlatform().sqlite;
     const rawByWrapper = new WeakMap<object, any>();
     const wrapNoFts = (inner: ReturnType<typeof realSqlite.createEmpty>) => {

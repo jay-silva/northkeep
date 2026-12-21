@@ -1,13 +1,6 @@
 import sodium from 'sodium-native';
 import type { CryptoProvider } from '@northkeep/core';
 
-/**
- * Node CryptoProvider: sodium-native (libsodium) behind the platform seam. Every
- * primitive here is byte-for-byte what the mobile adapter must reproduce
- * (verified in the Week-1 spike). This is the ONLY crypto backend on desktop;
- * changing it is a key-handling change requiring adversarial review (invariant #3).
- */
-
 /** sodium-native wants real Buffers; core always passes Buffers, but be safe. */
 function buf(x: Uint8Array): Buffer {
   return Buffer.isBuffer(x) ? x : Buffer.from(x.buffer, x.byteOffset, x.byteLength);
@@ -40,9 +33,6 @@ export function nodeCryptoProvider(): CryptoProvider {
     },
 
     generichashSecure(message, key) {
-      // Master key into guarded (mlock'd, guard-paged) memory — matches the
-      // pre-refactor deriveMasterKey, which allocated the master key with
-      // sodium_malloc. Called once per unlock, so RLIMIT_MEMLOCK is not a concern.
       const out = sodium.sodium_malloc(32);
       sodium.crypto_generichash(out, buf(message), buf(key));
       return out;
@@ -121,13 +111,6 @@ export function nodeCryptoProvider(): CryptoProvider {
   };
 }
 
-/**
- * Fail-fast guard: the KDF params, byte sizes, and AEAD/Argon2 constants are
- * inlined as literals in @northkeep/core so it carries no native dependency.
- * Assert here (at platform construction) that the linked libsodium still agrees,
- * so a future sodium-native bump that changed a constant is caught loudly instead
- * of silently producing an incompatible vault format.
- */
 export function assertLibsodiumConstants(expected: {
   SALT_BYTES: number;
   NONCE_BYTES: number;

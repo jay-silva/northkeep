@@ -10,9 +10,15 @@ import {
   ensureDeviceSecret,
   extractLivingPageMeta,
   isMemoryType,
+  isShareableScopeName,
   isProjectScope,
   LivingPageError,
   MEMORY_TYPES,
+  SHARED_ENTRIES_MAX,
+  SHARED_TOTAL_MAX_BYTES,
+  ShareListChangedError,
+  type ShareMark,
+  type ShareableScopes,
   loadDeviceSecret,
   memzero,
   northkeepHome,
@@ -50,9 +56,6 @@ import {
   tokenHash,
   v2GetStatus,
   vaultSizeReport,
-  // Hosted connector / sharing (ADR 0019). These CALL the already-exported
-  // @northkeep/sync client — the connector token is derived from the device
-  // secret inside them and is never returned to the page.
   foldSidecarScopesIntoVault,
   connectorPaired,
   ackHeldAfterPush,
@@ -63,6 +66,8 @@ import {
   cloudReplaceLine,
   ConnectorPushBlockedError,
   ConnectorStalePushError,
+  ConnectorPushUnknownError,
+  marksToUndo,
   fetchEntitlement,
   fetchPending,
   holdMessage,
@@ -185,16 +190,8 @@ import { handleKeepWatchApi } from './keep-watch.js';
 import { encodeDeviceLinkQr } from './qr.js';
 import { createSearchWarmer, type SearchWarmer } from './search-warm.js';
 
-// One process-wide embedding memo for Memories search. session.withVault opens
-// the vault fresh per request, so the vault's own embedding table never
-// survives between searches; without this every query re-embeds every
-// candidate (~20 s on an 859-memory vault). RAM only; cleared on lock.
 const searchEmbedder = createCachedEmbedder(createOllamaEmbedder());
 
-// Warm that cache when NorthKeep opens (owner decision 2026-09-12): once the
-// vault is unlocked, bring the local runtime up through the gated start route
-// and embed every searchable memory OUTSIDE the vault lock. One warmer per
-// session; poked from /api/status, reset on lock.
 const warmers = new WeakMap<UiSession, SearchWarmer>();
 function searchWarmerFor(session: UiSession): SearchWarmer {
   let warmer = warmers.get(session);
@@ -225,22 +222,15 @@ function searchWarmerFor(session: UiSession): SearchWarmer {
 
 const MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
 
-// The shipped app version, shown in Settings → About and compared against the
-// latest GitHub release by the manual update check (ADR 0017). MUST be bumped
-// to match apps/desktop/src-tauri/tauri.conf.json on every release, or the
-// check will misreport. Kept as a constant (not read from a package.json) to
-// avoid bundle-path fragility.
-const APP_VERSION = '0.34.1';
+const APP_VERSION = '0.35.0';
 const RELEASES_LATEST_API = 'https://api.github.com/repos/jay-silva/northkeep/releases/latest';
 const RELEASES_PAGE = 'https://github.com/jay-silva/northkeep/releases/latest';
 
-/** Semver core of a tag, ignoring a leading `v` and any `-m9`-style suffix. */
 function versionCore(s: string): [number, number, number] {
   const core = String(s).replace(/^v/i, '').split('-')[0] ?? '';
   const p = core.split('.').map((n) => Number.parseInt(n, 10) || 0);
   return [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0];
 }
-/** True when `latest` is a higher version than `current`. */
 function isNewerVersion(latest: string, current: string): boolean {
   const a = versionCore(latest);
   const b = versionCore(current);
@@ -268,7 +258,6 @@ interface ImportJob {
 const jobs = new Map<string, ImportJob>();
 const JOB_TTL_MS = 30 * 60 * 1000;
 
-/** Evict old jobs so extracted plaintext candidates don't linger in memory. */
 function evictStaleJobs(): void {
   const now = Date.now();
   for (const [id, job] of jobs) {
@@ -279,10 +268,6 @@ function evictStaleJobs(): void {
   }
 }
 
-// --- Local-model pull jobs (M9c). Same fire-and-forget + poll shape as the
-// import jobs above: POST starts a background Ollama pull, the client polls
-// progress, and on success the model is auto-added as a loopback endpoint. No
-// secrets flow through these jobs (a local Ollama pull needs no API key).
 interface PullJob {
   id: string;
   createdAt: number;
@@ -295,11 +280,6 @@ interface PullJob {
 }
 const pullJobs = new Map<string, PullJob>();
 
-/**
- * Where a review run is, for the page's progress bar. Phase names and counts
- * only: the page polls this, so it must never hold memory text or scope names.
- * `done` on a batch phase counts finished batches; the one in flight is done + 1.
- */
 export type ReviewJobPhase =
   | { name: 'starting' }
   | { name: 'comparing'; done: number; total: number }
@@ -315,11 +295,8 @@ interface ReviewJob {
   status: 'running' | 'done' | 'failed';
   phase: ReviewJobPhase;
   error?: string;
-  /** The latest status note from the pass (counts only, never memory text). */
   progress?: string;
-  /** Set once when names could not be masked by the model; kept for the whole run (invariant 6). */
   degraded?: string;
-  /** Finished, but something the user should know (for example an incomplete log row). */
   warning?: string;
   vaultPath: string;
 }
@@ -350,7 +327,6 @@ function evictStalePullJobs(): void {
 export interface ApiResponse {
   status: number;
   body: unknown;
-  /** When set (e.g. text/csv), body is sent as a raw string, not JSON. */
   contentType?: string;
 }
 
@@ -362,9 +338,6 @@ function bad(status: number, message: string): ApiResponse {
   return { status, body: { error: message } };
 }
 
-// Backup gate for first-run setup (ADR 0070). A file, not a vault field, so the
-// sync-config check works while locked. It names the vault it was written for;
-// no file, or another vault's file, counts as confirmed.
 export const SYNC_NEEDS_BACKUP_MESSAGE =
   'Back up your device key before turning on sync. Finish the backup step in setup, then try again.';
 
@@ -383,7 +356,7 @@ export function backupConfirmed(vaultPath: string): boolean {
   try {
     state = JSON.parse(raw) as typeof state;
   } catch {
-    return false; // a damaged file asks again rather than skipping the backup
+    return false;
   }
   if (typeof state.vault_path === 'string' && path.resolve(state.vault_path) !== path.resolve(vaultPath)) return true;
   return state.backup_confirmed === true;
@@ -433,13 +406,10 @@ export async function handleApi(
       return bad(400, err.message);
     }
     if (err instanceof ConnectorTombstoneError) return bad(412, err.message);
-    // ADR 0063 D5: Cloud Connect holds a newer copy, or this Mac must sync first. Nothing was sent.
     if (err instanceof ConnectorStalePushError) return { status: 428, body: { error: err.message, code: 'stale_push', reset_route: '/api/share/push' } };
     if (err instanceof ConnectorPushBlockedError) return { status: 409, body: { error: err.message, code: 'sync_first' } };
     if (err instanceof ConnectorOversizeError) return { status: 413, body: { error: err.message, code: 'oversize', oversize: err.entries[0] } };
     if (route.startsWith('/api/review/') && err instanceof Error) {
-      // In particular, EIO after the vault save is uncertain, not a malformed request.
-      // The client must keep its operation ID for an idempotent retry.
       if (typeof (err as NodeJS.ErrnoException).code === 'string') return bad(500, err.message);
       if (/changed|obsolete|stale|different vault|interrupted|reconcil|not pending|corrupt|strict validation|already (?:used|restored|been restored|running)/i.test(err.message)) return bad(409, err.message);
       if (err instanceof BadJsonError || /must be|must name|must change|required|cannot be accepted|only (?:duplicate|a question)|no (?:restorable|review proposal|current review)|read-only|full .*id/i.test(err.message)) return bad(400, err.message);
@@ -501,11 +471,8 @@ async function dispatch(
       memory_total: memoryTotal,
       counts,
       allow_mcp_milestone_confirm: allowMcpMilestoneConfirm,
-      // First-run detection (M7d): no vault on disk → the page shows the
-      // setup wizard instead of the unlock dialog.
       vault_exists: fs.existsSync(session.vaultPath),
       vault_path: session.vaultPath,
-      // The page reopens setup on the backup step until this is true.
       backup_confirmed: fs.existsSync(session.vaultPath) && backupConfirmed(session.vaultPath),
       device_secret_path: deviceSecretPath(),
       ollama_available: ollama,
@@ -513,32 +480,19 @@ async function dispatch(
       keychain_available: keychainAvailable(),
       key_store: describeMasterKeyStore(),
       env_grant: session.hasEnvGrant(),
-      // Running inside the Tauri desktop shell? The web UI needs to know so it
-      // opens external links via /api/open (WKWebView can't open a real new
-      // browser tab); in plain-browser mode it keeps native target=_blank.
       desktop: process.env.NORTHKEEP_DESKTOP === '1',
-      // Where the vault lives, for the welcome and unlock dialogs. The page
-      // must not say "this Mac" on Linux or Windows.
       platform: process.platform,
       device_phrase: devicePhrase(process.platform),
       ...hostStatus(process.platform),
       version: APP_VERSION,
-      // ADR 0044: the automatic sync engine's view, so the header pill can say
-      // "Synced 2 min ago" or "Sync failed" without a second request.
       sync_auto: autoSyncStatus(session),
     });
   }
 
-  // ADR 0044: the engine's status alone (no vault open, no network), for the
-  // page's periodic pill refresh.
   if (method === 'GET' && route === '/api/sync/auto') {
     return ok(autoSyncStatus(session));
   }
 
-  // ADR 0044 Decision 2: the page reports launch, unlock and return-to-
-  // foreground here. One status request; a fast-forward pull only when this
-  // Mac has nothing unsynced; a push when it is the one ahead. The engine
-  // itself refuses everything else, so this route has no policy of its own.
   if (method === 'POST' && route === '/api/sync/wake') {
     if (!loadSyncConfig()) return ok({ ...autoSyncStatus(session), pulled: false });
     if (!session.isUnlocked()) return bad(423, 'Unlock the vault before syncing (needed to verify a download).');
@@ -547,13 +501,6 @@ async function dispatch(
     return ok({ ...autoSyncStatus(session), pulled: session.pullCount() > pullsBefore });
   }
 
-  // Manual, user-initiated update check (ADR 0017). Fires ONLY when the user
-  // clicks "Check for updates" — never on a schedule, never in the background.
-  // A single GET to the public GitHub releases API; sends no vault data and no
-  // identifiers (just the request IP and a static User-Agent, like any HTTP
-  // call). Downloads/installs nothing; on an update it points the user at the
-  // release page. This is the only sanctioned outbound host besides the model
-  // provider the user chose and their own sync server.
   if (method === 'GET' && route === '/api/check-update') {
     try {
       const res = await fetch(RELEASES_LATEST_API, {
@@ -581,10 +528,7 @@ async function dispatch(
     }
   }
 
-  // Open an external URL in the user's real browser. Only meaningful in the
-  // desktop shell, where target=_blank / window.open silently no-op inside the
-  // WKWebView. https only, opened with `open` via execFile (no shell), so a URL
-  // can never be interpreted as a command or flag.
+  // target=_blank and window.open silently no-op inside WKWebView.
   if (method === 'POST' && route === '/api/open') {
     if (process.env.NORTHKEEP_DESKTOP !== '1') {
       return bad(400, 'Only available in the desktop app.');
@@ -593,30 +537,17 @@ async function dispatch(
     if (typeof url !== 'string' || !/^https:\/\/[^\s]+$/i.test(url) || /\s/.test(url)) {
       return bad(400, 'A https:// URL is required.');
     }
-    // The desktop app is macOS-only today and `open` is the macOS launcher.
-    // Guard the platform so a future non-Mac build reports honestly instead of
-    // silently claiming success (a cross-platform opener would be future work).
     if (process.platform !== 'darwin') {
       return bad(400, 'Opening links from the app is only supported on macOS right now.');
     }
-    // Best-effort fire-and-forget: `open` returns fast and we don't block the
-    // UI on it. execFile is async, so a failing `open` surfaces in the ignored
-    // callback rather than throwing here; that's acceptable for opening a link
-    // (the worst case is nothing happens, and the user can copy the URL).
     execFile('/usr/bin/open', [url], { timeout: 5000 }, () => {});
     return ok({ opened: true });
   }
 
-  // The provider-agnostic "tell me what you know about me" prompt, for importing
-  // memory from AIs without a conversation export (Gemini, Grok, …).
   if (method === 'GET' && route === '/api/paste-prompt') {
     return ok({ prompt: PASTE_PROMPT });
   }
 
-  // Extract text from an uploaded file so the Chat composer can attach it. Runs
-  // entirely on this Mac (unpdf is local, no network); the returned text is then
-  // sent through /api/converse where the active redaction tier masks it before
-  // it reaches any model. No vault access — this is pure local text extraction.
   if (method === 'POST' && route === '/api/extract') {
     if (body.length === 0) return bad(400, 'Empty file.');
     if (body.length > 20 * 1024 * 1024) return bad(413, 'File too large (20 MB max for a chat attachment).');
@@ -631,11 +562,6 @@ async function dispatch(
     }
   }
 
-  // --- First-run setup (M7d). Creates the device secret + vault exactly the
-  // way `northkeep init` does, then unlocks the session via the same derive-
-  // and-verify path as POST /api/unlock. Refuses when a vault already exists,
-  // so this route can never overwrite or re-key anything. The passphrase and
-  // derived key are never returned or logged.
   if (method === 'POST' && route === '/api/setup/create') {
     if (fs.existsSync(session.vaultPath)) {
       return bad(409, 'A vault already exists. Unlock it instead.');
@@ -647,8 +573,6 @@ async function dispatch(
     if (confirm !== undefined && confirm !== passphrase) {
       return bad(400, 'Passphrases do not match.');
     }
-    // Written before the vault, so a crash in between can never leave a new
-    // vault that reads as already backed up.
     writeBackupConfirmed(session.vaultPath, false);
     const { secret, created } = ensureDeviceSecret();
     Vault.create({ path: session.vaultPath, passphrase, deviceSecret: secret }).close();
@@ -662,8 +586,6 @@ async function dispatch(
     });
   }
 
-  // The person ticked "I saved a copy somewhere other than this computer".
-  // Unlocked only, so the step after unlock is the only way to reach it.
   if (method === 'POST' && route === '/api/setup/backup-confirmed') {
     if (!fs.existsSync(session.vaultPath)) return bad(409, 'There is no vault to back up yet.');
     if (!session.isUnlocked()) return bad(423, 'Vault is locked.');
@@ -683,8 +605,6 @@ async function dispatch(
     if (remember === true && store.backend !== 'none') {
       keychainSetMasterKey(session.keyHex());
     }
-    // Unlock is a wake (ADR 0044). Not awaited: the dialog must close at once,
-    // and the page asks /api/sync/wake for the outcome anyway.
     session.autoSync.wake().catch(() => {});
     return ok({
       unlocked: true,
@@ -696,7 +616,7 @@ async function dispatch(
   if (method === 'POST' && route === '/api/lock') {
     const { forgetKeychain } = parseJson<{ forgetKeychain?: boolean }>(body);
     session.lock();
-    searchEmbedder.clear(); // vectors derive from plaintext; nothing outlives the unlocked session
+    searchEmbedder.clear();
     searchWarmerFor(session).reset();
     let keychainCleared = false;
     let keyringUnreachable = false;
@@ -705,8 +625,6 @@ async function dispatch(
       keychainCleared = outcome === 'removed';
       keyringUnreachable = outcome === 'keyring-unreachable';
     }
-    // Report the TRUE post-lock state, not a hardcoded value. An env-var grant
-    // the in-app lock cannot revoke keeps the vault open — say so.
     return ok({ unlocked: session.isUnlocked(), keychainCleared, keyringUnreachable, envGrant: session.hasEnvGrant() });
   }
 
@@ -722,8 +640,6 @@ async function dispatch(
           ? vault.scopes().filter((candidate) => !candidate.startsWith('project:'))
           : undefined;
         if (q.length > 0) {
-          // Encrypted FTS5/vector sidecar search when available, degrading cleanly
-          // to keyword on its own and reporting search_mode / semantic_reason.
           const r = await vault.searchWithSidecar(q, {
             type,
             scope,
@@ -746,10 +662,6 @@ async function dispatch(
     );
   }
 
-  // Add a memory straight from the GUI. Scope is an EXPLICIT label the user
-  // sets here — never inferred — so it's validated against the same charset the
-  // import/converse routes use. Requires the vault unlocked (withVault throws
-  // LockedError → 423). source is 'manual' to distinguish it from cli/import.
   if (method === 'POST' && route === '/api/memories') {
     const { content, type, scope } = parseJson<{ content?: string; type?: string; scope?: string }>(body);
     const trimmed = typeof content === 'string' ? content.trim() : '';
@@ -800,10 +712,6 @@ async function dispatch(
     );
   }
 
-  // Edit a memory's scope. The vault is append-only, so this supersedes the
-  // entry with a copy in the new scope rather than mutating it in place — the
-  // new memory carries a new id, which the client swaps in. Scope is validated
-  // against the same charset as add/import.
   if (method === 'POST' && route === '/api/memories/rescope') {
     const { id, scope } = parseJson<{ id?: string; scope?: string }>(body);
     if (!id || !/^[0-9a-f-]{8,36}$/i.test(id)) return bad(400, 'A memory id is required.');
@@ -818,9 +726,6 @@ async function dispatch(
     );
   }
 
-  // Edit a memory's content / scope / type. Append-only supersession (like
-  // rescope) — the edited memory carries a new id, which the client swaps in.
-  // Send only the fields to change.
   if (method === 'POST' && route === '/api/memories/edit') {
     const { id, content, scope, type } = parseJson<{
       id?: string;
@@ -876,15 +781,10 @@ async function dispatch(
     return ok(doc);
   }
 
-  // --- Sync (M5). Outbound runs here in Node (the page CSP is connect-src
-  // 'self'). The sync token is derived from the device secret on demand and
-  // NEVER returned; the server only ever receives ciphertext. ---
-
   if (method === 'GET' && route === '/api/sync/status') {
     const deviceSecret = deviceSecretOrError();
     const config = loadSyncConfig();
     if (!config) {
-      // The Sync page shows size before a server is set, so the limit is no surprise later.
       const bytes = fs.existsSync(session.vaultPath) ? fs.statSync(session.vaultPath).size : null;
       return ok({ configured: false, size: bytes === null ? null : vaultSizeReport(bytes) });
     }
@@ -947,19 +847,14 @@ async function dispatch(
     const { accountId, token } = deriveSyncCreds(deviceSecret);
     let config;
     try {
-      config = setSyncServer(server_url, accountId); // throws on non-https/non-loopback
+      config = setSyncServer(server_url, accountId);
     } catch (err) {
       throw new SyncRequestError(err instanceof Error ? err.message : 'Invalid sync server URL.');
     }
-    // A server change is an explicit user action: lift any 402/403 pause.
     session.autoSync.resume();
-    // The shown id is the hash the server's free-access list matches; accountId never matches it.
     return ok({ server_url: config.serverUrl, account_id: tokenHash(token) });
   }
 
-  // ADR 0024: offline device-linking QR code. Requires an existing, unlocked
-  // vault AND fresh passphrase verification (does not change unlock state).
-  // Returns only the module grid + short display TTL; never emits raw secrets.
   if (method === 'POST' && route === '/api/sync/link-device') {
     if (!fs.existsSync(session.vaultPath)) return bad(400, 'Create a vault first.');
     if (!session.isUnlocked()) {
@@ -1011,8 +906,6 @@ async function dispatch(
           size: bytes === null ? null : vaultSizeReport(bytes),
         });
       }
-      // Through the engine (ADR 0044): its own generation-bump save is not a
-      // new write to push, and a 402/403 pause lifts because the user acted.
       const result = await session.autoSync.runManual(() =>
         pushVault({ vaultPath: session.vaultPath, deviceSecret, masterKey }),
       );
@@ -1022,16 +915,10 @@ async function dispatch(
     }
   }
 
-  // ADR 0063 D6: a pull reports what it would remove or undo on this device.
-  // Nothing to lose: it installs straight away. Otherwise 409 with the report,
-  // and it installs only on { confirm: true, version, sha256 } naming the dry
-  // pass the user saw, re-checked against the server, installing the held bytes.
   if (method === 'POST' && route === '/api/sync/pull') {
     const deviceSecret = deviceSecretOrError();
     const cfg = loadSyncConfig();
     if (!cfg) return bad(400, 'Sync is not configured.');
-    // A local vault always exists here → the pulled blob must open with the
-    // held key before it can replace it, so the session must be unlocked.
     if (!session.isUnlocked()) return bad(423, 'Unlock the vault before pulling (needed to verify the download).');
     const input = parseJson<{ confirm?: unknown; version?: unknown; sha256?: unknown }>(body);
     const masterKey = Buffer.from(session.keyHex(), 'hex');
@@ -1086,14 +973,9 @@ async function dispatch(
     }
   }
 
-  // --- Billing (M5b). The web server calls the sync server in Node and returns
-  // only the Stripe-hosted URL; the card is entered on Stripe, never here. A
-  // server without billing simply reports inactive / errors on checkout. ---
-
   if (method === 'GET' && route === '/api/sync/subscription') {
     const deviceSecret = deviceSecretOrError();
     if (!loadSyncConfig()) return ok({ configured: false });
-    // What a person sends support for free access: sync and Cloud Connect match different hashes.
     const access_ids = {
       sync: tokenHash(deriveSyncCreds(deviceSecret).token),
       cloud: tokenHash(deriveConnectorToken(deviceSecret)),
@@ -1102,7 +984,6 @@ async function dispatch(
       const sub = await subscriptionStatus({ deviceSecret });
       return ok({ configured: true, ...sub, access_ids });
     } catch {
-      // Older/self-hosted servers may not expose the endpoint → billing off.
       return ok({ configured: true, billing: false, active: false, status: 'none', currentPeriodEnd: null });
     }
   }
@@ -1133,28 +1014,18 @@ async function dispatch(
     }
   }
 
-  // --- Sharing / hosted connector (ADR 0019, phase C5). The opt-in, per-scope,
-  // plaintext connector. UNLIKE sync, the connector server CAN read the scopes
-  // the user marks Shared — so private is the default, sharing is explicit and
-  // loudly confirmed in the GUI, badge-visible, and reversible with server-side
-  // deletion. The connector token is derived from the device secret inside
-  // @northkeep/sync and is NEVER returned here; entitlement is forwarded to the
-  // billing gate exactly as the CLI does. ---
-
   if (method === 'GET' && route === '/api/share/status') {
     const config = loadConnectorConfig();
     const unlocked = session.isUnlocked();
-    // The shared list lives IN THE VAULT (ADR 0038), so it is only readable
-    // while unlocked. Locked returns shared_scopes: null — "unknown", which the
-    // GUI renders as an unlock prompt — never [] ("nothing shared"), because
-    // claiming private while unable to check would be the dishonest direction.
     let vaultScopes: string[] = [];
     let sharedScopes: string[] | null = null;
     const counts: Record<string, number> = {};
+    let shareable: ShareableScopes | null = null;
     if (unlocked) {
       await session.withVault((vault) => {
-        foldSidecarScopesIntoVault(vault); // saves the vault itself when it folds
+        foldSidecarScopesIntoVault(vault);
         sharedScopes = vault.sharedScopes();
+        shareable = vault.shareableScopes();
         for (const entry of vault.list()) {
           counts[entry.scope] = (counts[entry.scope] ?? 0) + 1;
         }
@@ -1166,17 +1037,13 @@ async function dispatch(
       server: config?.server ?? null,
       shared_scopes: sharedScopes,
       vault_scopes: vaultScopes,
+      shareable,
+      share_limits: { count: SHARED_ENTRIES_MAX, bytes: SHARED_TOTAL_MAX_BYTES },
       counts,
       unlocked,
-      // A paired device may sync with nothing shared: that sync is how a project
-      // created in a connected app first arrives (ADR 0050 Decision 5).
       paired: connectorPaired(),
-      // When this Mac last pushed its shared scopes (null if never, or only before the release that records it).
       last_pushed_at: connectorLastPushedAt(),
-      // ADR 0063 D5: the automatic-push switch and why it is or is not pushing.
       auto_push: session.connectorAutoPush.status(),
-      // The URL the user pastes into Claude/ChatGPT to add the connector (the MCP
-      // mount is /mcp on the connector server — apps/connector-server).
       mcp_url: config ? connectorMcpUrl(config.server) : null,
     });
   }
@@ -1186,60 +1053,35 @@ async function dispatch(
     if (!server_url?.trim()) return bad(400, 'server_url is required.');
     let config;
     try {
-      config = setConnectorServer(server_url); // throws on non-https / non-loopback
+      config = setConnectorServer(server_url);
     } catch (err) {
       throw new ShareRequestError(err instanceof Error ? err.message : 'Invalid connector server URL.');
     }
     return ok({ server: config.server, mcp_url: connectorMcpUrl(config.server) });
   }
 
-  // Mark a scope Shared and push its live entries. The GUI shows the loud
-  // confirmation BEFORE calling this; reaching here means the user confirmed.
-  // ADR 0063 D5: a device behind its other devices is refused before the mark,
-  // and the push sends the vault to the sync server first when this Mac is ahead.
   if (method === 'POST' && route === '/api/share/add') {
     const { scope } = parseJson<{ scope?: string }>(body);
     const targetScope = typeof scope === 'string' ? scope.trim() : '';
-    if (!/^[a-z0-9:_.-]{1,64}$/i.test(targetScope)) return bad(400, 'Invalid scope.');
-    const config = loadConnectorConfig();
-    if (!config) return bad(400, 'Set a connector server first.');
-    const deviceSecret = deviceSecretOrError();
-    if (!session.isUnlocked()) throw new LockedError();
-    await assertDeviceCanPush({ vaultPath: session.vaultPath, deviceSecret });
-    const entitlement = await maybeEntitlement(deviceSecret);
-    const wasShared = await session.withVault((vault) => {
-      foldSidecarScopesIntoVault(vault);
-      const was = vault.sharedScopes().includes(targetScope);
-      vault.setScopeShared(targetScope, true);
-      vault.save();
-      return was;
-    });
-    try {
-      const result = await manualPush(session, config.server, deviceSecret, entitlement);
-      return ok({ shared: targetScope, pushed: result?.pushed ?? 0, scopes: result?.scopes ?? [] });
-    } catch (err) {
-      // The push did not land (offline, over the sharing caps, the billing gate
-      // refused, or Cloud Connect holds a newer copy). Roll the mark back,
-      // unless it was already shared before this call, so a scope the server
-      // never accepted can't wear a phantom SHARED badge.
-      if (!wasShared) {
-        await session.withVault((vault) => {
-          vault.setScopeShared(targetScope, false);
-          vault.save();
-        });
-      }
-      if (err instanceof ConnectorTombstoneError) return bad(412, err.message);
-      if (err instanceof ConnectorStalePushError || err instanceof ConnectorPushBlockedError) throw err;
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/HTTP 402/.test(msg)) {
-        return bad(402, `The connector server requires an active subscription to share. ${LAPSED_UNSHARE_HINT}`);
-      }
-      return bad(400, msg);
-    }
+    if (!isShareableScopeName(targetScope)) return bad(400, 'Invalid scope.');
+    return shareScopes(session, (vault) => vault.markScopesShared([targetScope]));
   }
 
-  // Unshare: delete the scope's rows server-side, THEN drop it locally. If the
-  // server delete fails we do not touch the local mark (it stays Shared, honest).
+  // ADR 0111: the scopes ticked in the Share all list, each with the count it showed.
+  if (method === 'POST' && route === '/api/share/add-listed') {
+    const { scopes } = parseJson<{ scopes?: unknown }>(body);
+    if (!Array.isArray(scopes) || scopes.length === 0) return bad(400, 'Choose at least one scope.');
+    const listed: Array<{ scope: string; count: number }> = [];
+    for (const raw of scopes) {
+      const { scope, count } = (raw ?? {}) as { scope?: unknown; count?: unknown };
+      if (typeof scope !== 'string' || !isShareableScopeName(scope) || typeof count !== 'number' || !Number.isInteger(count)) {
+        return bad(400, 'Each scope needs a name and the count that was shown.');
+      }
+      listed.push({ scope, count });
+    }
+    return shareScopes(session, (vault) => vault.shareListed(listed));
+  }
+
   if (method === 'POST' && route === '/api/share/remove') {
     const { scope } = parseJson<{ scope?: string }>(body);
     const targetScope = typeof scope === 'string' ? scope.trim() : '';
@@ -1247,9 +1089,6 @@ async function dispatch(
     const config = loadConnectorConfig();
     if (!config) return bad(400, 'Set a connector server first.');
     const deviceSecret = deviceSecretOrError();
-    // Unsharing now needs the vault open: the mark lives there (ADR 0038). The
-    // server delete still runs FIRST, so a failure leaves the mark honestly in
-    // place — never a vault claiming private while the server holds rows.
     let deleted: number;
     let serverDone = false;
     try {
@@ -1262,33 +1101,22 @@ async function dispatch(
         return res.deleted;
       });
     } catch (err) {
-      if (err instanceof LockedError) throw err; // → 423, prompts unlock
-      // ADR 0061: say what is true, never a raw status or sales copy. The
-      // server may have deleted already while the local save failed.
+      if (err instanceof LockedError) throw err;
       return bad(serverDone ? 500 : 502, serverDone ? UNSHARE_LOCAL_SAVE_FAILED_MESSAGE : UNSHARE_FAILED_MESSAGE);
     }
     return ok({ unshared: targetScope, deleted });
   }
 
-  // Start pairing: return the single-use code the user types on the AI app's
-  // OAuth consent page, plus the /mcp URL they paste to add the connector.
   if (method === 'POST' && route === '/api/share/pair') {
     const config = loadConnectorConfig();
     if (!config) return bad(400, 'Set a connector server first.');
     const deviceSecret = deviceSecretOrError();
     const entitlement = await maybeEntitlement(deviceSecret);
     const code = await startPairing({ server: config.server, deviceSecret, entitlement });
-    // This device now has an account on that server, which is what lets a later
-    // sync fold from an empty shared list (ADR 0050 Decision 5).
     markConnectorPaired();
     return ok({ code, mcp_url: connectorMcpUrl(config.server), expires_in_seconds: 600 });
   }
 
-  // Sync now (ADR 0063 D3). Preview by default: what the connected apps
-  // changed, with no vault write. { dry_run: false, approve } applies the
-  // additions plus only the replacements (server_ids), forgets (forget_ids)
-  // and memory updates from apps (replace_ids, ADR 0085 D4) the user approved,
-  // then pushes. Conflicts are never applied here.
   if (method === 'POST' && route === '/api/share/sync') {
     const config = loadConnectorConfig();
     if (!config) return bad(400, 'Set a connector server first.');
@@ -1304,12 +1132,9 @@ async function dispatch(
     }
     const deviceSecret = deviceSecretOrError();
     const before = await session.withVault((vault) => {
-      foldSidecarScopesIntoVault(vault); // saves the vault itself when it folds
+      foldSidecarScopesIntoVault(vault);
       return vault.sharedScopes();
     });
-    // ADR 0050 Decision 5: a hosted project arrives only through the fold,
-    // which marks its scope. A device that never paired makes no call; a
-    // pre-0.22 sidecar counts as paired (see connectorPaired).
     if (before.length === 0 && !connectorPaired()) return bad(400, 'No scopes are shared yet.');
     const entitlement = await maybeEntitlement(deviceSecret);
     const conn = { server: config.server, deviceSecret, ...(entitlement ? { entitlement } : {}) };
@@ -1325,12 +1150,9 @@ async function dispatch(
       ...conn,
       vault,
       approve: { server_ids: approve.server_ids!, forget_ids: approve.forget_ids!, replace_ids: approve.replace_ids! },
-      // ADR 0095 section 5: when this vault syncs through a server, a replace is acknowledged only after the vault push
-      // below lands. Any other vault is never pushed from here, so holding would never be released.
       holdReplaceAcks: loadSyncConfig() !== null && isAutoSyncVault(session.vaultPath),
     }));
     const after = await session.withVault((vault) => vault.sharedScopes());
-    // The apply is saved either way; a failed push must not hide what it did.
     let push: PushSharedResult | null = null;
     let pushError: string | null = null;
     let pushOversize: OversizeSharedEntry | null = null;
@@ -1338,7 +1160,6 @@ async function dispatch(
       push = await manualPush(session, config.server, deviceSecret, entitlement, false, async () => {
         await ackHeldAfterPush({ ...conn, held: down });
       });
-      // Not acknowledged: the next sync finds the change here and acknowledges it then.
       await ackTidiesAfterPush({ ...conn, held: down }).catch(() => 0);
     } catch (err) {
       pushError = err instanceof Error ? err.message : String(err);
@@ -1373,16 +1194,11 @@ async function dispatch(
       pushed: push?.pushed ?? 0,
       scopes: push?.scopes ?? [],
       ...(pushError !== null ? { push_error: pushError } : {}),
-      // ADR 0076 D3: names the memory for Compact it; never its text.
       ...(pushOversize !== null ? { push_oversize: pushOversize } : {}),
-      // Scopes the fold marked Shared in this run (ADR 0050): the GUI says so.
       newly_shared: after.filter((s) => !before.includes(s)),
     });
   }
 
-  // ADR 0063 D1: the cloud versions held as conflicts, with both texts, for the conflict view.
-  // Same gate as Sync now: a device that never paired and shares nothing makes
-  // no call, because fetching pending rows can create an account on the server.
   if (method === 'GET' && route === '/api/share/conflicts') {
     const config = loadConnectorConfig();
     if (!config) return bad(400, 'Set a connector server first.');
@@ -1421,7 +1237,6 @@ async function dispatch(
     }));
   }
 
-  // ADR 0063 D1 & ADR 0101: take theirs (revision-bound) or keep mine (cloud text saved as a memory first), then push.
   if (method === 'POST' && route === '/api/share/resolve') {
     const config = loadConnectorConfig();
     if (!config) return bad(400, 'Set a connector server first.');
@@ -1470,14 +1285,11 @@ async function dispatch(
       const push = await manualPush(session, config.server, deviceSecret, entitlement);
       return ok({ ...resolved, pushed: push?.pushed ?? 0 });
     } catch (err) {
-      // Resolved here either way; say that Cloud Connect is behind rather than failing the whole request.
       const oversize = err instanceof ConnectorOversizeError ? { push_oversize: err.entries[0] } : {};
       return ok({ ...resolved, pushed: 0, push_error: err instanceof Error ? err.message : String(err), ...oversize });
     }
   }
 
-  // ADR 0063 D5: a manual push to Cloud Connect. reset_order is the GUI's
-  // version of `northkeep share push --reset-order` (recheck R-428d).
   if (method === 'POST' && route === '/api/share/push') {
     const config = loadConnectorConfig();
     if (!config) return bad(400, 'Set a connector server first.');
@@ -1490,7 +1302,6 @@ async function dispatch(
     return ok(push);
   }
 
-  // ADR 0063 D5: the automatic-push switch (device-local) and why it is or is not pushing.
   if (method === 'GET' && route === '/api/share/auto-push') {
     return ok(session.connectorAutoPush.status());
   }
@@ -1504,7 +1315,6 @@ async function dispatch(
     return ok(session.connectorAutoPush.status());
   }
 
-  // ADR 0106: opt-in vault setting for local MCP milestone confirmation (`(you)`).
   if (method === 'POST' && route === '/api/settings/mcp-milestone-confirm') {
     const input = parseJson<{ enabled?: unknown }>(body);
     if (typeof input.enabled !== 'boolean') return bad(400, 'enabled must be true or false.');
@@ -1516,9 +1326,6 @@ async function dispatch(
     return ok({ allow_mcp_milestone_confirm: enabled });
   }
 
-  // --- Model endpoint management (Settings -> Models & Cloud Review). API
-  // keys go straight to the Keychain and are NEVER in any response. ---
-
   if (method === 'GET' && route === '/api/providers') {
     return ok({
       endpoints: listEndpoints().map(withBadge),
@@ -1526,9 +1333,6 @@ async function dispatch(
     });
   }
 
-  // --- Guided onboarding (M9b). The curated known-provider registry that
-  // drives the "Connect a model" wizard. PUBLIC METADATA ONLY — base URLs,
-  // key-page links, curated model ids, rough cost tiers. No secrets, no keys.
   if (method === 'GET' && route === '/api/provider-catalog') {
     return ok({ providers: KNOWN_PROVIDERS });
   }
@@ -1588,7 +1392,7 @@ async function dispatch(
       kind = endpoint.kind;
       apiKey = getEndpointKey(endpointId) ?? undefined;
     } else if (base) {
-      baseUrl = base; // pre-add discovery; no stored key for it yet
+      baseUrl = base;
     } else {
       return bad(400, 'endpoint or base required.');
     }
@@ -1598,8 +1402,6 @@ async function dispatch(
         : createOpenAICompatibleProvider({ baseUrl, ...(apiKey ? { apiKey } : {}) });
     try {
       const models = await provider.listModels();
-      // Rough cost tier per catalogued model, so the GUI can show a $/$$ hint
-      // next to each option. Unknown models simply carry no cost (omitted).
       const costs: Record<string, string> = {};
       for (const m of models) {
         const tier = lookupModel(m)?.costTier;
@@ -1611,10 +1413,6 @@ async function dispatch(
     }
   }
 
-  // --- Local models (M9c). Guided Ollama install + a hardware-matched 1-click
-  // pull. Loopback-only (the OllamaClient reuses ollamaUrl()); carries no
-  // secrets. `status` tells the GUI whether to show "install Ollama first" or
-  // the recommended model + Install button.
   if (method === 'GET' && route === '/api/local/status') {
     const state = await ollamaState().catch(() => 'not-installed' as const);
     return ok({ state, recommended: recommendLocalModel(), hardware: detectHardware() });
@@ -1636,8 +1434,6 @@ async function dispatch(
       done: false,
     };
     pullJobs.set(job.id, job);
-    // Fire and let the client poll. On success, auto-add the pulled model as a
-    // loopback endpoint so it's immediately usable for local search/review.
     void createOllamaClient()
       .pull(model, (p) => {
         job.status = p.status;
@@ -1646,8 +1442,6 @@ async function dispatch(
       })
       .then(() => {
         try {
-          // Don't add a duplicate endpoint if this local model is already
-          // configured (re-pull / double-click Install). One entry per model.
           const already = listEndpoints().some(
             (e) => e.model === model && e.baseUrl === 'http://127.0.0.1:11434',
           );
@@ -1686,17 +1480,7 @@ async function dispatch(
     });
   }
 
-  // --- Connect (M8, ADR 0013). Register the MCP server that ships *inside*
-  // NorthKeep with the consumer Claude apps. Connect/disconnect edit files we
-  // don't own (see connect.ts) and CAN throw on an unparseable config — we
-  // surface that as a 400, never a crash. Status reads are side-effect-free and
-  // never throw. Scope presets ride NORTHKEEP_SCOPES (M4), so they're a real,
-  // enforced boundary — not a UI hint. ---
-
   if (method === 'GET' && route === '/api/connect') {
-    // The vault yields the distinct scopes the user actually has, so the UI can
-    // offer real presets. Only readable while unlocked; locked simply omits them
-    // (Connect itself never needs the vault open — it only writes config).
     const scopesInVault = session.isUnlocked()
       ? await session.withVault((vault) => vault.scopes())
       : [];
@@ -1740,17 +1524,11 @@ async function dispatch(
       }
       return ok(disconnect(target));
     } catch (err) {
-      // An unparseable target config (or a missing `claude` CLI on connect)
-      // throws here — report it to the user rather than 500.
       return bad(400, err instanceof Error ? err.message : String(err));
     }
   }
 
-  // --- Session contract (M16, ADR 0042). Same 400-on-throw posture as Connect.
-  // Claude and Codex only: Cursor is per-project and CLI-only.
-
   if (method === 'GET' && route === '/api/contract') {
-    // detected mirrors `contract install all`, which skips Codex when ~/.codex is missing.
     const row = (id: 'claude' | 'codex', label: string, detected: boolean) => {
       const s = contractStatus(id);
       return { id, label, status: s.status, path: s.path, message: s.message ?? null, detected };
@@ -1972,7 +1750,7 @@ async function dispatch(
         return chosen.length;
       });
       job.candidates = [];
-      jobs.delete(job.id); // done — don't retain the job (or its plaintext)
+      jobs.delete(job.id);
       return ok({ imported: written });
     }
   }
@@ -1993,12 +1771,8 @@ async function startImport(
   if (body.length === 0) return bad(400, 'Empty upload.');
   if (body.length > MAX_UPLOAD_BYTES) return bad(413, 'Upload too large (512 MB max).');
 
-  // Snapshot existing entries BEFORE the long extraction (same 4-phase
-  // pattern as the CLI): the write at commit time is the only locked window.
   const existing = await session.withVault((vault) => vault.list({ includeForgotten: true }));
 
-  // The parsers read files; hold the upload on disk (0600, under the 0700
-  // home dir) only as long as parsing takes. See ADR 0004.
   const tempPath = path.join(northkeepHome(), `.upload-${randomUUID()}-${filename}`);
   fs.mkdirSync(northkeepHome(), { recursive: true, mode: 0o700 });
   fs.writeFileSync(tempPath, body, { mode: 0o600 });
@@ -2032,11 +1806,6 @@ async function startImport(
       job.done = parsed.length;
       job.status = 'ready';
     } else {
-      // The web UI can read an unzipped folder/JSON to tell ChatGPT from Claude,
-      // but it can't see inside a .zip, so it guesses 'chatgpt' for every zip.
-      // When that guess yields nothing OR the wrong parser throws (a future
-      // export shape), fall back to the other parser so a zipped Claude export
-      // still imports. The primary error is kept for the message if both fail.
       const parseWith = (s: 'chatgpt' | 'claude'): ImportedConversation[] =>
         s === 'chatgpt' ? parseChatgptExport(tempPath) : parseClaudeExport(tempPath);
       const alt: 'chatgpt' | 'claude' = source === 'chatgpt' ? 'claude' : 'chatgpt';
@@ -2062,7 +1831,6 @@ async function startImport(
         throw primaryErr instanceof Error ? primaryErr : new Error('No conversations found in that file.');
       }
       job.total = conversations.length;
-      // Fire and let the client poll; errors land on the job.
       void runImport(conversations, {
         existing,
         onProgress: (done, _total, mode) => {
@@ -2183,7 +1951,6 @@ function isReviewTier(value: unknown): value is 1 | 2 | 3 {
   return value === 1 || value === 2 || value === 3;
 }
 
-/** RAM-only nomic embed for packing. Never writes the vault or the cache table. */
 async function ramReviewEmbed(
   client: { embed: (text: string) => Promise<number[]> },
 ): Promise<((text: string) => Promise<ArrayLike<number>>) | undefined> {
@@ -2198,13 +1965,11 @@ async function ramReviewEmbed(
   };
 }
 
-/** A status note belongs to the phase that raised it; drop it when the phase moves on. */
 function setReviewJobPhase(job: ReviewJob, phase: ReviewJobPhase): void {
   if (phase.name !== job.phase.name) job.progress = undefined;
   job.phase = phase;
 }
 
-/** Local runs check batches on this machine; cloud runs send them. */
 function reviewJobPhase(phase: ReviewPassPhase, batchVerb: 'sending' | 'checking'): ReviewJobPhase {
   switch (phase.phase) {
     case 'comparing': return { name: 'comparing', done: phase.done, total: phase.total };
@@ -2240,7 +2005,6 @@ async function startReviewRun(session: UiSession, body: Buffer): Promise<ApiResp
   const available = new Set(selectReviewEntries(snapshot.entries).map((e) => e.scope));
   if (parsed.scopes.some((scope) => !available.has(scope))) return bad(400, 'A selected collection does not exist or cannot be reviewed.');
   const selected = selectReviewEntries(snapshot.entries).filter((e) => parsed.scopes!.includes(e.scope));
-  // Check again after acquiring the snapshot: another request may have started while awaiting the lock.
   if (activeReviewVaults.has(vaultKey)) return bad(409, 'A review is already running for this vault.');
   activeReviewVaults.add(vaultKey);
   const job: ReviewJob = {
@@ -2350,8 +2114,6 @@ async function startReviewApiRun(
   reviewJobs.set(job.id, job);
 
   void (async () => {
-    // Log before sending (ADR 0060 1.7): the pending row carries the ledger of
-    // what is about to leave, and is written after masking, before the first send.
     const callId = randomUUID();
     const audit = {
       ts: started_at, tool: 'review_api', call_id: callId, endpoint_host: checked.host,
@@ -2371,7 +2133,6 @@ async function startReviewApiRun(
               result_count: prepared.total, result_ids: prepared.ids, disclosed_scopes: prepared.scopes,
             });
           } catch {
-            // Plain words for the job status, not the errno and the path.
             throw new Error('NorthKeep could not write its call log, so nothing was sent.');
           }
           pendingWritten = true;
@@ -2384,7 +2145,6 @@ async function startReviewApiRun(
         model: checked.endpoint.model,
         embed,
         onPhase: (phase) => {
-          // The pass announces masking before prepare; prepare then reports counts.
           if (phase.phase === 'masking' && job.phase.name === 'masking') return;
           setReviewJobPhase(job, reviewJobPhase(phase, 'sending'));
         },
@@ -2442,7 +2202,6 @@ async function startReviewApiRun(
           error: err instanceof ReviewApiRefusal ? err.code : pendingWritten ? 'review_failed' : 'not_sent',
         });
       } catch {
-        // The failure itself is already reported to the user through the job.
       }
     } finally {
       activeReviewVaults.delete(vaultKey);
@@ -2463,7 +2222,6 @@ function publicEntry(entry: {
   created_at: string;
   metadata?: Record<string, unknown> | null;
 }): Record<string, unknown> {
-  // ADR 0085 D1: the name a cloud app gave itself, shown as reported, never trusted.
   const connector = entry.metadata?.connector;
   const app = typeof connector === 'object' && connector !== null ? (connector as { app?: unknown }).app : undefined;
   const pageMeta = extractLivingPageMeta({ type: entry.type as MemoryType, metadata: entry.metadata ?? null });
@@ -2481,7 +2239,6 @@ function publicEntry(entry: {
   };
 }
 
-/** Endpoint as sent to the GUI: config + derived privacy badge, never a key. */
 function withBadge(endpoint: {
   id: string;
   label: string;
@@ -2498,32 +2255,25 @@ function withBadge(endpoint: {
     kind: endpoint.kind,
     has_key: endpoint.hasKey,
     tier: classifyEndpoint(endpoint.baseUrl).tier,
-    // Rough cost tier (M9b) for the $/$$ hint in the endpoint list; null for
-    // an uncatalogued model. Never a secret.
     cost_tier: lookupModel(endpoint.model)?.costTier ?? null,
   };
 }
 
-/** Malformed request JSON. A client mistake, so 400 — not the 500 an
- *  unrecognized Error falls through to. */
 class BadJsonError extends Error {}
 class DeviceSecretError extends Error {}
 class SyncRequestError extends Error {}
 class ShareRequestError extends Error {}
 
-/** The slug holdMessage wants, from the scope the fold reports. */
 function heldSlug(scope: string): string {
   return scope.startsWith('project:') ? scope.slice('project:'.length) : scope;
 }
 
-/** A list of ids from a request body: absent is empty, anything but strings is null. */
 function stringList(value: unknown): string[] | null {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) return null;
   return value as string[];
 }
 
-/** When each working revision of these scopes was saved, compacted ones included, keyed by entry id. */
 function revisionTimes(vault: Vault, scopes: string[]): Map<string, string> {
   const times = new Map<string, string>();
   for (const scope of new Set(scopes)) {
@@ -2532,12 +2282,10 @@ function revisionTimes(vault: Vault, scopes: string[]): Map<string, string> {
   return times;
 }
 
-/** The save time of the version a cloud write started from; null for `new`, legacy, or an id this Mac never had. */
 function baseTime(times: Map<string, string>, base: string | null): string | null {
   return base ? times.get(base) ?? null : null;
 }
 
-/** D3's preview in the shape the Sync now screen renders. Conflict text stays behind /api/share/conflicts. */
 function describePlanForPage(plan: DownSyncPlan, times: Map<string, string>): Record<string, unknown> {
   const memories = plan.additions.filter((a) => a.kind === 'memory');
   const byScope: Record<string, number> = {};
@@ -2556,7 +2304,6 @@ function describePlanForPage(plan: DownSyncPlan, times: Map<string, string>): Re
       local_updated_at: times.get(r.local_revision) ?? null,
     })),
     forgets: plan.forgets,
-    // ADR 0085 D4: each needs the user's yes, like a forget. `line` is the plain-words summary.
     cloud_replaces: (plan.cloud_replaces ?? []).map((r) => ({
       replace_id: r.replace_id,
       scope: r.scope,
@@ -2576,11 +2323,55 @@ function describePlanForPage(plan: DownSyncPlan, times: Map<string, string>): Re
 }
 
 /**
- * ADR 0063 D5 manual push from the app: the vault goes to the sync server
- * first when this Mac is ahead (through the engine, so its own save is not a
- * new write), and a Mac that is behind or diverged is refused. A manual push
- * is a user action, so it lifts a paused automatic push.
+ * Mark scopes Shared, push once, and on a refusal take back only the marks
+ * this call added and Cloud Connect does not hold (ADR 0111 D4). `mark` runs
+ * under the vault lock and returns the scopes it newly marked.
  */
+async function shareScopes(session: UiSession, mark: (vault: Vault) => ShareMark[]): Promise<ApiResponse> {
+  const config = loadConnectorConfig();
+  if (!config) return bad(400, 'Set a connector server first.');
+  const deviceSecret = deviceSecretOrError();
+  if (!session.isUnlocked()) throw new LockedError();
+  await assertDeviceCanPush({ vaultPath: session.vaultPath, deviceSecret });
+  const entitlement = await maybeEntitlement(deviceSecret);
+  let marks: ShareMark[];
+  try {
+    marks = await session.withVault((vault) => {
+      foldSidecarScopesIntoVault(vault);
+      const marked = mark(vault);
+      vault.save();
+      return marked;
+    });
+  } catch (err) {
+    if (err instanceof ShareListChangedError) return bad(409, err.message);
+    throw err;
+  }
+  const added = marks.map((m) => m.scope);
+  try {
+    const result = await manualPush(session, config.server, deviceSecret, entitlement);
+    return ok({ shared: added, pushed: result?.pushed ?? 0, scopes: result?.scopes ?? [] });
+  } catch (err) {
+    const undo = await marksToUndo({ server: config.server, deviceSecret, ...(entitlement ? { entitlement } : {}), error: err, added });
+    if (undo.length > 0) {
+      await session.withVault((vault) => {
+        vault.undoShareMarks(marks.filter((m) => undo.includes(m.scope)));
+        vault.save();
+      });
+    }
+    if (err instanceof ConnectorPushUnknownError) return { status: 502, body: { error: err.message, code: 'push_unknown' } };
+    if (err instanceof ConnectorTombstoneError) return bad(412, err.message);
+    if (err instanceof ConnectorStalePushError) {
+      return { status: 428, body: { error: `${err.message} What you just shared stays marked Shared.`, code: 'stale_push', reset_route: '/api/share/push' } };
+    }
+    if (err instanceof ConnectorPushBlockedError) throw err;
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/HTTP 402/.test(msg)) {
+      return bad(402, `The connector server requires an active subscription to share. ${LAPSED_UNSHARE_HINT}`);
+    }
+    return bad(400, msg);
+  }
+}
+
 async function manualPush(
   session: UiSession,
   server: string,
@@ -2609,13 +2400,6 @@ async function manualPush(
   }
 }
 
-/**
- * Best-effort entitlement attestation for the connector's billing gate, mirroring
- * the CLI (shareCmd.ts). If a sync server is configured, fetch an anonymous
- * "active subscriber" token to forward. Never blocks sharing — a self-hosted or
- * ungated connector needs none, and a truly gated one returns a clear 402 on the
- * actual request.
- */
 async function maybeEntitlement(deviceSecret: Buffer): Promise<string | undefined> {
   const sync = loadSyncConfig();
   if (!sync) return undefined;
@@ -2626,7 +2410,6 @@ async function maybeEntitlement(deviceSecret: Buffer): Promise<string | undefine
     return undefined;
   }
 }
-/** The ADR 0044 engine's status in the shape the page renders. */
 function autoSyncStatus(session: UiSession): {
   phase: string;
   lastSyncedAt: string | null;

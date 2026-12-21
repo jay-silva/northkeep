@@ -14,15 +14,6 @@ import {
   type NerPassEvent,
 } from '../src/local-model/per-kind-ner.js';
 
-/**
- * Pure-logic tests for the per-kind NER decomposition, with a FAKE model
- * function. No React Native / Expo imports (repo convention). What these
- * prove: prompt-table hygiene, salvage/dup-key repair on every pass, the
- * merge rules, and the degraded-proceeds fold. What they can NOT prove:
- * actual recall gain, which needs the on-phone eval screen.
- */
-
-/** The applyTier2-shaped prompt (instructions, then the marker, then text). */
 function tier2Prompt(text: string): string {
   return `Extract named entities from the text. Respond with JSON only:\n{"entities":[]} if none.\n${NER_PROMPT_TEXT_MARKER.slice(1)}${text}`;
 }
@@ -60,7 +51,6 @@ describe('NER_PASSES prompt table', () => {
       const prompt = p.buildPrompt(text);
       expect(prompt).toContain(text);
       expect(prompt.endsWith(text)).toBe(true);
-      // Exactly one example reply, and it parses to the wire shape.
       const examples = prompt.match(/Example reply: (\{.*\})/g) ?? [];
       expect(examples).toHaveLength(1);
       const parsed = JSON.parse(examples[0].replace('Example reply: ', '')) as {
@@ -68,9 +58,7 @@ describe('NER_PASSES prompt table', () => {
       };
       expect(Array.isArray(parsed.entities)).toBe(true);
       for (const e of parsed.entities) expect(e.kind).toBe(p.kind);
-      // The schema dump caused the dup-key artifact; it must never come back.
       expect(prompt).not.toMatch(/additionalProperties|"type"\s*:\s*"object"|\$schema/);
-      // No em dashes in any string the pipeline emits.
       expect(prompt).not.toContain('—');
     }
   });
@@ -175,7 +163,6 @@ describe('mergeEntities', () => {
 describe('runPerKindNer (fake model)', () => {
   const TEXT = 'Maria Delgado from Cascade Analytics is on Maple Street in Portland.';
 
-  /** Canned per-kind replies keyed by a distinctive fragment of each prompt. */
   function cannedModel(replies: Record<string, string>) {
     const calls: string[] = [];
     let inFlight = 0;
@@ -198,8 +185,6 @@ describe('runPerKindNer (fake model)', () => {
     return { callModel, calls, sawConcurrency: () => sawConcurrency };
   }
 
-  // Distinctive per-prompt openings ("Skip street addresses" in the place
-  // prompt would collide with a bare 'street address' needle).
   const NEEDLES = {
     person: "Find every person's name",
     org: 'Find every organization name',
@@ -303,7 +288,7 @@ describe('runPerKindNer (fake model)', () => {
     const timeouts: number[] = [];
     const callModel = async (_prompt: string, timeoutMs: number): Promise<string> => {
       timeouts.push(timeoutMs);
-      clock += 4500; // each pass "takes" 4500 fake ms
+      clock += 4500;
       return '{"entities":[]}';
     };
     const events: NerPassEvent[] = [];
@@ -313,9 +298,6 @@ describe('runPerKindNer (fake model)', () => {
       perPassTimeoutMs: 6000,
       totalBudgetMs: 10_000,
     })).rejects.toThrow('NER passes failed');
-    // Pass 1 at t=0 (10000 left), pass 2 at t=4500 (5500 left, timeout capped
-    // to the remainder), pass 3 at t=9000 with 1000 left, under the 2s floor
-    // (a guaranteed timeout), so passes 3+ are skipped, not attempted.
     expect(timeouts).toEqual([6000, 5500]);
     const skipped = events.filter((e) => e.error === 'skipped: time budget exhausted');
     expect(skipped).toHaveLength(NER_PASSES.length - 2);
@@ -327,7 +309,7 @@ describe('runPerKindNer (fake model)', () => {
     const calls: number[] = [];
     const callModel = async (_prompt: string, timeoutMs: number): Promise<string> => {
       calls.push(timeoutMs);
-      clock += 4100; // pass 1 finishes at t=4100, leaving 1900ms of budget
+      clock += 4100;
       return '{"entities":[{"text":"Maria Delgado","kind":"person"}]}';
     };
     const events: NerPassEvent[] = [];
@@ -337,8 +319,6 @@ describe('runPerKindNer (fake model)', () => {
       perPassTimeoutMs: 5000,
       totalBudgetMs: 6000,
     })).rejects.toThrow('NER passes failed');
-    // 1900ms remaining is nonzero but below MIN_PASS_BUDGET_MS: starting the
-    // pass would be a guaranteed failure that also wedges the bridge.
     expect(calls).toHaveLength(1);
     const skipped = events.filter((e) => e.error === 'skipped: time budget exhausted');
     expect(skipped.map((e) => e.pass)).toEqual(NER_PASSES.slice(1).map((p) => p.id));
@@ -355,7 +335,7 @@ describe('runPerKindNer (fake model)', () => {
       }
       if (prompt.includes(NEEDLES.org)) {
         issued.push('org');
-        clock += timeoutMs; // the wrapper fires: the native call is still running
+        clock += timeoutMs;
         throw new NerPassTimeoutError(`local NER pass timed out after ${timeoutMs}ms`);
       }
       issued.push('other');
@@ -366,9 +346,7 @@ describe('runPerKindNer (fake model)', () => {
       onPass: (e) => events.push(e),
       now: () => clock,
     })).rejects.toThrow('NER passes failed');
-    // Only passes 1 and 2 were ever issued to the model.
     expect(issued).toEqual(['person', 'org']);
-    // Passes 3 and 4 are recorded as skipped, never silent.
     const skipped = events.filter((e) => e.error === 'skipped: earlier pass timed out');
     expect(skipped.map((e) => e.pass)).toEqual(['street', 'place']);
     expect(events).toHaveLength(NER_PASSES.length);
@@ -382,7 +360,6 @@ describe('runPerKindNer (fake model)', () => {
     await expect(
       runPerKindNer(TEXT, callModel, { onPass: (e) => events.push(e) }),
     ).rejects.toThrow(`All ${NER_PASSES.length} NER passes failed`);
-    // One real timeout, the rest recorded as skipped.
     expect(events.filter((e) => e.error === 'skipped: earlier pass timed out')).toHaveLength(
       NER_PASSES.length - 1,
     );

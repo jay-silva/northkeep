@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { DEVICE_SECRET_BYTES, generateDeviceSecret } from './crypto.js';
 
-/** NORTHKEEP_HOME overrides the data directory (tests/scripting). */
 export function northkeepHome(): string {
   return process.env.NORTHKEEP_HOME ?? path.join(os.homedir(), '.northkeep');
 }
@@ -28,8 +27,6 @@ export function ensureDeviceSecret(): { secret: Buffer; created: boolean } {
   }
   const secret = generateDeviceSecret();
   fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
-  // 'wx' = exclusive create: a concurrent init cannot silently clobber a
-  // secret that another process just wrote (that would orphan its vault).
   fs.writeFileSync(filePath, `${secret.toString('hex')}\n`, { mode: 0o600, flag: 'wx' });
   return { secret, created: true };
 }

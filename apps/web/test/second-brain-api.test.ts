@@ -36,7 +36,6 @@ describe('second-brain web API & Meridian UI', () => {
     v.close();
     session = new UiSession(vaultPath);
     await session.unlock(pass);
-    // Keep deriveMasterKey exercised in case test uses raw vault checks
     void deriveMasterKey;
   });
 

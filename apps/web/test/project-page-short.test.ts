@@ -3,7 +3,6 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
-// The project page leads with one sentence of the summary; the rest opens on request.
 const html = fs.readFileSync(path.resolve(import.meta.dirname, '../static/index.html'), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)![1]!;
 const start = script.indexOf('function projectFirstSentence(');

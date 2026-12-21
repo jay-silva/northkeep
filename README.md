@@ -39,9 +39,9 @@ Local project saves and the hosted connector's project updates check the revisio
 
 ## Install
 
-**The Mac app (recommended).** The current release is **0.34.1**: download
+**The Mac app (recommended).** The current release is **0.35.0**: download
 the signed, notarized DMG from the
-[v0.34.1 release](https://github.com/jay-silva/northkeep/releases/tag/v0.34.1),
+[v0.35.0 release](https://github.com/jay-silva/northkeep/releases/tag/v0.35.0),
 drag NorthKeep to Applications, and open it, a native window wraps the whole
 thing, no terminal required. *Apple Silicon only, macOS 13.5 or later.* The
 app does not install the `northkeep` command and has no chat view; the
@@ -49,7 +49,7 @@ terminal commands below come from a source install.
 
 **Updating & upgrading to V2 Vault (Delta Sync):** fully quit NorthKeep and every locally connected AI app before
 installing, then reopen them and verify the project tools before continuing
-work. An app left running can retain the previous project writer. If you sync across devices, update every Mac to **0.34.1** and iPhone to **0.34.0**, and follow the [V2 Vault upgrade guide](docs/upgrade-v2-vault.md) (and the general [update steps](docs/update-memory-projects.md)).
+work. An app left running can retain the previous project writer. If you sync across devices, update every Mac to **0.35.0** and iPhone to **0.35.0**, and follow the [V2 Vault upgrade guide](docs/upgrade-v2-vault.md) (and the general [update steps](docs/update-memory-projects.md)).
 
 **iPhone.** A beta is with design partners on TestFlight.
 
@@ -130,7 +130,9 @@ northkeep sync status
 
 On a **second machine**, copy your `~/.northkeep/device.secret` over (it's the
 account root, NorthKeep won't move it for you, by design), then `northkeep sync
-pull` and open the vault with your passphrase. Conflicts are version-guarded: if
+pull` and open the vault with your passphrase. With the Mac app, copy
+`~/.northkeep/vault.nkv` over too, before you set up NorthKeep there: a vault
+created separately on the second machine cannot join. Conflicts are version-guarded: if
 the vault changed elsewhere, push tells you to pull first (your prior local copy
 is kept as `vault.nkv.bak`). It's self-hostable (`apps/sync-server`), or deploy
 it to Vercel + Neon. Sync is also under Settings in the app.
@@ -175,7 +177,7 @@ northkeep share code            # a one-time code you enter when connecting the 
 northkeep share sync            # pull memories you made inside the apps back in
 ```
 
-In the app, **Connect, then Cloud** does all of this with the same loud
+In the app, **Settings, then Cloud Connect** does all of this with the same loud
 confirmation and a SHARED badge on every scope that leaves your machine.
 
 ## Scopes & audit (for professionals)

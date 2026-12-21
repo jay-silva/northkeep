@@ -43,8 +43,8 @@ export interface AppleSeller {
 }
 
 export type SubscriptionView =
-  /** Nothing to buy here: a server that does not sell, or an account that needs no subscription. */
-  | { kind: 'unavailable' }
+  /** Nothing to buy here. `free`: the server said this account has no billing (404), so it needs none. */
+  | { kind: 'unavailable'; free: boolean }
   | { kind: 'for-sale'; price: string | null; before: boolean }
   | { kind: 'apple'; apple: AppleSeller }
   | { kind: 'web'; paid: boolean }
@@ -75,11 +75,11 @@ const record = (value: unknown): Record<string, unknown> =>
 
 export async function loadSubscription(server: ServerPort, store: StorePort | null): Promise<SubscriptionView> {
   const reply = await server('GET', '/api/subscription');
-  if (reply.status === 404) return { kind: 'unavailable' };
+  if (reply.status === 404) return { kind: 'unavailable', free: true };
   if (reply.status !== 200) throw new Error(`Sync server returned HTTP ${reply.status} on subscription.`);
   // Servers that do not sell through Apple leave these two out.
   if (!reply.body.apple || !reply.body.web) {
-    return reply.body.active === true ? { kind: 'web', paid: true } : { kind: 'unavailable' };
+    return reply.body.active === true ? { kind: 'web', paid: true } : { kind: 'unavailable', free: false };
   }
   const a = record(reply.body.apple);
   const w = record(reply.body.web);
@@ -94,7 +94,7 @@ export async function loadSubscription(server: ServerPort, store: StorePort | nu
   if (apple.mayBill && web) return { kind: 'both', apple, webPaid: w.paid === true };
   if (web) return { kind: 'web', paid: w.paid === true };
   if (apple.paid || apple.mayBill) return { kind: 'apple', apple };
-  if (store === null) return { kind: 'unavailable' };
+  if (store === null) return { kind: 'unavailable', free: false };
   const product = await store.product(SUBSCRIPTION_PRODUCT_ID).catch(() => null);
   return { kind: 'for-sale', price: product?.price ?? null, before: apple.endsAt !== null || reply.body.status !== null };
 }
@@ -184,7 +184,9 @@ export function deletedMessage(view: SubscriptionView): string {
 export function viewMessage(view: SubscriptionView): string {
   switch (view.kind) {
     case 'unavailable':
-      return 'There is nothing to buy here for this vault.';
+      return view.free
+        ? 'This vault does not need a subscription on this sync server.'
+        : 'There is nothing to buy here for this vault.';
     case 'for-sale':
       return view.price === null
         ? 'The App Store did not answer. Try again in a moment.'
