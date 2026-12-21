@@ -597,6 +597,16 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   later one. Support must cancel the earlier one, or it can be cancelled in the
   portal after the later one ends.
 
+## Delete my hosted data (ADR 0107), from Mac and phone 0.35.0
+
+- **The erase is not immediate.** The app closes the account on NorthKeep sync and Cloud Connect at once, and every later sync or AI request for it is refused. Each server erases the account about an hour later, when any request reaches it. The same screen says "deleted" only once that server has confirmed the erase.
+- **Closing is final.** That vault, and every device linked to it, can never use hosted sync or Cloud Connect again. On a Mac a new vault keeps the same identity, so there it stays closed even with a new vault. A shared brain you own ends for every member; one you only joined stays, without you, and what you wrote in it stays there for its members.
+- **It does not touch your devices or cancel a subscription.** The vault on each device stays. Cancel through Stripe or Apple separately.
+- **What stays on our side.** A row holding a one-way hash of the account, the two dates, whether it held data, a count of failed tries and, if the vault ever asked to buy in the iPhone app, a random purchase id. Billing rows stay until the subscription can no longer bill. Our database provider's restore history outlives the erase.
+- **AI saves still waiting on the server are erased too.** The screen counts them first when it can, and one that lands in the same moment as the close is lost.
+- **It reaches only servers the app knows about.** It always closes NorthKeep's own two services, so a device that only ever used its own server sends them its token for the first time, and they keep only its hash. A server of your own that you left before 0.35.0 is not remembered. It cannot recall copies on other devices or anything an AI app already read.
+- **Older versions stop syncing but do not say why.** Before 0.35.0 the Mac can call it a private server, and the phone says your account is not enabled for the private beta.
+
 ## Legacy Converse removed (ADR 0104), current
 
 - **Legacy Converse has been removed.** Terminal chat (`northkeep converse`),
