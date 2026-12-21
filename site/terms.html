@@ -5,45 +5,44 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NorthKeep Terms of Service</title>
 <meta name="robots" content="noindex">
-<link rel="icon" href="./northkeep-icon.png">
-<style>
-  :root{--bg:#f6f4ef;--panel:#fffdf8;--ink:#24221c;--muted:#6f695c;--line:#e6e0d4;--accent:#2f6a54;--chip:#efeadd;--accent-soft:#e4efe8;--on-accent:#fff;--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
-  @media (prefers-color-scheme:dark){:root{--bg:#16140f;--panel:#211e17;--ink:#ece7db;--muted:#a39a88;--line:#38332a;--accent:#79b394;--chip:#2b2820;--accent-soft:#23302a;--on-accent:#211e17}}
-  :root[data-theme="light"]{--bg:#f6f4ef;--panel:#fffdf8;--ink:#24221c;--muted:#6f695c;--line:#e6e0d4;--accent:#2f6a54;--chip:#efeadd;--accent-soft:#e4efe8;--on-accent:#fff}
-  :root[data-theme="dark"]{--bg:#16140f;--panel:#211e17;--ink:#ece7db;--muted:#a39a88;--line:#38332a;--accent:#79b394;--chip:#2b2820;--accent-soft:#23302a;--on-accent:#211e17}
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.65;font-size:17px;-webkit-font-smoothing:antialiased}
-  a{color:var(--accent)} a:hover{text-decoration:underline}
-  .wrap{max-width:760px;margin:0 auto;padding:0 24px}
-  header.nav{border-bottom:1px solid var(--line)}
-  .nav .wrap{display:flex;align-items:center;height:62px}
-  .brand{display:flex;align-items:center;gap:10px;font-family:var(--serif);font-size:20px;font-weight:600;color:var(--ink);text-decoration:none}
-  .brand img{width:30px;height:30px;border-radius:7px}
-  main{padding:40px 0 64px}
-  h1{font-family:var(--serif);font-size:clamp(28px,5vw,40px);margin:0 0 6px;line-height:1.15}
-  h2{font-family:var(--serif);font-size:22px;margin:34px 0 8px}
-  p,li{color:var(--ink)} .muted{color:var(--muted)}
-  ul{padding-left:22px} li{margin:6px 0}
-  code{background:var(--chip);padding:2px 6px;border-radius:5px;font-size:.92em}
-  .updated{color:var(--muted);font-size:15px;margin:0 0 6px}
-  footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
-  footer .wrap{display:flex;gap:18px;flex-wrap:wrap}
-  .nav .spacer{flex:1}
-  a.brand{min-height:44px}
-  .nav a.support-pill{display:inline-flex;align-items:center;gap:7px;min-height:44px;margin-left:22px;padding:0 16px;
-    border-radius:999px;background:var(--accent-soft);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 28%,transparent);
-    font-size:14px;font-weight:600;white-space:nowrap;text-decoration:none;transition:background .15s ease-out,color .15s ease-out}
-  .nav a.support-pill svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-  .nav a.support-pill:hover,.nav a.support-pill[aria-current="page"]{background:var(--accent);color:var(--on-accent);text-decoration:none}
-  @media(max-width:640px){.nav a.support-pill{margin-left:0;padding:0 14px}}
-  @media(max-width:420px){.nav .wrap{gap:8px}.nav a.support-pill{padding:0 12px}}
-  @media(max-width:374px){.nav a.support-pill svg{display:none}}
-  @media(max-width:640px){footer .wrap{gap:0 18px}footer .wrap a{display:inline-flex;align-items:center;min-height:44px;min-width:44px}}
-</style>
+<meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16140f" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/northkeep-icon.png">
+<link rel="apple-touch-icon" href="/northkeep-icon.png">
+<link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<script src="/site.js"></script>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NorthKeep">
+<meta property="og:url" content="https://northkeep.ai/terms">
+<meta property="og:title" content="NorthKeep Terms of Service">
+<meta property="og:image" content="https://northkeep.ai/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The NorthKeep app showing three example projects.">
+<meta name="twitter:card" content="summary_large_image">
 </head>
-<body>
-<header class="nav"><div class="wrap"><a class="brand" href="./index.html"><img src="./northkeep-icon.png" alt="">NorthKeep</a><span class="spacer"></span><a class="support-pill" href="./support.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>Support NorthKeep</a></div></header>
-<main><div class="wrap">
+<body class="read">
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="./index.html"><img src="/img/icon.webp" alt="" width="30" height="30">NorthKeep</a>
+    <nav class="links" id="menu" popover aria-label="Main">
+      <a href="./index.html#how">How it works</a>
+      <a href="./index.html#projects">Projects</a>
+      <a href="./index.html#pricing">Pricing</a>
+      <a href="./start.html">Getting started</a>
+      <a href="./roadmap.html" class="extra">Roadmap</a>
+      <a href="https://github.com/jay-silva/northkeep" class="extra">GitHub</a>
+      <a href="./index.html#download">Download</a>
+    </nav>
+    <a class="support-pill" href="./support.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>Support<span class="long"> NorthKeep</span></span></a>
+    <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </div>
+</header>
+
+<main id="main"><div class="wrap">
 <p class="updated">Last updated: December 21, 2026</p>
 <h1>NorthKeep Terms of Service</h1>
 <p><strong>Provider:</strong> Silva Peak Labs, LLC d/b/a NorthKeep (&quot;we,&quot; &quot;us&quot;), a Massachusetts limited liability company. <strong>Contact:</strong> support@northkeep.ai · <strong>Posted:</strong> December 21, 2026 · <strong>Effective date:</strong> January 5, 2027</p>
@@ -82,9 +81,20 @@
 <h2>12. Contact</h2>
 <p>Questions about these Terms, or to arrange a business or commercial license: support@northkeep.ai.</p>
 </div></main>
-<footer><div class="wrap">
-<a href="./index.html">Home</a><a href="./roadmap.html">Roadmap</a><a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="mailto:support@northkeep.ai">Contact</a>
-</div></footer>
-<script>var t=new URLSearchParams(location.search).get('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);</script>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="./index.html"><img src="/img/icon.webp" alt="" width="24" height="24">NorthKeep</a>
+    <a href="./start.html">Getting started</a>
+    <a href="./roadmap.html">Roadmap</a>
+    <a href="./docs.html">Connector</a>
+    <a href="./security.html">Security</a>
+    <a href="./privacy.html">Privacy</a>
+    <a href="./terms.html">Terms</a>
+    <a href="https://github.com/jay-silva/northkeep">GitHub</a>
+    <a href="mailto:support@northkeep.ai">Contact</a>
+    <p>© <span id="yr">2026</span> Silva Peak Labs, LLC d/b/a NorthKeep. Your memory, on your machine.</p>
+  </div>
+</footer>
 </body>
 </html>
