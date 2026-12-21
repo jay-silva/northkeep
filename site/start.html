@@ -99,11 +99,26 @@
 <h2><span class="num">5</span>Optional: your phone and other devices</h2>
 <p>The <strong>Sync + Cloud Connect</strong> subscription ($10/month) adds the two hosted pieces:</p>
 <ul>
+  <li><strong>Turn on sync on your Mac:</strong> open <strong>Settings -> Sync</strong>, enter <code>https://northkeep-sync-server.vercel.app</code> under <strong>Sync server</strong>, and click <strong>Save server</strong>. The iPhone app already has this address.</li>
   <li><strong>Delta Sync (v2)</strong> syncs encrypted operations across your devices and merges concurrent edits per entry. Our server holds ciphertext it cannot read. If you created a vault in 0.33.0 or earlier, see <a href="#upgrade-v2">Upgrading an existing vault to Delta Sync (v2)</a>.</li>
-  <li><strong>Link your iPhone with the offline QR code:</strong> on your Mac, unlock NorthKeep and open <strong>Settings -> Sync</strong>, click <strong>Link mobile device</strong>, and confirm your vault passphrase. Point your iPhone camera (on <strong>Link to an existing vault</strong>) at the QR code before it auto-hides after 90 seconds, then enter your passphrase on your phone to unlock and pull your vault. Nothing crosses any NorthKeep server during linking; a second computer still copies <code>~/.northkeep/device.secret</code> by hand.</li>
+  <li><strong>Link your iPhone with the offline QR code:</strong> on your Mac, unlock NorthKeep and open <strong>Settings -> Sync</strong>, click <strong>Link mobile device</strong>, and confirm your vault passphrase. Point your iPhone camera (on <strong>Link to an existing vault</strong>) at the QR code before it auto-hides after 90 seconds, then enter your passphrase on your phone to unlock and pull your vault. Nothing crosses any NorthKeep server during linking.</li>
+  <li><strong>Add another Mac:</strong> follow <a href="#second-mac">Adding another Mac</a> below before you create a vault there.</li>
   <li><strong>Cloud Connect (Beta)</strong> shares chosen scopes to Claude and ChatGPT wherever you use them, including your phone. Open <strong>Connect</strong>, then <strong>Cloud</strong>, share a scope (you confirm exactly what leaves), then pair your app with the URL and one-time code shown. One exception to confirming: a new project that a paired app creates arrives on your devices already shared, so that app can keep it updated; unsharing revokes it.</li>
 </ul>
-<p class="tip">Design partners: your subscription is on us during the pilot. Just tell Jay when you reach this step.</p>
+<p class="tip">Invited beta testers: sync and Cloud Connect are free for you, so do not subscribe. Email support@northkeep.ai when you reach this step and we will turn both on.</p>
+</div>
+
+<div class="step" id="second-mac">
+<h2>Adding another Mac</h2>
+<p>Another Mac needs two files from your first one: your vault and your device secret. Copy them before you set up NorthKeep on the new Mac. A vault created there separately cannot join your sync.</p>
+<ol>
+  <li>On your first Mac, turn on sync and click <strong>Push</strong>. Then click <strong>Upgrade to Delta Sync (v2)</strong> in <strong>Settings -> Sync</strong>, so changes made on both Macs merge.</li>
+  <li>Quit NorthKeep and your connected AI apps on both Macs.</li>
+  <li>On the first Mac, choose <strong>Go -> Go to Folder</strong> in Finder and enter <code>~/.northkeep</code>. Copy <code>vault.nkv</code> and <code>device.secret</code> to the same folder on the new Mac, creating the folder if it is not there. Use AirDrop or a USB drive, not email or a shared folder. If the new Mac already has either file, stop: replacing them loses the vault that is there.</li>
+  <li>Open NorthKeep on the new Mac and unlock it with the same passphrase.</li>
+  <li>In <strong>Settings -> Sync</strong>, enter the same sync server, click <strong>Save server</strong>, then <strong>Sync now</strong>.</li>
+  <li>Delete any extra copies of the two files, such as in Downloads or on the USB drive. Keep your backup.</li>
+</ol>
 </div>
 
 <div class="step" id="upgrade-v2">

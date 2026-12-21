@@ -367,17 +367,20 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   full custody? The server is self-hostable.
 - **A second machine needs your `device.secret` file (or offline QR on mobile).**
   It's the account root: sync derives your identity from it. A second computer
-  needs `~/.northkeep/device.secret` copied over by hand; linking a phone uses
+  needs `~/.northkeep/device.secret` copied over by hand. The Mac app also needs
+  `~/.northkeep/vault.nkv` copied over before it is set up there: it has no step
+  for opening an existing vault, and a vault created separately cannot join the
+  account, even with the same device secret and passphrase. Linking a phone uses
   the offline passphrase-gated QR code in **Settings -> Sync -> Link mobile
   device** (auto-hides after 90 seconds, or manual paste on iOS). NorthKeep
   never transports `device.secret` over any server (that would defeat the
   two-secret model), and losing it still loses the vault. Guard it like a
   recovery key.
-- **Conflicts are whole-vault, last-writer-wins.** If two machines edit before
+- **Until you upgrade to Delta Sync (v2), conflicts are whole-vault,
+  last-writer-wins.** Delta Sync merges per entry. Without it, if two machines edit before
   syncing, pulling replaces your local vault with the server's version; your
   prior local state is kept as `vault.nkv.bak`, not merged entry-by-entry.
-  Per-entry merge is future work; for now, pull before you edit on a second
-  machine.
+  Pull before you edit on a second machine, or upgrade.
 - **Access is gated by subscription OR allowlist.** The hosted service (M5b)
   requires a **$10/month Stripe subscription** for anyone not on the allowlist;
   a non-subscribed, non-allowlisted account gets a 402 and can't sync. The
