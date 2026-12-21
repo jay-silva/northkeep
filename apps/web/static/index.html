@@ -1638,7 +1638,7 @@
     <h3 class="sect">Sync server</h3>
     <div class="card">
       <div class="row" style="margin-bottom:8px">
-        <input type="text" id="syncUrl" placeholder="https://your-sync.vercel.app">
+        <input type="text" id="syncUrl" aria-label="Sync server address" placeholder="https://your-sync.vercel.app" value="https://northkeep-sync-server.vercel.app">
         <button class="btn primary" id="syncSaveBtn">Save server</button>
       </div>
       <div class="err" id="syncConfigErr"></div>
@@ -1748,9 +1748,9 @@
         <p id="brainSasLine" class="brain-sas-box" role="status" aria-live="polite"></p>
       </details>
     </div>
-    <p class="muted" style="font-size:13px">To link a phone, use <strong>Link mobile device</strong> above. A second computer needs the same
-      <code>device.secret</code> file and your passphrase: copy <code>~/.northkeep/device.secret</code>
-      over, set the same sync server, then sync.</p>
+    <p class="muted" style="font-size:13px">To link a phone, use <strong>Link mobile device</strong> above. To add another computer, copy
+      <code>vault.nkv</code> and <code>device.secret</code> from <code>~/.northkeep</code> to the same folder there
+      before you set up NorthKeep on it. Then unlock with the same passphrase, save the same sync server, and sync.</p>
     <h3 class="sect">Hosted data</h3>
     <div class="card" id="hostedCard">
       <p id="hostedLine" style="margin:0 0 10px">Erase what NorthKeep's servers hold for this vault: the synced copy, what you share, and your AI apps' sign-ins. The vault on <span data-place>this computer</span> stays.</p>
@@ -2249,6 +2249,7 @@
   // NorthKeep's hosted connector, pre-filled in Cloud Connect when no server is
   // saved yet. A server saved in the sidecar config always overrides this default.
   const DEFAULT_CONNECTOR_SERVER = 'https://northkeep-connector-server.vercel.app';
+  const DEFAULT_SYNC_SERVER = 'https://northkeep-sync-server.vercel.app';
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -6393,12 +6394,12 @@
       renderSyncSize(s.size);
       if (!s.configured) {
         serverLine.hidden = true;
-        line.textContent = hostedDeleted ? 'Sync is off, because you deleted your hosted data.' : 'No sync server set yet. Enter one above to start.';
+        line.textContent = hostedDeleted ? 'Sync is off, because you deleted your hosted data.' : 'Sync is off. Click Save server above to turn it on.';
         $('syncPushBtn').disabled = true;
         $('syncPullBtn').disabled = true;
         return;
       }
-      if (s.server_url && !$('syncUrl').value) $('syncUrl').value = s.server_url;
+      if (s.server_url && ['', DEFAULT_SYNC_SERVER].includes($('syncUrl').value)) $('syncUrl').value = s.server_url;
       serverLine.hidden = !s.server_url;
       serverLine.textContent = s.server_url ? 'Server: ' + s.server_url : '';
       let sentence = syncSentence(s);
@@ -6414,7 +6415,9 @@
       $('syncPullBtn').disabled = false;
       await loadSyncBilling();
     } catch (e) {
-      if (e.message !== 'locked') line.textContent = e.message;
+      if (e.message === 'locked') return;
+      line.textContent = e.message;
+      await loadSyncBilling();
     }
   }
   $('syncSaveBtn').addEventListener('click', async () => {

@@ -25,4 +25,5 @@ Your passphrase, encryption keys, and `device.secret` stay the same. Upgrading i
 ## New vaults and fresh devices
 
 - **New vaults** created in NorthKeep 0.33.0 already start on Schema 1.0. After turning on Sync under Settings, click **Upgrade to Delta Sync (v2)** to enable v2 for your sync account.
-- **Adding a fresh second device** on v2 uses the same pairing flow: bring over your `device.secret`, unlock with your passphrase, and the device downloads and decrypts the v2 snapshot and recent deltas automatically.
+- **Adding an iPhone:** link it with the QR code under **Settings -> Sync -> Link mobile device**, then enter your passphrase.
+- **Adding another Mac:** copy both `vault.nkv` and `device.secret` into `~/.northkeep` on the new Mac before you set up NorthKeep there, unlock with the same passphrase, save the same sync server, and sync. A vault created separately on the new Mac cannot join, even with the same `device.secret` and passphrase.

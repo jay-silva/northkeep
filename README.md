@@ -130,7 +130,9 @@ northkeep sync status
 
 On a **second machine**, copy your `~/.northkeep/device.secret` over (it's the
 account root, NorthKeep won't move it for you, by design), then `northkeep sync
-pull` and open the vault with your passphrase. Conflicts are version-guarded: if
+pull` and open the vault with your passphrase. With the Mac app, copy
+`~/.northkeep/vault.nkv` over too, before you set up NorthKeep there: a vault
+created separately on the second machine cannot join. Conflicts are version-guarded: if
 the vault changed elsewhere, push tells you to pull first (your prior local copy
 is kept as `vault.nkv.bak`). It's self-hostable (`apps/sync-server`), or deploy
 it to Vercel + Neon. Sync is also under Settings in the app.
