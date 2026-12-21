@@ -1764,18 +1764,18 @@
         add a privacy firewall to your messages.</div>
     </div>
     <div id="connectCards"></div>
-    <h3 class="sect">Session contract</h3>
-    <p class="muted" style="font-size:13px;margin:0 0 12px">Installs a short standing instruction so a cold agent reads a named project at session start and writes status plus a log entry at session end. Advisory, not enforced. Does not reach Claude Desktop plain chat or ChatGPT chat.</p>
-    <div id="contractCard"></div>
     <h3 class="sect">Milestone approvals</h3>
     <div class="card" id="mcpMilestoneConfirmCard">
       <label class="switch-row" for="mcpMilestoneConfirmSwitch">
-        <span><strong>Allow local AI apps to confirm milestones via MCP</strong><small id="mcpMilestoneConfirmLine" role="status" aria-live="polite">Off by default. Turn on to let connected local AI apps approve milestones when you ask.</small></span>
+        <span><strong>Let AI apps on this computer confirm milestones</strong><small id="mcpMilestoneConfirmLine" role="status" aria-live="polite">Off. AI apps can report a milestone passed, and you confirm it in Projects.</small></span>
         <input type="checkbox" role="switch" id="mcpMilestoneConfirmSwitch">
       </label>
-      <p class="muted" style="margin:6px 0 0;font-size:13px">When on, connected local apps can call <code>project_milestone_confirm</code> to stamp a milestone confirmed by you (same effect as clicking Confirm in Projects). Every call is logged with the app name in Activity. Cloud Connect never has this tool.</p>
+      <p class="muted" style="margin:6px 0 0;font-size:13px">A milestone confirmed this way counts as confirmed by you, the same as clicking Confirm in Projects. Activity shows which app did it. Apps connected through Cloud Connect can only report a pass.</p>
       <div class="err" id="mcpMilestoneConfirmErr" role="alert"></div>
     </div>
+    <h3 class="sect">Session contract</h3>
+    <p class="muted" style="font-size:13px;margin:0 0 12px">Installs a short standing instruction so a cold agent reads a named project at session start and writes status plus a log entry at session end. Advisory, not enforced. Does not reach Claude Desktop plain chat or ChatGPT chat.</p>
+    <div id="contractCard"></div>
   </section>
   <section id="view-sharing" hidden>
     <div class="page-head settings-intro"><div><h2>Cloud Connect</h2><p class="muted">Let the AI apps you use, like Claude and ChatGPT, read the scopes you choose.</p></div><span class="badge beta">BETA</span></div>
@@ -2288,7 +2288,7 @@
     else if (v === 'pages') loadPagesView();
     else if (v === 'models') loadProviders();
     else if (v === 'sync') loadSyncStatus();
-    else if (v === 'connect') loadConnect();
+    else if (v === 'connect') connectLoad = loadConnect();
     else if (v === 'sharing') loadSharing();
     else if (v === 'about') loadAbout();
     else if (v === 'keepwatch') loadKeepWatch();
@@ -3506,7 +3506,23 @@
       }
       list.appendChild(row);
     }
-    section.appendChild(list); return section;
+    section.appendChild(list);
+    const apps = el('p', 'muted', status.allow_mcp_milestone_confirm
+      ? 'AI apps on ' + devicePlace() + ' can confirm milestones for you. '
+      : 'AI apps can report a milestone passed. Only you can confirm it. ');
+    const change = el('button', 'btn link', 'Change'); change.type = 'button';
+    change.style.cssText = 'min-height:44px';
+    change.setAttribute('aria-label', 'Change whether AI apps can confirm milestones');
+    change.addEventListener('click', openMilestoneSwitch);
+    apps.appendChild(change); section.appendChild(apps);
+    return section;
+  }
+
+  async function openMilestoneSwitch() {
+    showTop('connect');
+    await connectLoad; // the app cards above it change its position
+    $('mcpMilestoneConfirmCard').scrollIntoView({ block:'center' });
+    $('mcpMilestoneConfirmSwitch').focus();
   }
 
   // --- ADR 0079 D6: Conversation. Messages are text from other programs on
@@ -6852,6 +6868,7 @@
   // --- Connect (M8, ADR 0013). Register the bundled MCP server with the Claude
   // apps. All server-supplied text is rendered via el()/textContent — never
   // innerHTML — so a config path or scope name can't inject markup.
+  let connectLoad = null;
   async function loadConnect(notes) {
     notes = notes || {};
     const box = $('connectCards');
@@ -6884,8 +6901,8 @@
     line.textContent = !(status && status.unlocked)
       ? 'Unlock your vault to change this setting.'
       : on
-        ? 'On: connected local AI apps with project scope access can call project_milestone_confirm to approve milestones.'
-        : 'Off by default. Turn on to let connected local AI apps approve milestones when you ask.';
+        ? 'On. An AI app connected on ' + devicePlace() + ' can confirm a milestone for you, in the projects it can reach.'
+        : 'Off. AI apps can report a milestone passed, and you confirm it in Projects.';
   }
 
   if ($('mcpMilestoneConfirmSwitch')) {
