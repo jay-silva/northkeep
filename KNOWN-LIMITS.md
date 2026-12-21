@@ -381,6 +381,10 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   syncing, pulling replaces your local vault with the server's version; your
   prior local state is kept as `vault.nkv.bak`, not merged entry-by-entry.
   Pull before you edit on a second machine, or upgrade.
+- **Delta Sync can miss another device's edit in Mac 0.34.1, iPhone 0.34.0 and
+  earlier.** If one device pushes while another is part-way through a sync, the
+  second can skip that edit for good. The edit stays on the device that made it.
+  Later releases stop new misses but do not bring back one already skipped.
 - **Access is gated by subscription OR allowlist.** The hosted service (M5b)
   requires a **$10/month Stripe subscription** for anyone not on the allowlist;
   a non-subscribed, non-allowlisted account gets a 402 and can't sync. The
