@@ -2,7 +2,7 @@
 
 **Provider:** Silva Peak Labs, LLC d/b/a NorthKeep ("we," "us"), a Massachusetts
 limited liability company.
-**Contact:** support@northkeep.ai · **Posted:** December 1, 2026 · **Effective date:** December 16, 2026
+**Contact:** support@northkeep.ai · **Posted:** December 21, 2026 · **Effective date:** January 5, 2027
 
 These Terms govern your use of the NorthKeep software and the optional hosted
 sync service (together, the "Service"). By installing the software or using the
@@ -82,8 +82,9 @@ We offer an optional **connector** that copies scopes **you explicitly choose to
 share** to a NorthKeep connector server so the AI apps you connect can reach
 them. It is part of the hosted subscription.
 
-- **Opt-in and reversible.** Sharing is off by default and happens per scope,
-  only after you confirm, with one exception: when an AI app you connected
+- **Opt-in and reversible.** Sharing is off by default. You choose which scopes
+  to share, one at a time or several at once, and nothing is shared until you
+  confirm, with one exception: when an AI app you connected
   creates a new project that does not yet exist on your device, your device
   marks that project shared without a separate confirmation and adds the project
   document; from then on it is an ordinary shared scope. You can unshare a scope

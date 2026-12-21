@@ -2,7 +2,7 @@
 
 **Provider:** Silva Peak Labs, LLC d/b/a NorthKeep ("we," "us"), a Massachusetts
 limited liability company.
-**Contact:** support@northkeep.ai · **Posted:** December 1, 2026 · **Effective date:** December 16, 2026
+**Contact:** support@northkeep.ai · **Posted:** December 21, 2026 · **Effective date:** January 5, 2027
 
 NorthKeep is built on a simple promise: **your AI memory lives on your device,
 encrypted, and we never see its contents** (the only exception is content you
@@ -104,8 +104,11 @@ vault. Apple does not receive your account identifier. The app and Apple send
 our server signed messages about the purchase, its renewals and refunds. From
 them we store Apple's ID for the subscription and for each payment, when each
 paid period ends, any refund date, and whether it is set to renew, linked to
-your hashed account identifier. We do not store the price or country in those
-messages.
+your hashed account identifier. We also keep whether it is a test purchase,
+such as one made in TestFlight, the date of your first test purchase, when
+Apple signed each message, any grace period Apple gives, when a subscription
+ended early, and when you moved it to another vault. We do not store the price
+or country in those messages.
 
 ## Website waitlist (optional)
 
@@ -150,7 +153,8 @@ memories you choose. You can use it from the Mac app and from the iPhone app
 (Settings, Cloud Connect).
 
 - **It is off by default and opt-in per scope.** Nothing is shared until you
-  explicitly mark a specific scope Shared, after a clear confirmation, with one
+  explicitly mark a scope Shared, one at a time or several at once from a list
+  that starts with nothing ticked, after a clear confirmation, with one
   exception: a new project that one of your connected apps creates (see
   "Connected apps can write" below). A scope you keep private is never sent to
   the connector at all.
@@ -386,10 +390,10 @@ UK, the GDPR's 72-hour notification rule, without undue delay.
   all its members. The vault on each of your devices is not touched. You can
   also ask us at support@northkeep.ai.
 - **What we keep after that deletion:** the hash of your account token, the time
-  you asked, the time we erased, whether there was data, and a count of failed
-  tries, so the account stays closed. If you ever started a purchase in the
+  you asked, the time we erased, whether there was data, and a count of erase
+  attempts, so the account stays closed. If you ever started a purchase in the
   iPhone app, we also keep the random ID made for it, so a later charge can
-  still be shown to you. Anything you wrote in a shared brain someone else owns
+  still be shown to you, and the date of any first test purchase. Anything you wrote in a shared brain someone else owns
   stays there.
 - **Deleting does not cancel a subscription.** Cancel it with Apple or through
   the Stripe billing portal, wherever you bought it. We keep the billing record
