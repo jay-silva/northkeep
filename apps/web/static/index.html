@@ -88,6 +88,8 @@
      so a hidden nav needs this explicit rule to actually hide (same reason as
      .overlay[hidden] above). Without it the Settings sub-nav never disappears. */
   nav[hidden] { display: none; }
+  /* Page-wide, because a missed per-class rule left the message box and others on screen. */
+  [hidden] { display:none !important; }
   /* Converse holds two modes: talk to a model, or scrub text by hand for pasting
      elsewhere. Both are the redaction pipeline pointed at different destinations,
      which is why Redact sits here rather than in the rail. The tier choices
@@ -9990,7 +9992,8 @@
   let liveBackoffMs = 1500;
   let liveRefreshTimer = null;
   function scheduleLiveRefresh(ev) {
-    if (ev && ev.detail === 'external') showLiveToast('Vault updated by AI app');
+    // A changed file does not say who wrote it: an AI app, the command line, or a sync.
+    if (ev && ev.detail === 'external') showLiveToast('Vault updated by another app or a sync');
     else if (ev && ev.kind === 'call_log') showLiveToast('New MCP agent activity');
     clearTimeout(liveRefreshTimer);
     liveRefreshTimer = setTimeout(() => {

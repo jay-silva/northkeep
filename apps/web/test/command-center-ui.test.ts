@@ -37,4 +37,21 @@ describe('Command Center UI (M2)', () => {
     expect(script).toContain("'/api/pages/proposals/dismiss'");
     expect(script).toContain('function connectLiveEvents()');
   });
+
+  it('does not credit an AI app for a changed file, and lets hidden win over any display rule', () => {
+    const start = script.indexOf('function scheduleLiveRefresh(ev) {');
+    const source = script.slice(start, script.indexOf('async function connectLiveEvents()', start));
+    const shown = (ev: Record<string, string>): string[] => {
+      const messages: string[] = [];
+      const run = new Function(
+        'showLiveToast', 'ev',
+        `let liveRefreshTimer = null; const setTimeout = () => 0; const clearTimeout = () => {};\n${source}\nscheduleLiveRefresh(ev);`,
+      );
+      run((text: string) => messages.push(text), ev);
+      return messages;
+    };
+    expect(shown({ kind: 'vault', detail: 'local-save' })).toEqual([]);
+    expect(shown({ kind: 'vault', detail: 'external' })).toEqual(['Vault updated by another app or a sync']);
+    expect(html).toMatch(/^\s*\[hidden\] \{ display:none !important; \}$/m);
+  });
 });
