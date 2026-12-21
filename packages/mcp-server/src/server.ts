@@ -200,7 +200,7 @@ const projectSlugSchema = z
 
 const projectFilesSchema = z.array(z.object({
   type: z.enum(PROJECT_FILE_TYPES, {
-    errorMap: () => ({ message: `type must be one of ${PROJECT_FILE_TYPES.join(', ')}` }),
+    error: `type must be one of ${PROJECT_FILE_TYPES.join(', ')}`,
   }).describe('local_path (a path on the machine where the work happened), url (a web address), or memory (a NorthKeep memory)'),
   label: z.string().min(1).max(PROJECT_FILE_LABEL_MAX_CHARS, `label is limited to ${PROJECT_FILE_LABEL_MAX_CHARS} characters`)
     .describe(`Short name for the file, one line, up to ${PROJECT_FILE_LABEL_MAX_CHARS} characters`),
