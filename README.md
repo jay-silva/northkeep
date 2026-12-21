@@ -177,7 +177,7 @@ northkeep share code            # a one-time code you enter when connecting the 
 northkeep share sync            # pull memories you made inside the apps back in
 ```
 
-In the app, **Connect, then Cloud** does all of this with the same loud
+In the app, **Settings, then Cloud Connect** does all of this with the same loud
 confirmation and a SHARED badge on every scope that leaves your machine.
 
 ## Scopes & audit (for professionals)

@@ -72,7 +72,7 @@ describe('Milestones block (ADR 0065 Decision 5, desktop)', () => {
 
   it('says who can confirm, and links to the switch', () => {
     expect(textOf(render({ milestones: PLAN }))).toContain('AI apps can report a milestone passed. Only you can confirm it. Change');
-    expect(textOf(render({ milestones: PLAN }, { allow_mcp_milestone_confirm: true }))).toContain('AI apps on this Mac can confirm milestones for you. Change');
+    expect(textOf(render({ milestones: PLAN }, { allow_mcp_milestone_confirm: true }))).toContain('AI apps connected on this Mac can confirm milestones for you. Change');
     expect(functionSource('openMilestoneSwitch')).toContain("$('mcpMilestoneConfirmSwitch').focus()");
   });
 

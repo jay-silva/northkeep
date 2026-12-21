@@ -1767,10 +1767,10 @@
     <h3 class="sect">Milestone approvals</h3>
     <div class="card" id="mcpMilestoneConfirmCard">
       <label class="switch-row" for="mcpMilestoneConfirmSwitch">
-        <span><strong>Let AI apps on this computer confirm milestones</strong><small id="mcpMilestoneConfirmLine" role="status" aria-live="polite">Off. AI apps can report a milestone passed, and you confirm it in Projects.</small></span>
+        <span><strong>Let connected AI apps confirm milestones</strong><small id="mcpMilestoneConfirmLine" role="status" aria-live="polite">Off. AI apps can report a milestone passed, and you confirm it in Projects.</small></span>
         <input type="checkbox" role="switch" id="mcpMilestoneConfirmSwitch">
       </label>
-      <p class="muted" style="margin:6px 0 0;font-size:13px">A milestone confirmed this way counts as confirmed by you, the same as clicking Confirm in Projects. Activity shows which app did it. Apps connected through Cloud Connect can only report a pass.</p>
+      <p class="muted" style="margin:6px 0 0;font-size:13px">A milestone confirmed this way counts as confirmed by you, the same as clicking Confirm in Projects. Activity shows which app did it. Apps connected through Cloud Connect can only report a pass. If you use NorthKeep on more than one computer, check this switch on each.</p>
       <div class="err" id="mcpMilestoneConfirmErr" role="alert"></div>
     </div>
     <h3 class="sect">Session contract</h3>
@@ -2088,7 +2088,7 @@
     </div>
     <div id="setupStepNoApp" hidden>
       <h2 tabindex="-1">No AI app yet? That's fine.</h2>
-      <p>NorthKeep works with Claude Desktop, Claude Code, ChatGPT and Cursor. When you install one, open Connect, then Desktop, and click Connect.</p>
+      <p>NorthKeep works with Claude Desktop, Claude Code, ChatGPT and Cursor. When you install one, open Connect and click Connect beside it.</p>
       <p>You can also add a memory by hand to see how it works.</p>
       <button class="btn primary full" id="setupNoAppNext">Continue to backup</button>
     </div>
@@ -3508,7 +3508,7 @@
     }
     section.appendChild(list);
     const apps = el('p', 'muted', status.allow_mcp_milestone_confirm
-      ? 'AI apps on ' + devicePlace() + ' can confirm milestones for you. '
+      ? 'AI apps connected on ' + devicePlace() + ' can confirm milestones for you. '
       : 'AI apps can report a milestone passed. Only you can confirm it. ');
     const change = el('button', 'btn link', 'Change'); change.type = 'button';
     change.style.cssText = 'min-height:44px';
@@ -6901,7 +6901,7 @@
     line.textContent = !(status && status.unlocked)
       ? 'Unlock your vault to change this setting.'
       : on
-        ? 'On. An AI app connected on ' + devicePlace() + ' can confirm a milestone for you, in the projects it can reach.'
+        ? 'On. An AI app connected here can confirm a milestone for you, in the projects it can reach.'
         : 'Off. AI apps can report a milestone passed, and you confirm it in Projects.';
   }
 

@@ -5306,7 +5306,7 @@ export class Vault {
     if (!this.allowMcpMilestoneConfirm()) {
       throw new ProjectHandoffError(
         'scope_denied',
-        'MCP milestone confirmation is off for this vault. Turn on "Let AI apps on this computer confirm milestones" in NorthKeep (Connect) or run "northkeep projects mcp-confirm on" to enable it.',
+        'MCP milestone confirmation is off for this vault. Turn on "Let connected AI apps confirm milestones" in NorthKeep (Connect) or run "northkeep projects mcp-confirm on" to enable it.',
       );
     }
     const view = getProjectView(this, request.project, allowedScopes);
