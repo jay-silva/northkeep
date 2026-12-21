@@ -1,6 +1,6 @@
 # ADR 0111: Share all scopes from one list
 
-Status: Proposed 2026-12-21 (Jay: "A 'Share All' button for the scopes") · Review: CLEARED WITH WOUNDS, wounds fixed
+Status: Accepted 2026-12-21 (Jay: "A 'Share All' button for the scopes") · Review: CLEARED
 
 ## Context
 Cloud Connect shares one scope at a time, each with its own dialog. Invariant #1 wants each scope marked individually.
@@ -27,7 +27,7 @@ Cloud Connect shares one scope at a time, each with its own dialog. Invariant #1
 The ticked scopes' memories, to the same Cloud Connect account. No new recipient or kind of content.
 
 ## Review
-2026-12-21, first pass, against code: NOT CLEARED. It found D6's badge problem, an undetectable timeout, no iPhone retry, an unchecked iPhone path, and a pre-ticked list that broke invariant #1. Recheck of the code: CLEARED WITH WOUNDS. An iPhone share after hosted deletion kept a false badge, kept marks went unsaid when another device pushed first, "Send again" could vanish, and a failed share read as turned off. All fixed, with tests.
+2026-12-21, first pass, against code: NOT CLEARED. It found D6's badge problem, an undetectable timeout, no iPhone retry, an unchecked iPhone path, and a pre-ticked list that broke invariant #1. Recheck of the code: CLEARED WITH WOUNDS. An iPhone share after hosted deletion kept a false badge, kept marks went unsaid when another device pushed first, "Send again" could vanish, and a failed share read as turned off. All fixed, with tests. Third pass: CLEARED.
 
 ## Links
 Extends: 0019, 0038, 0063 · Related: 0050, 0086, 0103

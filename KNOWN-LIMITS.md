@@ -1305,7 +1305,9 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   or Send again on the iPhone, finishes it; turning sharing off deletes any
   copy. Before 0.35.0 the badge was removed in that case, so a copy could stay
   on the server unseen. If a share failed on an older version, share that scope
-  again and turn it off.
+  again and turn it off, or write to support@northkeep.ai if you cannot. Every
+  app now refuses to share a scope whose name has spaces or other characters
+  Cloud Connect does not accept.
 - **A breach of the connector database alone yields ciphertext, not content.**
   Stolen database or backups, an insider with database-only access, or legal
   process against the database alone get encrypted content they cannot read (plus
