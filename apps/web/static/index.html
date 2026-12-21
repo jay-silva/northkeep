@@ -108,10 +108,6 @@
   /* Settings sub-items sit directly under the Settings button in the rail. */
   #settingsNav { padding: 2px 10px 0; }
   #settingsNav button { padding-left: 26px; font-size: 14px; }
-  .nav-disclosure::after { content:'›'; margin-left:auto; font-size:19px; line-height:1; transition:transform .16s ease-out; }
-  .nav-disclosure[aria-expanded="true"]::after { transform:rotate(90deg); }
-  #connectNavChildren { display:grid; gap:2px; }
-  #connectNavChildren[hidden] { display:none; }
   main { flex: 1; min-width: 0; max-width: 840px; margin: 0 auto; padding: 32px 32px 64px; }
   /* Narrow windows: the rail lies down into a scrollable strip above content. */
   @media (max-width: 720px) {
@@ -122,14 +118,9 @@
     nav::-webkit-scrollbar { display:none; }
     nav button { width: auto; flex:none; }
     nav button svg { display:none; }
-    /* One scrollable strip; wrap only to give open Connect children their own line. */
     #mainNav { flex-wrap:nowrap; }
-    #mainNav:has(#connectNavChildren:not([hidden])) { flex-wrap:wrap; }
-    #connectNavChildren { order:5; width:100%; display:flex; border-top:1px solid var(--line); padding-top:4px; }
-    #connectNavChildren[hidden] { display:none; }
     .nav-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
     nav button.sub { padding-left: 12px; }
-    /* Ends the Connect run so Settings can't read as one of its children. */
     .nav-break { display:none; }
     #settingsNav { flex-direction:row; flex-wrap:nowrap; overflow-x:auto; padding:2px 10px 4px; scrollbar-width:none; }
     main { padding:24px 18px 44px; }
@@ -1176,19 +1167,16 @@
   <button data-view="memories"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6"/></svg>Memories</button>
   <button data-view="curation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v5H5zM5 13h14v7H5zM8 6.5h8M8 16.5h5"/></svg>Review</button>
   <button data-view="pages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h6v18H6a2 2 0 0 1-2-2V5zM12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6V3z"/></svg>Brain</button>
-  <button id="connectToggle" class="nav-disclosure" type="button" aria-expanded="false" aria-controls="connectNavChildren"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M8 17l-1 1a4 4 0 0 1-5-5l4-4a4 4 0 0 1 5 0M16 7l1-1a4 4 0 0 1 5 5l-4 4a4 4 0 0 1-5 0"/></svg>Connect</button>
-  <div id="connectNavChildren" hidden>
-    <button data-view="connect" class="sub">Desktop</button>
-    <button data-view="sharing" class="sub">Cloud<span class="badge beta">BETA</span></button>
-  </div>
+  <button data-view="connect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M8 17l-1 1a4 4 0 0 1-5-5l4-4a4 4 0 0 1 5 0M16 7l1-1a4 4 0 0 1 5 5l-4 4a4 4 0 0 1-5 0"/></svg>Connect</button>
   <div class="nav-break"></div>
   <button data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
 </nav>
 <nav id="settingsNav" hidden>
-  <button data-sub="models">Models</button>
-  <button data-sub="import" class="active">Import</button>
-  <button data-sub="activity">Activity</button>
+  <button data-sub="sharing" class="active">Cloud Connect</button>
   <button data-sub="sync">Sync</button>
+  <button data-sub="models">Models</button>
+  <button data-sub="import">Import</button>
+  <button data-sub="activity">Activity</button>
   <button data-sub="keepwatch" id="keepWatchNav" hidden>Keep Watch</button>
   <button data-sub="about">About</button>
 </nav>
@@ -1764,7 +1752,7 @@
     </div>
   </section>
   <section id="view-connect" hidden>
-    <div class="page-head"><div><h2 id="connectHeading" tabindex="-1">Desktop</h2><p class="muted">Bring your memory to the AI apps you use on <span data-place>this computer</span>.</p></div></div>
+    <div class="page-head"><div><h2 id="connectHeading" tabindex="-1">Connect</h2><p class="muted">Bring your memory to the AI apps you use on <span data-place>this computer</span>.</p></div></div>
     <p class="muted">Give the AI apps you already use (Claude Desktop, Claude Code, ChatGPT, and Cursor)
       access to your NorthKeep memory, on your existing subscription. One click registers the memory
       server that ships inside NorthKeep; no terminal, no config files to edit by hand.</p>
@@ -1790,13 +1778,17 @@
     </div>
   </section>
   <section id="view-sharing" hidden>
-    <div class="page-head"><div><h2>Cloud</h2><p class="muted">Choose which collections your connected AI apps can read.</p></div><span class="badge beta">BETA</span></div>
-    <p class="muted">Make chosen memories usable inside the cloud AI apps you already pay for
-      (Claude, ChatGPT, and others) by copying them to NorthKeep's connector server.
-      Everything is private by default. You share one scope at a time, on purpose; the one exception, a new project an AI app creates, is described below.</p>
-    <div class="banner" style="margin:16px 0 22px">
-      <strong>Sharing is different from Sync. What you share leaves <span data-place>this computer</span>, and the apps you connect read it in full.</strong>
-      <div style="margin-top:6px">There it is stored encrypted, and NorthKeep holds no key in the database to read it: the key is rebuilt for each request from your app's own credential plus a secret held in our server. This is not end-to-end encryption, the server briefly decrypts in memory to answer each request, and the AI app you connect reads the result. The server can still see each shared scope's name, how many memories it holds, and when they change. Only shared scopes ever leave <span data-place>this computer</span>, and a scope becomes shared when you turn it on here, with one exception: a new project one of your AI apps creates, which <span data-place>this computer</span> does not have yet, is marked Shared when it arrives, and later edits to it are pushed. What an app writes into one of your private projects is held until you share it. You can unshare anytime, which deletes it from the server.</div>
+    <div class="page-head settings-intro"><div><h2>Cloud Connect</h2><p class="muted">Let the AI apps you use, like Claude and ChatGPT, read the scopes you choose.</p></div><span class="badge beta">BETA</span></div>
+    <div class="banner" style="margin:0 0 22px">
+      <strong>Sharing is not Sync</strong>
+      <ul style="margin:8px 0 0;padding-left:18px;line-height:1.55">
+        <li><strong>Sync</strong> keeps your own devices matched. Our server holds your whole vault encrypted and cannot read it.</li>
+        <li><strong>Cloud Connect</strong> gives your AI apps the scopes you share. They read them in full, and our server briefly decrypts them to answer.</li>
+      </ul>
+      <details style="margin-top:8px">
+        <summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600">What our server can see</summary>
+        <div>Shared memories are stored encrypted, and the database holds no key that can read them. The key is rebuilt for each request from your app's own credential plus a secret on our server, so this is not end-to-end encryption. The server can always see each shared scope's name, how many memories it holds, and when they change.</div>
+      </details>
     </div>
     <h3 class="sect">Connector server</h3>
     <div class="card">
@@ -1809,10 +1801,9 @@
     </div>
     <h3 class="sect">Scopes</h3>
     <div class="card">
-      <p class="muted" style="margin:0 0 12px;font-size:13px">Every scope is <strong>private</strong> until
-        you turn Share on, and turning it on shows a confirmation first. The one exception:
-        a new project one of your AI apps creates, which <span data-place>this computer</span> does not have yet, is marked Shared when it arrives, and later edits to it are pushed. What an app writes into one of your private projects is held until you share it. A shared scope wears a
-        <span class="badge shared" style="vertical-align:middle">SHARED</span> badge here.</p>
+      <p class="muted" style="margin:0 0 12px;font-size:13px">Every scope is <strong>private</strong> until you share it, and unsharing deletes it from our server.
+        One exception: a new project an AI app creates, which <span data-place>this computer</span> does not have yet, is marked Shared when it arrives, and later edits to it are pushed.
+        What an app writes into one of your private projects is held until you share it.</p>
       <div id="shareScopeList"><p class="muted">Loading…</p></div>
       <div class="err" id="shareScopeErr"></div>
     </div>
@@ -2287,7 +2278,7 @@
 
   // --- views: top-level tabs, plus a Settings group.
   const sections = ['today', 'memories', 'projects', 'curation', 'pages', 'connect', 'sharing', 'models', 'import', 'activity', 'sync', 'keepwatch', 'about'];
-  let currentSub = 'import';
+  let currentSub = 'sharing';
   function runLoader(v) {
     if (v === 'today') loadTodayPulse();
     else if (v === 'activity') loadLog();
@@ -2433,11 +2424,6 @@
   $('mainNav').addEventListener('click', (event) => {
     const button = event.target.closest('button[data-view]');
     if (button && $('mainNav').contains(button)) showTop(button.dataset.view);
-  });
-  $('connectToggle').addEventListener('click', () => {
-    const expanded = $('connectToggle').getAttribute('aria-expanded') === 'true';
-    $('connectToggle').setAttribute('aria-expanded', String(!expanded));
-    $('connectNavChildren').hidden = expanded;
   });
   document.querySelectorAll('#settingsNav button').forEach((b) => b.addEventListener('click', () => {
     currentSub = b.dataset.sub;
@@ -2704,7 +2690,7 @@
     } finally { $('setupCreateBtn').disabled = false; }
   }
 
-  // Step 3 reuses Connect, Desktop's routes. Full access is the default: a new
+  // Step 3 reuses Connect's routes. Full access is the default: a new
   // vault holds only "personal", so a scope picker would offer nothing else.
   async function renderSetupApps(notes) {
     notes = notes || {};
@@ -7000,7 +6986,7 @@
 
   // Update covers stale targets only, so a dismissed install never rides along.
   // Edited targets were customized on purpose and blocked ones are left to
-  // Connect, Desktop, which explains them, so neither is offered here.
+  // Connect, which explains them, so neither is offered here.
   function contractOfferPlan(targets, dismissed) {
     const stale = targets.filter((t) => t.status === 'stale');
     const absent = targets.filter((t) => t.status === 'absent');
@@ -7045,13 +7031,11 @@
     if (!labels.length) return '';
     const many = labels.length > 1;
     return labels.join(' and ') + (many ? ' are' : ' is') + ' not connected to NorthKeep yet. ' +
-      'The contract is installed, but project tools will not be available until you connect ' + (many ? 'them' : 'it') + ' in Connect, Desktop.';
+      'The contract is installed, but project tools will not be available until you connect ' + (many ? 'them' : 'it') + ' in Connect.';
   }
 
-  // Same as picking Connect, Desktop in the sidebar: expand the group, show the page, focus its heading.
+  // Same as picking Connect in the sidebar, then focus its heading.
   function openConnectDesktop() {
-    $('connectToggle').setAttribute('aria-expanded', 'true');
-    $('connectNavChildren').hidden = false;
     showTop('connect');
     $('connectHeading').focus();
   }
@@ -7090,12 +7074,12 @@
     const yes = el('dd');
     yes.appendChild(contractOfferItem('yes', 'Claude Code'));
     if (targets.some((t) => t.id === 'codex')) yes.appendChild(contractOfferItem('yes', 'Codex'));
-    yes.appendChild(contractOfferItem('yes', 'Cursor ', 'per project, from Connect, Desktop'));
+    yes.appendChild(contractOfferItem('yes', 'Cursor ', 'per project, from Connect'));
     const no = el('dd');
     no.append(contractOfferItem('no', 'Claude Desktop plain chat'), contractOfferItem('no', 'ChatGPT'));
     reach.append(el('dt', '', 'Reaches'), yes, el('dt', '', 'Does not reach'), no);
     main.appendChild(reach);
-    main.appendChild(el('p', 'fine', 'A standing instruction the apps read, not a lock. Remove it any time in Connect, Desktop.'));
+    main.appendChild(el('p', 'fine', 'A standing instruction the apps read, not a lock. Remove it any time in Connect.'));
 
     const actions = el('div', 'contract-offer-actions');
     const install = el('button', 'btn primary', (update ? 'Update' : 'Install') + ' for ' + names);
@@ -7139,7 +7123,7 @@
       const copy = el('div');
       const doneTitle = el('h3', '', (update ? 'Updated' : 'Installed') + ' for ' + names);
       doneTitle.id = 'contractOfferTitle';
-      copy.append(doneTitle, el('p', '', 'It takes effect the next time you start a session in each app. Manage it in Connect, Desktop.'));
+      copy.append(doneTitle, el('p', '', 'It takes effect the next time you start a session in each app. Manage it in Connect.'));
       for (const line of kept) copy.appendChild(el('p', 'kept', line));
       const connectNote = el('p', 'kept');
       connectNote.setAttribute('role', 'status');
@@ -7159,7 +7143,7 @@
       const line = contractConnectLine(unconnected.map((t) => connectLabel[t.id] || t.label));
       if (!line || box.hidden) return;
       connectNote.textContent = line;
-      const open = el('button', 'btn', 'Open Connect, Desktop');
+      const open = el('button', 'btn', 'Open Connect');
       open.type = 'button';
       open.addEventListener('click', () => { box.hidden = true; openConnectDesktop(); });
       doneActions.insertBefore(open, done);
