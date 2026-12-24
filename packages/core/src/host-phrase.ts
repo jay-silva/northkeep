@@ -1,7 +1,3 @@
-/**
- * The noun in "an encrypted vault on ___", and the Ollama commands that go
- * with it. macOS stays "this Mac" and Homebrew. Linux and Windows do not.
- */
 export function devicePhrase(platform: NodeJS.Platform | undefined): string {
   if (platform === undefined) return 'this device';
   switch (platform) {
@@ -37,17 +33,14 @@ export function hostPlatform(): NodeJS.Platform | undefined {
   return typeof process === 'undefined' ? undefined : process.platform;
 }
 
-/** devicePhrase for the device running this code: "this Mac", or "this device" on the phone. */
 export function thisDevicePhrase(): string {
   return devicePhrase(hostPlatform());
 }
 
-/** "your Mac", "your Linux computer", and the same for the other platforms. */
 export function yourDevicePhrase(platform: NodeJS.Platform | undefined): string {
   return devicePhrase(platform).replace(/^this /, 'your ');
 }
 
-/** The command that starts Ollama on this platform. */
 export function ollamaStartCommand(platform: NodeJS.Platform | undefined): string {
   if (platform === undefined) return 'ollama serve';
   switch (platform) {
@@ -73,7 +66,6 @@ export function ollamaStartCommand(platform: NodeJS.Platform | undefined): strin
   }
 }
 
-/** A second way to start Ollama, when the primary command is not the only one. */
 export function ollamaAltCommand(platform: NodeJS.Platform | undefined): string | null {
   return platform === 'linux' ? 'ollama serve' : null;
 }
@@ -86,7 +78,6 @@ export function ollamaInstallCommand(platform: NodeJS.Platform | undefined): str
   return platform === 'darwin' ? 'brew install ollama' : null;
 }
 
-/** What a user can paste when Ollama is missing. Includes the alternate on Linux. */
 export function ollamaStartHint(platform: NodeJS.Platform | undefined): string {
   const start = ollamaStartCommand(platform);
   const alt = ollamaAltCommand(platform);

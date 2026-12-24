@@ -12,12 +12,6 @@ import {
   type InstallResult,
 } from '@northkeep/mcp-server';
 
-/**
- * `northkeep contract` — M16 session-contract installer (ADR 0042).
- * Writes the standing project instruction into Claude Code, Codex, or a
- * Cursor project. Advisory, not enforced. Does not redact chat.
- */
-
 const TARGET_LABEL: Record<ContractTarget, string> = {
   claude: 'Claude Code',
   codex: 'Codex',

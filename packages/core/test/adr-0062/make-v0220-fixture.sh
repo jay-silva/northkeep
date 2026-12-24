@@ -1,6 +1,4 @@
 #!/bin/sh
-# Regenerates packages/core/test/fixtures/v0220-carry-forward.{nkv,json} with the released
-# v0.22.0 core. OLD=<existing built v0.22.0 checkout> skips the worktree build.
 set -eu
 export NORTHKEEP_HOME="$(mktemp -d)" NORTHKEEP_NO_KEYCHAIN=1
 unset DATABASE_URL CONNECTOR_KEK_PEPPER

@@ -7,19 +7,12 @@ import { loadReviewReport } from '@northkeep/librarian';
 import { handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
 
-/**
- * ADR 0060 Decision 1 (D2), end to end through the web route. Every outbound
- * request is a stub: the provider and the loopback name and embedding model
- * are answered by a fetch stub, so nothing reaches a real service.
- */
-
 const passphrase = 'synthetic cloud review passphrase';
 const PROVIDER = {
   id: 'bounded-test', label: 'Bounded Test', baseUrl: 'https://review.invalid/v1',
   model: 'fixture-model', kind: 'openai-compatible', hasKey: true,
 };
 
-// Seeded values: none of these may appear in anything sent to the provider.
 const SECRETS = {
   email: 'donna.k@example.com',
   phone: '508-555-0142',
@@ -56,8 +49,6 @@ function stubNetwork(): void {
       nerCalls += 1;
       const prompt = (JSON.parse(String(init?.body)) as { prompt: string }).prompt;
       const text = prompt.slice(prompt.lastIndexOf('\nText:\n') + 7);
-      // fail-twice: one memory's call and its retry both fail (the text may be
-      // partly masked by then, so match a phrase no layer masks).
       if (nerMode === 'fail-twice' && text.includes('has the biopsy results;')) throw new Error('name model timed out');
       const names = [SECRETS.name, SECRETS.dictionaryName].filter((n) => text.includes(n));
       return json({ response: JSON.stringify({ entities: names.map((n) => ({ text: n, kind: 'person' })) }) });
@@ -73,7 +64,6 @@ function stubNetwork(): void {
 
 async function seed(): Promise<void> {
   await session.withVault((vault) => {
-    // Two memories per collection: the review only compares within a collection.
     vault.remember({ content: `Mom (${SECRETS.dictionaryName}) emails ${SECRETS.email}, born ${SECRETS.date}.`, type: 'semantic', scope: `visit:${SECRETS.scopeDate}` });
     vault.remember({ content: 'Mom moved to a new town last spring.', type: 'semantic', scope: `visit:${SECRETS.scopeDate}` });
     vault.remember({ content: `${SECRETS.name} has the biopsy results; call ${SECRETS.phone}, SSN ${SECRETS.ssn}.`, type: 'semantic', scope: `patient:${SECRETS.scopePhone}` });
@@ -152,7 +142,6 @@ describe('ADR 0060 D2: the cloud review masks before it sends', () => {
     for (const value of [SECRETS.email, SECRETS.phone, SECRETS.ssn, SECRETS.scopePhone]) {
       expect(wire, value).not.toContain(value);
     }
-    // Tier 1 does not promise names or dates.
     expect(wire).toContain(SECRETS.date);
   });
 

@@ -1,9 +1,3 @@
-/**
- * ADR 0054 Decision 1 and 3 over the pure functions: the Done rule in both
- * directions, the date sweep (nearest-year resolution, impossible dates),
- * fence removal to a fixed point, caps, sorting, needs repair and imported
- * aging. Vault-backed checks at the end use a temp directory only.
- */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

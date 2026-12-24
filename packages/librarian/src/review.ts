@@ -1,7 +1,3 @@
-/**
- * Memory review pass (ADR 0043). The model sees a MemoryEntry[] snapshot
- * only. No Vault handle, no tools, no writes (P1).
- */
 import { isProjectScope, type MemoryEntry } from '@northkeep/core';
 import type { OllamaClient } from './ollama.js';
 import { REVIEW_MODEL_PREFERRED } from './ollama.js';
@@ -325,7 +321,6 @@ export async function runReviewPass(
     opts?.onStatus?.('Some related memories required separate review packs and are counted as incomplete comparisons.');
   }
 
-  // Every pack is masked before the first send, so a refusal leaves nothing sent.
   if (isOutbound(ollama)) opts?.onPhase?.({ phase: 'masking' });
   const handles = isOutbound(ollama) ? await ollama.prepare(modelPacks) : null;
 

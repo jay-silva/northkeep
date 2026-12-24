@@ -7,8 +7,8 @@ describe('canonicalJson', () => {
   });
 
   it('normalizes strings to NFC so equivalent unicode hashes identically', () => {
-    const composed = 'caf\u00e9'; // e-acute as one code point
-    const decomposed = 'cafe\u0301'; // e + combining acute accent
+    const composed = 'caf\u00e9';
+    const decomposed = 'cafe\u0301';
     expect(composed).not.toBe(decomposed);
     expect(canonicalJson({ content: composed })).toBe(canonicalJson({ content: decomposed }));
   });

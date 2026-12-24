@@ -15,14 +15,6 @@ import {
 import { createOllamaClient, ollamaState, type PullProgress } from '@northkeep/librarian';
 
 /**
- * `northkeep models` (M9b/M9c, ADR 0014) — effortless model setup for a
- * non-engineer: list what's connected, a guided "connect a hosted model" flow
- * over the curated provider registry, and a 1-click hardware-matched local
- * install via Ollama. API keys flow ONLY through addEndpoint → Keychain; they
- * are never printed, logged, or written to providers.json here.
- */
-
-/**
  * A robust line reader: queue lines rather than await rl.question(), so pasted
  * input and piped scripting never drop lines that arrive mid-await. (Same
  * pattern as converseCmd.ts.)
@@ -50,7 +42,6 @@ function createLineReader(): { nextLine: (prompt: string) => Promise<string | nu
   return { nextLine, close: () => rl.close() };
 }
 
-/** Parse a 1-based menu choice; returns a 0-based index or null. */
 function parseChoice(raw: string | null, count: number): number | null {
   if (raw === null) return null;
   const n = Number.parseInt(raw.trim(), 10);
@@ -65,7 +56,6 @@ function costFor(modelId: string): string {
   return `${symbol} ${c.dim(range)}`;
 }
 
-/** `northkeep models list` — configured endpoints, cost, default, local state. */
 export async function modelsList(): Promise<void> {
   const endpoints = listEndpoints();
   if (endpoints.length === 0) {
@@ -94,7 +84,6 @@ export async function modelsList(): Promise<void> {
   console.log(`\n  ${c.muted('Local AI')}  ${localLabel}`);
 }
 
-/** `northkeep models add` — guided hosted-provider onboarding. */
 export async function modelsAdd(): Promise<void> {
   const io = createLineReader();
   try {
@@ -114,8 +103,6 @@ export async function modelsAdd(): Promise<void> {
     console.log(`  ${c.pine(provider.keyUrl)}`);
     provider.keySteps.forEach((step) => console.log(`    ${c.muted('·')} ${step}`));
 
-    // The key goes straight to addEndpoint → Keychain. It is never echoed to a
-    // log, never written to providers.json, never printed back.
     const rawKey = await io.nextLine('\nPaste your API key: ');
     const apiKey = (rawKey ?? '').trim();
     if (!apiKey) {
@@ -123,7 +110,6 @@ export async function modelsAdd(): Promise<void> {
       return;
     }
     if (provider.keyPrefix && !apiKey.startsWith(provider.keyPrefix)) {
-      // Soft validation — warn, don't block (key formats drift).
       console.log(
         c.yellow(`⚠  That key doesn't start with "${provider.keyPrefix}". Double-check it, but I'll proceed.`),
       );
@@ -171,7 +157,6 @@ export async function modelsAdd(): Promise<void> {
   }
 }
 
-/** Render a throttled text progress bar for an Ollama pull. */
 function makeProgressRenderer(): (p: PullProgress) => void {
   let lastDraw = 0;
   let lastPct = -1;
@@ -180,7 +165,6 @@ function makeProgressRenderer(): (p: PullProgress) => void {
     const now = Date.now();
     const hasBytes = p.totalBytes !== undefined && p.totalBytes > 0 && p.completedBytes !== undefined;
     const pct = hasBytes ? Math.floor((p.completedBytes! / p.totalBytes!) * 100) : -1;
-    // Throttle: redraw at most ~8x/sec, or whenever the phase/percent changes.
     if (now - lastDraw < 120 && pct === lastPct) return;
     lastDraw = now;
     lastPct = pct;
@@ -198,7 +182,6 @@ function makeProgressRenderer(): (p: PullProgress) => void {
   };
 }
 
-/** `northkeep models install [tag]` — 1-click hardware-matched local install. */
 export async function modelsInstall(tag: string | undefined): Promise<void> {
   const hw = detectHardware();
   const rec = recommendLocalModel(hw);

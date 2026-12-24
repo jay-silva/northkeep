@@ -20,9 +20,10 @@ Your passphrase, encryption keys, and `device.secret` stay the same. Upgrading i
    - **iPhone:** Open **Settings -> Sync** and tap **Upgrade to Delta Sync (v2)**.
    NorthKeep uploads your encrypted Schema 1.0 genesis snapshot and switches your sync account to v2.
 3. **Wake your other devices.** Open NorthKeep on your iPhone (or second Mac), unlock your vault, and tap **Sync now**. That device detects the v2 upgrade automatically, downloads the genesis snapshot, reconciles any unpushed local changes, and shows **Sync protocol: Delta Sync (v2)**.
-4. **Refresh connected AI apps (Mac).** Reopen your AI apps, reinstall the session contract under **Connect -> Desktop -> Install** (or run `northkeep contract install all`), and confirm your connected app sees the new Living Pages tools: `brain_brief`, `page_list`, `page_get`, and `page_update`.
+4. **Refresh connected AI apps (Mac).** Reopen your AI apps, reinstall the session contract under **Connect -> Install** (or run `northkeep contract install all`), and confirm your connected app sees the new Living Pages tools: `brain_brief`, `page_list`, `page_get`, and `page_update`.
 
 ## New vaults and fresh devices
 
 - **New vaults** created in NorthKeep 0.33.0 already start on Schema 1.0. After turning on Sync under Settings, click **Upgrade to Delta Sync (v2)** to enable v2 for your sync account.
-- **Adding a fresh second device** on v2 uses the same pairing flow: bring over your `device.secret`, unlock with your passphrase, and the device downloads and decrypts the v2 snapshot and recent deltas automatically.
+- **Adding an iPhone:** link it with the QR code under **Settings -> Sync -> Link mobile device**, then enter your passphrase.
+- **Adding another Mac:** copy both `vault.nkv` and `device.secret` into `~/.northkeep` on the new Mac before you set up NorthKeep there, unlock with the same passphrase, save the same sync server, and sync. A vault created separately on the new Mac cannot join, even with the same `device.secret` and passphrase.

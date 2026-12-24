@@ -317,8 +317,8 @@ describe('contract offer only for detected apps', () => {
       await h.render();
       return byClass(h.box, 'yes').map((n) => n.textContent);
     };
-    expect(await reach([claude('absent'), noCodex('absent')])).toEqual(['Claude Code', 'Cursor per project, from Connect, Desktop']);
-    expect(await reach([claude('absent'), codex('absent')])).toEqual(['Claude Code', 'Codex', 'Cursor per project, from Connect, Desktop']);
+    expect(await reach([claude('absent'), noCodex('absent')])).toEqual(['Claude Code', 'Cursor per project, from Connect']);
+    expect(await reach([claude('absent'), codex('absent')])).toEqual(['Claude Code', 'Codex', 'Cursor per project, from Connect']);
   });
 
   it('leaves an undetected app out of the update pills', async () => {
@@ -364,18 +364,16 @@ describe('contract offer only for detected apps', () => {
 });
 
 describe('contract offer confirmation and focus', () => {
-  it('says an unconnected app still needs connecting and opens Connect, Desktop', async () => {
+  it('says an unconnected app still needs connecting and opens Connect', async () => {
     const h = harness([{ ...claude('absent'), connected: false }, { ...codex('absent'), connected: true }]);
     await h.render();
     await click(button(h.box, 'Install for Claude Code and Codex'));
     const text = all(h.box).filter((n) => n.tag === 'p').map((n) => n.textContent);
-    expect(text).toContain('Claude Code is not connected to NorthKeep yet. The contract is installed, but project tools will not be available until you connect it in Connect, Desktop.');
+    expect(text).toContain('Claude Code is not connected to NorthKeep yet. The contract is installed, but project tools will not be available until you connect it in Connect.');
     const note = all(h.box).find((n) => n.textContent.startsWith('Claude Code is not connected'))!;
     expect(note.attrs.role).toBe('status');
-    await click(button(h.box, 'Open Connect, Desktop'));
+    await click(button(h.box, 'Open Connect'));
     expect(h.shown).toEqual(['connect']);
-    expect(h.node('connectToggle').attrs['aria-expanded']).toBe('true');
-    expect(h.node('connectNavChildren').hidden).toBe(false);
     expect(h.node('connectHeading').focused).toBe(true);
   });
 
@@ -384,7 +382,7 @@ describe('contract offer confirmation and focus', () => {
     await h.render();
     await click(button(h.box, 'Install for Claude Code and Codex'));
     const text = all(h.box).filter((n) => n.tag === 'p').map((n) => n.textContent);
-    expect(text).toContain('Claude Code and ChatGPT / Codex are not connected to NorthKeep yet. The contract is installed, but project tools will not be available until you connect them in Connect, Desktop.');
+    expect(text).toContain('Claude Code and ChatGPT / Codex are not connected to NorthKeep yet. The contract is installed, but project tools will not be available until you connect them in Connect.');
   });
 
   it('adds no connect line when every installed app is connected', async () => {
@@ -429,7 +427,7 @@ describe('contract offer confirmation and focus', () => {
   });
 });
 
-describe('Connect, Desktop contract card', () => {
+describe('Connect contract card', () => {
   it('says where the edited copy was kept after a reinstall makes a backup', async () => {
     const h = harness([claude('stale'), codex('installed')], {
       only: 'connect',

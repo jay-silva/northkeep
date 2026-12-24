@@ -8,14 +8,6 @@ import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-/**
- * ADR 0065 K4: the real connector server (in-memory storage) and the real CLI
- * on a temp home, with an AI app connected over OAuth and /mcp, as claude.ai
- * would be. This is acceptance Part 2 without claude.ai's model: the app here
- * sends the tool calls directly, so it proves what the connector refuses, not
- * whether a host shows the standing instruction to its model.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 const connectorLib = path.join(repoRoot, 'apps', 'connector-server', 'dist', 'create-server.js');
@@ -165,7 +157,6 @@ afterAll(async () => {
 describe('ADR 0065 K4: milestones through the Cloud connector, end to end', () => {
   it('sends the standing milestone instruction in the handshake', async () => {
     const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'k4-e2e', version: '0.0.0' } });
-    // ADR 0084 D1 puts the lookup instruction first, then this pinned rule.
     expect(init.result.instructions).toMatch(/^NorthKeep is this user's own record /);
     expect(init.result.instructions.endsWith(` ${INSTRUCTION}`)).toBe(true);
   });
@@ -190,7 +181,6 @@ describe('ADR 0065 K4: milestones through the Cloud connector, end to end', () =
   });
 
   it('the owner passes M1 on the Mac, and the connector then refuses to change or forge a pass (step 3)', async () => {
-    // `projects pass` needs a terminal; supply a real PTY across both Linux (`script`) and macOS (`python3 pty`).
     const passed =
       process.platform === 'darwin'
         ? spawnSync(

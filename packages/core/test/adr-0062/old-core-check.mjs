@@ -1,6 +1,3 @@
-// T7 (ADR 0062): a vault written by this checkout's core opens, verifies, exports and compacts
-// on the v0.22.0 core, whose writes carry the ledger forward; this core then reopens it clean.
-//   NEW=<this checkout, built> OLD=<v0.22.0 checkout, built> node old-core-check.mjs
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { loadCore, requireTempHome } from './temp-home.mjs';
@@ -14,7 +11,6 @@ const options = { path: file, passphrase: 'synthetic adr-0062 t7 passphrase', de
 const id = (n) => `0062eeee-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const headOf = (C, v) => v.getEntry(C.getProjectView(v, 'a').revision);
 const ledger = (entry) => JSON.stringify(entry.metadata?.[KEY] ?? null);
-// This core needs the actor; v0.22.0 reads a second argument as allowedScopes.
 const actor = (C) => (C === NEW ? { actor: 'owner' } : undefined);
 const checkpoint = (v, C, n) => v.checkpointProject({ vault_id: v.getVaultId(), project: 'a', mode: 'checkpoint', operation_id: id(n), expected_revision: C.getProjectView(v, 'a').revision, status: `S${n}.`, completed: `Did ${n}.`, next_actions: `- [ ] N${n}` }, actor(C));
 const forgottenWithKey = (v) => v.list({ includeSuperseded: true, includeForgotten: true }).filter((e) => e.forgotten_at && e.metadata && KEY in e.metadata).length;

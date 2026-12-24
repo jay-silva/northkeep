@@ -15,14 +15,10 @@ export type SecretKind =
 
 export type EntityKind = 'person' | 'org' | 'location';
 
-/** Generalized calendar dates (ADR 0022): `[DATE-1948]` / `[DATE]`. */
 export type DateKind = 'date';
 
-/** One redaction: the placeholder that replaced a span, and what it hides. */
 export interface Replacement {
-  /** e.g. `[SSN]`, `[EMAIL_1]`, `Person-1`, `Org-2`, `[DATE-1948]` */
   placeholder: string;
-  /** The original text that was masked. */
   original: string;
   tier: Tier;
   kind: SecretKind | EntityKind | DateKind;

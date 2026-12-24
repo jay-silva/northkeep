@@ -1,17 +1,3 @@
-/**
- * Platform seam: the low-level cryptographic primitives NorthKeep needs, as an
- * interface so the vault/crypto layer can run on a mobile TypeScript runtime by
- * swapping the adapter (ADR 0018). packages/core DEFINES this interface and
- * never imports a concrete provider — that would be a circular dependency, since
- * the provider packages depend on core for these types.
- *
- * The one Node implementation lives in @northkeep/platform-node; a future mobile
- * implementation (react-native-libsodium + react-native-quick-crypto) implements
- * the SAME interface. Every primitive, parameter, and byte format here is fixed:
- * the mobile spike decrypts real desktop vaults with an independent implementation
- * of exactly these operations. Do NOT change algorithms, output sizes, or params
- * (CLAUDE.md invariant #3 — libsodium primitives only).
- */
 export interface CryptoProvider {
   /**
    * Argon2id v1.3 (ALG_ARGON2ID13) password hash → 32 bytes. `opslimit` and
@@ -51,7 +37,6 @@ export interface CryptoProvider {
   /** Cryptographically secure random bytes. */
   randomBytes(length: number): Buffer;
 
-  /** Zero a buffer in place (best-effort scrubbing of key material). */
   secureZero(buf: Uint8Array): void;
 
   /** ADR 0103: X25519 keypair (32-byte publicKey, 32-byte secretKey) for Shared Brain key wrapping / SAS. */
@@ -66,6 +51,5 @@ export interface CryptoProvider {
   /** ADR 0103: Ed25519 detached signature (64 bytes). */
   ed25519Sign?(message: Uint8Array, secretKey: Uint8Array): Buffer;
 
-  /** ADR 0103: Ed25519 detached signature verification. */
   ed25519Verify?(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean;
 }

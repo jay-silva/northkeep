@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, StyleSheet, ScrollView, Text, View, type AppStateStatus } from 'react-native';
+import { ActivityIndicator, AppState, StyleSheet, ScrollView, Text, View, useWindowDimensions, type AppStateStatus } from 'react-native';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { initMobilePlatform } from '../src/platform';
 import { VaultSessionProvider, useVaultSession } from '../src/lib/vault-session';
-import { colors, useReadableSides } from '../src/ui';
+import { ColumnTitle, READABLE_WIDTH, colors, useReadableSides } from '../src/ui';
 import { BottomNav } from '../src/BottomNav';
 import { REVIEW_TITLE } from '../src/lib/review-view';
 import { wipeConverseSecrets } from '../src/lib/secure-store';
@@ -83,6 +83,13 @@ function PrivacyCover() {
 
 export default function RootLayout() {
   const sides = useReadableSides();
+  const { width, height } = useWindowDimensions();
+  // A phone held sideways is also wide, but there iOS centers the title.
+  const openDuo = width > READABLE_WIDTH && height > 600;
+  // Register the platform adapters once at startup (async: the RN libsodium
+  // binding must reach sodium.ready first). Gate the screens until it resolves
+  // so nothing touches the vault before getPlatform() is set; a failure shows a
+  // persistent banner instead of crashing (invariant #6: degrade loudly).
   const [init, setInit] = useState<{ ready: boolean; error: string | null }>({
     ready: false,
     error: null,
@@ -152,6 +159,8 @@ export default function RootLayout() {
                 screenOptions={{
                   headerStyle: { backgroundColor: colors.bg },
                   headerTintColor: colors.text,
+                  ...(openDuo ? { headerTitle: ({ children }) => <ColumnTitle>{children}</ColumnTitle> } : {}),
+                  // iPhone Duo open and sideways: a readable column, clear of side insets.
                   contentStyle: { backgroundColor: colors.bg, ...sides },
                 }}
               >

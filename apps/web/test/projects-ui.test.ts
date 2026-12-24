@@ -168,8 +168,6 @@ describe('Projects handoff UI', () => {
   });
 });
 
-// ADR 0052 wave 2: provenance and draft state on the Projects page. Each test
-// slices one named function and runs it against a minimal element factory.
 describe('Projects provenance and draft state (ADR 0052)', () => {
   const elFactory = `
     function el(tag, cls, text) {
@@ -366,7 +364,6 @@ describe('Projects backup mirror line (ADR 0053 Decision 7)', () => {
   ] as never;
   const exported = { projects: { alpha: { revision: 'r-alpha-1' }, beta: { revision: 'r-beta-1' } } };
 
-  /** Runs the page's own functions against a stand-in node, so the test sees what a person sees. */
   function render(line: unknown) {
     const node = { textContent: 'stale text', title: 'stale title', hidden: false };
     const context = vm.createContext({ node, line });

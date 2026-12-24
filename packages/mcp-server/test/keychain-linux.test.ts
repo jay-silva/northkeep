@@ -16,7 +16,6 @@ import {
 
 const KEY = 'ab'.repeat(32);
 const OTHER = 'cd'.repeat(32);
-// On macOS every store below resolves to the real Keychain, whatever the backend env says.
 const onLinux = process.platform === 'linux';
 
 let home: string;
@@ -223,7 +222,6 @@ exit 1
 
 describe.runIf(onLinux)('store selection', () => {
   it('writes no file on Linux without a keyring unless the person opts in', () => {
-    // Tools that fail shadow a real desktop keyring in /usr/bin.
     const noRing = fs.mkdtempSync(path.join(os.tmpdir(), 'nk-no-ring-'));
     for (const name of ['secret-tool', 'gdbus']) fs.writeFileSync(path.join(noRing, name), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
     process.env.PATH = `${noRing}${path.delimiter}/usr/bin:/bin`;
@@ -322,7 +320,6 @@ exit 0
       input: KEY,
       stdio: ['pipe', 'ignore', 'ignore'],
     });
-    // The helper above is the stand-in. Drive the real setter too.
     keychainSetMasterKey(KEY);
     const cmdline = fs.readFileSync(seen, 'utf8');
     expect(cmdline).not.toContain(KEY);
@@ -470,7 +467,6 @@ case "$1" in --version) exit 0;; lookup) exit 1;; clear) rm -f "${store}";; esac
   });
 
   it('reports an unreachable keyring when secret-tool is missing but the keyring is on the bus', () => {
-    // Missing, not deleted: a real secret-tool in /usr/bin must not answer.
     fs.writeFileSync(path.join(bin, 'secret-tool'), '#!/bin/sh\nexit 127\n', { mode: 0o755 });
     fs.rmSync(up);
     fs.writeFileSync(path.join(bin, 'gdbus'), '#!/bin/sh\necho "(true,)"\n', { mode: 0o755 });

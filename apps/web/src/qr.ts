@@ -1,18 +1,9 @@
-/**
- * Pure-TypeScript ISO/IEC 18004 QR encoder (byte mode, Error Correction Level M,
- * Versions 1..10) and offline mobile device-link payload builder (ADR 0024).
- *
- * Zero runtime dependencies: runs strictly offline in Node and emits only the
- * boolean module grid to the loopback web UI. Never logs or returns the URL.
- */
-
 const LINK_PREFIX = 'northkeep://link/v1?ds=';
 const DEVICE_SECRET_BYTES = 32;
 
 export interface QrMatrix {
   version: number;
   size: number;
-  /** Row-major string of `'1'` (dark) and `'0'` (light), length `size * size`. */
   modules: string;
 }
 
@@ -114,7 +105,6 @@ function rsRemainder(data: Uint8Array, ecCount: number): Uint8Array {
   return work.slice(data.length);
 }
 
-/** Formats the ADR 0024 mobile link URL using unpadded URL-safe base64. */
 export function buildDeviceLinkUrl(deviceSecret: Buffer): string {
   if (!Buffer.isBuffer(deviceSecret) || deviceSecret.length !== DEVICE_SECRET_BYTES) {
     throw new Error('Device secret must be exactly 32 bytes.');
@@ -122,7 +112,6 @@ export function buildDeviceLinkUrl(deviceSecret: Buffer): string {
   return `${LINK_PREFIX}${deviceSecret.toString('base64url')}`;
 }
 
-/** Encodes the ADR 0024 device secret directly into an offline QR module grid. */
 export function encodeDeviceLinkQr(deviceSecret: Buffer): QrMatrix {
   return encodeQrMatrix(buildDeviceLinkUrl(deviceSecret));
 }
@@ -151,7 +140,6 @@ function buildDataCodewords(payload: Uint8Array, spec: VersionSpec): Uint8Array 
   // Up to 4 terminator zero bits.
   const term = Math.min(4, totalBits - bits.length);
   for (let i = 0; i < term; i += 1) bits.push(0);
-  // Pad to byte boundary.
   while (bits.length % 8 !== 0) bits.push(0);
 
   const out = new Uint8Array(spec.totalDataCodewords);
@@ -211,7 +199,6 @@ function buildFunctionGrid(size: number, spec: VersionSpec): {
     fnDark[idx] = dark ? 1 : 0;
   };
 
-  // Three 7x7 finder patterns + 1-module white separators.
   const placeFinder = (top: number, left: number): void => {
     for (let dr = -1; dr <= 7; dr += 1) {
       for (let dc = -1; dc <= 7; dc += 1) {
@@ -250,7 +237,6 @@ function buildFunctionGrid(size: number, spec: VersionSpec): {
     }
   }
 
-  // Timing patterns at row 6 and column 6.
   for (let i = 8; i < size - 8; i += 1) {
     const dark = i % 2 === 0;
     if (!fnMask[6 * size + i]) setFn(6, i, dark);
@@ -298,14 +284,12 @@ function writeFormatInfo(grid: Uint8Array, size: number, maskId: number): void {
 
   const bit = (pos: number): number => (bits >>> pos) & 1;
 
-  // Copy 1 around top-left finder.
   for (let i = 0; i <= 5; i += 1) grid[8 * size + i] = bit(14 - i);
   grid[8 * size + 7] = bit(8);
   grid[8 * size + 8] = bit(7);
   grid[7 * size + 8] = bit(6);
   for (let i = 0; i <= 5; i += 1) grid[(5 - i) * size + 8] = bit(5 - i);
 
-  // Copy 2 split between bottom-left vertical and top-right horizontal.
   for (let i = 0; i < 7; i += 1) grid[(size - 1 - i) * size + 8] = bit(14 - i);
   for (let i = 0; i < 8; i += 1) grid[8 * size + (size - 8 + i)] = bit(7 - i);
 }
@@ -427,7 +411,6 @@ function evaluatePenalty(grid: Uint8Array, size: number): number {
   return penalty;
 }
 
-/** Encodes a UTF-8 string into an ISO/IEC 18004 Level M QR matrix (Versions 1..10). */
 export function encodeQrMatrix(text: string): QrMatrix {
   const payload = Buffer.from(text, 'utf8');
   let data: Uint8Array | null = null;
@@ -439,7 +422,6 @@ export function encodeQrMatrix(text: string): QrMatrix {
 
     const { fnMask, fnDark } = buildFunctionGrid(size, spec);
 
-    // Place data bits in base (unmasked) grid via standard 2-column zig-zag.
     const baseGrid = new Uint8Array(fnDark);
     let bitIdx = 0;
     let upward = true;

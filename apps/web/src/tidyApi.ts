@@ -1,4 +1,3 @@
-/** Token-gated by server.ts and unlock-gated here. The list of cleanups made in chat, and the owner's Undo (ADR 0093). */
 import { TidyRefusedError, flatLine, type TidyChange, type Vault } from '@northkeep/core';
 import { appValue } from '@northkeep/sync';
 import type { UiSession } from './session.js';
@@ -14,7 +13,6 @@ const error = (status: number, message: string): TidyApiResponse => response(sta
 export interface TidyMemoryBox {
   label: 'Set aside' | 'Replaced' | 'Kept' | 'Combined into';
   text: string;
-  /** Characters of the whole text; more than `text` holds when it was cut. */
   chars: number;
   forgotten: boolean;
 }
@@ -56,7 +54,6 @@ function list(vault: Vault, offset: number): { changes: TidyLine[]; total: numbe
   return { changes: all.slice(offset, offset + PAGE).map((c) => line(c, rows)), total: all.length };
 }
 
-/** Returns null when the route is not part of the cleanup API. */
 export async function handleTidyApi(session: UiSession, method: string, route: string, query: URLSearchParams, body: Buffer): Promise<TidyApiResponse | null> {
   if (!route.startsWith('/api/tidy/')) return null;
   if (!session.isUnlocked()) return error(423, 'Vault is locked.');

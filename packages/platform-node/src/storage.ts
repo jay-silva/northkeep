@@ -2,11 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { VaultStorage } from '@northkeep/core';
 
-/**
- * Node VaultStorage: node:fs behind the platform seam. writeAtomic reproduces
- * exactly the temp + fsync + rename + .bak + directory-fsync dance that lived
- * inline in vault.ts save() (ADR crash-safety semantics unchanged).
- */
 export function nodeVaultStorage(): VaultStorage {
   return {
     exists(filePath: string): boolean {
@@ -28,10 +23,6 @@ export function nodeVaultStorage(): VaultStorage {
     },
 
     writeAtomic(filePath: string, bytes: Uint8Array): void {
-      // Write THROUGH a symlink, never over it. The old code renamed the temp
-      // file onto the given path, which replaced the link with a regular file
-      // on the first save: a symlinked default vault stopped being the default
-      // vault, and sync quietly switched itself off (ADR 0044 sixth review).
       const target = resolveLink(filePath);
       const tmpPath = `${target}.tmp`;
       const dir = path.dirname(target);
@@ -110,7 +101,6 @@ function resolveLink(filePath: string): string {
   try {
     return fs.realpathSync(filePath);
   } catch {
-    // Dangling link: resolve the recorded target by hand.
     try {
       return path.resolve(path.dirname(filePath), fs.readlinkSync(filePath));
     } catch {

@@ -1,6 +1,4 @@
 #!/bin/sh
-# ADR 0062 perf gates (the ADR's Perf gate section). Needs this checkout built (pnpm -r build).
-# Builds v0.22.0 in a temp git worktree unless OLD=<built v0.22.0 checkout> is given.
 set -eu
 export NORTHKEEP_NO_KEYCHAIN=1
 unset DATABASE_URL CONNECTOR_KEK_PEPPER

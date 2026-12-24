@@ -5,30 +5,15 @@ import { applyTier1 } from './tier1.js';
 import { boundaryFriendly } from './tier2.js';
 import type { PseudonymMap, Replacement, Tier } from './types.js';
 
-/**
- * A redaction session for the cloud memory review (ADR 0060 1.3). Every value
- * masked in one run gets one token in a namespace stored text cannot contain:
- * `[<tag>:EMAIL_1]`, `[<tag>:DATE_1948_2]`, `[<tag>:PERSON_3]`. The tag is
- * redrawn until `[<tag>:` appears in none of the run's stored text.
- *
- * Built on the unchanged layers: redact() finds what to mask, then the
- * session rewrites every masked original in the ORIGINAL text to its token.
- * Literal placeholder-looking text already in a memory is never an original,
- * so it passes through as plain text and can never collide with a token.
- * A masked original that survives the rewrite refuses the run (fail closed).
- */
-
 export interface SessionToken {
   token: string;
   original: string;
   kind: string;
-  /** Names match case-insensitively (replayed pseudonyms carry a lowercased original). */
   nameKind: boolean;
 }
 
 export interface SessionMaskResult {
   wire: string;
-  /** Tokens this call issued or reused: the pack's token set is the union of these. */
   issued: Set<string>;
   tierApplied: Tier;
   degraded: boolean;
@@ -49,7 +34,6 @@ export function randomRunTag(): string {
 
 export class RedactionSession {
   readonly tag: string;
-  /** Fresh per run; never shared with chat or MCP. */
   readonly pseudonyms: PseudonymMap = {};
   readonly tokens = new Map<string, SessionToken>();
   private readonly byOriginal = new Map<string, SessionToken>();
@@ -121,7 +105,6 @@ function spansFor(text: string, token: SessionToken): Span[] {
     const re = new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegex(original)}(?![\\p{L}\\p{N}_])`, 'giu');
     for (const m of text.matchAll(re)) spans.push({ start: m.index, end: m.index + m[0].length, token });
     if (spans.length > 0 || boundaryFriendly(original)) return spans;
-    // Non-space-delimited script: substring, over-masking being the safe side.
     const lower = text.toLowerCase();
     const needle = original.toLowerCase();
     for (let at = lower.indexOf(needle); at >= 0; at = lower.indexOf(needle, at + needle.length)) {
@@ -139,15 +122,9 @@ function containsOriginal(text: string, token: SessionToken): boolean {
   return spansFor(text, token).length > 0;
 }
 
-/**
- * Rewrite every occurrence of every original the session has masked so far,
- * in any text of the run (code review F2): a name found in one memory is
- * masked in every memory, not only the ones masked after it was found.
- */
 function rewrite(session: RedactionSession, text: string): { wire: string; used: Set<string> } {
   const tokens = [...session.tokens.values()];
   const spans = tokens.flatMap((t) => spansFor(text, t));
-  // Longest first, then leftmost: a full name wins over a stray first name.
   spans.sort((a, b) => (b.end - b.start) - (a.end - a.start) || a.start - b.start);
   const taken: Span[] = [];
   for (const span of spans) {
@@ -162,7 +139,6 @@ function rewrite(session: RedactionSession, text: string): { wire: string; used:
     cursor = span.end;
   }
   out += text.slice(cursor);
-  // Fail closed: no masked original may survive outside a token.
   const withoutTokens = out.split(/\[[a-z0-9]{4}:[A-Z0-9_]+\]/).join('\u0000');
   for (const t of tokens) {
     if (containsOriginal(withoutTokens, t)) {
@@ -207,7 +183,6 @@ export function detectScopeInSession(session: RedactionSession, scope: string, t
 /** Pass 2: render any text of the run with every token the run has issued. */
 export function renderInSession(session: RedactionSession, text: string): { wire: string; issued: Set<string> } {
   const { wire, used } = rewrite(session, text);
-  // The issued set is what the masking produced, never a scan of a prompt.
   return { wire, issued: used };
 }
 

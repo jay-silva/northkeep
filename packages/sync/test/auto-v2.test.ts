@@ -652,4 +652,72 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
     expect(vBCheck.list({ scope: customScope }).some((e) => e.id === entry.id)).toBe(true);
     vBCheck.close();
   });
+
+  it.each([
+    ['with its own edit to push', true],
+    ['with nothing to push', false],
+  ])('still receives an edit another device pushes between its pull and its push, %s', async (_name, ownEdit) => {
+    process.env.NORTHKEEP_HOME = dirA;
+    const vaultA = path.join(dirA, 'vault.nkv');
+    const vaultB = path.join(dirB, 'vault.nkv');
+    const init = Vault.create({ path: vaultA, passphrase, deviceSecret });
+    init.remember({ content: 'Seed baseline', type: 'semantic', scope: 'personal' });
+    init.save();
+    init.close();
+
+    const hdr = Vault.readHeader(vaultA);
+    const masterKey = deriveMasterKey(passphrase, deviceSecret, hdr.salt, hdr.kdf ?? KDF_INTERACTIVE);
+    const { accountId, token } = deriveSyncCreds(deviceSecret);
+    setSyncServer(serverUrl, accountId);
+    const migrating = Vault.openWithKey(vaultA, Buffer.from(masterKey));
+    await migrateVaultToV2({
+      vault: migrating,
+      opts: { serverUrl, token },
+      accountId,
+      masterKey,
+      vaultSyncKey: deriveVaultSyncKey(masterKey),
+      expectedV1Version: 0,
+      deviceId: 'mac-race',
+    });
+    migrating.close();
+    fs.copyFileSync(vaultA, vaultB);
+
+    const write = (file: string, content: string) => {
+      const v = Vault.openWithKey(file, Buffer.from(masterKey));
+      v.remember({ content, type: 'semantic', scope: 'personal' });
+      v.save();
+      v.close();
+    };
+    const contents = (file: string) => {
+      const v = Vault.openWithKey(file, Buffer.from(masterKey));
+      const out = v.list().map((e) => e.content).sort();
+      v.close();
+      return out;
+    };
+    const cycle = (vaultPath: string, fetchImpl?: typeof fetch) =>
+      syncPersonalV2Cycle({ vaultPath, masterKey, deviceSecret, serverUrl, fetchImpl });
+
+    if (ownEdit) write(vaultA, 'From A');
+    write(vaultB, 'From B');
+    let pulled = false;
+    let raced = false;
+    const racingFetch: typeof fetch = async (input, init) => {
+      const isPull = String(input).includes('/api/v2/ops?');
+      if (pulled && !raced && !isPull) {
+        raced = true;
+        await cycle(vaultB);
+      }
+      const res = await fetch(input, init);
+      if (isPull) pulled = true;
+      return res;
+    };
+    await cycle(vaultA, racingFetch);
+    if (!raced) await cycle(vaultB);
+    await cycle(vaultA);
+    await cycle(vaultB);
+
+    const expected = ownEdit ? ['From A', 'From B', 'Seed baseline'] : ['From B', 'Seed baseline'];
+    expect(contents(vaultA)).toEqual(expected);
+    expect(contents(vaultB)).toEqual(expected);
+  });
 });

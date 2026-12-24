@@ -6,23 +6,6 @@ import {
 import type { SqliteDb, SqliteDriver, SqliteStatement } from '@northkeep/core';
 import { toExpoBindParams } from './sqlite-params.js';
 
-/**
- * Mobile SqliteDriver: expo-sqlite's synchronous API behind the platform seam,
- * preserving the whole-file .nkv image model (ADR 0001): openFromImage =
- * deserializeDatabaseSync over the decrypted vault payload, serialize =
- * serializeSync back to an image for encryption + save.
- *
- * The IMAGE contract (a better-sqlite3-serialized vault opens here and a
- * re-serialized image reopens on desktop, hash chain intact) is what the Node
- * byte-exactness suite proves via sql.js — a third, independent SQLite build —
- * replicating the passing Week-1 Spike 1. This wrapper's expo API calls
- * themselves only run on device (ADR 0023).
- *
- * Statements are prepared, executed, and finalized per call rather than cached:
- * vault statement reuse is light (a handful of executions per unlock), and
- * eager finalization avoids leaking native statement handles on Hermes.
- */
-
 class ExpoStatement implements SqliteStatement {
   constructor(
     private readonly db: SQLiteDatabase,
@@ -82,7 +65,6 @@ class ExpoSqliteDb implements SqliteDb {
   }
 
   pragma(source: string): unknown {
-    // The seam contract says the return value is ignored by the vault.
     this.native.execSync(`PRAGMA ${source};`);
     return undefined;
   }

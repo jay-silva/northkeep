@@ -19,7 +19,6 @@ const sub = (id: string, over: Partial<Sub> = {}): Sub => ({
   ...over,
 });
 
-/** A fake Stripe holding these subscriptions; `down` makes its listing fail. */
 function stripe(subs: Sub[]): StripeGateway & { down: boolean; subs: Sub[] } {
   const find = (id: string): Sub => {
     const s = fake.subs.find((x) => x.id === id);

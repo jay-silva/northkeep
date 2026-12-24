@@ -67,7 +67,7 @@ import {
 import { MilestoneError, assertAgentWriteKeepsPasses, type PassedMilestone } from './project-milestones.js';
 import { confirmPassInDocument } from './project-milestones-owner.js';
 import { emptyProjectDoc, formatLogArchive, getProjectSection, parseProjectDoc, parseProjectSlug, projectScope, serializeProjectDoc } from './project-doc.js';
-import { projectStatusTooLongMessage, sharedEntryTooLargeMessage } from './agent-write-limits.js';
+import { projectStatusTooLongMessage, sharedEntryCapBytes, sharedEntryTooLargeMessage } from './agent-write-limits.js';
 import { assertNotNewProjectWorkingMemory } from './project-working-memory.js';
 import { importPlanProblem, projectInUseMessage, type ImportFilePlan } from './project-import.js';
 import type { SqliteDb } from './sqlite-driver.js';
@@ -378,6 +378,45 @@ export interface CloudAnswerTakeIn {
 
 /** An unmapped Cloud answer is dropped after this many pulls. */
 export const UNMAPPED_PULLS_VOID = 3;
+/** ADR 0111: Cloud Connect's limits on one account's shared memories. */
+export const SHARED_ENTRIES_MAX = 5000;
+export const SHARED_TOTAL_MAX_BYTES = 4 * 1024 * 1024;
+
+export interface ShareableScope {
+  scope: string;
+  count: number;
+  bytes: number;
+  /** Why it cannot be shared: a name Cloud Connect refuses, or a memory over its size limit. */
+  blocked: 'name' | 'too_large' | null;
+  /** Sharing was turned off for it before, so nothing ticks it for the person. */
+  turned_off_before: boolean;
+}
+
+export interface ShareableScopes {
+  scopes: ShareableScope[];
+  shared: { count: number; bytes: number };
+}
+
+/** `.` and `..` pass the pattern but vanish from the unshare address, so they could never be unshared. */
+export function isShareableScopeName(scope: string): boolean {
+  return /^[a-z0-9:_.-]{1,64}$/i.test(scope) && scope !== '.' && scope !== '..';
+}
+
+/** A Shared mark one call added, with what it replaced, so a refused share can put it back. */
+export interface ShareMark {
+  scope: string;
+  unshared_at: string | null;
+}
+
+export class ShareListChangedError extends Error {
+  readonly scope: string;
+  constructor(scope: string) {
+    super(`"${scope}" changed since this list was shown, so nothing was shared. Look at the list again.`);
+    this.name = 'ShareListChangedError';
+    this.scope = scope;
+  }
+}
+
 export const MCP_MILESTONE_CONFIRM_META_KEY = 'allow_mcp_milestone_confirm';
 
 export interface ResolveAnswerResult {
@@ -4837,6 +4876,89 @@ export class Vault {
     this.bumpMutationCounter();
   }
 
+  /**
+   * ADR 0111 D2: every private scope Share all may offer, and what is shared
+   * already, measured the way Cloud Connect measures a push.
+   */
+  shareableScopes(): ShareableScopes {
+    this.assertOpen();
+    const rows = new Map(
+      (this.db.prepare(`SELECT scope, shared${this.hasSchema10Support() ? ', unshared_at' : ''} FROM scopes`).all() as Array<{
+        scope: string;
+        shared: number;
+        unshared_at?: string | null;
+      }>).map((r) => [r.scope, r]),
+    );
+    const byScope = new Map<string, ShareableScope>();
+    const shared = { count: 0, bytes: 0 };
+    for (const e of this.list()) {
+      const bytes = Buffer.byteLength(e.content, 'utf8');
+      if (rows.get(e.scope)?.shared === 1) {
+        shared.count += 1;
+        shared.bytes += bytes;
+        continue;
+      }
+      if (e.scope === 'inbox' || e.scope.startsWith(OPLOG_RESERVED_SCOPE_PREFIX) || this.isSharedBrainScope(e.scope)) continue;
+      const at = byScope.get(e.scope) ?? {
+        scope: e.scope,
+        count: 0,
+        bytes: 0,
+        blocked: isShareableScopeName(e.scope) ? null : ('name' as const),
+        turned_off_before: Boolean(rows.get(e.scope)?.unshared_at),
+      };
+      at.count += 1;
+      at.bytes += bytes;
+      if (at.blocked === null && bytes > sharedEntryCapBytes(e.scope, { isLivingPage: isLivingPageDoc(e) })) at.blocked = 'too_large';
+      byScope.set(e.scope, at);
+    }
+    return { scopes: [...byScope.values()].sort((a, b) => (a.scope < b.scope ? -1 : 1)), shared };
+  }
+
+  /**
+   * ADR 0111 D3: mark exactly the scopes the person ticked, as a delta. Throws
+   * ShareListChangedError, marking nothing, when a scope is no longer offered
+   * or holds more than the list showed. Returns the marks this call added; the
+   * caller saves, and undoes only those if the push is refused.
+   */
+  shareListed(listed: ReadonlyArray<{ scope: string; count: number }>): ShareMark[] {
+    const offered = new Map(this.shareableScopes().scopes.map((s) => [s.scope, s]));
+    const already = new Set(this.sharedScopes());
+    const add: string[] = [];
+    for (const { scope, count } of listed) {
+      if (already.has(scope)) continue;
+      const now = offered.get(scope);
+      if (now === undefined || now.blocked !== null || now.count > count) throw new ShareListChangedError(scope);
+      if (!add.includes(scope)) add.push(scope);
+    }
+    return this.markScopesShared(add);
+  }
+
+  /** Mark scopes Shared, refusing a name that could never be unshared. Returns only the marks it added. */
+  markScopesShared(scopes: readonly string[]): ShareMark[] {
+    this.assertOpen();
+    const already = new Set(this.sharedScopes());
+    const add = scopes.map((s) => s.trim()).filter((s) => !already.has(s));
+    const bad = add.find((s) => !isShareableScopeName(s));
+    if (bad !== undefined) {
+      throw new Error(`"${bad}" cannot be shared. Use only letters, numbers and : _ . - in the name, up to 64 characters.`);
+    }
+    return add.map((scope) => {
+      const row = this.hasSchema10Support()
+        ? (this.db.prepare('SELECT unshared_at FROM scopes WHERE scope = ?').get(scope) as { unshared_at: string | null } | undefined)
+        : undefined;
+      this.setScopeShared(scope, true);
+      return { scope, unshared_at: row?.unshared_at ?? null };
+    });
+  }
+
+  /** Put back what these marks replaced. A failed share is not the person turning sharing off. */
+  undoShareMarks(marks: readonly ShareMark[]): void {
+    for (const { scope, unshared_at } of marks) {
+      this.setScopeShared(scope, false);
+      if (this.hasSchema10Support()) this.db.prepare('UPDATE scopes SET unshared_at = ? WHERE scope = ?').run(unshared_at, scope);
+    }
+  }
+
   private assertNotReservedScope(scope: string): void {
     if (scope.startsWith(OPLOG_RESERVED_SCOPE_PREFIX)) {
       throw new Error(`Scope "${scope}" uses reserved internal prefix "${OPLOG_RESERVED_SCOPE_PREFIX}".`);
@@ -5306,7 +5428,7 @@ export class Vault {
     if (!this.allowMcpMilestoneConfirm()) {
       throw new ProjectHandoffError(
         'scope_denied',
-        'MCP milestone confirmation is off for this vault. Turn on "Allow local AI apps to confirm milestones via MCP" in NorthKeep (Connect -> Desktop) or run "northkeep projects mcp-confirm on" to enable it.',
+        'MCP milestone confirmation is off for this vault. Turn on "Let connected AI apps confirm milestones" in NorthKeep (Connect) or run "northkeep projects mcp-confirm on" to enable it.',
       );
     }
     const view = getProjectView(this, request.project, allowedScopes);

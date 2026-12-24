@@ -9,20 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-// Derive the connector account hash the same way the client does, without
-// importing the workspace package (e2e runs from the repo root; it reaches the
-// CJS-only sodium-native addon via an explicit require, mirroring m5b).
 const nodeRequire = createRequire(import.meta.url);
-
-/**
- * C2 acceptance (CLI end to end) — the REAL `northkeep share` commands drive the
- * hosted-connector push against a locally-started InMemoryStorage connector
- * server. Proves the plan's C2 acceptance from the CLI a user actually types:
- *   share server → share add work (loud, auto-push) → an AI app (OAuth+/mcp with
- *   the code from `share code`) answers a WORK question from REAL vault memory; a
- *   PERSONAL memory is NEVER disclosed; share remove work → the AI finds nothing
- *   and the server's shared_entries for the account is empty with a tombstone.
- */
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
@@ -39,7 +26,6 @@ let home = '';
 let server: import('node:http').Server;
 let base = '';
 let RESOURCE = '';
-// The InMemory storage instance behind the server (for direct inspection).
 let storage: {
   listEntries(a: string): Promise<Array<{ scope: string; content: string }>>;
   listTombstones(a: string): Promise<Array<{ scope: string }>>;
@@ -76,11 +62,6 @@ async function freePort(): Promise<number> {
   });
 }
 
-/**
- * The account hash the server keys on, re-derived from this home's device.secret:
- * connector_token = keyed-BLAKE2b(key=device_secret, msg="nk-connector-token-v1"),
- * account_hash = sha256(token-hex-string). Mirrors deriveConnectorToken/tokenHash.
- */
 function accountHash(): string {
   const hex = fs.readFileSync(path.join(home, 'device.secret'), 'utf8').trim();
   const deviceSecret = Buffer.from(hex, 'hex');
@@ -109,7 +90,6 @@ beforeAll(async () => {
     const s = app.listen(port, '127.0.0.1', () => resolve(s));
   });
 
-  // Real vault with a work and a personal memory.
   await cli(['init']);
   await cli(['remember', WORK_MEMORY, '--type', 'semantic', '--scope', 'work']);
   await cli(['remember', PERSONAL_SECRET, '--type', 'semantic', '--scope', 'personal']);
@@ -119,8 +99,6 @@ afterAll(async () => {
   await new Promise((r) => server.close(r));
   fs.rmSync(home, { recursive: true, force: true });
 });
-
-// ---- OAuth + MCP (the AI app connecting with a pairing code) --------------
 
 async function readRpc(resp: Response): Promise<any> {
   const ct = resp.headers.get('content-type') || '';
@@ -211,7 +189,6 @@ async function mcpText(token: string, name: string, args: Record<string, unknown
   return msg?.result?.content?.[0]?.text || '';
 }
 
-/** The 8-char pairing code printed by `northkeep share code`. */
 function parsePairingCode(stdout: string): string {
   const m = stdout.match(/Pairing code:\s*([A-Z2-9]{8})/);
   expect(m, `no pairing code in: ${stdout}`).toBeTruthy();
@@ -225,20 +202,15 @@ describe('C2 acceptance (CLI) — share work → AI reads it; personal never lea
 
     const add = await cli(['share', 'add', 'work', '--yes']);
     expect(add.code).toBe(0);
-    // Loud: the confirmation copy names the readable-storage consequence.
     expect(add.stdout).toContain("Scope 'work' is now Shared");
 
-    // Sidecar written 0600 with the server only (ADR 0038: the mark lives in
-    // the vault, not the sidecar, so it syncs with the vault).
     const sidecar = JSON.parse(fs.readFileSync(path.join(home, 'connector.json'), 'utf8'));
     expect(sidecar.server).toBe(base);
     expect(sidecar.sharedScopes).toBeUndefined();
     expect((fs.statSync(path.join(home, 'connector.json')).mode & 0o777)).toBe(0o600);
-    // The vault carries the mark — `share status` reads it from there.
     const statusAfterAdd = await cli(['share', 'status']);
     expect(statusAfterAdd.stdout).toMatch(/work: 1 memory/);
 
-    // Server now holds exactly the work row (personal was never sent).
     const rows = await storage.listEntries(accountHash());
     expect(rows).toHaveLength(1);
     expect(rows[0].scope).toBe('work');
@@ -254,7 +226,6 @@ describe('C2 acceptance (CLI) — share work → AI reads it; personal never lea
     const work = await mcpText(token, 'memory_retrieve', { query: 'when is the compliance review' });
     expect(work).toContain(WORK_MEMORY);
 
-    // The personal memory is never disclosed (list shows only shared scopes).
     const list = await mcpText(token, 'memory_list', {});
     expect(list).toContain(WORK_MEMORY);
     expect(list).not.toContain('blood-pressure');
@@ -273,16 +244,13 @@ describe('C2 acceptance (CLI) — share work → AI reads it; personal never lea
     expect(remove.code).toBe(0);
     expect(remove.stdout).toContain("Scope 'work' unshared");
 
-    // The vault no longer marks the scope (the sidecar never lists scopes now).
     const statusAfterRemove = await cli(['share', 'status']);
     expect(statusAfterRemove.stdout).toContain('Shared scopes: (none)');
 
-    // Server-side: zero rows for the account and a content-free tombstone.
     const account = accountHash();
     expect(await storage.listEntries(account)).toHaveLength(0);
     expect((await storage.listTombstones(account)).some((t) => t.scope === 'work')).toBe(true);
 
-    // A freshly connected AI app now finds nothing.
     const codeOut = await cli(['share', 'code']);
     const token = await accessTokenFor(parsePairingCode(codeOut.stdout));
     expect(await mcpText(token, 'memory_list', {})).toBe('No shared memories yet.');

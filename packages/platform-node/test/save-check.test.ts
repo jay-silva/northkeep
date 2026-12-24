@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { nodePlatform } from '../src/platform.js';
 import { nodeVaultStorage } from '../src/storage.js';
 
-/** ADR 0097 D3: every Mac entry point runs on nodePlatform, which must leave the save check on. */
 describe('the Mac platform and the save check', () => {
   it('does not opt out of the check', () => {
     expect(nodePlatform().checkFileBeforeSave).toBeUndefined();

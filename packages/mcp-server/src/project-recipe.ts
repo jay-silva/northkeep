@@ -1,12 +1,3 @@
-/**
- * The "pick up a project in any local agent" standing instruction (M13),
- * mirroring apps/mobile/src/lib/journal-recipe.ts. Pure TypeScript so the
- * exact user-facing strings are auditable under Node
- * (packages/mcp-server/test/server-tools.test.ts): no em dashes, no steering.
- *
- * Shared MCP instructions (`FOUND_FIRST_INSTRUCTION`, `MILESTONE_INSTRUCTION`,
- * `SERVER_INSTRUCTIONS`, `NO_MILESTONES_NOTE`) live in `@northkeep/domain`.
- */
 export {
   FOUND_FIRST_INSTRUCTION,
   MILESTONE_INSTRUCTION,
@@ -14,13 +5,8 @@ export {
   SERVER_INSTRUCTIONS,
 } from '@northkeep/domain';
 
-/** The type this instruction should be stored as, when seeded into the vault. */
 export const PROJECT_INSTRUCTION_TYPE = 'procedural' as const;
 
-/**
- * Standing instruction: read at session start, write at session end.
- * Copied verbatim into the vault (or pasted into an AI app) once.
- */
 export const PROJECT_STANDING_INSTRUCTION =
   'When I name a project, read it from NorthKeep with project_resume at the start of the session. ' +
   'When a working session on that project ends, call project_wrap with the vault_id from that resume, ' +
@@ -35,11 +21,6 @@ export const PROJECT_STANDING_INSTRUCTION =
   'history: true when you need older ones. Keep log entries to a few hundred characters and put detail in its own episodic ' +
   'memory in the project scope. Do not store a separate index memory; the list is the index.';
 
-/**
- * Bootstrap recipe: how a host agent builds a project document from a
- * repository it already has open. Reading order and stop condition are the
- * point, because an unbounded read is how a bootstrap turns into a crawl.
- */
 export const PROJECT_BOOTSTRAP_INSTRUCTION =
   'To bootstrap a project from a codebase, read in this order and stop when the sections are full: ' +
   'README, the newest 30 commits of git log, any CHANGELOG, ADR or docs folder, then package or build ' +
@@ -52,7 +33,6 @@ export const PROJECT_BOOTSTRAP_INSTRUCTION =
   'characters: saves over 16,384 are refused and only the Log rolls out, so Decisions and status need room ' +
   'to grow. Detail goes into episodic memories in the project scope, one per source you read.';
 
-/** Honesty note shown next to the standing instruction. */
 export const PROJECT_HONESTY_NOTE =
   'this instruction is advisory. A session that ends abruptly wrote nothing. ' +
   'Cloud and mobile agents see a project only if its scope is Shared, through the generic memory tools.';

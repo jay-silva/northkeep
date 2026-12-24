@@ -4,7 +4,11 @@ const config: ExpoConfig = {
   name: 'NorthKeep',
   slug: 'northkeep',
   owner: 'j_silva',
-  version: '0.34.0',
+  version: '0.35.0',
+  // Brand app icon (master 1024x1024 from brand/northkeep-icon-1024.png). Expo
+  // generates every platform size from this at build; the top-level `icon` is
+  // what iOS uses (no separate ios.icon needed on SDK 57). RGB, no alpha, so the
+  // App Store's "no transparency in the marketing icon" rule is satisfied.
   icon: './assets/icon.png',
   scheme: 'northkeep',
   // 'default' so the open iPhone Duo and iPad windows are not letterboxed.
@@ -17,7 +21,7 @@ const config: ExpoConfig = {
     // app.config.ts (EAS only auto-bumps a static app.json), so bump this by hand
     // each TestFlight upload (2, 3, ...) or switch eas.json to appVersionSource:
     // "remote" later to have EAS track it.
-    buildNumber: '46',
+    buildNumber: '47',
     infoPlist: {
       // Export compliance (US EAR). NorthKeep is publicly available open-source
       // software (AGPL, github.com/jay-silva/northkeep) that uses only standard,
