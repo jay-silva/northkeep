@@ -34,13 +34,9 @@
  * socket actually closes.
  */
 
-/** A scope whose `race()` must wrap EVERY await in the operation, body reads included. */
 export interface DeadlineScope {
-  /** Pass to `fetch` so an expiry closes the socket as well as failing the call. */
   signal: AbortSignal;
-  /** Wrap each await: `await scope.race(res.arrayBuffer())`. */
   race<T>(promise: Promise<T>): Promise<T>;
-  /** Always call in a `finally`, or the timer keeps the process/JS timer alive. */
   done(): void;
 }
 

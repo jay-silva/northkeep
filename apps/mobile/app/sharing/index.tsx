@@ -11,32 +11,12 @@ import {
 import { useVaultSession } from '../../src/lib/vault-session';
 import { Button, FieldLabel, colors, type } from '../../src/ui';
 
-/**
- * Cloud Connect HUB (Wave 3 density polish). The old single screen stacked five
- * jobs on one scroll (connection details, share id, scope toggles + the loud
- * plaintext confirm, pairing, and sync). This hub keeps the orienting intro and
- * the Sharing-vs-Sync banner, shows the current state at a glance (what is
- * shared, which connector), and routes to three focused sub-screens:
- *   - Manage sharing (/sharing/scopes): the per-scope toggles, the LOUD
- *     plaintext confirmation, and Sync app-written memories. Those three share
- *     ONE busy-lock (invariant #1: an unshare must not race a mid-flight sync
- *     and re-upload revoked plaintext), so they stay together on one screen.
- *   - Pair an AI app (/sharing/pair): the one-time code, countdown, connector
- *     URL, and phishing warning -- the worst working-memory offender, given a
- *     calm screen of its own.
- *   - Connection details (/sharing/connection): connector server, custom-server
- *     Advanced, and the share id.
- *
- * All state transitions still live in the pure, tested src/lib/connect-flow.ts;
- * these screens render outcomes. Reached from Settings -> Cloud Connect.
- */
 export default function SharingHub() {
   const session = useVaultSession();
   const [savedServer, setSavedServer] = useState<string | null>(null);
   const [sharedScopes, setSharedScopes] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
 
-  // Refresh on focus so returning from Manage sharing shows the fresh state.
   useFocusEffect(
     useCallback(() => {
       void (async () => {

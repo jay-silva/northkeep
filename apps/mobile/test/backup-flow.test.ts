@@ -28,8 +28,6 @@ describe('formatDeviceSecretGroups', () => {
   });
 
   it('LOAD-BEARING round-trip: the displayed form pastes back through device-link', () => {
-    // What backup-secret.tsx shows must be accepted by the manual-paste parser
-    // on a new phone; otherwise a hand-transcribed backup is worthless.
     const shown = formatDeviceSecretGroups(SECRET_HEX);
     expect(decodeDeviceSecret(shown)).toBe(SECRET_HEX);
     expect(parseManualSecret(shown)).toBe(SECRET_HEX);

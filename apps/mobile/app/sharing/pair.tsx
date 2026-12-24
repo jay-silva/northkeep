@@ -1,9 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-// expo-clipboard (build 18): the deprecated RN core Clipboard is gone from the
-// app. No timed clear here: pairing codes expire on their own TTL, and the
-// connector URL is not a secret (backup-secret.tsx is the one screen that
-// timed-clears).
 import * as Clipboard from 'expo-clipboard';
 import { Redirect } from 'expo-router';
 import {
@@ -18,17 +14,6 @@ import { loadConnectorServerUrl } from '../../src/lib/secure-store';
 import { useVaultSession } from '../../src/lib/vault-session';
 import { Button, ErrorNote, colors, type } from '../../src/ui';
 
-/**
- * Pair an AI app (Wave 3): the one-time pairing code, its countdown, the
- * connector URL, and the phishing warning -- the worst working-memory offender
- * on the old single Cloud Connect screen, now given a calm screen of its own.
- *
- * Pairing is deliberately OUTSIDE the share/unshare/sync busy-lock: it pushes no
- * plaintext, so its own local `pairBusy` is faithful to the original. Pairing
- * logic (session.connectorStartPairing) and the code TTL are unchanged.
- *
- * Entry: /sharing/pair.
- */
 export default function PairApp() {
   const session = useVaultSession();
 
@@ -45,7 +30,6 @@ export default function PairApp() {
     })();
   }, []);
 
-  // 1-second tick for the pairing-code countdown while a code is showing.
   useEffect(() => {
     if (!pair) return;
     const t = setInterval(() => setNowMs(Date.now()), 1000);
@@ -164,8 +148,6 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 4,
   },
-  // Bespoke display numeral: the one-time pairing code. Left off the prose scale
-  // on purpose (large monospace); stays selectable and non-truncating.
   pairCode: {
     color: colors.text,
     fontSize: 34,

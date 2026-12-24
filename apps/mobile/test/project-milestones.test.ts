@@ -7,8 +7,6 @@ import { KDF_INTERACTIVE, Vault, applyProjectUpdate, generateDeviceSecret } from
 import { filterProjectRows, passedLine, progressLine, projectDetail, projectRows } from '../src/lib/projects.js';
 import { plantWorkingRow } from '../../../packages/core/test/support/plant-working-row.js';
 
-/** ADR 0065 Decision 5, phone: list progress and a read-only milestone list, from a real vault. */
-
 const PLAN = [
   '- [x] M1 Define the buy box | test: buy box written and agreed | passed 2026-09-28 (you)',
   '- [x] M2 Shortlist 3 markets | test: 3 markets with comps | passed 2025-10-09 (agent)',
@@ -31,11 +29,9 @@ describe('phone milestones', () => {
 
   const entries = () => vault.list().reverse();
 
-  /** A project document with an optional Milestones section body, saved as the phone would receive it. */
   function writeProject(slug: string, milestones: string | null) {
     const base = applyProjectUpdate('', { project: slug, expected_revision: null, what_why: 'Why', status: `Status of ${slug}.` }).content;
     const content = milestones === null ? base : `${base}\n\n## Milestones\n\n${milestones}\n`;
-    // Planted as a synced row: vault.remember refuses to create a project document (ADR 0065).
     plantWorkingRow(vault, { content, type: 'working', scope: `project:${slug}`, source: 'test' });
   }
 

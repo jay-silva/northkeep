@@ -17,9 +17,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { MEMORY_TYPES, type MemoryType } from '@northkeep/core';
 import { announcementFor } from './lib/announce';
-// Import the kind rather than restating it: a hand-copied union here silently
-// went stale when a new kind was added, and a duplicated definition drifting
-// from its source is the exact bug class this sync work was fixing.
 import type { SyncErrorKind } from './lib/sync-errors';
 import {
   MAX_SCALE_DENSE,
@@ -27,17 +24,8 @@ import {
   WEIGHTS as weight,
 } from './lib/type-scale';
 
-/**
- * Shared UI + design system. Wave 1 polish added: a semantic Dynamic-Type scale
- * (`type` / `weight`, from src/lib/type-scale.ts), VoiceOver announcements on
- * loud state (useAnnounce), a Reduce-Motion hook, one contrast fix, and touch
- * targets >= 44pt.
- */
-
-/** Widest a screen's content grows, so lines stay readable on wide screens. */
 export const READABLE_WIDTH = 720;
 
-/** Side padding that centers content in READABLE_WIDTH and keeps it clear of side insets (iPhone Duo open, landscape). */
 export function useReadableSides(): { paddingLeft: number; paddingRight: number } {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -46,11 +34,6 @@ export function useReadableSides(): { paddingLeft: number; paddingRight: number 
 }
 
 export const colors = {
-  // Matched to the desktop app's dark palette (site/index.html + web GUI): warm
-  // near-black background, cream ink, sage-green accent. Replaces the old cold
-  // navy/blue. `accent` is the light sage for text/links/badges on the dark bg;
-  // `accentStrong` is the darker green used to fill primary buttons so white
-  // button text keeps its contrast.
   bg: '#16140f',
   surfaceInset: '#1b1913',
   card: '#211e17',
@@ -64,15 +47,11 @@ export const colors = {
   danger: '#e5484d',
   warnBg: '#3b2f14',
   warnText: '#f5d90a',
-  // Coral red for the audit view's strike-through "removed" original. #c0625a
-  // (the old value) was 4.07:1 on `card` and failed WCAG; this is 5.76:1 and
-  // still reads as removed-red, distinct from the sage accent.
   removed: '#f0716b',
 };
 
 export const editorialFont = Platform.OS === 'ios' ? 'Georgia' : 'serif';
 
-// Re-export the semantic scale so screens import roles from the design system.
 export { type, weight };
 
 /**
@@ -90,7 +69,6 @@ export function useAnnounce(message: string | null | undefined) {
   }, [message]);
 }
 
-/** True when the OS "Reduce Motion" setting is on; live-updates on change. */
 export function useReduceMotion(): boolean {
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
@@ -135,8 +113,6 @@ export function Button(props: {
         <ActivityIndicator color={colors.text} />
       ) : (
         <Text
-          // Cap so a huge accessibility size cannot overflow the label out of
-          // the pill; body-length copy elsewhere still scales freely.
           maxFontSizeMultiplier={MAX_SCALE_DENSE}
           style={[styles.buttonText, kind === 'secondary' && styles.buttonTextSecondary]}
         >
@@ -163,7 +139,6 @@ export function ErrorNote({ message }: { message: string | null }) {
   );
 }
 
-/** Loud degradation banner (invariant #6). Announces to VoiceOver on appear. */
 export function WarningBanner({ message }: { message: string | null }) {
   useAnnounce(message);
   if (!message) return null;
@@ -192,7 +167,6 @@ export function FieldLabel({
   );
 }
 
-/** Single-select chip row over the five memory types (shared by add + edit). */
 export function TypeChips({ value, onChange }: { value: MemoryType; onChange: (t: MemoryType) => void }) {
   return (
     <View style={styles.chips}>
@@ -202,8 +176,6 @@ export function TypeChips({ value, onChange }: { value: MemoryType; onChange: (t
           <Pressable
             key={t}
             onPress={() => onChange(t)}
-            // >= 44pt target: the chip is short, so hitSlop bridges the gap
-            // without visually enlarging a dense row.
             hitSlop={8}
             style={[styles.chip, selected ? styles.chipSelected : styles.chipIdle]}
             accessibilityRole="button"
@@ -222,22 +194,6 @@ export function TypeChips({ value, onChange }: { value: MemoryType; onChange: (t
   );
 }
 
-/**
- * Loud sync-state indicator (M6-2, invariant #6 style): the sync status is
- * never hidden. 'error' and 'conflict-recovered' additionally show their detail
- * line so the user always knows when an edit did not reach the server or when a
- * two-sided conflict moved the other device's version to a recoverable .bak.
- *
- * `errorKind` (from SyncState.errorKind, set by classifySyncError) selects a
- * distinct presentation for subscription-required: a calm warn-colored state
- * rather than a red failure, with the neutral activation copy in the detail
- * line (WS4; the detail text is already neutral by the time it gets here).
- *
- * Accessibility (Wave 1): the colored dot is invisible to a screen reader, so
- * the row carries an accessibilityLabel that names the status in words, and
- * meaningful transitions (synced / not-synced / subscription / conflict)
- * announce to VoiceOver. Intermediate 'syncing'/'idle' ticks stay silent.
- */
 export function SyncPill({
   status,
   detail,
@@ -247,7 +203,6 @@ export function SyncPill({
   status: 'idle' | 'syncing' | 'synced' | 'conflict-recovered' | 'error';
   detail: string | null;
   errorKind?: SyncErrorKind;
-  /** ADR 0044: "Synced 2 min ago" / "Last synced 6 days ago" (syncAgeLine); hidden when null. */
   ageLine?: string | null;
 }) {
   const map = {
@@ -263,8 +218,6 @@ export function SyncPill({
       : map[status];
   const showDetail = detail && (status === 'error' || status === 'conflict-recovered');
 
-  // Spoken form: only meaningful, settled transitions. 'syncing'/'idle' return
-  // null so the screen reader is not narrated on every intermediate tick.
   const spoken =
     status === 'synced' || status === 'error' || status === 'conflict-recovered'
       ? `Sync status: ${s.label}.${showDetail ? ` ${detail}` : ''}`
@@ -272,7 +225,6 @@ export function SyncPill({
   useAnnounce(spoken);
   const bleed = useFullBleed();
 
-  // Always-present label so the dot's color is legible to VoiceOver.
   const a11yLabel = `Sync status: ${s.label}.${showDetail ? ` ${detail}` : ''}`;
 
   return (
@@ -377,7 +329,6 @@ export function SearchField({
   );
 }
 
-/** Meridian container card with subtle hairline border and 14px corners. */
 export function SectionCard({
   children,
   style,
@@ -388,7 +339,6 @@ export function SectionCard({
   return <View style={[styles.sectionCard, style]}>{children}</View>;
 }
 
-/** Tappable list row inside a SectionCard with optional icon, subtitle, and badge. */
 export function NavRow({
   icon,
   title,
@@ -581,8 +531,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chipIdle: { borderColor: colors.border, backgroundColor: colors.card },
-  // Contrast fix: dark bg text on the sage fill = 7.61:1 (was white-on-accent
-  // 2.42:1 and failed WCAG). Matches providers.tsx kindChipOn.
   chipSelected: { borderColor: colors.accent, backgroundColor: colors.accent },
   chipTextIdle: { ...type.footnote, color: colors.muted, fontWeight: weight.semibold },
   chipTextSelected: { ...type.footnote, color: colors.bg, fontWeight: weight.semibold },

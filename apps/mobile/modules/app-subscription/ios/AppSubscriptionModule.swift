@@ -2,12 +2,6 @@ import ExpoModulesCore
 import StoreKit
 import UIKit
 
-/**
- * The App Store subscription (ADR 0110). Every call hands back what Apple
- * signed; our server checks the signature and decides who has paid. A purchase
- * stays unfinished until the server has stored it, so Apple offers it again at
- * the next launch if anything went wrong in between.
- */
 public class AppSubscriptionModule: Module {
   private var updates: Task<Void, Never>?
 
@@ -51,7 +45,6 @@ public class AppSubscriptionModule: Module {
       }
     }
 
-    // What this Apple Account owns now, and anything the server has not confirmed yet.
     AsyncFunction("owned") { (id: String) async -> [[String: String]] in
       var found: [[String: String]] = []
       for await result in StoreKit.Transaction.currentEntitlements where result.unsafePayloadValue.productID == id {

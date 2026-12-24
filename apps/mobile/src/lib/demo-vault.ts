@@ -6,33 +6,10 @@ import {
   type Vault,
 } from '@northkeep/core';
 
-/**
- * Synthetic seed data for the "Try a demo" vault (M6-2b). Everything here is
- * invented for illustration — there are NO real secrets, credentials, names,
- * or personal data. It exists so a curious visitor (and an App Store reviewer
- * with no Mac and no device secret) can see what a populated NorthKeep vault
- * feels like without any setup.
- *
- * The demo vault built from these entries lives in the cache directory under an
- * ephemeral device secret that is never persisted (see paths.ts / vault-session
- * startDemo), so it can never become the user's real vault and never syncs.
- */
-
-/**
- * Fixed passphrase for the demo vault. This is deliberately NOT a secret: the
- * demo vault holds only the synthetic content below, is opened automatically
- * with no passphrase prompt, and its device secret is ephemeral and never
- * stored. Combined, neither half of the two-secret key is retained, so the demo
- * .nkv is unreadable after the session ends even though the passphrase is known.
- */
 export const DEMO_PASSPHRASE = 'northkeep-demo-vault';
 
 export const DEMO_PROJECT_SLUG = 'lantern-demo';
 
-/**
- * Written through core's own project writer with fixed dates, so the demo
- * project parses exactly like a document an AI app saved on a Mac.
- */
 function demoProjectContent(): string {
   const first = applyProjectUpdate(
     '',
@@ -71,11 +48,6 @@ function demoProjectContent(): string {
   ).content;
 }
 
-/**
- * One synthetic project so the Projects tab has something to show in the demo
- * and in App Store review. The provenance block names an invented app. Built
- * on demand, not at import, so core code never runs during app launch.
- */
 const demoProject = (): RememberInput => ({
   content: demoProjectContent(),
   type: 'working',
@@ -94,18 +66,10 @@ const demoProject = (): RememberInput => ({
   },
 });
 
-/**
- * Everything startDemo writes. The project goes first so it lands at the
- * bottom of the newest-first Memories list instead of leading it as raw Markdown.
- */
 export function demoSeed(): RememberInput[] {
   return [demoProject(), ...DEMO_MEMORIES];
 }
 
-/**
- * Writes the seed into a new vault. The project goes through the project
- * writer, the only door that creates a project document (ADR 0065).
- */
 export function seedDemoVault(vault: Pick<Vault, 'remember' | 'replaceProjectContent'>): void {
   for (const memory of demoSeed()) {
     if (memory.type === 'working' && memory.scope === projectScope(DEMO_PROJECT_SLUG)) {
@@ -119,7 +83,6 @@ export function seedDemoVault(vault: Pick<Vault, 'remember' | 'replaceProjectCon
   }
 }
 
-/** Newest-looking last, so list().reverse() surfaces a sensible order. */
 export const DEMO_MEMORIES: RememberInput[] = [
   {
     content:

@@ -1,8 +1,3 @@
-/**
- * Hermes-safe Second Brain helpers for mobile (Living Pages, Inbox capture/triage,
- * Gardener brief, Shared Brains list). Pure wrapper over @northkeep/core Vault
- * methods with zero Node builtins.
- */
 import {
   buildGardenerReport,
   formatGardenerBriefLines,

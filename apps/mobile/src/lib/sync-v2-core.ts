@@ -1,8 +1,3 @@
-/**
- * Pure Hermes-safe Delta Sync (v2) orchestration for mobile.
- * Has zero React Native / Expo imports so it executes verbatim both on iOS/Hermes
- * and in Node Vitest against the real sync server.
- */
 import {
   deriveMasterKey,
   derivePersonalScopeKey,

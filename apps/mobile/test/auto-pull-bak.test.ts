@@ -1,21 +1,6 @@
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-/**
- * ADR 0044, SEVENTH REVIEW FLESH WOUND: an AUTOMATIC pull on the phone kept no
- * durable copy of the vault it displaced. The storage seam's rolling
- * `${path}.bak` is not one: the very next save rewrites it, so a wake pull the
- * user wanted to undo an hour later left nothing behind. The desktop already
- * keeps a `.auto-pull.bak`; this is the phone's.
- *
- * The whole install sequence runs here (pullVaultMobile -> installPulledBlob),
- * over a faked transport, a faked digest and an fs-backed platform seam whose
- * writeAtomic honours the seam contract (displaced image to `${path}.bak`).
- * That contract is what makes the last assertion meaningful: a later save rolls
- * `.bak` and `.auto-pull.bak` must survive it. Vault.openWithKey is stubbed:
- * this test is about which files exist afterwards, not about crypto.
- */
-
 const files = new Map<string, Buffer>();
 const DOCUMENT_DIR = '/doc';
 const CACHE_DIR = '/cache';
@@ -55,7 +40,6 @@ vi.mock('expo-crypto', () => ({
     new Uint8Array(createHash('sha256').update(data).digest()).buffer,
 }));
 
-/** The blob the faked server hands back, and the headers it sends with it. */
 let remoteBlob: Buffer = Buffer.alloc(0);
 let remoteVersion = 1;
 vi.mock('expo/fetch', () => ({
@@ -89,7 +73,6 @@ vi.mock('@northkeep/core', () => ({
   VaultAuthError: class VaultAuthError extends Error {},
   VaultSyncGenerationError: class VaultSyncGenerationError extends Error {},
   Vault: {
-    // The blob "opens" and reports a generation above the phone's baseline.
     openWithKey: () => ({ getSyncGeneration: () => 5, close: () => {} }),
   },
   getPlatform: () => ({
@@ -97,9 +80,6 @@ vi.mock('@northkeep/core', () => ({
       exists: (path: string) => files.has(path),
       readBytes: (path: string) => files.get(path)!,
       writeAtomic: (path: string, bytes: Buffer | Uint8Array) => {
-        // THE SEAM CONTRACT: the displaced image goes to `${path}.bak`, and it
-        // is rewritten by every later write. That is exactly why the durable
-        // copy has to be a different file.
         const existing = files.get(path);
         if (existing) files.set(`${path}.bak`, existing);
         files.set(path, Buffer.from(bytes));
@@ -159,25 +139,18 @@ describe('an automatic pull keeps a durable copy of what it displaced', () => {
     const result = await install(true);
     expect(result).toMatchObject({ ok: true, version: 4, wroteVault: true });
 
-    // The server's copy is installed, and the displaced vault is at BOTH the
-    // rolling .bak and the durable copy.
     expect(files.get(VAULT_PATH)!.equals(remoteBlob)).toBe(true);
     expect(files.get(AUTO_PULL_BAK)!.equals(before)).toBe(true);
     expect(files.get(`${VAULT_PATH}.bak`)!.equals(before)).toBe(true);
 
-    // A later save (any vault write through the seam) rolls .bak forward. The
-    // durable copy is the one that survives, which is the whole point.
     const afterSave = nkv('edited', 176);
     const { getPlatform } = await import('@northkeep/core');
     getPlatform().storage.writeAtomic(VAULT_PATH, afterSave);
-    expect(files.get(`${VAULT_PATH}.bak`)!.equals(remoteBlob)).toBe(true); // rolled
-    expect(files.get(AUTO_PULL_BAK)!.equals(before)).toBe(true); // intact
+    expect(files.get(`${VAULT_PATH}.bak`)!.equals(remoteBlob)).toBe(true);
+    expect(files.get(AUTO_PULL_BAK)!.equals(before)).toBe(true);
   });
 
   it('the manual pull keeps today behaviour: no durable copy', async () => {
-    // memories.tsx calls session.pullAndReload() with no arguments, so the flag
-    // is undefined here. The user asked for the replacement and was warned when
-    // anything was unpushed; the rolling .bak still holds the displaced vault.
     const before = nkv('local', 160);
     files.set(VAULT_PATH, before);
     await saveSyncBaseline({ version: 3, sha: sha256Hex(before), generation: 2, pendingStampSha: null });
@@ -200,7 +173,6 @@ describe('an automatic pull keeps a durable copy of what it displaced', () => {
     await saveSyncBaseline({ version: 3, sha: sha256Hex(before), generation: 2, pendingStampSha: null });
     await saveLocalDirty(true);
 
-    // The wake decided on OTHER bytes: a save landed during the download.
     await expect(
       pullVaultMobile({
         serverUrl: 'https://sync.example.test',
@@ -212,7 +184,6 @@ describe('an automatic pull keeps a durable copy of what it displaced', () => {
       }),
     ).rejects.toThrow(/changed while the download ran/);
 
-    // Nothing written at all: not the vault, not the copy, not the bookkeeping.
     expect(files.get(VAULT_PATH)!.equals(before)).toBe(true);
     expect(files.has(AUTO_PULL_BAK)).toBe(false);
     expect(await loadLocalDirty()).toBe(true);

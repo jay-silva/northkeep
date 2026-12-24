@@ -3,14 +3,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// Build 31 crashed on launch because a shared package read process.platform at
-// module load. This loads every NorthKeep module the phone imports the way the
-// phone does: no Node platform, and Node built-ins replaced by the app's shims.
-
 const appDir = join(__dirname, '..');
 const requireShim = createRequire(join(appDir, 'metro.config.js'));
 
-// Same map as metro.config.js NODE_SHIMS, minus `buffer` (Node's own is equivalent).
 const SHIMS: Record<string, string> = {
   fs: 'node-fs.js',
   os: 'node-os.js',
@@ -19,7 +14,6 @@ const SHIMS: Record<string, string> = {
   child_process: 'node-child_process.js',
 };
 
-// The phone's own package needs React Native itself, which cannot load under Node.
 const NATIVE_ONLY = /^@northkeep\/platform-mobile(\/|$)/;
 
 function sourceFiles(dir: string): string[] {
@@ -30,7 +24,6 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-/** Every @northkeep module the app imports, read from its source so a new import is covered too. */
 function phoneImports(): string[] {
   const found = new Set<string>();
   for (const file of [...sourceFiles(join(appDir, 'app')), ...sourceFiles(join(appDir, 'src'))]) {

@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-/** The Expo module is faked because it is native; the module under test is not. */
 const keychain = new Map<string, string>();
 const getItemAsync = vi.fn(async (key: string) => keychain.get(key) ?? null);
 const calls: string[] = [];
