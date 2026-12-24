@@ -1,4 +1,16 @@
 #!/usr/bin/env bash
+# Fetch the pinned Node.js runtime for the desktop sidecar (ADR 0012).
+#
+# Downloads the official nodejs.org tarball for the pinned version, verifies
+# it against the release SHASUMS256.txt, extracts just the `node` binary, and
+# places it where tauri.conf expects an externalBin:
+#   apps/desktop/src-tauri/binaries/northkeep-server-<target-triple>
+#
+# Downloads are cached in apps/desktop/.node-cache/ (gitignored); re-runs are
+# offline once the tarball is cached. The checksum is re-verified on every run.
+#
+# This is the ONE place the Node version is pinned. Bump it here on Node
+# security releases (see ADR 0012 "we become a runtime redistributor").
 set -euo pipefail
 
 NODE_VERSION="24.14.0"
@@ -7,7 +19,9 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CACHE_DIR="$REPO_ROOT/apps/desktop/.node-cache"
 BIN_DIR="$REPO_ROOT/apps/desktop/src-tauri/binaries"
 
-# The staged filename must carry the triple Tauri expects for externalBin.
+# Map this machine to Node's dist name and Rust's target triple.
+# macOS arm64 (ADR 0012) and Linux x64 (ADR 0064). The staged filename must
+# carry the triple Tauri expects for externalBin.
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64)
     NODE_PLATFORM="darwin-arm64"
@@ -47,11 +61,18 @@ else
   echo "fetch-node: using cached $TARBALL"
 fi
 
+# --- Integrity: SHA-256, then a GPG signature over the SHASUMS file itself. ---
+
+# 1. SHA-256: the tarball matches the published checksum on every run (cached or
+#    not). Catches corruption and naive tampering — but not a SHASUMS file that
+#    was itself swapped for a matching bad pair.
 expected_line="$(grep " ${TARBALL}\$" "$SHASUMS" || true)"
 if [ -z "$expected_line" ]; then
   echo "fetch-node: FATAL: ${TARBALL} is not listed in ${SHASUMS}" >&2
   exit 1
 fi
+# Node's line is "HASH  FILE" (two spaces). sha256sum is coreutils; shasum is
+# the macOS tool. Either check fails the build on a mismatch.
 if command -v sha256sum >/dev/null 2>&1; then
   printf '%s\n' "$expected_line" | sha256sum -c - >/dev/null
 else
@@ -59,23 +80,33 @@ else
 fi
 echo "fetch-node: SHA-256 verified against SHASUMS256.txt"
 
+# 2. GPG: SHASUMS256.txt is signed by a Node.js release key. This closes the gap
+#    above — a compromised dist server can't forge a matching bad pair without a
+#    release private key. Trust comes from PINNED FINGERPRINTS (a hostile
+#    keyserver can't substitute a key), not the web of trust, so gpg's
+#    "not certified" warning on a good signature is expected. Fail-closed on a
+#    real (signed) release build; on a plain source build without gpg, warn
+#    loudly and fall back to SHA-256 only.
+#
 # CROSS-CHECK these against the authoritative list at
 # https://github.com/nodejs/node#release-keys and add fingerprints on key
 # rotation — verification fails closed if the actual signer isn't listed.
 NODE_RELEASE_KEYS=(
-  "4ED778F539E3634C779C87C6D7062848A1AB005C"
-  "141F07595B7B3FFE74309A937405533BE57C7D57"
-  "74F12602B6F1C4E913FAA37AD3A89613643B6201"
-  "8FCCA13FEF1D0C2E91008E09770F7A9A5AE15600"
-  "C4F0DFFF4E8C1A8236409D08E73BC641CC11F4C8"
-  "890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4"
-  "C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C"
-  "108F52B48DB57BB0CC439B2997B01419BD92F80A"
-  "A363A499291CBBC940DD62E41F10027AF002F8B0"
-  "C0D6248439F1D5604AAFFB4021D900FFDB233756"
-  "1C050899334244A8AF75E53792EF661D867B9DFA"
+  "4ED778F539E3634C779C87C6D7062848A1AB005C"  # Beth Griggs
+  "141F07595B7B3FFE74309A937405533BE57C7D57"  # Bryan English
+  "74F12602B6F1C4E913FAA37AD3A89613643B6201"  # Danielle Adams
+  "8FCCA13FEF1D0C2E91008E09770F7A9A5AE15600"  # Michaël Zasso
+  "C4F0DFFF4E8C1A8236409D08E73BC641CC11F4C8"  # Myles Borins
+  "890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4"  # RafaelGSS
+  "C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C"  # Richard Lau
+  "108F52B48DB57BB0CC439B2997B01419BD92F80A"  # Ruy Adorno
+  "A363A499291CBBC940DD62E41F10027AF002F8B0"  # Ulises Gascón
+  "C0D6248439F1D5604AAFFB4021D900FFDB233756"  # Antoine du Hamel
+  "1C050899334244A8AF75E53792EF661D867B9DFA"  # Rich Trott
 )
 
+# A signed release build (Apple identity present) MUST verify the signature; a
+# plain `pnpm build` from source may not have gpg installed.
 REQUIRE_GPG=0
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ] || [ "${NORTHKEEP_REQUIRE_GPG:-0}" = "1" ]; then
   REQUIRE_GPG=1
@@ -102,6 +133,14 @@ else
     curl -fsSL -o "$SHASUMS.sig.tmp" "$BASE_URL/SHASUMS256.txt.sig"
     mv "$SHASUMS.sig.tmp" "$SHASUMS.sig"
   fi
+  # Verify in a FRESH, EPHEMERAL keyring each run (not a persistent one under the
+  # cache). The trusted set is then exactly the currently-pinned
+  # NODE_RELEASE_KEYS: nothing lingers from a previous run, so removing a
+  # fingerprint from the list actually untrusts that key. A persistent keyring
+  # kept trusting keys already imported, silently accepting a de-pinned signer.
+  # Tradeoff: a fresh keyring can't reuse cached keys, so verification needs the
+  # network (a keyserver fetch) every run — fine for the release build path,
+  # which has network; a plain offline source build degrades to SHA-256 (below).
   GNUPGHOME="$(mktemp -d)"; export GNUPGHOME
   chmod 700 "$GNUPGHOME"
   trap 'rm -rf "$GNUPGHOME"' EXIT
@@ -113,6 +152,11 @@ else
   # keys.openpgp.org serves keys with no user ID and gpg then refuses to import
   # them, so in practice the second keyserver does the work; the fallback chain
   # is per key rather than per batch for the same reason.
+  #
+  # We do NOT need all 11 — only the SIGNER's key, and the ephemeral keyring is
+  # what makes that safe: whatever lands here came from the pinned list this
+  # run, so a successful verify proves the signer is currently pinned. Failing
+  # to fetch an unrelated co-maintainer's key is not a reason to refuse.
   imported=0
   for _nk_key in "${NODE_RELEASE_KEYS[@]}"; do
     if gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "$_nk_key" >/dev/null 2>&1 \
@@ -136,6 +180,9 @@ else
       exit 1
     fi
   else
+    # No keyserver reachable, so the pinned keys could not be imported into the
+    # fresh keyring. A signed release MUST fail closed; a plain source build
+    # degrades to SHA-256 only, loudly (matching the gpg-not-installed branch).
     rm -f "$gpg_err"
     if [ "$REQUIRE_GPG" = "1" ]; then
       echo "fetch-node: FATAL: release build but could not fetch the pinned Node.js" >&2
@@ -147,9 +194,11 @@ else
   fi
 fi
 
+# Extract only the node binary, straight to the externalBin location.
+# (-O loses the exec bit, so restore it.)
 tar -xzf "$TARBALL" -O "${DIST_NAME}/bin/node" > "$DEST.tmp"
 chmod 755 "$DEST.tmp"
 mv "$DEST.tmp" "$DEST"
 
-"$DEST" --version >/dev/null
+"$DEST" --version >/dev/null # sanity: it runs on this machine
 echo "fetch-node: staged $DEST ($("$DEST" --version))"
