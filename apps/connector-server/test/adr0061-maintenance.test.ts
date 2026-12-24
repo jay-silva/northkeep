@@ -6,12 +6,6 @@ import { createConnectorServer } from '../src/create-server.js';
 import { maintenanceConfigFromEnv, parseFlag, runMaintenance } from '../src/maintenance.js';
 import { pgliteAsNeon, startServer, withEnv, TEST_PEPPER_B64 } from './adr0061-support.js';
 
-/**
- * ADR 0061 Decisions 4 and 5, claims 18, 19 and 25: OAuth cleanup keeps live
- * rows; the maintenance line carries counts only; maintenance runs only on
- * explicit flags, never on environment inference.
- */
-
 async function makeStore(kind: 'memory' | 'pglite'): Promise<ConnectorStorage> {
   if (kind === 'memory') return new InMemoryConnectorStorage();
   const s = new NeonConnectorStorage('postgres://unused', pgliteAsNeon(new PGlite()));

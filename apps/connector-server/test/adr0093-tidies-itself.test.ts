@@ -15,11 +15,6 @@ import * as conn from '../src/tidy.js';
 import { REDIRECT_URI, pgliteAsNeon, startServer } from './adr0061-support.js';
 import { TEST_PEPPER, testAccountDek } from './helpers.js';
 
-/**
- * ADR 0093, the Cloud part: the connector in process, on each store, a device
- * vault sharing "harbor", and Cloud apps. Fictional facts only; temp files only.
- */
-
 type Reply = { text: string; isError: boolean; value: Record<string, any> };
 
 const put = (recordId: string, content: string, cap: number) => ({ recordId, content, cap, rowsMax: 200, named: [], scope: '' });
@@ -73,7 +68,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       device.save();
       return pushSharedScopes({ server: base, deviceSecret, scopes: device.sharedScopes(), vault: device });
     };
-    /** Sync now: pull, push, then the acknowledgement. */
     const sync = async (approve: { forget_ids?: string[] } = {}) => {
       const pulled = await applyDownSync({ server: base, deviceSecret, vault: device, approve });
       await push();
@@ -319,7 +313,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       await apply([{ kind: 'combine', ids: [gate.id, paint.id], text: 'The gate is red since spring.' }]);
       await applyDownSync({ server: base, deviceSecret, vault: device });
       expect(live()).toEqual(['The gate is red since spring.']);
-      // The push failed, so Cloud still shows the sources; the user forgets one.
       expect((await one('memory_forget', { id: gate.id })).text).toContain('If the Mac has, it is listed there');
       expect(await list()).toContain(paint.content);
       const asked = await sync();
@@ -391,9 +384,7 @@ for (const kind of ['memory', 'pglite'] as const) {
       await apply([{ kind: 'combine', ids: [gate.id, paint.id], text: 'The gate is red since spring.' }]);
       const gone = await fetch(`${base}/client/scope/harbor`, { method: 'DELETE', headers: { Authorization: `Bearer ${connToken}` } });
       expect(gone.status).toBe(200);
-      // ADR 0099: hidden at once, deleted by the next push, before it clears the tombstone.
       expect(await list()).not.toContain('since spring');
-      // A re-share in the same millisecond as the unshare counts as the older one.
       await new Promise((done) => setTimeout(done, 5));
       device.setScopeShared('harbor', false);
       device.setScopeShared('harbor', true);
@@ -411,7 +402,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       expect((await one('memory_remember', { content: aside.content, type: 'semantic', scope: 'harbor', distinct: true })).text).toContain('Saved');
       await apply([{ kind: 'keep_one', keep: paint.id, retire: [gate.id] }]);
       expect((await one('memory_remember', { content: gate.content, type: 'semantic', scope: 'harbor', distinct: true })).text).toContain('Saved');
-      // The phone and an older Mac are not sent them: they would fold them into the old rows.
       expect((await fetchPending({ server: base, deviceSecret, replaces: false })).entries).toEqual([]);
       expect((await fetchPending({ server: base, deviceSecret, answers: true })).entries).toEqual([]);
       const pulled = await sync();
@@ -451,7 +441,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       }
       expect((await apply([{ kind: 'set_aside', ids: [rows[200]!.id] }])).value.results[0].refused).toContain('already wait');
       expect((await one('memory_tidy_undo', { records: [last], said: 'Not those.' })).value.results[0].undone).toBe(true);
-      // An undone record keeps its place until the Mac settles it.
       expect((await apply([{ kind: 'set_aside', ids: [rows[200]!.id] }])).value.results[0].refused).toContain('already wait');
       for (let i = (await waiting()).length; i < 100; i += 1) expect(await storage.putCloudTidy(account, put(`tidy_x${i}`, 'nka1:x:y', 100))).toBe(true);
       expect((await apply([{ kind: 'set_aside', ids: [rows[201]!.id] }])).value.results[0].refused).toContain('already wait');
@@ -467,7 +456,6 @@ for (const kind of ['memory', 'pglite'] as const) {
         await one('memory_tidy_undo', { records: Array.from({ length: 20 }, () => `tidy_${crypto.randomBytes(16).toString('hex')}`), said: 'Undo.' });
       }
       expect((await waiting()).length).toBe(200);
-      // Nor can an undo of one of those undos.
       const nested = (await waiting()).at(-1)!.answerId;
       const again = (await one('memory_tidy_undo', { records: [nested], said: 'Undo.' })).value.results[0];
       expect(again.undone).toBe(false);

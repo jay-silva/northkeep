@@ -8,12 +8,6 @@ import { createConnectorServer } from '../src/create-server.js';
 import { InMemoryConnectorStorage } from '../src/storage.js';
 import { TOMBSTONE_USER_MESSAGE } from '../src/tombstones.js';
 
-/**
- * PUT /client/entries tombstone enforcement (ADR 0038 addendum).
- * Uses its own servers so CONNECTOR_TOMBSTONE_ENFORCE is not toggled in
- * process.env (c2 and other files must stay 0.19.0 flag-off).
- */
-
 const storageOff = new InMemoryConnectorStorage();
 const storageOn = new InMemoryConnectorStorage();
 let serverOff: Server;
@@ -109,7 +103,7 @@ describe.sequential('PUT /client/entries tombstones (flag on)', () => {
     expect(body.error).toBe(TOMBSTONE_USER_MESSAGE);
     expect(body.error).not.toContain('\u2014');
     expect(body.scopes).toEqual(['work']);
-    expect(await storageOn.listEntries(tokenHash(connToken))).toHaveLength(1); // ops only
+    expect(await storageOn.listEntries(tokenHash(connToken))).toHaveLength(1);
     expect((await storageOn.listEntries(tokenHash(connToken))).some((e) => e.scope === 'work')).toBe(false);
   });
 
@@ -155,12 +149,6 @@ describe.sequential('PUT /client/entries tombstones (flag on)', () => {
   });
 });
 
-/**
- * ADR 0050 Decision 3: the push route always attempts
- * replaceScopesAcceptingReshare, so a deliberate re-share clears the tombstone
- * in BOTH flag states. Only the 412 refusal stays behind the flag. Fresh scope
- * names: the flag-on block above is a sequence over "work" and "ops".
- */
 describe('PUT /client/entries clear-on-reshare is unconditional (ADR 0050)', () => {
   it('a later shared_at clears the tombstone with the flag off', async () => {
     const account = tokenHash(connToken);
@@ -194,7 +182,6 @@ describe('PUT /client/entries clear-on-reshare is unconditional (ADR 0050)', () 
       shared_at: { 'stale-off': earlier },
     });
     expect(res.status).toBe(200);
-    // Accepted as 0.19.0 did, but the revoke record stands.
     expect((await storageOff.listTombstones(account)).some((t) => t.scope === 'stale-off')).toBe(true);
     expect((await storageOff.listEntries(account)).some((e) => e.entryId === 'so2')).toBe(true);
   });

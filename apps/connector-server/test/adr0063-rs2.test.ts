@@ -12,15 +12,7 @@ import { NeonConnectorStorage } from '../src/neon-storage.js';
 import { connectMcpApp, pgliteAsNeon, startServer, TEST_PEPPER_B64, withEnv } from './adr0061-support.js';
 import { plantWorkingRow } from '../../../packages/core/test/support/plant-working-row.js';
 
-/** ADR 0065: hosted project_create requires the plan the user agreed. */
 const AGREED_PLAN = 'M1 Agree the milestones | test: the user approves the plan';
-
-/**
- * Recheck R-S2 through forgetting the document (build review A7), on both
- * stores. A cloud create held as stale must not come back unasked after the
- * user forgets the shared project's document and pushes, on the Mac or the
- * phone. A cloud project in a scope that never existed here still arrives.
- */
 
 const doc = (status: string) => serializeProjectDoc(mergeProjectDoc(emptyProjectDoc(), { whatWhy: 'R-S2.', status, logEntry: 'seed' }));
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nk-0063-rs2-'));

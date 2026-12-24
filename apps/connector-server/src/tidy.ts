@@ -1,8 +1,3 @@
-/**
- * ADR 0093 on the connector: pure rules live in ./generated/tidy-pure.ts,
- * while this module provides the connector's crypto-hashed record ids,
- * decryption helper, and waiting-record view.
- */
 import { randomBytes } from 'node:crypto';
 import { blake2bHex, ConnectorCryptoError } from './crypto.js';
 import { sha256hex } from './hash.js';
@@ -55,17 +50,14 @@ export function textHash(content: string): Promise<string> {
   return blake2bHex(content);
 }
 
-/** The first two digits are how many memories it changes, so storage can hold the waiting total to its cap without opening a record. */
 export function newTidyRecordId(rows: number): string {
   return `tidy_${rows.toString(16).padStart(2, '0')}${randomBytes(15).toString('hex')}`;
 }
 
-/** One undo per record: a second one, even at the same moment, finds the place taken. */
 export function undoRecordId(of: string): string {
   return `tidy_00${sha256hex(tidyUndoPayload(of)).slice(0, 30)}`;
 }
 
-/** The waiting records `ends` picks, opened; one that will not open is left for the next pull to drop. */
 export async function openTidies(
   answers: readonly { answerId: string; origin: string; content: string }[],
   open: (content: string) => Promise<unknown>,
@@ -83,7 +75,6 @@ export async function openTidies(
   return out;
 }
 
-/** Texts a save must not be folded into by a device that cannot see why: set aside, or taken away by a waiting record. */
 export async function textsTakenAway(rows: readonly SharedEntry[], records: readonly TidyRecord[]): Promise<(row: { scope: string; content: string }) => Promise<boolean>> {
   const going = new Set<string>();
   for (const { plain } of records) {
@@ -96,17 +87,10 @@ export async function textsTakenAway(rows: readonly SharedEntry[], records: read
 
 export interface TidyView {
   rows: SharedEntry[];
-  /** Each memory a counting record names, and each combined text, by id to its record. */
   waiting: Map<string, string>;
-  /** Ids of combined texts that exist only here. */
   combined: Set<string>;
 }
 
-/**
- * What Cloud apps see while records wait. A record counts only while every
- * memory it names is there with the text the app was shown and no earlier
- * record changed it, so a pushed or forgotten row speaks for itself.
- */
 export async function tidyView(rows: readonly SharedEntry[], records: readonly TidyRecord[]): Promise<TidyView> {
   const byId = new Map(rows.map((row) => [row.entryId, row]));
   const waiting = new Map<string, string>();

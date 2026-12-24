@@ -5,23 +5,9 @@ import type { MemoryEntry } from '@northkeep/core';
 import { useVaultSession } from '../src/lib/vault-session';
 import { Button, colors, useFullBleed } from '../src/ui';
 
-/**
- * Demo browser (M6-2b). Shows the synthetic sample vault built by
- * session.startDemo. This is a dedicated, fully self-contained screen so the
- * "this is a demo" label is ALWAYS visible (the real Memories screen is owned by
- * another track and carries no demo affordance). The demo vault is torn down on
- * exit via session.exitDemo, so it can never linger or be mistaken for a real
- * vault.
- *
- * Read-only on purpose: the demo illustrates a populated vault; creating real
- * memories is what "Start my own vault" is for.
- */
 export default function Demo() {
   const session = useVaultSession();
 
-  // Tear the demo down when this screen goes away (back gesture pops it, or a
-  // CTA replaces it). Held in a ref so the cleanup always calls the latest
-  // exitDemo without re-running the effect. Idempotent with the CTA handlers.
   const exitRef = useRef(session.exitDemo);
   exitRef.current = session.exitDemo;
   useEffect(() => {

@@ -11,22 +11,8 @@ import {
   wrapDek,
 } from '../src/crypto.js';
 
-/**
- * Tests run over InMemory storage with no CONNECTOR_KEK_PEPPER set, so the
- * server falls back to DEV_KEK_PEPPER. These helpers derive KEKs with the SAME
- * pepper so their wraps interoperate with the server's.
- */
 export const TEST_PEPPER = DEV_KEK_PEPPER;
 
-/**
- * ADR 0020 test helpers. Since encryption-at-rest, `shared_entries.content` is
- * ciphertext: a test that seeds via storage.putEntry must ENCRYPT first (the
- * server would never store plaintext), and a test that inspects stored rows
- * must decrypt them. Both sides resolve the account DEK exactly the way the
- * server does — from the plaintext connector token the test already holds.
- */
-
-/** Resolve (or first-create) the account DEK the way the server does. */
 export async function testAccountDek(
   storage: ConnectorStorage,
   accountHash: string,
@@ -40,7 +26,6 @@ export async function testAccountDek(
   return unwrapDek(winner, kek);
 }
 
-/** Seed one row AS THE SERVER WOULD STORE IT: encrypted envelope, type column ''. */
 export async function seedEncryptedEntry(
   storage: ConnectorStorage,
   accountHash: string,
@@ -56,7 +41,6 @@ export async function seedEncryptedEntry(
   });
 }
 
-/** Decrypt a list of stored rows back to their plaintext view. */
 export async function decryptEntryList(
   storage: ConnectorStorage,
   accountHash: string,
@@ -73,7 +57,6 @@ export async function decryptEntryList(
   );
 }
 
-/** storage.listEntries with plaintext restored. */
 export async function decryptedEntries(
   storage: ConnectorStorage,
   accountHash: string,
@@ -82,7 +65,6 @@ export async function decryptedEntries(
   return decryptEntryList(storage, accountHash, connToken, await storage.listEntries(accountHash));
 }
 
-/** storage.listPendingEntries with plaintext restored. */
 export async function decryptedPendingEntries(
   storage: ConnectorStorage,
   accountHash: string,
@@ -91,11 +73,6 @@ export async function decryptedPendingEntries(
   return decryptEntryList(storage, accountHash, connToken, await storage.listPendingEntries(accountHash));
 }
 
-/**
- * Run the full pair -> register -> authorize -> consent -> token dance against a
- * running connector and return an MCP access token. Tests that drive real tool
- * calls need a real token; there is no shortcut past the OAuth flow.
- */
 export async function connectAiApp(
   base: string,
   deviceSecret: Uint8Array,
@@ -168,7 +145,6 @@ export async function connectAiApp(
   return tok.access_token ?? '';
 }
 
-/** One tool call over POST /mcp, returning the first text block. */
 export async function mcpToolCall(
   base: string,
   token: string,

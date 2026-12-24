@@ -8,8 +8,6 @@ import { NeonConnectorStorage } from '../src/neon-storage.js';
 import { InMemoryConnectorStorage, type ConnectorStorage } from '../src/storage.js';
 import { TEST_PEPPER_B64, connectMcpApp, pgliteAsNeon, startServer } from './adr0061-support.js';
 
-/** ADR 0099 acceptance tests, through the HTTP routes on both stores. Fictional facts only. */
-
 process.env.CONNECTOR_KEK_PEPPER = TEST_PEPPER_B64;
 const SECRET = 'fictional-secret';
 const TWO = (s: string): [string, string] => [`The ${s} office is on Bay Street.`, `The ${s} office is on Front Street.`];
@@ -26,7 +24,6 @@ for (const kind of ['memory', 'pglite'] as const) {
       const db = kind === 'pglite' ? new PGlite() : null;
       const real: any = db ? new NeonConnectorStorage('postgres://unused', pgliteAsNeon(db)) : new InMemoryConnectorStorage();
       if (db) await real.ensureSchema();
-      // before/after: one-shot hooks around a storage call. calls: every storage call made.
       const calls: string[] = [];
       const before: Record<string, () => Promise<void>> = {};
       const after: Record<string, () => Promise<void>> = {};

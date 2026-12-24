@@ -8,18 +8,6 @@ import { createConnectorServer } from '../src/create-server.js';
 import { InMemoryConnectorStorage } from '../src/storage.js';
 import { seedEncryptedEntry } from './helpers.js';
 
-/**
- * C4 acceptance — ChatGPT hardening (ADR 0019).
- *
- * Proves the ChatGPT retrieval contract on top of the SAME account-scoped data
- * path as memory_retrieve/memory_list: `search({query})` returns
- * { results: [{ id, title, snippet }] } (both structuredContent AND a JSON string
- * in content), `fetch({id})` returns the full { id, title, text, metadata }; a
- * search→fetch round-trip is account-scoped; a SECOND account can neither see the
- * first's memories via search nor fetch them by id (fetch → not-found); and the
- * browser-side connect-flow CORS returns the expected preflight/response headers.
- */
-
 const b64url = (buf: Buffer): string => buf.toString('base64url');
 const REDIRECT_URI = 'http://localhost:9999/callback';
 const CHATGPT_ORIGIN = 'https://chatgpt.com';
@@ -64,7 +52,6 @@ beforeAll(async () => {
   RESOURCE = `${base}/mcp`;
   [server] = await listen(createConnectorServer(storage), port);
 
-  // Seeded encrypted-at-rest (ADR 0020), exactly as the server would store them.
   await seedEncryptedEntry(storage, account1, connToken1, {
     entryId: 'a1-e1',
     scope: 'work',
@@ -84,8 +71,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await new Promise<void>((r) => server.close(() => r()));
 });
-
-// ---- helpers -----------------------------------------------------------
 
 async function readRpc(resp: Response): Promise<any> {
   const ct = resp.headers.get('content-type') || '';
@@ -114,7 +99,6 @@ async function mcpCall(token: string, body: unknown): Promise<{ status: number; 
   return { status: resp.status, msg: await readRpc(resp) };
 }
 
-/** tools/call → the parsed structured envelope (the JSON echoed into content[0].text) + the raw result. */
 async function toolCall(token: string, name: string, args: Record<string, unknown>): Promise<{ result: any; parsed: any }> {
   const { msg } = await mcpCall(token, {
     jsonrpc: '2.0',
@@ -139,7 +123,6 @@ function pkce(): { verifier: string; challenge: string } {
   return { verifier, challenge };
 }
 
-/** Full OAuth: pair (connToken) → DCR → authorize+consent → token → access token. */
 async function connect(connToken: string): Promise<string> {
   const pairResp = await fetch(`${base}/pair/start`, {
     method: 'POST',
@@ -209,8 +192,6 @@ async function connect(connToken: string): Promise<string> {
   return tok.access_token as string;
 }
 
-// ---- tests -------------------------------------------------------------
-
 describe('C4 ChatGPT search/fetch tools', () => {
   it('tools/list advertises search + fetch alongside the memory_* tools', async () => {
     const token = await connect(connToken1);
@@ -218,12 +199,10 @@ describe('C4 ChatGPT search/fetch tools', () => {
     const names = (msg?.result?.tools || []).map((t: any) => t.name);
     expect(names).toContain('search');
     expect(names).toContain('fetch');
-    // Claude's tools remain (additive, not a replacement).
     expect(names).toContain('memory_retrieve');
     expect(names).toContain('memory_list');
     expect(names).toContain('memory_remember');
     expect(names).toContain('memory_forget');
-    // The project tools, including hosted creation (ADR 0050).
     expect(names).toContain('project_list');
     expect(names).toContain('project_get');
     expect(names).toContain('project_create');
@@ -234,7 +213,6 @@ describe('C4 ChatGPT search/fetch tools', () => {
     const token = await connect(connToken1);
 
     const { result, parsed } = await toolCall(token, 'search', { query: 'compliance review' });
-    // Dual format: structuredContent AND the same value as a JSON string in content.
     expect(result.structuredContent?.results).toBeTruthy();
     expect(parsed?.results).toBeTruthy();
     expect(JSON.stringify(parsed.results)).toBe(JSON.stringify(result.structuredContent.results));
@@ -245,7 +223,6 @@ describe('C4 ChatGPT search/fetch tools', () => {
     expect(hit).toBeTruthy();
     expect(hit!.id).toBe('a1-e1');
     expect(hit!.title).toContain('[work]');
-    // Contract: results carry no fabricated url (private memory → no citation).
     expect((hit as any).url).toBeUndefined();
 
     const fetched = await toolCall(token, 'fetch', { id: hit!.id });
@@ -258,16 +235,12 @@ describe('C4 ChatGPT search/fetch tools', () => {
   it('SCOPE ISOLATION: account 2 cannot see account 1 via search, nor fetch its id', async () => {
     const token2 = await connect(connToken2);
 
-    // Its own memory is searchable...
     const own = await toolCall(token2, 'search', { query: 'ferry inspection' });
     expect(JSON.stringify(own.parsed.results)).toContain('ferry');
-    // ...but account 1's secret never appears.
     const cross = await toolCall(token2, 'search', { query: 'compliance review Tuesday QA' });
     expect(JSON.stringify(cross.parsed?.results ?? [])).not.toContain('compliance QA/QI');
     expect(JSON.stringify(cross.parsed?.results ?? [])).not.toContain(SECRET_MEMORY);
 
-    // Fetching account 1's id with account 2's token → not-found (getEntry is
-    // account-scoped; the id simply does not exist in account 2's map).
     const stolen = await toolCall(token2, 'fetch', { id: 'a1-e1' });
     expect(stolen.result.isError).toBe(true);
     expect(JSON.stringify(stolen.result)).not.toContain(SECRET_MEMORY);
@@ -333,14 +306,11 @@ describe('C4 CORS for the ChatGPT connect flow', () => {
       method: 'OPTIONS',
       headers: { Origin: 'https://evil.example.com', 'Access-Control-Request-Method': 'POST' },
     });
-    // Still answers the preflight, but with no allow-origin → browser blocks it.
     expect(resp.status).toBe(204);
     expect(resp.headers.get('access-control-allow-origin')).toBeNull();
   });
 
   it('the bearer-protected /mcp is NOT in the connect-flow allowlist path (keeps its own reflect)', async () => {
-    // /mcp handles OPTIONS in its own middleware and returns 204; the connect-flow
-    // middleware must not have swallowed it. A ChatGPT-origin preflight still works.
     const resp = await fetch(`${base}/mcp`, {
       method: 'OPTIONS',
       headers: { Origin: CHATGPT_ORIGIN, 'Access-Control-Request-Method': 'POST' },

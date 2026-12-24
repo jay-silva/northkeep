@@ -1,4 +1,3 @@
-/** Side-effect-free public API for tests and self-host tooling. */
 export { createConnectorServer } from './create-server.js';
 export {
   InMemoryConnectorStorage,

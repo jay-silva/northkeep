@@ -249,7 +249,6 @@ describe('directory readiness', () => {
 describe('Claude signs in with its published client id', () => {
   const CLAUDE_ID = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
   const CLAUDE_REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
-  // Copied from CLAUDE_ID on 2026-10-15. Only the network fetch is stubbed; parsing is the real code.
   const claudeDoc = {
     client_id: CLAUDE_ID,
     client_name: 'Claude',

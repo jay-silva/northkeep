@@ -8,19 +8,12 @@ export interface SweptReports {
   tidies: (TidyRecord & { content: string })[];
 }
 
-/**
- * ADR 0099 D3: delete the sealed reports about unshared collections, and return
- * the ones still waiting. Records are read before openKey runs, so a key sealed
- * over by a later write never decides about a newer record. Only a key opened
- * after the read may delete a record that will not open.
- */
 export async function sweepReports(
   storage: ConnectorStorage,
   accountHash: string,
   key: { open: () => Promise<Uint8Array> } | { held: Uint8Array },
 ): Promise<SweptReports> {
   const { records, tombstoned } = await storage.readReports(accountHash);
-  // Kinds this build does not know are left alone.
   const known = records.filter((r) => (r.origin === 'connector' || r.origin === 'tidy') && r.content.startsWith(`${ANSWER_PREFIX}:`));
   const dek = 'held' in key ? key.held : await key.open();
   const live: SweptReports = { answers: [], tidies: [] };
