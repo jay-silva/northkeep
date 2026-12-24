@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# ADR 0063 (sync guardrails) owner acceptance, design section 9. One step per
-# call, from the repository root after `pnpm -r build`. Everything runs on
-# this Mac: a throwaway vault under /tmp/nk-0063-acceptance, a local sync
-# server, and a local Cloud Connect connector on the real connector SQL over
-# PGlite (scripts/adr-0063-servers.mjs). Nothing opens ~/.northkeep and
-# nothing reaches the internet. `setup` prints the environment the commands
-# between steps need. `all` runs the whole sequence unattended.
 set -u
 L=/tmp/nk-0063-acceptance
 ROOT="$(pwd)"

@@ -5,11 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KDF_INTERACTIVE, Vault, generateDeviceSecret } from '@northkeep/core';
 import { planDownSync, type PendingRow } from '../src/connector-client.js';
 
-/**
- * Planning looks waiting rows up in one listing per collection, and plans
- * exactly as the search per row did. Temp home and fictional data only.
- */
-
 const deviceSecret = generateDeviceSecret();
 let home = '';
 let vault: Vault;

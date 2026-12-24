@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-// ADR 0063 acceptance: a stand-in for a cloud AI app, talking to the LOCAL
-// connector started by scripts/adr-0063-servers.mjs. It connects with a
-// pairing code the way Claude or ChatGPT does (OAuth with PKCE), then calls
-// the hosted project tools. It refuses any connector that is not on
-// 127.0.0.1, and any state directory outside /tmp/nk-0063-acceptance.
-//   node scripts/adr-0063-cloud.mjs <dir> connect <pairing code>
-//   node scripts/adr-0063-cloud.mjs <dir> get <slug>
-//   node scripts/adr-0063-cloud.mjs <dir> update <slug> <status> [expected_revision]
-//   node scripts/adr-0063-cloud.mjs <dir> legacy <entry id>
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -103,7 +94,6 @@ if (cmd === 'connect') {
   if (up.isError) console.log(`Cloud app: project_update refused: ${up.text.split('\n')[0]}`);
   else console.log(`Cloud app wrote revision ${up.structured.revision} on top of ${expected}.`);
 } else if (cmd === 'legacy') {
-  // Makes one pending row look as a connector from before ADR 0063 left it: no recorded base.
   const res = await fetch(`http://127.0.0.1:${servers.admin}/legacy`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

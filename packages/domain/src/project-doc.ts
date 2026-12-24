@@ -1,12 +1,3 @@
-/**
- * Project documents: a Markdown convention on an ordinary vault memory
- * (ADR 0039). Pure and dependency-free so core, MCP, apps, and hosted
- * servers share one parse / merge / serialize path.
- *
- * Five fixed headings: What & Why, Current Status, Next Actions, Decisions,
- * Log. Extra headings are preserved verbatim. There is no stored INDEX memory.
- */
-
 export const PROJECT_DOC_MAX_CHARS = 16384;
 
 export const PROJECT_SCOPE_PREFIX = 'project:';
@@ -55,7 +46,6 @@ export interface ProjectDocUpdate {
   logEntry?: string;
 }
 
-/** A line that opens a Markdown section: 0–3 spaces, 1–6 hashes, space, title. */
 const HEADING_RE = /^( {0,3})(#{1,6})[ \t]+(\S.*?)[ \t]*$/;
 
 function isKnownHeading(title: string): title is ProjectSectionHeading {
@@ -129,7 +119,6 @@ function finalizeSection(section: ProjectDocSection): ProjectDocSection {
   return { ...section, body: trimSectionBody(section.body) };
 }
 
-/** Strip a single leading and trailing newline run; keep internal blank lines. */
 function trimSectionBody(body: string): string {
   return body.replace(/^\n+/, '').replace(/\n+$/, '');
 }
@@ -281,7 +270,6 @@ export function formatProjectDraftLine(host: string, now: Date = new Date()): st
  */
 const LEADING_INVISIBLES = /^[\s﻿​‌‍⁠]+/;
 
-/** Index of the preamble line carrying the draft marker, or -1 when there is none. */
 function draftLineIndex(preamble: string): number {
   const lines = preamble.split('\n');
   for (let i = 0; i < lines.length; i += 1) {

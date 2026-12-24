@@ -25,7 +25,7 @@ const NK2K_MAGIC = Buffer.from('NK2K', 'ascii');
 const NK2K_SALT_BYTES = 16;
 const NK2K_KDF_HEADER_BYTES = NK2K_SALT_BYTES + 8;
 const NONCE_BYTES = 24;
-export const SINGLE_SNAPSHOT_MAX_BYTES = 1_500_000; // stay well inside 8 MB JSON limit after base64
+export const SINGLE_SNAPSHOT_MAX_BYTES = 1_500_000;
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export class UpgradeRequiredError extends Error {
@@ -227,7 +227,6 @@ export function unpackEncryptedV2Snapshot(params: {
     params.blob.length >= NK2K_MAGIC.length &&
     Buffer.compare(params.blob.subarray(0, NK2K_MAGIC.length), NK2K_MAGIC) === 0
   ) {
-    // Bounds-check KDF header and authenticate header bytes alongside snapshot AAD.
     readV2SnapshotKdfHeader(params.blob);
     const minLen = NK2K_MAGIC.length + NK2K_KDF_HEADER_BYTES + NONCE_BYTES + 16;
     if (params.blob.length < minLen) {

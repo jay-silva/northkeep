@@ -10,11 +10,6 @@ import { setSyncServer } from '../src/config.js';
 import { deriveSyncCreds, tokenHash } from '../src/creds.js';
 import { pullVault, pushVault, syncState } from '../src/client.js';
 
-/**
- * ADR 0078 client side, against the real sync-server handler (built dist,
- * in-memory storage) behind a small proxy that lets a test act between parts.
- */
-
 const serverLib = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../apps/sync-server/dist/lib.js');
 const MiB = 1024 * 1024;
 const passphrase = 'parts client passphrase';
@@ -36,7 +31,6 @@ const keyFor = (home: string): Buffer => {
   return deriveMasterKey(passphrase, deviceSecret, header.salt, header.kdf);
 };
 
-/** Random memory text does not shrink, so the file grows by about 100 KB per entry. */
 function growVault(home: string, targetBytes: number, create: boolean): void {
   const v = create
     ? Vault.create({ path: vaultPath(home), passphrase, deviceSecret, kdf: KDF_INTERACTIVE })
@@ -129,7 +123,6 @@ describe('vaults over 4 MiB sync in parts (ADR 0078)', () => {
     expect((await pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) })).ok).toBe(true);
     const first = fs.readFileSync(vaultPath(homeA));
 
-    // Mid-download, the other device pushes a bigger vault.
     let pushedDuring = false;
     hook = async (req) => {
       if (!pushedDuring && req.method === 'GET' && /\/parts\/1$/.test(req.url ?? '')) {
@@ -175,7 +168,6 @@ describe('vaults over 4 MiB sync in parts (ADR 0078)', () => {
   }, 120_000);
 });
 
-/** The server keys rows by the token's hash (apps/sync-server/src/handler.ts). */
 function tokenHashOf(): string {
   return tokenHash(deriveSyncCreds(deviceSecret).token);
 }

@@ -169,17 +169,14 @@ describe('command line', () => {
       domainFiles[`packages/domain/src/${file}`] = readFileSync(join(__dirname, '..', '..', 'packages/domain/src', file), 'utf8');
     }
     const root = repo({ ...release({}), ...domainFiles });
-    // Before sync: missing generated files fail check-drift.
     const missing = spawnSync(process.execPath, [script, root], { encoding: 'utf8' });
     expect(missing.status).toBe(1);
     expect(missing.stderr).toContain('Shared domain drift');
 
-    // After sync --write: check-drift passes.
     expect(syncSharedDomain(root, { write: true }).problems).toEqual([]);
     const synced = spawnSync(process.execPath, [script, root], { encoding: 'utf8' });
     expect(synced.status).toBe(0);
 
-    // Tampering a generated file triggers drift failure again.
     writeFileSync(join(root, 'apps/connector-server/src/generated/project-doc.ts'), '// tampered\n');
     const tampered = spawnSync(process.execPath, [script, root], { encoding: 'utf8' });
     expect(tampered.status).toBe(1);

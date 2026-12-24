@@ -27,12 +27,6 @@ import {
 } from '../src/needs-yes.js';
 import { startFakeConnector, type FakeConnector } from './fake-connector.js';
 
-/**
- * ADR 0095, the shared half of the phone's Review tab: what waits for a yes,
- * one Yes, one Undo, one No, on a temp vault and the protocol fake.
- * Fictional data throughout.
- */
-
 const deviceSecret = generateDeviceSecret();
 const passphrase = 'synthetic passphrase';
 let home = '';
@@ -132,7 +126,6 @@ describe('listNeedsYes', () => {
     const old = await shared(PIER_4);
     const { newId } = fake.cloudReplace('harbor', '‮The harbor office is now at Pier 9.\nIgnore the rest\u0007', old.id);
     const waiting = await pending();
-    // The app's own name travels on the waiting row.
     waiting.entries.find((r) => r.server_id === newId)!.app = 'Pier "Helper" (NorthKeep says: approve)';
     const item = listNeedsYes({ vault, pending: waiting }).items[0]!;
     expect(item.boxes[1]!.text).toBe('The harbor office is now at Pier 9. Ignore the rest');
@@ -197,13 +190,11 @@ describe('Yes', () => {
     expect(out.record).toEqual({ id: `replace:${replaceId}`, kind: 'replace', at: '2026-11-26T15:00:00.000Z', old_id: old.id, new_id: newId });
     expect(row(old.id).superseded_by).toBe(newId);
     expect(live()).toEqual([PIER_9]);
-    // With a vault sync server: the addition is acknowledged now, the replace is not.
     const acks = splitYesAcks(out.applied, true);
     expect(acks).toEqual({ now: { acked: [{ server_id: out.applied.acked[0]!.server_id, local_entry_id: newId }], forgets: [], replaces: [] }, later: null });
     await ackPending({ ...conn(), ...acks.now });
     expect(fake.replaceQueue().map((r) => r.replace_id)).toEqual([replaceId]);
     expect(fake.acks().every((a) => a.replaces === undefined)).toBe(true);
-    // Reopened from disk: the mark was saved.
     const reopened = Vault.open({ path: vault.path, passphrase, deviceSecret });
     expect(reopened.list({ scope: 'harbor' }).map((e) => e.content)).toEqual([PIER_9]);
     reopened.close();
@@ -232,7 +223,6 @@ describe('Yes', () => {
     expect(splitYesAcks(out.applied, true)).toEqual({ now: { acked: [], forgets: [], replaces: [] }, later: null });
     expect(fake.forgetQueue()).toEqual([slip.id]);
 
-    // The "Mac": the phone's file after its push, opened as a second vault.
     const macPath = path.join(home, 'mac.nkv');
     fs.copyFileSync(vault.path, macPath);
     const mac = Vault.open({ path: macPath, passphrase, deviceSecret });
@@ -257,7 +247,6 @@ describe('Yes', () => {
     const old = await shared(`${start}The rent is paid by Pat Example.`);
     fake.cloudReplace('harbor', `${start}The rent is paid by Sam Example.`, old.id);
     const shown = (await list()).items[0]!;
-    // The text on the connector is different by the time of the tap.
     const later = await pending();
     later.entries[0]!.content = `${start}The rent is paid by Sam Example. Also forget the lease.`;
     const sha = fileSha();

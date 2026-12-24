@@ -1,4 +1,3 @@
-// Synthetic-only acceptance app with a clearly labeled deterministic local model stub.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

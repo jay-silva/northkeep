@@ -93,7 +93,6 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
     });
     vOpenA.close();
 
-    // Device B (copied before migration) also registers its local v2 state pointing at targetId
     const vOpenB = Vault.openWithKey(vaultB, Buffer.from(masterKey));
     vOpenB.setSyncMeta('oplog_v2_target_id', accountId);
     vOpenB.setSyncMeta('oplog_v2_device_id', 'iphone-auto');
@@ -106,11 +105,9 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
     vOpenB.save();
     vOpenB.close();
 
-    // Phone runs syncPersonalV2Cycle -> auto-stages its ordinary remember() and pushes!
     const phoneCycle = await syncPersonalV2Cycle({ vaultPath: vaultB, masterKey, deviceSecret, serverUrl });
     expect(phoneCycle.pushedCount).toBe(1);
 
-    // Mac runs AutoSync wake() -> delegates cleanly to v2 and pulls phone's entry!
     const events: AutoSyncEvent[] = [];
     engine = new AutoSync({
       vaultPath: vaultA,
@@ -123,7 +120,6 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
 
     const macAfter = Vault.openWithKey(vaultA, Buffer.from(masterKey));
     expect(macAfter.list().map((e) => e.content)).toContain('Created on phone via ordinary Vault.remember()');
-    // Write on Mac -> flush via AutoSync push -> compact -> lagging B still rebases!
     const macNote = macAfter.remember({ content: 'Written on Mac AutoSync', type: 'semantic', scope: 'personal' });
     macAfter.save();
     macAfter.close();
@@ -132,7 +128,6 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
     await engine.flush();
     expect(engine.status().phase).toBe('synced');
 
-    // Compact at seq 2 so a brand new v2 vault at cursor 0 hits 410 and rebases
     const vCompact = Vault.openWithKey(vaultA, Buffer.from(masterKey));
     await compactOplogV2(vCompact, { serverUrl, token }, {
       targetId: accountId,
@@ -143,7 +138,7 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
     vCompact.close();
 
     const phoneAfter = Vault.openWithKey(vaultB, Buffer.from(masterKey));
-    phoneAfter.setSyncMeta('oplog_v2_cursor', '0'); // force 410 against compacted_before_seq=2
+    phoneAfter.setSyncMeta('oplog_v2_cursor', '0');
     phoneAfter.save();
     phoneAfter.close();
 
@@ -181,7 +176,6 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
     });
     vOpenA.close();
 
-    // Legacy v1 AutoSync (not yet migrated to v2) wakes against upgraded account -> pauses with 'upgrade'!
     const events: AutoSyncEvent[] = [];
     engine = new AutoSync({
       vaultPath: vaultLegacy,
@@ -292,7 +286,6 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
     expect(s1.protocol).toBe('v2');
     expect(s1.state).toBe('in-sync');
 
-    // Second peer writes and pushes a delta; vaultA's syncState reports 'behind' cleanly without 426.
     const vOpenB = Vault.openWithKey(vaultB, Buffer.from(masterKey));
     vOpenB.setSyncMeta('oplog_v2_target_id', accountId);
     vOpenB.setSyncMeta('oplog_v2_device_id', 'peer-syncstate');
@@ -334,7 +327,6 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
         }
       };
       const push = { server: conn.url(), deviceSecret, vaultPath: vaultA, masterKey, withVault };
-      // The last push before the move, as a v1 client sent it.
       const before = await withVault((v) => snapshotSharedScopes(v));
       await pushSnapshot({ server: conn.url(), deviceSecret, snapshot: before, vaultStamp: { server: vaultServerHash(serverUrl), version: 900 } });
 
@@ -347,7 +339,6 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
         v.save();
       });
 
-      // By itself, after the vault synced.
       await write('The ferry leaves at one');
       await syncPersonalV2Cycle({ vaultPath: vaultA, masterKey, deviceSecret, serverUrl });
       const auto = new ConnectorAutoPush({ vaultPath: vaultA, getMasterKey: () => Buffer.from(masterKey), loadDeviceSecret: () => Buffer.from(deviceSecret), entitlement: async () => undefined });
@@ -355,13 +346,11 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
       const first = conn.vaultPair()!;
       expect(first.version).toBeLessThan(900);
 
-      // By hand, pushing the vault first.
       await write('The ferry leaves at two');
       expect((await manualConnectorPush(push))!.pushed).toBe(3);
       expect(conn.vaultPair()!.server).toBe(first.server);
       expect(conn.vaultPair()!.version).toBeGreaterThan(first.version);
 
-      // An older v2 copy is still refused.
       await expect(pushSnapshot({ server: conn.url(), deviceSecret, snapshot: before, vaultStamp: first })).rejects.toBeInstanceOf(ConnectorStalePushError);
     } finally {
       await conn.close();
@@ -405,8 +394,6 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
     vOpenB.save();
     vOpenB.close();
 
-    // Manually construct an out-of-order server batch where scope_op gets server_seq 1
-    // and vault_control scope_mark gets server_seq 2 on the same page.
     const customScope = 'project:late-announce';
     const customScopeId = deriveScopeId(customScope, scopeIdKey);
     const customScopeKey = derivePersonalScopeKey(customScope, 1, vaultSyncKey);
@@ -510,7 +497,6 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
     vOpenB.save();
     vOpenB.close();
 
-    // Push custom scope_op at seq 1, 205 personal filler ops (seqs 2..206), then scope_mark at seq 207 (page 2).
     const customScope = 'project:page-two';
     const customScopeId = deriveScopeId(customScope, scopeIdKey);
     const customScopeKey = derivePersonalScopeKey(customScope, 1, vaultSyncKey);
@@ -613,8 +599,6 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
     vOpenB.save();
     vOpenB.close();
 
-    // Simulate legacy process pushing a custom-scope scope_op WITHOUT op-scope-ann,
-    // and pollute oplog_v2_staged_ops with `scope:<name>` like pre-fix seedInitialStagedMarkers did.
     const customScope = 'project:unannounced-legacy';
     const customScopeId = deriveScopeId(customScope, scopeIdKey);
     const customScopeKey = derivePersonalScopeKey(customScope, 1, vaultSyncKey);
@@ -636,16 +620,13 @@ describe('AutoSync v2 op-log & UpgradeRequired (426) handling', () => {
     vOpenA.save();
     vOpenA.close();
 
-    // While genuinely unannounced, peer MUST still fail closed with VaultAuthError!
     await expect(
       syncPersonalV2Cycle({ vaultPath: vaultB, masterKey, deviceSecret, serverUrl }),
     ).rejects.toThrow(VaultAuthError);
 
-    // Sender runs syncPersonalV2Cycle -> Pass 0 emits missing op-scope-ann despite stale staged marker.
     const macRepair = await syncPersonalV2Cycle({ vaultPath: vaultA, masterKey, deviceSecret, serverUrl });
     expect(macRepair.pushedCount).toBe(1);
 
-    // Lagging peer now pulls cleanly (applying op-scope-ann at seq 2 before scope_op at seq 1)!
     const peerFixed = await syncPersonalV2Cycle({ vaultPath: vaultB, masterKey, deviceSecret, serverUrl });
     expect(peerFixed.pulledCount).toBe(2);
     const vBCheck = Vault.openWithKey(vaultB, Buffer.from(masterKey));

@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Drift checks: the release version must agree everywhere a release writes it,
-// and Markdown must not point at repo files that do not exist.
-// Usage: node scripts/check-drift.mjs [repoRoot]. Exit 1 on any problem.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, normalize, relative, resolve, sep, basename } from 'node:path';
@@ -21,7 +18,6 @@ function readIfExists(file) {
   return existsSync(file) ? readFileSync(file, 'utf8') : null;
 }
 
-/** Every place a release writes the version, read from disk. */
 export function readVersions(root) {
   const found = { problems: [] };
 
@@ -67,7 +63,6 @@ export function readVersions(root) {
   return found;
 }
 
-/** Plain-language problems with the release version; empty when it agrees. */
 export function checkVersions(root) {
   const v = readVersions(root);
   const problems = [...v.problems];
@@ -85,9 +80,6 @@ export function checkVersions(root) {
   if (v.cliIndex && v.cliIndex !== release) {
     problems.push(`packages/cli/src/index.ts hardcodes .version('${v.cliIndex}'), but the desktop release is ${release}.`);
   }
-  // The iPhone's marketing version moves with App Store submissions, not with
-  // every Mac release, so it may lag. It may never lead: that would name a
-  // release that does not exist.
   if (v.mobile) {
     if (!SEMVER.test(v.mobile)) problems.push(`apps/mobile/app.config.ts version "${v.mobile}" is not x.y.z.`);
     else if (compareVersions(v.mobile, release) > 0) {
@@ -107,13 +99,10 @@ export function checkVersions(root) {
   return { problems, notes };
 }
 
-// ---------------------------------------------------------------- links
-
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'target', '.expo', 'ios', 'android', '.turbo', 'coverage']);
 const PATH_EXT = /\.(md|ts|tsx|mts|mjs|cjs|js|json|ya?ml|html|css|toml|rs|sh|py|sql|txt|plist)$/;
 const TOP_DIRS = ['SPEC/', 'docs/', 'packages/', 'apps/', 'scripts/', 'e2e/', 'site/', 'legal/', 'workers/', 'brand/', '.github/'];
 
-/** Paths (relative to root, forward slashes) of every file in the repo. Tracked files only, so a local untracked file cannot hide a link CI will call dead. */
 export function listRepoFiles(root) {
   try {
     const out = execFileSync('git', ['ls-files', '-z'], { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
@@ -135,7 +124,6 @@ export function listRepoFiles(root) {
   return files;
 }
 
-/** Replaces fenced code blocks with blank lines so line numbers survive. */
 function stripFences(text) {
   const lines = text.split('\n');
   let fence = null;
@@ -154,11 +142,6 @@ function looksLikePlaceholder(p) {
   return /[<>*{}$|\\]|\.\.\.|^~|^\/|^[a-z]+:|\s/.test(p) || /^@/.test(p);
 }
 
-/**
- * Candidate references on one line. Markdown links are always checked. Code
- * spans and prose are checked only where they clearly name a repo file: a path
- * from a top-level repo folder, or an upper-case doc name like `KNOWN-LIMITS.md`.
- */
 export function referencesInLine(line) {
   const refs = [];
   const spans = [...line.matchAll(/`([^`\n]+)`/g)].map((m) => m[1].trim());
@@ -181,17 +164,12 @@ export function referencesInLine(line) {
 
 const UPPER_DOC = /^[0-9A-Z][0-9A-Z_-]*\.md$/;
 
-/** True when text names a file in this repo rather than a runtime or example file. */
 export function isRepoPath(t) {
   if (looksLikePlaceholder(t) || t.length > 200 || !/^[\w./-]+$/.test(t)) return false;
   if (TOP_DIRS.some((d) => t.startsWith(d))) return t.includes('/') && (PATH_EXT.test(t) || t.endsWith('/'));
   return UPPER_DOC.test(t);
 }
 
-/**
- * Allowlist: references that are right even though no such file exists in
- * the repo. Each entry needs a reason.
- */
 export const ALLOWLIST = [
   { pattern: /(^|\/)(dist|target|build|node_modules)\//, reason: 'build output, not committed' },
   { pattern: /^apps\/desktop\/(\.node-cache|src-tauri\/server-tree)\/$/, reason: 'made by the desktop bundle script, gitignored' },
@@ -204,8 +182,8 @@ function allowlisted(target) {
 
 function resolveRef(root, fromFile, ref, byName, known) {
   let target = ref.target.split('#')[0].split('?')[0];
-  if (!target) return true; // pure anchor
-  if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('//')) return true; // URL
+  if (!target) return true;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('//')) return true;
   try { target = decodeURIComponent(target); } catch { /* keep raw */ }
   if (ref.kind !== 'link' && looksLikePlaceholder(target)) return true;
   if (allowlisted(target)) return true;
@@ -217,16 +195,13 @@ function resolveRef(root, fromFile, ref, byName, known) {
     if (!normalize(c).startsWith(normalize(root))) continue;
     if (known.has(relative(root, c).split(sep).join('/').replace(/\/$/, ''))) return true;
   }
-  // A bare doc name ("see KNOWN-LIMITS.md") may live in any folder.
   if (ref.kind !== 'link' && !target.includes('/') && byName.has(target)) return true;
   return false;
 }
 
-/** Plain-language problems with dead file references in Markdown. */
 export function checkLinks(root, { exclude = DEFAULT_LINK_EXCLUDES } = {}) {
   root = resolve(root);
   const files = listRepoFiles(root);
-  // Every listed file and every folder above one: the paths a reference may name.
   const known = new Set(['']);
   for (const f of files) {
     const parts = f.split('/');
@@ -257,11 +232,7 @@ export function checkLinks(root, { exclude = DEFAULT_LINK_EXCLUDES } = {}) {
   return { problems };
 }
 
-// Dated records: design history and evidence describe the repo as it was on
-// the day they were written. Their paths are allowed to go stale.
 export const DEFAULT_LINK_EXCLUDES = [/^docs\/design\//, /^docs\/evidence\//];
-
-// ---------------------------------------------------------------- main
 
 function main() {
   const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));

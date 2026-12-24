@@ -2,11 +2,6 @@ import { thisDevicePhrase } from '@northkeep/core';
 import { timeoutSignal } from './abort.js';
 import { deriveConnectorToken, deriveSyncCreds, hostedRecordMark } from './creds.js';
 
-/**
- * Deleting hosted data (ADR 0107), shared by the phone and the Mac. Closes the
- * account on each service; each server erases it about an hour later.
- */
-
 export type HostedService = 'cloud' | 'sync';
 export interface HostedServer {
   service: HostedService;
@@ -313,8 +308,6 @@ const addWaiting = (a: Waiting, b: Waiting): Waiting => ({
   answers: a.answers + b.answers,
   replaces: a.replaces + b.replaces,
 });
-
-// --- the words both screens show ---
 
 const many = (n: number, one: string, more = `${one}s`): string => `${n} ${n === 1 ? one : more}`;
 

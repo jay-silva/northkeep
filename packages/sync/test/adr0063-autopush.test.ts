@@ -14,11 +14,6 @@ import { manualConnectorPush, ConnectorPushBlockedError, vaultServerHash } from 
 import { fakeServer, ManualClock } from './fake-sync-server.js';
 import { startFakeConnector, type FakeConnector } from './fake-connector.js';
 
-/**
- * ADR 0063 D5 against the fake sync server and the protocol fake of the
- * connector (fake-connector.ts). The engines run on a manual clock.
- */
-
 const passphrase = 'synthetic d5 passphrase';
 const deviceSecret = Buffer.alloc(32, 9);
 const savedEnv = { ...process.env };
@@ -86,7 +81,6 @@ function configureSync(home: string): void {
   process.env.NORTHKEEP_HOME = prev;
 }
 
-/** Mac A with a shared scope 'work', in sync at v1, connector configured. */
 async function setup(opts: { vaultSync?: boolean } = {}): Promise<void> {
   const v = Vault.create({ path: vaultPath(homeA), passphrase, deviceSecret, kdf: KDF_INTERACTIVE });
   v.remember({ content: 'shared seed', type: 'semantic', scope: 'work' });
@@ -230,7 +224,6 @@ describe('ADR 0063 D5: automatic push to Cloud Connect', () => {
     await expect(pushSharedScopes({ server: conn.url(), deviceSecret, scopes: ['project:a'], vault: older as never, vaultStamp: { server, version: 1 } })).rejects.toBeInstanceOf(ConnectorStalePushError);
     expect(conn.head('project:a')?.entry_id).toBe(r2);
 
-    // Another device already pushed a newer vault version: the engine is refused and pauses.
     await withVaultAsync(homeA, (v) => pushSharedScopes({ server: conn.url(), deviceSecret, scopes: v.sharedScopes(), vault: v, vaultStamp: { server, version: 99 } }));
     write(homeA, 'change to send', 'work');
     expect((await pushVault({ vaultPath: vaultPath(homeA), deviceSecret, masterKey: keyFor(homeA) })).ok).toBe(true);
@@ -310,7 +303,6 @@ describe('ADR 0063 D5: automatic push to Cloud Connect', () => {
     const fingerprint = connectorPushFingerprint();
     conn.cloudRemember('work', 'y: deleted on the phone');
 
-    // The phone: additions only, ack, vault push; then forget, vault push. It never pushes to Cloud Connect.
     configureSync(homeB);
     process.env.NORTHKEEP_HOME = homeB;
     expect((await pullVault({ vaultPath: vaultPath(homeB), deviceSecret })).ok).toBe(true);

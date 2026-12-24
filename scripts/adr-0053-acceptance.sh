@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# ADR 0053 (M-A1) owner acceptance: one step per call, run from the repository
-# root after `pnpm -r build`. Every step uses a throwaway vault and mirror under
-# /tmp/nk-0053-acceptance and never opens ~/.northkeep. Step 7 reads a COPY of
-# the command repo and deletes the copy when done.
 set -u
 L=/tmp/nk-0053-acceptance; R=$L/mirror
 CLI="$(pwd)/packages/cli/dist/index.js"
