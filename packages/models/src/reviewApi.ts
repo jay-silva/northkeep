@@ -1,8 +1,3 @@
-/**
- * API review-pass adapter (ADR 0043 P8, ADR 0060 Decision 1). Plain chat only,
- * no tools, and memory text is masked at the chosen tier before it is sent.
- * Endpoint source is the provider settings store; only bounded hosts qualify.
- */
 import { createHash } from 'node:crypto';
 import { createAnthropicProvider } from './anthropic.js';
 import { createOpenAICompatibleProvider } from './openai.js';

@@ -6,19 +6,11 @@ import { ensureDeviceSecret, KDF_INTERACTIVE, Vault } from '@northkeep/core';
 import { handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
 
-/**
- * The review progress record the page polls. Every outbound request is a fetch
- * stub; the provider and the loopback models can be held open by a gate so a
- * poll lands mid-phase deterministically.
- */
-
 const passphrase = 'synthetic review progress passphrase';
 const PROVIDER = {
   id: 'bounded-test', label: 'Bounded Test', baseUrl: 'https://review.invalid/v1',
   model: 'fixture-model', kind: 'openai-compatible', hasKey: true,
 };
-// Two collections of two memories: two review batches. Scope names carry
-// identifiers too, so the leak check covers them.
 const MEMORIES = [
   { scope: 'visit:2026-10-03', content: 'Zyler Okonkwo emails donna.k@example.com about the lease.' },
   { scope: 'visit:2026-10-03', content: 'Zyler Okonkwo moved the lease meeting to Friday.' },
@@ -164,7 +156,6 @@ describe('review progress record', () => {
     gates = { provider: true, generate: true, embed: false };
     const jobId = await startCloud(2);
 
-    // Tier 2 asks the local name model about each memory; hold the first ask.
     expect((await until(jobId, (s) => s.phase.name === 'masking' && s.phase.total !== undefined)).phase)
       .toEqual({ name: 'masking', done: 0, total: 4 });
     gates.generate = false;
@@ -172,7 +163,6 @@ describe('review progress record', () => {
 
     const sending = await until(jobId, (s) => s.phase.name === 'sending');
     expect(sending.phase).toEqual({ name: 'sending', done: 0, total: 2, failed: 0 });
-    // The comparing phase's note does not linger into sending.
     expect(sending.progress).toBeUndefined();
     expect(providerCalls).toBe(1);
     release();
@@ -184,7 +174,6 @@ describe('review progress record', () => {
     const end = await until(jobId, finished);
     expect(end.status).toBe('done');
     expect(end.phase).toEqual({ name: 'done', suggestions: 0, batches: 2, failed: 0 });
-    // Phases only move forward.
     const order = ['starting', 'comparing', 'masking', 'sending', 'saving', 'done'];
     const ranks = seen.map((s) => order.indexOf(s.phase.name));
     expect(ranks.every((r) => r >= 0)).toBe(true);
@@ -227,9 +216,7 @@ describe('review progress record', () => {
     const jobId = await startCloud(1);
     const end = await until(jobId, finished);
     expect(end.phase).toEqual({ name: 'done', suggestions: 0, batches: 2, failed: 2 });
-    // Two batches, each tried twice.
     expect(providerCalls).toBe(4);
-    // The provider's own error text never reaches the page.
     expect(JSON.stringify(seen)).not.toContain('upstream exploded');
     expectNoMemoryText();
   });

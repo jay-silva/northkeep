@@ -108,13 +108,10 @@ export function readNerReply(raw: string): NerReplyEntity[] {
     sawEntities = true;
     for (const item of list) {
       if (!isObject(item)) return reader.fail();
-      // A name under any other key (a nested "entities" list, "name", ...)
-      // would be ignored, so an item with any other key is unaccounted for.
       if (item.pairs.some(([k]) => k !== 'text' && k !== 'kind')) return reader.fail();
       const texts = item.pairs.filter(([k]) => k === 'text').map(([, v]) => v);
       const kinds = item.pairs.filter(([k]) => k === 'kind').map(([, v]) => v);
       if (texts.length === 0 || texts.some((t) => typeof t !== 'string')) reader.fail();
-      // A repeated "text" key is two spans, never one silently dropped.
       for (const t of texts) out.push({ text: t as string, kind: kinds[0] ?? null });
     }
   }

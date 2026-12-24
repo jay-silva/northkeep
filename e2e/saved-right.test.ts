@@ -8,12 +8,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Vault, deriveMasterKey, loadDeviceSecret } from '@northkeep/core';
 
-/**
- * ADR 0085 acceptance (milestone 3 of relaunch step 1): two real MCP clients
- * drive two real server processes over one throwaway vault. Each step prints
- * what the server answered, so a run is its own evidence.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 const PASSPHRASE = 'saved right e2e passphrase';
@@ -85,7 +79,6 @@ describe('ADR 0085 acceptance: saved right', () => {
     expect(hits[0]).toBe('The harbor office is now at Pier 9.');
     expect(hits).not.toContain('The harbor office is at Pier 4.');
 
-    // The vault's own export, as the user would read it.
     const exported = JSON.parse(execFileSync(process.execPath, [cliPath, 'export'], {
       env: { ...env, NORTHKEEP_PASSPHRASE: PASSPHRASE }, encoding: 'utf8',
     })) as { memories: Array<{ id: string; content: string; provenance: { source: string }; validity: { superseded_by: string | null } }> };

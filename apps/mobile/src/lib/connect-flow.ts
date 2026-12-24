@@ -1,7 +1,40 @@
+/**
+ * Cloud Connect orchestration (Phase B of phone-first onboarding): the pure
+ * decision logic behind the Sharing screen's share / unshare / pair /
+ * sync-now actions. NO React Native or Expo imports, so the state transitions
+ * (including the rollback-on-failure invariants) are unit-tested under Node in
+ * apps/mobile/test/connect-flow.test.ts, following the sync-flow /
+ * sync-setup-flow pattern. The Cloud Connect screens (app/sharing/*, chiefly
+ * app/sharing/scopes.tsx) wire the ports to SecureStore and to the VaultSession
+ * connector methods and stay thin.
+ *
+ * Invariant #1 lives here: sharing is per-scope, opt-in, and loudly confirmed
+ * BY THE SCREEN before runShareScopes is ever called; reaching these functions
+ * means the user confirmed. What this module enforces is the honesty half:
+ *  - share: mark locally, push, and take the marks back only if the push was
+ *    refused. An unknown result keeps them, so a copy on the server never
+ *    loses its Shared badge (ADR 0111 D4 and D5, as on the desktop).
+ *  - unshare: delete server-side FIRST, and only then drop the local mark. If
+ *    the server delete fails the scope stays marked Shared, because the
+ *    server really does still hold the copies (mirrors /api/share/remove).
+ *
+ * App Store steering (WS4): every failure is folded through classifySyncError,
+ * and the 402 state gets connector-specific NEUTRAL copy below. No price, no
+ * link, no purchase verb, no em dashes, ever.
+ */
+
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import {
+  SHARED_ENTRIES_MAX,
+  SHARED_TOTAL_MAX_BYTES,
+  ShareListChangedError,
+  type ShareableScopes,
+  type ShareMark,
+} from '@northkeep/core';
+import {
   connectorMcpUrl,
+  ConnectorPushUnknownError,
   ConnectorStalePushError,
   holdMessage,
   LAPSED_UNSHARE_HINT,
@@ -31,6 +64,16 @@ export const PHONE_NOT_IN_SYNC_MESSAGE =
 export const PHONE_STALE_PUSH_MESSAGE =
   'Another device pushed a newer copy to Cloud Connect. Let this phone finish syncing, then share again.';
 
+/** The same 428 while sharing: the marks were kept, and the button to finish is on this screen. */
+export const PHONE_SHARE_STALE_MESSAGE =
+  'Another device pushed a newer copy to Cloud Connect. These scopes stay marked Shared. Let this phone finish syncing, then tap Send again.';
+
+/** The push went out and no answer proved what Cloud Connect stored (ADR 0111 D5). */
+export const PHONE_PUSH_UNKNOWN_MESSAGE =
+  'NorthKeep could not confirm that Cloud Connect received this. These scopes stay marked Shared, because a copy may be there. ' +
+  'Tap Send again to finish, or turn sharing off to delete it.';
+
+/** Nothing was sent: this phone may not hold the newest vault. */
 export class PhoneNotInSyncError extends Error {
   constructor() {
     super(PHONE_NOT_IN_SYNC_MESSAGE);
@@ -104,7 +147,7 @@ export interface ConnectorFailure {
 
 export function classifyConnectorError(err: unknown): ConnectorFailure {
   if (err instanceof ConnectorStalePushError) return { kind: 'failed', errorKind: 'other', message: PHONE_STALE_PUSH_MESSAGE };
-  if (err instanceof PhoneNotInSyncError) return { kind: 'failed', errorKind: 'other', message: err.message };
+  if (err instanceof PhoneNotInSyncError || err instanceof ShareListChangedError) return { kind: 'failed', errorKind: 'other', message: err.message };
   const friendly = classifySyncError(err);
   if (friendly.kind === 'subscription-required') {
     return {
@@ -127,45 +170,103 @@ export interface SharedScopeStore {
   save(scopes: string[]): Promise<void>;
 }
 
-export type ShareScopeOutcome =
-  | { kind: 'shared'; scope: string; pushed: number }
+export type ShareScopesOutcome =
+  | { kind: 'shared'; scopes: string[]; pushed: number }
+  /** The scopes stay marked Shared and Send again finishes it (ADR 0111 D5). */
+  | { kind: 'kept'; message: string }
   | ConnectorFailure;
 
-export interface ShareScopePorts {
-  store: SharedScopeStore;
+export interface ShareScopesPorts {
+  /**
+   * The phoneVaultStamp, read before anything is written. Throws
+   * PhoneNotInSyncError when the phone does not hold exactly the sync
+   * server's copy, so nothing is saved and nothing is sent.
+   */
   stamp(): Promise<VaultStamp | undefined>;
-  markLocal(scopes: string[]): Promise<void>;
+  /**
+   * Mark the chosen scopes in the vault, on this phone only, in one step under
+   * the vault gate. Returns the marks it added and every scope now shared.
+   */
+  mark(): Promise<{ added: ShareMark[]; shared: string[] }>;
+  /**
+   * Push the plaintext entries of ALL shared scopes ("make these scopes match
+   * exactly") with the stamp read before the mark.
+   */
   pushScopes(scopes: string[], stamp: VaultStamp | undefined): Promise<{ pushed: number }>;
+  /** Which of the added marks a refused push may take back (@northkeep/sync marksToUndo). */
+  marksToUndo(error: unknown, added: string[]): Promise<string[]>;
+  /** Take back exactly these marks, then push the vault as every edit does. */
+  unmark(marks: ShareMark[]): Promise<void>;
+  /** Carry the marks to the sync server: the normal push after a save. */
   syncVault(): Promise<void>;
 }
 
-export async function runShareScope(ports: ShareScopePorts, scope: string): Promise<ShareScopeOutcome> {
-  const before = await ports.store.load();
-  const wasShared = before.includes(scope);
-  const next = [...new Set([...before, scope])].sort();
+/**
+ * Share scopes, AFTER the screen's loud confirmation (ADR 0063 D5, ADR 0111).
+ * The phone must already hold exactly the sync server's copy: it never pushes
+ * its vault first, because its last-writer-wins push could displace a newer
+ * Mac vault and then be stamped as the newest. A refused push takes back only
+ * this call's own marks; an unknown result keeps them, because an unmarked
+ * scope is never cleaned up on the server.
+ */
+export async function runShareScopes(ports: ShareScopesPorts): Promise<ShareScopesOutcome> {
   let stamp: VaultStamp | undefined;
+  let marked: { added: ShareMark[]; shared: string[] };
   try {
     stamp = await ports.stamp();
+    marked = await ports.mark();
   } catch (err) {
     return classifyConnectorError(err);
   }
-  await ports.markLocal(next);
   let pushed: number;
   try {
-    ({ pushed } = await ports.pushScopes(next, stamp));
+    ({ pushed } = await ports.pushScopes(marked.shared, stamp));
   } catch (err) {
-    if (!wasShared) {
-      const current = await ports.store.load();
-      await ports.store.save(current.filter((s) => s !== scope));
+    const stale = err instanceof ConnectorStalePushError;
+    const keep = stale || err instanceof ConnectorPushUnknownError;
+    const added = marked.added.map((m) => m.scope);
+    try {
+      // When even the question fails, a refused push still takes its marks back.
+      const undo = keep ? [] : await ports.marksToUndo(err, added).catch(() => added);
+      if (undo.length > 0) await ports.unmark(marked.added.filter((m) => undo.includes(m.scope)));
+      if (undo.length < added.length) await syncQuietly(ports);
+    } catch {
+      return { kind: 'kept', message: PHONE_PUSH_UNKNOWN_MESSAGE }; // the marks could not be taken back
     }
+    if (keep) return { kind: 'kept', message: stale ? PHONE_SHARE_STALE_MESSAGE : PHONE_PUSH_UNKNOWN_MESSAGE };
     return classifyConnectorError(err);
   }
+  await syncQuietly(ports);
+  return { kind: 'shared', scopes: marked.added.map((m) => m.scope), pushed };
+}
+
+/** A failed vault push must not undo a mark; the next save or wake pushes it, and the sync line says why. */
+async function syncQuietly(ports: Pick<ShareScopesPorts, 'syncVault'>): Promise<void> {
   try {
     await ports.syncVault();
   } catch {
     // Reported through the session's sync state.
   }
-  return { kind: 'shared', scope, pushed };
+}
+
+/** Private scopes picked in the Share all list, measured against Cloud Connect's limits. */
+export function shareAllTotals(
+  list: ShareableScopes,
+  ticked: ReadonlySet<string>,
+): { scopes: number; count: number; over: boolean } {
+  const picked = list.scopes.filter((s) => ticked.has(s.scope));
+  const count = picked.reduce((n, s) => n + s.count, 0);
+  const bytes = picked.reduce((n, s) => n + s.bytes, 0);
+  return {
+    scopes: picked.length,
+    count,
+    over: list.shared.count + count > SHARED_ENTRIES_MAX || list.shared.bytes + bytes > SHARED_TOTAL_MAX_BYTES,
+  };
+}
+
+/** What Select all ticks: everything that can be shared and was not turned off before. */
+export function selectAllScopes(list: ShareableScopes): string[] {
+  return list.scopes.filter((s) => s.blocked === null && !s.turned_off_before).map((s) => s.scope);
 }
 
 export type UnshareScopeOutcome =

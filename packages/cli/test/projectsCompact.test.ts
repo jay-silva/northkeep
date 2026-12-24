@@ -6,8 +6,6 @@ import { KDF_INTERACTIVE, Vault, generateDeviceSecret } from '@northkeep/core';
 import { projectsCompactCmd } from '../src/projectsCmd.js';
 import type { WithVault } from '../src/shareCmd.js';
 
-/** ADR 0051 Decision 2 on the CLI: a preview by default, a write only with --yes. */
-
 const PASS = 'synthetic cli compaction passphrase';
 const deviceSecret = generateDeviceSecret();
 let directory = '';
@@ -19,7 +17,6 @@ function openVault(): Vault {
   return Vault.open({ path: vaultPath, passphrase: PASS, deviceSecret, kdf: KDF_INTERACTIVE });
 }
 
-/** Mirrors index.ts's withVault minus the lock and the push: open, run, close. */
 const withVault: WithVault = async (fn) => {
   const vault = openVault();
   try {
@@ -55,8 +52,6 @@ afterEach(() => {
 describe('northkeep projects compact', () => {
   it('previews the per-project table without saving', async () => {
     const before = fs.readFileSync(vaultPath);
-    // Automatic compaction (ADR 0051 Decision 4) already holds the project at
-    // five revisions, so a smaller keep is what gives the command work to show.
     await projectsCompactCmd({ keep: '2' }, withVault, fail);
     const output = lines.join('\n');
     expect(output).toContain('Project');

@@ -1,7 +1,8 @@
 # NorthKeep: App Store review notes
 
 > Paste the first section into App Store Connect > App Review Information > Notes.
-> The second section is the TestFlight text. Checked against 0.34.0 (build 42).
+> The second section is the TestFlight text. Draft for the build with in-app subscriptions and deletion;
+> check every step on that build before pasting.
 
 ## Notes for App Review
 
@@ -17,15 +18,23 @@ nothing leaves the phone.
 Full use, no Mac needed:
 
 1. On the first screen tap "Start fresh on this phone" and choose any passphrase.
-2. Wait 1 to 2 minutes. The phone is deriving the encryption key, which is slow on
-   purpose. The app is not frozen. The first unlock takes as long.
+2. Creating the vault takes a few seconds while the phone derives the encryption key.
 3. Follow the recovery secret step, then add, search, edit and delete memories.
 
 Sync and Cloud Connect are optional. Sync stores an encrypted copy of the vault that
 we cannot read. Cloud Connect lets the user share chosen memories with AI apps they
-already use. Neither is needed to use the app, and the app has no in-app purchase,
-price or purchase link. An account that is not enabled for sync sees a message with
-a support email address.
+already use. Neither is needed to use the app.
+
+Subscription: one monthly auto-renewable subscription unlocks Sync and Cloud Connect.
+Find it in Settings > Subscription, which also has Restore Purchases and Manage with
+Apple. The same service is sold on our website; a person who subscribed there sees it
+as active here. A test purchase works for 7 days on one vault. If your review runs
+longer, wipe the phone in Settings and start a new vault.
+
+Account deletion: there is no sign-up, but turning on Sync or Cloud Connect stores data on
+our servers. Settings > Delete my hosted data erases it. The account closes at once, and
+the erase finishes in about an hour. The same screen then shows the date it was deleted.
+It does not cancel a subscription, and the app says so.
 
 Permissions: the camera only scans the link code shown by NorthKeep on a Mac. Face ID
 is optional and unlocks the vault.

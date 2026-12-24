@@ -8,11 +8,6 @@ import { KDF_INTERACTIVE, Vault, deriveMasterKey } from '@northkeep/core';
 import { deriveSyncCreds, setSyncServer } from '@northkeep/sync';
 import { NOT_UNLOCKED_HINT, autoPushAfterWrite, trackSaves } from '../src/autoPush.js';
 
-/**
- * ADR 0044 push-on-exit for the CLI: a command that saved the vault pushes
- * once, prints one line, and never changes the exit path on failure.
- */
-
 function fakeServer(mode: { crash: boolean }): { server: Server; url: () => string; version: () => number } {
   let blob: Buffer | null = null;
   let version = 0;

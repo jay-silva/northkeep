@@ -1,19 +1,12 @@
 import os from 'node:os';
 import { lookupModel } from './catalog.js';
 
-/**
- * Hardware detection + a memory-matched local-model recommendation (M9c, ADR
- * 0014). Pure and deterministic given a HardwareProfile, so the GUI/CLI can
- * say "your Mac (chip, RAM) can run <model>" before a 1-click Ollama pull.
- */
-
 export interface HardwareProfile {
   totalRamGB: number;
   chip: string;
   arch: string;
 }
 
-/** Read this machine's memory, chip name, and CPU arch. */
 export function detectHardware(): HardwareProfile {
   return {
     totalRamGB: Math.round(os.totalmem() / 1024 ** 3),

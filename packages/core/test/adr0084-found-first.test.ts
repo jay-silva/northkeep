@@ -8,8 +8,6 @@ import { Vault } from '../src/vault.js';
 import { SEARCH_STOPWORDS, isConfirmed } from '../src/search-rules.js';
 import { PROJECT_LOG_ARCHIVE_HEADING } from '../src/project-doc.js';
 
-// ADR 0084 fixtures. Every fact here is fictional.
-
 let dir: string;
 let vault: Vault;
 
@@ -29,10 +27,8 @@ function contents(results: Array<{ entry: { content: string } }>): string[] {
   return results.map((r) => r.entry.content);
 }
 
-/** An embedder that is down, so retrieveSemantic shows the keyword path. */
 const downEmbedder: Embedder = { model: 'down', async embed() { throw new Error('offline'); } };
 
-/** Every text gets the same vector, so semantic ranking adds the same amount to each row. */
 const flatEmbedder: Embedder = { model: 'flat', async embed() { return [1, 0, 0]; } };
 
 describe('ADR 0084 D5: a keyword match needs a word that is not a stopword', () => {
@@ -96,7 +92,6 @@ describe('ADR 0084 D3: search skips project paperwork', () => {
     expect(contents(vault.retrieve('harbor office', opts))).toEqual(['The harbor office movers come on Friday']);
     expect(contents((await vault.retrieveSemantic('harbor office', flatEmbedder, opts)).results)).toEqual(['The harbor office movers come on Friday']);
     expect(contents((await vault.retrieveSemantic('harbor office', downEmbedder, opts)).results)).toEqual(['The harbor office movers come on Friday']);
-    // Without the option (converse and other callers) nothing changes.
     expect(vault.retrieve('harbor office').length).toBe(4);
   });
 });
@@ -104,12 +99,9 @@ describe('ADR 0084 D3: search skips project paperwork', () => {
 describe('ADR 0084 baseline fixtures', () => {
   it('a long unrelated row does not outrank a short exact answer', () => {
     const filler = Array.from({ length: 400 }, (_, i) => `line ${i} about the harbor schedule, office supplies, staff names and directors meeting notes`).join('\n');
-    // The answer is older, so recency favours the long row.
     vault.remember({ content: 'Pat Example is the harbor office director', type: 'semantic' });
     vault.remember({ content: filler, type: 'semantic', scope: 'conversations' });
-    // ADR 0090 weighs a word by how many memories hold it. The check holds where "name", the word the answer lacks, is a common one.
     for (let i = 0; i < 20; i += 1) vault.remember({ content: `The name on parcel ${i} is on file`, type: 'semantic' });
-    // The long row matches every query word, the answer all but "name".
     expect(contents(vault.retrieve('what is the name of the harbor office director'))[0]).toBe('Pat Example is the harbor office director');
   });
 

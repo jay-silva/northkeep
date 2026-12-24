@@ -4,11 +4,6 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KDF_INTERACTIVE, Vault, VaultChangedError, generateDeviceSecret, getPlatform } from '../src/index.js';
 
-/**
- * ADR 0097 D3: a save refuses when the vault file is not the one this handle
- * opened or last wrote. Temp files and fictional data only.
- */
-
 const passphrase = 'synthetic passphrase';
 const deviceSecret = generateDeviceSecret();
 const REFUSAL = 'The vault changed while this was running. Nothing was saved. Try again.';

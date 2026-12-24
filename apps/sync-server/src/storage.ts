@@ -11,15 +11,7 @@ import type {
   V2Status,
 } from './v2-types.js';
 
-/**
- * Storage abstraction for the sync server. The handler is written against this
- * interface so it can run over an in-memory map in tests and Neon Postgres in
- * production. Every implementation stores CIPHERTEXT + version only — never
- * plaintext, never a key (invariant #2).
- */
-
 export interface StoredBlob {
-  /** Empty when the version is stored in parts (uploadId set). */
   blob: Buffer;
   uploadId: string | null;
   parts: number;
@@ -29,15 +21,12 @@ export interface StoredBlob {
   updatedAt: string;
 }
 
-/** Status metadata only: never the blob (ADR 0078 D2). */
 export interface BlobMeta {
   version: number;
   sha256: string;
   size: number;
   updatedAt: string;
-  /** Set when the current version is stored in parts (ADR 0078 D1), else null. */
   uploadId: string | null;
-  /** Part count when uploadId is set, else 0. */
   parts: number;
 }
 
@@ -50,50 +39,27 @@ export type CommitResult =
 
 export interface PutResult {
   ok: boolean;
-  /** New version on success; the server's current version on conflict. */
   version: number;
 }
 
-/**
- * A subscription record (M5b). Keyed by the account's `token_hash` — the SAME
- * anonymous key the blob is stored under. We deliberately store NO email or
- * card here (invariant #2 spirit): those live only in Stripe. This links a
- * paying customer to an *encrypted* vault, never to its contents.
- */
 export interface StoredSubscription {
   tokenHash: string;
   stripeCustomerId: string;
   stripeSubscriptionId: string;
-  /** Stripe subscription status, e.g. 'active' | 'trialing' | 'canceled' | 'past_due'. */
   status: string;
-  /** Unix seconds; access is allowed only while status is active/trialing and this is in the future. */
   currentPeriodEnd: number;
 }
 
-/** Stripe statuses after which a subscription never bills again; final per subscription id. */
 export const ENDED: ReadonlySet<string> = new Set(['canceled', 'incomplete_expired']);
 
 export interface Storage {
   get(tokenHash: string): Promise<StoredBlob | null>;
-  /**
-   * Optimistic-concurrency write. `baseVersion === 0` creates the account's
-   * first blob (fails as a conflict if one already exists); otherwise updates
-   * only if the current version equals `baseVersion` (else conflict).
-   */
   put(tokenHash: string, blob: Buffer, sha256: string, baseVersion: number): Promise<PutResult>;
 
-  // --- parts (ADR 0078 D1) ---
   getMeta(tokenHash: string): Promise<BlobMeta | null>;
-  /** Opens an upload for this account; any other open upload becomes replaced. */
   createUpload(tokenHash: string, uploadId: string): Promise<void>;
-  /** Write-once: a part already written keeps its first bytes. */
   putPart(tokenHash: string, uploadId: string, n: number, bytes: Buffer): Promise<PartWrite>;
-  /** [index, bytes] of this account's OPEN upload in index order, or null. */
   readOpenParts(tokenHash: string, uploadId: string): Promise<Array<[number, Buffer]> | null>;
-  /**
-   * One atomic step: claims the open upload and installs it as version base+1
-   * only if the account is still at `base` and the part count matches.
-   */
   commitUpload(
     tokenHash: string,
     uploadId: string,
@@ -102,15 +68,10 @@ export interface Storage {
     size: number,
     parts: number,
   ): Promise<CommitResult>;
-  /** Part n of a committed upload of this account still kept, or null. */
   getPart(tokenHash: string, uploadId: string, n: number): Promise<Buffer | null>;
-  /** Drops expired, replaced and superseded uploads for this account. */
   pruneUploads(tokenHash: string): Promise<void>;
 
-  // --- billing (M5b) ---
-  /** The subscription for this account, or null. */
   getSubscription(tokenHash: string): Promise<StoredSubscription | null>;
-  /** Upsert from a completed Checkout (we know the token hash here). */
   upsertSubscription(sub: StoredSubscription): Promise<void>;
   /**
    * Update status/period by Stripe subscription id — used by
@@ -122,14 +83,10 @@ export interface Storage {
     status: string,
     currentPeriodEnd: number,
   ): Promise<void>;
-  /** The account whose stored subscription this is, or null. */
   tokenHashOfSubscription(stripeSubscriptionId: string): Promise<string | null>;
-  /** Store a subscription in place of the named one if that is stored and ended, or (null) if the account has none. */
   adoptSubscription(replacesId: string | null, sub: StoredSubscription): Promise<void>;
 
-  // --- v2 op-log & Shared Brains (ADR 0103) ---
   isMigratedToV2(tokenHash: string): Promise<boolean>;
-  /** The caller's own v2 storage name, or null before the upgrade. */
   getV2StorageName(tokenHash: string): Promise<string | null>;
   migrateFromV1(
     tokenHash: string,
@@ -258,7 +215,6 @@ interface MemUpload {
   state: 'open' | 'committed' | 'replaced';
   createdAt: number;
   committedAt: number | null;
-  /** When a newer version replaced this one as current. */
   supersededAt: number | null;
   parts: Map<number, Buffer>;
 }
@@ -281,7 +237,6 @@ interface MemV2Snapshot {
   partData: Map<number, Buffer>;
 }
 
-/** In-memory storage: tests and local/dev runs. Not durable. */
 export class InMemoryStorage implements Storage {
   private rows = new Map<string, StoredBlob>();
   private migratedTokens = new Set<string>();
@@ -295,7 +250,6 @@ export class InMemoryStorage implements Storage {
   private brainMembers = new Map<string, Map<string, SharedBrainMember>>();
   private brainControl = new Map<string, SharedBrainControlOp[]>();
   private brainPairings = new Map<string, SharedBrainPairing>();
-  /** Injectable clock for retention tests. */
   now: () => number = Date.now;
 
   async get(tokenHash: string): Promise<StoredBlob | null> {
@@ -324,7 +278,6 @@ export class InMemoryStorage implements Storage {
 
   async upsertSubscription(sub: StoredSubscription): Promise<void> {
     const cur = this.subs.get(sub.tokenHash);
-    // A late completion for an old, ended subscription must not replace a live one.
     if (cur && cur.stripeSubscriptionId !== sub.stripeSubscriptionId && !ENDED.has(cur.status) && ENDED.has(sub.status)) return;
     this.subs.set(sub.tokenHash, { ...sub });
   }
@@ -346,7 +299,6 @@ export class InMemoryStorage implements Storage {
     currentPeriodEnd: number,
   ): Promise<void> {
     for (const s of this.subs.values()) {
-      // An ended subscription stays ended: a late update cannot revive it.
       if (s.stripeSubscriptionId === stripeSubscriptionId && !ENDED.has(s.status)) {
         s.status = status;
         s.currentPeriodEnd = currentPeriodEnd;
@@ -442,7 +394,6 @@ export class InMemoryStorage implements Storage {
         superseded.push([id, u]);
       }
     }
-    // A claimed upload that lost its version race was never current: it ages from its claim.
     const since = (u: MemUpload): number => u.supersededAt ?? u.committedAt ?? 0;
     superseded.sort((a, b) => since(b[1]) - since(a[1]));
     superseded.forEach(([id, u], i) => {
@@ -450,7 +401,6 @@ export class InMemoryStorage implements Storage {
     });
   }
 
-  /** Starts the readable window of the upload a new version replaces. */
   private supersede(uploadId: string | null): void {
     const u = uploadId ? this.uploads.get(uploadId) : undefined;
     if (u) u.supersededAt = this.now();
@@ -622,7 +572,6 @@ export class InMemoryStorage implements Storage {
     callerTokenHash: string,
     params: { snapshotId: string; targetId: string; snapshotSeq: number; epoch: number; isGenesis: boolean },
   ): Promise<{ ok: true } | { ok: false; code: 403 | 409 }> {
-    // Allow pre-migration genesis upload by tokenHash before v2 account row exists.
     if (this.targetExists(params.targetId) && !this.authorizeTarget(callerTokenHash, params.targetId)) {
       return { ok: false, code: 403 };
     }
@@ -748,7 +697,6 @@ export class InMemoryStorage implements Storage {
       blob: params.parts > 0 ? Buffer.alloc(0) : blobBytes,
       partData: existing?.partData ?? new Map(),
     });
-    // Mark prior non-genesis committed snapshots as pruned.
     if (!params.isGenesis) {
       for (const s of this.v2Snapshots.values()) {
         if (s.meta.target_id === params.targetId && s.meta.snapshot_id !== params.snapshotId && !s.meta.is_genesis && s.meta.state === 'committed') {

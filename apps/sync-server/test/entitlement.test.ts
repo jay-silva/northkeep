@@ -6,14 +6,6 @@ import { InMemoryStorage } from '../src/storage.js';
 import { createSyncServer } from '../src/server.js';
 import { signEntitlement, verifyEntitlement } from '../src/entitlement.js';
 
-/**
- * C3 billing bridge — the sync server mints anonymous "active subscriber"
- * attestations (ADR 0019). Proves: sign/verify round-trips; forged, expired, and
- * inactive tokens verify to null; the POST /api/entitlement endpoint 404s with no
- * secret, 401s without a token, and otherwise returns a token whose `active`
- * mirrors the subscription.
- */
-
 const SECRET = 'test-entitlement-secret-abc123';
 const nowSec = 1_800_000_000;
 
@@ -35,7 +27,6 @@ describe('entitlement sign/verify', () => {
 
   it('rejects an expired token', () => {
     const token = signEntitlement(SECRET, { active: true, periodEnd: nowSec + 10 }, nowSec);
-    // exp = nowSec + 3600; check well past that.
     expect(verifyEntitlement(SECRET, token, nowSec + 4000)).toBeNull();
   });
 
@@ -87,7 +78,6 @@ describe('POST /api/entitlement endpoint', () => {
     const noAuth = await fetch(`${base}/api/entitlement`, { method: 'POST' });
     expect(noAuth.status).toBe(401);
 
-    // A non-subscriber gets active:false — verify then rejects it (inactive).
     const res = await fetch(`${base}/api/entitlement`, {
       method: 'POST',
       headers: { authorization: 'Bearer sync-token-1234567890' },
@@ -95,7 +85,7 @@ describe('POST /api/entitlement endpoint', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { entitlement: string; active: boolean };
     expect(body.active).toBe(false);
-    expect(verifyEntitlement(SECRET, body.entitlement)).toBeNull(); // inactive → null
+    expect(verifyEntitlement(SECRET, body.entitlement)).toBeNull();
   });
 
   it('mints an active token for a subscribed account', async () => {

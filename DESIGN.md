@@ -97,6 +97,8 @@ components:
 
 NorthKeep is a calm, private reading workspace rather than a generic dashboard. Warm paper surfaces, restrained evergreen accents, editorial serif headings, and compact sans-serif controls keep attention on evidence and exact wording. Density is purposeful: the interface may show substantial source material, but hierarchy and generous reading space prevent it from feeling operationally noisy.
 
+The public site shares these colors and fonts through `site/site.css`, one stylesheet for all eight pages; page files carry no styles of their own.
+
 The system preserves NorthKeep's incumbent identity. New screens should extend its warm Meridian world, familiar navigation, and evidence-first interaction language instead of introducing a new brand layer.
 
 **Key Characteristics:**

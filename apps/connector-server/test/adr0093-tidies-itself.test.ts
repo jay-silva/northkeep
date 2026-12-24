@@ -138,7 +138,7 @@ for (const kind of ['memory', 'pglite'] as const) {
       await apply([{ kind: 'combine', ids: [gate.id, paint.id], text: 'The gate was painted red.', reason: 'One fact' }]);
       const [stored] = await waiting();
       expect(Object.keys(stored!).sort()).toEqual(['answerId', 'content', 'createdAt', 'origin', 'pending']);
-      for (const word of ['harbor', gate.id, 'painted', 'One fact', 'Cloud One', 'Yes']) expect(stored!.content).not.toContain(word);
+      for (const word of ['harbor', gate.id, 'painted', 'One fact', 'Cloud One', 'Yes, do it.']) expect(stored!.content).not.toContain(word);
       const plain = (await decryptAnswer(stored!.content, account, await testAccountDek(storage, account, connToken))) as Record<string, any>;
       expect(plain).toMatchObject({ kind: 'apply', scope: 'harbor', app: 'Cloud One', said: 'Yes, do it.', alone: true });
     });

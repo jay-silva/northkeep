@@ -2,19 +2,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-/**
- * Shared surgical-write helpers (ADR 0042 P7). Semantics are BYTE-IDENTICAL
- * to the previous private copies in connect.ts: same suffixes, same
- * realpath-then-write, same 0600 default, same post-write chmod, same temp
- * cleanup. connect.ts re-imports these; contract.ts uses them too.
- */
-
-/**
- * Copy the file to `<file>.northkeep-bak` before the first write, so the
- * pristine pre-NorthKeep bytes are always recoverable. Only backs up when the
- * file exists and no backup exists yet (so we never overwrite the original
- * backup with a file that already carries our edits).
- */
 export function backupOnce(file: string): void {
   const bak = `${file}.northkeep-bak`;
   if (fs.existsSync(file) && !fs.existsSync(bak)) {
@@ -22,13 +9,6 @@ export function backupOnce(file: string): void {
   }
 }
 
-/**
- * Atomic, mode-preserving write. P4: `realpathSync` an existing file and
- * write/rename against that target so a symlink is not replaced by a regular
- * file (temp in the resolved parent, mode from the resolved file). A missing
- * path writes at the literal location with 0600. writeFileSync mode is subject
- * to umask, so we chmod after write.
- */
 export function atomicWrite(file: string, contents: string): void {
   let target = file;
   let mode = 0o600;
@@ -45,19 +25,12 @@ export function atomicWrite(file: string, contents: string): void {
     fs.chmodSync(tmp, mode); // writeFileSync mode is subject to umask; force it
     fs.renameSync(tmp, target); // atomic on the same filesystem
   } finally {
-    // Never leave a stray temp behind if the rename didn't happen.
     if (fs.existsSync(tmp)) fs.rmSync(tmp, { force: true });
   }
 }
 
-/** NorthKeep's own mirror temps: `<name>.northkeep-tmp-<16 lowercase hex>`, nothing looser. */
 export const MIRROR_TEMP_PATTERN = /^.+\.northkeep-tmp-[0-9a-f]{16}$/;
 
-/**
- * ADR 0053 Decision 2: at run start, remove crash residue from a killed write.
- * Only exact-pattern regular files or symlinks go; unlink never follows a link.
- * Returns the names removed.
- */
 export function cleanStaleMirrorTemps(dir: string): string[] {
   let names: string[];
   try {
@@ -82,12 +55,6 @@ export function cleanStaleMirrorTemps(dir: string): string[] {
   return removed;
 }
 
-/**
- * The mirror writer (ADR 0053 Decision 2). Unlike atomicWrite it resolves
- * nothing: a fresh random temp opened O_EXCL|O_NOFOLLOW so a planted link is
- * never written through, mode 0o600 by default set on the descriptor against
- * the umask, fsync, then rename. On failure it unlinks only the temp it created.
- */
 export function writeMirrorFile(target: string, bytes: Uint8Array, mode = 0o600): void {
   const tmp = `${target}.northkeep-tmp-${crypto.randomBytes(8).toString('hex')}`;
   let present = true;
@@ -105,7 +72,6 @@ export function writeMirrorFile(target: string, bytes: Uint8Array, mode = 0o600)
   try {
     fs.fchmodSync(fd, mode);
     if (process.env.NORTHKEEP_EXPORT_CRASH_WRITE === '1') {
-      // Acceptance hook: die with a partial temp on disk, skipping every finally.
       fs.writeSync(fd, bytes.subarray(0, Math.min(3, bytes.length)));
       fs.fsyncSync(fd);
       process.kill(process.pid, 'SIGKILL');

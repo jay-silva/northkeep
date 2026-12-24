@@ -7,7 +7,6 @@ import { masterKeyFilePath, resetMasterKeyStoreProbe } from '@northkeep/mcp-serv
 import { handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
 
-// On macOS the file backend is ignored, so remember:true would write the real Keychain.
 describe.runIf(process.platform === 'linux')('POST /api/unlock remember on the file store', () => {
   const prev = {
     home: process.env.NORTHKEEP_HOME,

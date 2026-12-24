@@ -23,7 +23,6 @@ import type { VaultStorage } from '@northkeep/core';
  *      recoverable, not "corrupt vault".
  */
 
-/** Default vault location inside the app sandbox (Documents, device-local). */
 export function defaultVaultUri(): string {
   return new File(Paths.document, 'vault.nkv').uri;
 }
@@ -44,7 +43,6 @@ export function mobileVaultStorage(): VaultStorage {
       const file = new File(path);
       if (!file.exists) throw new Error(`No file at ${path}`);
       // bytesSync (NOT bytes(), which is async) — the seam contract is synchronous.
-      // Name the failing step, as writeAtomic does: native errors arrive as opaque one-liners.
       let bytes: Uint8Array;
       try {
         bytes = file.bytesSync();

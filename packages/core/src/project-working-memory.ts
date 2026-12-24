@@ -1,12 +1,5 @@
 import { parseProjectSlug } from './project-doc.js';
 
-/**
- * The live project document is one working memory in `project:<slug>`.
- * A second one makes Projects home show that project as a conflict with no title.
- *
- * Kept out of project-doc.ts. The connector server keeps a byte-identical copy
- * of that file, and this rule is about writes on this machine.
- */
 export const PROJECT_WORKING_MEMORY_MESSAGE =
   'A working memory in a project collection is the project document. Saving another one makes that project show as a conflict with no title. Change the project from Projects, or save this memory as a different type.';
 

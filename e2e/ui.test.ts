@@ -5,12 +5,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-/**
- * GUI acceptance: drives the real UI server binary over HTTP the way the
- * page (and the Tauri shell) does — token auth, unlock, browse, forget,
- * import job, disclosure log, export.
- */
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js');
 const serverPath = path.join(repoRoot, 'apps', 'web', 'dist', 'server.js');
@@ -67,7 +61,6 @@ beforeAll(async () => {
   await cliAsync(['remember', 'The user owns a rental in Dartmouth', '--type', 'semantic']);
   await cliAsync(['remember', 'The user prefers direct answers', '--type', 'procedural', '--scope', 'work']);
 
-  // Server starts LOCKED: no passphrase env, no keychain.
   server = spawn(process.execPath, [serverPath], {
     env: {
       PATH: process.env.PATH ?? '',
@@ -112,21 +105,8 @@ describe('GUI server', () => {
   });
 
   it('serves a page whose script element is intact, with the reply renderer in it', async () => {
-    // Two invariants that unit tests structurally cannot see, because they
-    // extract the renderer as text instead of parsing HTML:
-    //
-    // 1. The BUILD COPIES the page (tsc, then cp static/index.html into
-    //    dist/static), and the server reads it from dist at boot. An edit that
-    //    never gets built is invisible to every other test in the suite.
-    // 2. The renderer lives inside the page's single <script> element. A
-    //    literal closing tag anywhere in it — this happened, inside a comment —
-    //    ends the script early, and every line of the page's JavaScript dies
-    //    while the whole test suite stays green.
     const html = await (await fetch(`${baseUrl}/`)).text();
     expect(html).toContain('function renderMarkdown');
-    // The SERVED renderer must be byte-identical to the one in the source
-    // tree, so an edit that was never built fails here instead of silently
-    // serving the old page.
     const cut = (s: string): string =>
       s.slice(s.indexOf('// --- md-render-start'), s.indexOf('// --- md-render-end'));
     const source = fs.readFileSync(
@@ -137,8 +117,6 @@ describe('GUI server', () => {
     expect(cut(html)).toBe(cut(source));
     expect(html.match(/<script/gi) ?? []).toHaveLength(1);
     expect(html.match(/<\/script/gi) ?? []).toHaveLength(1);
-    // The one closing tag must come AFTER the renderer, so the block is inside
-    // a script that is still open — not after one that ended early.
     expect(html.indexOf('</script')).toBeGreaterThan(html.indexOf('// --- md-render-end'));
   });
 
@@ -218,7 +196,6 @@ describe('GUI server', () => {
     const after = await api('/api/memories?q=firefighter');
     expect((after.body.memories as unknown[]).length).toBe(1);
 
-    // No upload temp file left behind.
     const leftovers = fs.readdirSync(home).filter((f) => f.startsWith('.upload-'));
     expect(leftovers).toEqual([]);
   });
@@ -231,27 +208,23 @@ describe('GUI server', () => {
   });
 
   it('sharing: connector-server config round-trips and rejects a non-https server', async () => {
-    // Vault is unlocked here (prior tests). No connector configured yet.
     const before = await api('/api/share/status');
     expect(before.status).toBe(200);
     expect(before.body.configured).toBe(false);
     expect(before.body.shared_scopes).toEqual([]);
 
-    // Set a loopback connector server (http is allowed only for loopback).
     const set = await api('/api/share/server', { method: 'POST', json: { server_url: 'http://127.0.0.1:8787' } });
     expect(set.status).toBe(200);
     expect(set.body.server).toBe('http://127.0.0.1:8787');
     expect(set.body.mcp_url).toBe('http://127.0.0.1:8787/mcp');
 
-    // Status now reflects the server, the /mcp paste URL, and the vault's scopes.
     const after = await api('/api/share/status');
     expect(after.body.configured).toBe(true);
     expect(after.body.server).toBe('http://127.0.0.1:8787');
     expect(after.body.mcp_url).toBe('http://127.0.0.1:8787/mcp');
-    expect(after.body.shared_scopes).toEqual([]); // default private
+    expect(after.body.shared_scopes).toEqual([]);
     expect(after.body.vault_scopes).toEqual(expect.arrayContaining(['personal', 'work']));
 
-    // A non-https, non-loopback server is refused (400), never a 500.
     const bad = await api('/api/share/server', { method: 'POST', json: { server_url: 'http://connector.example.com' } });
     expect(bad.status).toBe(400);
   });
@@ -264,8 +237,6 @@ describe('GUI server', () => {
   });
 
   it('lock is honest and effective even when an env passphrase grants access', async () => {
-    // A second server started WITH the env grant — the case the main server
-    // (no passphrase env) can't exercise.
     const envServer = spawn(process.execPath, [serverPath], {
       env: {
         PATH: process.env.PATH ?? '',
@@ -290,14 +261,10 @@ describe('GUI server', () => {
       const call = async (route: string, method = 'GET') =>
         fetch(`${base}${route}`, { method, headers: { 'X-NorthKeep-Token': t, 'content-type': 'application/json' }, body: method === 'POST' ? '{}' : undefined });
 
-      // Env grant means it starts unlocked without a passphrase POST.
       expect((await (await call('/api/status')).json()).unlocked).toBe(true);
-      // Lock is effective within the process (explicit-lock beats the ambient
-      // env grant) AND honest about the env var that would re-open on restart.
       const lockBody = await (await call('/api/lock', 'POST')).json();
       expect(lockBody.envGrant).toBe(true);
       expect(lockBody.unlocked).toBe(false);
-      // It actually takes effect: data is refused after lock.
       expect((await call('/api/memories')).status).toBe(423);
     } finally {
       envServer.kill();

@@ -2,11 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { OllamaClient } from '@northkeep/librarian';
 import { NER_WINDOW_CHARS, nerWindows, redact } from '../src/index.js';
 
-/**
- * ADR 0060 Decision 8 (D9). The name model used to read only the first 6000
- * characters, so a name later in a long text went out unmasked while the call
- * reported Tier 2. This stub finds a name only in the text it is actually given.
- */
 const NAMES = ['Quennell Abernathy-Vos', 'Zyler Okonkwo-Brandt'];
 
 function windowStub(opts: { failCall?: number } = {}): OllamaClient & { calls: number } {
@@ -43,7 +38,6 @@ describe('ADR 0060 D9: the name model reads the whole text', () => {
   });
 
   it('C36: masks a name straddling a window boundary', async () => {
-    // Punctuation, not a space, before the name: the cut lands inside it.
     const before = `${'x'.repeat(NER_WINDOW_CHARS - 11)}.`;
     const text = `${before}${NAMES[1]} called. ${filler(300)}`;
     const start = text.indexOf(NAMES[1]!);

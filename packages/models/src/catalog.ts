@@ -2,12 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { northkeepHome, yourDevicePhrase } from '@northkeep/core';
 
-/**
- * The model catalog (ADR 0011 decision 3): curated baseline metadata shipped
- * in-repo, overridable/extendable by the user at ~/.northkeep/catalog.json.
- * No network: a remote catalog feed is deferred to its own ADR (invariant #7).
- */
-
 export type CostTier = 'free-local' | 'low' | 'medium' | 'high';
 
 export interface CatalogEntry {
@@ -30,7 +24,6 @@ export interface CatalogEntry {
 }
 
 export const BASELINE_CATALOG: readonly CatalogEntry[] = [
-  // --- Local (Ollama) families: free, run on-device.
   { id: 'llama3.2', contextWindow: 128_000, costTier: 'free-local', inputPer1M: 0, outputPer1M: 0, speedTier: 'fast', sizeGB: 2, notes: 'Small, snappy local generalist (3B).' },
   { id: 'llama3.1', contextWindow: 128_000, costTier: 'free-local', inputPer1M: 0, outputPer1M: 0, speedTier: 'medium', toolCapable: true, sizeGB: 5 },
   { id: 'llama3.3', contextWindow: 128_000, costTier: 'free-local', inputPer1M: 0, outputPer1M: 0, speedTier: 'slow', toolCapable: true, sizeGB: 40 },
@@ -41,27 +34,21 @@ export const BASELINE_CATALOG: readonly CatalogEntry[] = [
   { id: 'mistral', contextWindow: 32_000, costTier: 'free-local', inputPer1M: 0, outputPer1M: 0, speedTier: 'fast', toolCapable: true, sizeGB: 4 },
   { id: 'gemma3', aliases: ['gemma2'], contextWindow: 128_000, costTier: 'free-local', inputPer1M: 0, outputPer1M: 0, speedTier: 'fast', sizeGB: 5 },
   { id: 'phi4', contextWindow: 16_000, costTier: 'free-local', inputPer1M: 0, outputPer1M: 0, speedTier: 'fast', sizeGB: 9 },
-  // --- Anthropic (native provider).
   { id: 'claude-opus-5-5', contextWindow: 1_000_000, costTier: 'high', inputPer1M: 4, outputPer1M: 20, speedTier: 'medium', toolCapable: true, notes: 'Frontier-class; strongest all-rounder.' },
   { id: 'claude-opus', contextWindow: 1_000_000, costTier: 'high', inputPer1M: 5, outputPer1M: 25, speedTier: 'medium', toolCapable: true, notes: 'Frontier-class; strongest all-rounder.' },
   { id: 'claude-fable', contextWindow: 1_000_000, costTier: 'high', inputPer1M: 10, outputPer1M: 50, speedTier: 'slow', toolCapable: true, notes: 'Premium; demanding reasoning.' },
   { id: 'claude-sonnet-5', contextWindow: 1_000_000, costTier: 'medium', inputPer1M: 2, outputPer1M: 10, speedTier: 'medium', toolCapable: true },
   { id: 'claude-sonnet', contextWindow: 1_000_000, costTier: 'medium', inputPer1M: 3, outputPer1M: 15, speedTier: 'medium', toolCapable: true },
   { id: 'claude-haiku', contextWindow: 200_000, costTier: 'low', inputPer1M: 1, outputPer1M: 5, speedTier: 'fast', toolCapable: true },
-  // --- OpenAI.
   { id: 'gpt-5', aliases: ['gpt-5.6', 'gpt-5.5'], contextWindow: 400_000, costTier: 'high', inputPer1M: 10, outputPer1M: 30, speedTier: 'medium', toolCapable: true, notes: 'Frontier OpenAI generalist.' },
   { id: 'o3', aliases: ['o4-mini', 'o1'], contextWindow: 200_000, costTier: 'high', inputPer1M: 10, outputPer1M: 40, speedTier: 'slow', toolCapable: true, notes: 'OpenAI o-series deliberate reasoner.' },
   { id: 'gpt-4o-mini', contextWindow: 128_000, costTier: 'low', inputPer1M: 0.15, outputPer1M: 0.6, speedTier: 'fast', toolCapable: true },
   { id: 'gpt-4o', contextWindow: 128_000, costTier: 'medium', inputPer1M: 2.5, outputPer1M: 10, speedTier: 'medium', toolCapable: true },
-  // --- Google Gemini.
   { id: 'gemini-3-pro', contextWindow: 1_000_000, costTier: 'high', inputPer1M: 5, outputPer1M: 15, speedTier: 'medium', toolCapable: true, notes: 'Frontier Gemini.' },
   { id: 'gemini', contextWindow: 1_000_000, costTier: 'low', inputPer1M: 0.1, outputPer1M: 0.4, speedTier: 'fast', toolCapable: true, notes: 'Gemini Flash: cheap, fast, huge context.' },
-  // --- xAI Grok.
   { id: 'grok-4', contextWindow: 256_000, costTier: 'high', inputPer1M: 3, outputPer1M: 15, speedTier: 'medium', toolCapable: true, notes: 'Frontier Grok.' },
   { id: 'grok', contextWindow: 131_000, costTier: 'medium', inputPer1M: 2, outputPer1M: 10, speedTier: 'medium', toolCapable: true },
-  // --- DeepSeek.
   { id: 'deepseek-chat', contextWindow: 128_000, costTier: 'low', inputPer1M: 0.27, outputPer1M: 1.1, speedTier: 'medium', toolCapable: true, notes: 'Cheap, capable hosted generalist.' },
-  // --- Meta Llama, HOSTED (via OpenRouter).
   { id: 'llama-4', contextWindow: 10_000_000, costTier: 'low', inputPer1M: 0.2, outputPer1M: 0.6, speedTier: 'fast', toolCapable: true, notes: 'Hosted Llama 4 (huge context).' },
   { id: 'llama-3.3', contextWindow: 128_000, costTier: 'low', inputPer1M: 0.13, outputPer1M: 0.4, speedTier: 'medium', toolCapable: true, notes: 'Hosted Llama 3.3 70B.' },
 ];
@@ -91,10 +78,6 @@ export function loadCatalog(): CatalogEntry[] {
   return [...user, ...BASELINE_CATALOG];
 }
 
-/**
- * Human-facing cost badge for a tier: a compact symbol plus an APPROXIMATE
- * per-1M-token price range.
- */
 export function costLabel(tier: CostTier): { symbol: string; range: string } {
   switch (tier) {
     case 'free-local':

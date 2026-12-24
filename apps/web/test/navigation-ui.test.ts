@@ -29,19 +29,15 @@ function memoryTypeTable() {
 }
 
 describe('navigation UI', () => {
-  it('starts Connect collapsed with only Desktop and Cloud children', () => {
-    expect(html).toContain('id="connectToggle" class="nav-disclosure" type="button" aria-expanded="false" aria-controls="connectNavChildren"');
-    const children = html.match(/<div id="connectNavChildren" hidden>([\s\S]*?)<\/div>/)?.[1] ?? '';
-    expect(children.match(/data-view=/g)).toHaveLength(2);
-    expect(children).toContain('data-view="connect" class="sub">Desktop');
-    expect(children).toContain('data-view="sharing" class="sub">Cloud');
-  });
-
-  it('expands Connect without loading either destination', () => {
-    const binding = script.match(/\$\('connectToggle'\)\.addEventListener\('click',[\s\S]*?\}\);/)?.[0] ?? '';
-    expect(binding).toContain("$('connectNavChildren').hidden");
-    expect(binding).toContain("setAttribute('aria-expanded'");
-    expect(binding).not.toMatch(/runLoader|loadConnect|loadSharing|\bapi\s*\(/);
+  it('keeps Connect as one main page, with Cloud Connect first under Settings', () => {
+    const main = html.match(/<nav id="mainNav"[\s\S]*?<\/nav>/)?.[0] ?? '';
+    expect(main).toContain('data-view="connect"');
+    expect(main).not.toContain('sharing');
+    const settings = html.match(/<nav id="settingsNav"[\s\S]*?<\/nav>/)?.[0] ?? '';
+    const subs = [...settings.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1]);
+    expect(subs).toEqual(['sharing', 'sync', 'models', 'import', 'activity', 'keepwatch', 'about']);
+    expect(settings).toContain('<button data-sub="sharing" class="active">Cloud Connect</button>');
+    expect(script).toContain("let currentSub = 'sharing';");
   });
 
   it('keeps collection, type, and search controls in one Memories workspace', () => {

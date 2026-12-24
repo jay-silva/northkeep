@@ -44,8 +44,6 @@ function decodeBchFormat(bits: number): { error: number; ecLevelBits: number; ma
   };
 }
 
-// Independent ISO/IEC 18004 V5-M decoder (reads matrix -> unmasks -> de-interleaves
-// -> checks GF(256) RS syndromes === 0 -> extracts byte-mode UTF-8 payload).
 function decodeV5MMatrix(modules: string): string {
   const size = 37;
   const at = (r: number, c: number): number => Number(modules[r * size + c]);
@@ -177,7 +175,6 @@ describe('ADR 0024 pure-TypeScript QR encoder', () => {
     expect(qr.size).toBe(37);
     expect(qr.modules).toMatch(/^[01]{1369}$/);
 
-    // Three 7x7 finder patterns + white separators + dark module + alignment pattern (30,30).
     expectFinder(qr.modules, 37, 0, 0);
     expectFinder(qr.modules, 37, 0, 30);
     expectFinder(qr.modules, 37, 30, 0);
@@ -186,7 +183,6 @@ describe('ADR 0024 pure-TypeScript QR encoder', () => {
       expect(qr.modules[7 * 37 + i]).toBe('0');
       expect(qr.modules[i * 37 + 7]).toBe('0');
     }
-    // Timing pattern alternates starting at col 8 = dark.
     for (let i = 8; i < 29; i += 1) {
       expect(qr.modules[6 * 37 + i]).toBe(i % 2 === 0 ? '1' : '0');
       expect(qr.modules[i * 37 + 6]).toBe(i % 2 === 0 ? '1' : '0');

@@ -1,4 +1,3 @@
-/** `northkeep contract status` through the real CLI, against a temp HOME. */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

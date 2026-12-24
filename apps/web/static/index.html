@@ -88,6 +88,8 @@
      so a hidden nav needs this explicit rule to actually hide (same reason as
      .overlay[hidden] above). Without it the Settings sub-nav never disappears. */
   nav[hidden] { display: none; }
+  /* Page-wide, because a missed per-class rule left the message box and others on screen. */
+  [hidden] { display:none !important; }
   /* Converse holds two modes: talk to a model, or scrub text by hand for pasting
      elsewhere. Both are the redaction pipeline pointed at different destinations,
      which is why Redact sits here rather than in the rail. The tier choices
@@ -108,10 +110,6 @@
   /* Settings sub-items sit directly under the Settings button in the rail. */
   #settingsNav { padding: 2px 10px 0; }
   #settingsNav button { padding-left: 26px; font-size: 14px; }
-  .nav-disclosure::after { content:'›'; margin-left:auto; font-size:19px; line-height:1; transition:transform .16s ease-out; }
-  .nav-disclosure[aria-expanded="true"]::after { transform:rotate(90deg); }
-  #connectNavChildren { display:grid; gap:2px; }
-  #connectNavChildren[hidden] { display:none; }
   main { flex: 1; min-width: 0; max-width: 840px; margin: 0 auto; padding: 32px 32px 64px; }
   /* Narrow windows: the rail lies down into a scrollable strip above content. */
   @media (max-width: 720px) {
@@ -122,14 +120,9 @@
     nav::-webkit-scrollbar { display:none; }
     nav button { width: auto; flex:none; }
     nav button svg { display:none; }
-    /* One scrollable strip; wrap only to give open Connect children their own line. */
     #mainNav { flex-wrap:nowrap; }
-    #mainNav:has(#connectNavChildren:not([hidden])) { flex-wrap:wrap; }
-    #connectNavChildren { order:5; width:100%; display:flex; border-top:1px solid var(--line); padding-top:4px; }
-    #connectNavChildren[hidden] { display:none; }
     .nav-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
     nav button.sub { padding-left: 12px; }
-    /* Ends the Connect run so Settings can't read as one of its children. */
     .nav-break { display:none; }
     #settingsNav { flex-direction:row; flex-wrap:nowrap; overflow-x:auto; padding:2px 10px 4px; scrollbar-width:none; }
     main { padding:24px 18px 44px; }
@@ -278,7 +271,8 @@
     font-size: 9px; padding: 1px 5px; letter-spacing: .06em; vertical-align: middle; margin-left: 6px; }
   .scoperow { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
   .scoperow:first-child { border-top: none; }
-  .scoperow .sname { font-weight: 600; }
+  .scoperow .sname { font-weight: 600; overflow-wrap: anywhere; }
+  .scoperow .muted { white-space: nowrap; }
   .scoperow .grow { flex: 1; }
   /* The share control reads as an on/off chip: muted when off, green when on,
      so a glance down the list shows exactly which scopes are shared. */
@@ -479,7 +473,7 @@
     .review-compare { grid-template-columns:1fr; }
     .review-choice { grid-template-columns:22px minmax(0,1fr); }
     .review-choice small { grid-column:2; }
-    .page-head { display:grid; }
+    .page-head { display:grid; justify-items:start; }
     .page-head h2 { font-size:29px; }
     .memory-workspace { display:block; }
     .vault-summary { align-items:flex-start; flex-wrap:wrap; }
@@ -1072,6 +1066,13 @@
   .proposal-row { flex-direction:column; align-items:stretch; gap:8px; padding:12px 0; }
   .proposal-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
   .proposal-preview { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:400 12px/1.5 var(--mono); white-space:pre-wrap; max-height:220px; overflow:auto; margin-top:6px; }
+  .share-all-list { max-height:38vh; overflow-y:auto; margin:12px 0; border:1px solid var(--line); border-radius:10px; }
+  .share-all-row { display:flex; align-items:center; gap:12px; min-height:52px; padding:6px 14px; cursor:pointer; }
+  .share-all-row + .share-all-row { border-top:1px solid var(--line); }
+  .share-all-row input { width:20px; height:20px; flex:none; }
+  .share-all-row strong { display:block; overflow-wrap:anywhere; }
+  .share-all-row small { color:var(--muted); font-size:13px; }
+  .share-all-facts { margin:0 0 14px; padding-left:18px; font-size:13px; line-height:1.5; color:var(--muted); }
   .omnibar-dialog { width:min(620px, calc(100vw - 24px)); padding:0; overflow:hidden; }
   .omnibar-head { display:flex; align-items:center; gap:10px; padding:12px 14px; border-bottom:1px solid var(--line); }
   .omnibar-head input { flex:1; border:0; background:transparent; min-height:40px; font-size:15px; padding:0 4px; box-shadow:none; }
@@ -1176,19 +1177,16 @@
   <button data-view="memories"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6"/></svg>Memories</button>
   <button data-view="curation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v5H5zM5 13h14v7H5zM8 6.5h8M8 16.5h5"/></svg>Review</button>
   <button data-view="pages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h6v18H6a2 2 0 0 1-2-2V5zM12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6V3z"/></svg>Brain</button>
-  <button id="connectToggle" class="nav-disclosure" type="button" aria-expanded="false" aria-controls="connectNavChildren"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M8 17l-1 1a4 4 0 0 1-5-5l4-4a4 4 0 0 1 5 0M16 7l1-1a4 4 0 0 1 5 5l-4 4a4 4 0 0 1-5 0"/></svg>Connect</button>
-  <div id="connectNavChildren" hidden>
-    <button data-view="connect" class="sub">Desktop</button>
-    <button data-view="sharing" class="sub">Cloud<span class="badge beta">BETA</span></button>
-  </div>
+  <button data-view="connect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M8 17l-1 1a4 4 0 0 1-5-5l4-4a4 4 0 0 1 5 0M16 7l1-1a4 4 0 0 1 5 5l-4 4a4 4 0 0 1-5 0"/></svg>Connect</button>
   <div class="nav-break"></div>
   <button data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
 </nav>
 <nav id="settingsNav" hidden>
-  <button data-sub="models">Models</button>
-  <button data-sub="import" class="active">Import</button>
-  <button data-sub="activity">Activity</button>
+  <button data-sub="sharing" class="active">Cloud Connect</button>
   <button data-sub="sync">Sync</button>
+  <button data-sub="models">Models</button>
+  <button data-sub="import">Import</button>
+  <button data-sub="activity">Activity</button>
   <button data-sub="keepwatch" id="keepWatchNav" hidden>Keep Watch</button>
   <button data-sub="about">About</button>
 </nav>
@@ -1638,7 +1636,7 @@
     <h3 class="sect">Sync server</h3>
     <div class="card">
       <div class="row" style="margin-bottom:8px">
-        <input type="text" id="syncUrl" placeholder="https://your-sync.vercel.app">
+        <input type="text" id="syncUrl" aria-label="Sync server address" placeholder="https://your-sync.vercel.app" value="https://northkeep-sync-server.vercel.app">
         <button class="btn primary" id="syncSaveBtn">Save server</button>
       </div>
       <div class="err" id="syncConfigErr"></div>
@@ -1748,9 +1746,9 @@
         <p id="brainSasLine" class="brain-sas-box" role="status" aria-live="polite"></p>
       </details>
     </div>
-    <p class="muted" style="font-size:13px">To link a phone, use <strong>Link mobile device</strong> above. A second computer needs the same
-      <code>device.secret</code> file and your passphrase: copy <code>~/.northkeep/device.secret</code>
-      over, set the same sync server, then sync.</p>
+    <p class="muted" style="font-size:13px">To link a phone, use <strong>Link mobile device</strong> above. To add another computer, copy
+      <code>vault.nkv</code> and <code>device.secret</code> from <code>~/.northkeep</code> to the same folder there
+      before you set up NorthKeep on it. Then unlock with the same passphrase, save the same sync server, and sync.</p>
     <h3 class="sect">Hosted data</h3>
     <div class="card" id="hostedCard">
       <p id="hostedLine" style="margin:0 0 10px">Erase what NorthKeep's servers hold for this vault: the synced copy, what you share, and your AI apps' sign-ins. The vault on <span data-place>this computer</span> stays.</p>
@@ -1764,7 +1762,7 @@
     </div>
   </section>
   <section id="view-connect" hidden>
-    <div class="page-head"><div><h2 id="connectHeading" tabindex="-1">Desktop</h2><p class="muted">Bring your memory to the AI apps you use on <span data-place>this computer</span>.</p></div></div>
+    <div class="page-head"><div><h2 id="connectHeading" tabindex="-1">Connect</h2><p class="muted">Bring your memory to the AI apps you use on <span data-place>this computer</span>.</p></div></div>
     <p class="muted">Give the AI apps you already use (Claude Desktop, Claude Code, ChatGPT, and Cursor)
       access to your NorthKeep memory, on your existing subscription. One click registers the memory
       server that ships inside NorthKeep; no terminal, no config files to edit by hand.</p>
@@ -1776,27 +1774,31 @@
         add a privacy firewall to your messages.</div>
     </div>
     <div id="connectCards"></div>
-    <h3 class="sect">Session contract</h3>
-    <p class="muted" style="font-size:13px;margin:0 0 12px">Installs a short standing instruction so a cold agent reads a named project at session start and writes status plus a log entry at session end. Advisory, not enforced. Does not reach Claude Desktop plain chat or ChatGPT chat.</p>
-    <div id="contractCard"></div>
     <h3 class="sect">Milestone approvals</h3>
     <div class="card" id="mcpMilestoneConfirmCard">
       <label class="switch-row" for="mcpMilestoneConfirmSwitch">
-        <span><strong>Allow local AI apps to confirm milestones via MCP</strong><small id="mcpMilestoneConfirmLine" role="status" aria-live="polite">Off by default. Turn on to let connected local AI apps approve milestones when you ask.</small></span>
+        <span><strong>Let connected AI apps confirm milestones</strong><small id="mcpMilestoneConfirmLine" role="status" aria-live="polite">Off. AI apps can report a milestone passed, and you confirm it in Projects.</small></span>
         <input type="checkbox" role="switch" id="mcpMilestoneConfirmSwitch">
       </label>
-      <p class="muted" style="margin:6px 0 0;font-size:13px">When on, connected local apps can call <code>project_milestone_confirm</code> to stamp a milestone confirmed by you (same effect as clicking Confirm in Projects). Every call is logged with the app name in Activity. Cloud Connect never has this tool.</p>
+      <p class="muted" style="margin:6px 0 0;font-size:13px">A milestone confirmed this way counts as confirmed by you, the same as clicking Confirm in Projects. Activity shows which app did it. Apps connected through Cloud Connect can only report a pass. If you use NorthKeep on more than one computer, check this switch on each.</p>
       <div class="err" id="mcpMilestoneConfirmErr" role="alert"></div>
     </div>
+    <h3 class="sect">Session contract</h3>
+    <p class="muted" style="font-size:13px;margin:0 0 12px">Installs a short standing instruction so a cold agent reads a named project at session start and writes status plus a log entry at session end. Advisory, not enforced. Does not reach Claude Desktop plain chat or ChatGPT chat.</p>
+    <div id="contractCard"></div>
   </section>
   <section id="view-sharing" hidden>
-    <div class="page-head"><div><h2>Cloud</h2><p class="muted">Choose which collections your connected AI apps can read.</p></div><span class="badge beta">BETA</span></div>
-    <p class="muted">Make chosen memories usable inside the cloud AI apps you already pay for
-      (Claude, ChatGPT, and others) by copying them to NorthKeep's connector server.
-      Everything is private by default. You share one scope at a time, on purpose; the one exception, a new project an AI app creates, is described below.</p>
-    <div class="banner" style="margin:16px 0 22px">
-      <strong>Sharing is different from Sync. What you share leaves <span data-place>this computer</span>, and the apps you connect read it in full.</strong>
-      <div style="margin-top:6px">There it is stored encrypted, and NorthKeep holds no key in the database to read it: the key is rebuilt for each request from your app's own credential plus a secret held in our server. This is not end-to-end encryption, the server briefly decrypts in memory to answer each request, and the AI app you connect reads the result. The server can still see each shared scope's name, how many memories it holds, and when they change. Only shared scopes ever leave <span data-place>this computer</span>, and a scope becomes shared when you turn it on here, with one exception: a new project one of your AI apps creates, which <span data-place>this computer</span> does not have yet, is marked Shared when it arrives, and later edits to it are pushed. What an app writes into one of your private projects is held until you share it. You can unshare anytime, which deletes it from the server.</div>
+    <div class="page-head settings-intro"><div><h2>Cloud Connect</h2><p class="muted">Let the AI apps you use, like Claude and ChatGPT, read the scopes you choose.</p></div><span class="badge beta">BETA</span></div>
+    <div class="banner" style="margin:0 0 22px">
+      <strong>Sharing is not Sync</strong>
+      <ul style="margin:8px 0 0;padding-left:18px;line-height:1.55">
+        <li><strong>Sync</strong> keeps your own devices matched. Our server holds your whole vault encrypted and cannot read it.</li>
+        <li><strong>Cloud Connect</strong> gives your AI apps the scopes you share. They read them in full, and our server briefly decrypts them to answer.</li>
+      </ul>
+      <details style="margin-top:8px">
+        <summary style="cursor:pointer;padding:12px 0;font-weight:600">What our server can see</summary>
+        <div>Shared memories are stored encrypted, and the database holds no key that can read them. The key is rebuilt for each request from your app's own credential plus a secret on our server, so this is not end-to-end encryption. The server can always see each shared scope's name, how many memories it holds, and when they change.</div>
+      </details>
     </div>
     <h3 class="sect">Connector server</h3>
     <div class="card">
@@ -1809,10 +1811,10 @@
     </div>
     <h3 class="sect">Scopes</h3>
     <div class="card">
-      <p class="muted" style="margin:0 0 12px;font-size:13px">Every scope is <strong>private</strong> until
-        you turn Share on, and turning it on shows a confirmation first. The one exception:
-        a new project one of your AI apps creates, which <span data-place>this computer</span> does not have yet, is marked Shared when it arrives, and later edits to it are pushed. What an app writes into one of your private projects is held until you share it. A shared scope wears a
-        <span class="badge shared" style="vertical-align:middle">SHARED</span> badge here.</p>
+      <p class="muted" style="margin:0 0 12px;font-size:13px">Every scope is <strong>private</strong> until you share it, and unsharing deletes it from our server.
+        One exception: a new project an AI app creates, which <span data-place>this computer</span> does not have yet, is marked Shared when it arrives, and later edits to it are pushed.
+        What an app writes into one of your private projects is held until you share it.</p>
+      <div class="row" id="shareAllRow" hidden style="margin:0 0 12px"><button class="btn" id="shareAllBtn" type="button" style="min-height:44px">Share all…</button></div>
       <div id="shareScopeList"><p class="muted">Loading…</p></div>
       <div class="err" id="shareScopeErr"></div>
     </div>
@@ -2097,7 +2099,7 @@
     </div>
     <div id="setupStepNoApp" hidden>
       <h2 tabindex="-1">No AI app yet? That's fine.</h2>
-      <p>NorthKeep works with Claude Desktop, Claude Code, ChatGPT and Cursor. When you install one, open Connect, then Desktop, and click Connect.</p>
+      <p>NorthKeep works with Claude Desktop, Claude Code, ChatGPT and Cursor. When you install one, open Connect and click Connect beside it.</p>
       <p>You can also add a memory by hand to see how it works.</p>
       <button class="btn primary full" id="setupNoAppNext">Continue to backup</button>
     </div>
@@ -2249,6 +2251,7 @@
   // NorthKeep's hosted connector, pre-filled in Cloud Connect when no server is
   // saved yet. A server saved in the sidecar config always overrides this default.
   const DEFAULT_CONNECTOR_SERVER = 'https://northkeep-connector-server.vercel.app';
+  const DEFAULT_SYNC_SERVER = 'https://northkeep-sync-server.vercel.app';
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -2286,7 +2289,7 @@
 
   // --- views: top-level tabs, plus a Settings group.
   const sections = ['today', 'memories', 'projects', 'curation', 'pages', 'connect', 'sharing', 'models', 'import', 'activity', 'sync', 'keepwatch', 'about'];
-  let currentSub = 'import';
+  let currentSub = 'sharing';
   function runLoader(v) {
     if (v === 'today') loadTodayPulse();
     else if (v === 'activity') loadLog();
@@ -2296,7 +2299,7 @@
     else if (v === 'pages') loadPagesView();
     else if (v === 'models') loadProviders();
     else if (v === 'sync') loadSyncStatus();
-    else if (v === 'connect') loadConnect();
+    else if (v === 'connect') connectLoad = loadConnect();
     else if (v === 'sharing') loadSharing();
     else if (v === 'about') loadAbout();
     else if (v === 'keepwatch') loadKeepWatch();
@@ -2432,11 +2435,6 @@
   $('mainNav').addEventListener('click', (event) => {
     const button = event.target.closest('button[data-view]');
     if (button && $('mainNav').contains(button)) showTop(button.dataset.view);
-  });
-  $('connectToggle').addEventListener('click', () => {
-    const expanded = $('connectToggle').getAttribute('aria-expanded') === 'true';
-    $('connectToggle').setAttribute('aria-expanded', String(!expanded));
-    $('connectNavChildren').hidden = expanded;
   });
   document.querySelectorAll('#settingsNav button').forEach((b) => b.addEventListener('click', () => {
     currentSub = b.dataset.sub;
@@ -2703,7 +2701,7 @@
     } finally { $('setupCreateBtn').disabled = false; }
   }
 
-  // Step 3 reuses Connect, Desktop's routes. Full access is the default: a new
+  // Step 3 reuses Connect's routes. Full access is the default: a new
   // vault holds only "personal", so a scope picker would offer nothing else.
   async function renderSetupApps(notes) {
     notes = notes || {};
@@ -3519,7 +3517,23 @@
       }
       list.appendChild(row);
     }
-    section.appendChild(list); return section;
+    section.appendChild(list);
+    const apps = el('p', 'muted', status.allow_mcp_milestone_confirm
+      ? 'AI apps connected on ' + devicePlace() + ' can confirm milestones for you. '
+      : 'AI apps can report a milestone passed. Only you can confirm it. ');
+    const change = el('button', 'btn link', 'Change'); change.type = 'button';
+    change.style.cssText = 'min-height:44px';
+    change.setAttribute('aria-label', 'Change whether AI apps can confirm milestones');
+    change.addEventListener('click', openMilestoneSwitch);
+    apps.appendChild(change); section.appendChild(apps);
+    return section;
+  }
+
+  async function openMilestoneSwitch() {
+    showTop('connect');
+    await connectLoad; // the app cards above it change its position
+    $('mcpMilestoneConfirmCard').scrollIntoView({ block:'center' });
+    $('mcpMilestoneConfirmSwitch').focus();
   }
 
   // --- ADR 0079 D6: Conversation. Messages are text from other programs on
@@ -6393,12 +6407,12 @@
       renderSyncSize(s.size);
       if (!s.configured) {
         serverLine.hidden = true;
-        line.textContent = hostedDeleted ? 'Sync is off, because you deleted your hosted data.' : 'No sync server set yet. Enter one above to start.';
+        line.textContent = hostedDeleted ? 'Sync is off, because you deleted your hosted data.' : 'Sync is off. Click Save server above to turn it on.';
         $('syncPushBtn').disabled = true;
         $('syncPullBtn').disabled = true;
         return;
       }
-      if (s.server_url && !$('syncUrl').value) $('syncUrl').value = s.server_url;
+      if (s.server_url && ['', DEFAULT_SYNC_SERVER].includes($('syncUrl').value)) $('syncUrl').value = s.server_url;
       serverLine.hidden = !s.server_url;
       serverLine.textContent = s.server_url ? 'Server: ' + s.server_url : '';
       let sentence = syncSentence(s);
@@ -6414,7 +6428,9 @@
       $('syncPullBtn').disabled = false;
       await loadSyncBilling();
     } catch (e) {
-      if (e.message !== 'locked') line.textContent = e.message;
+      if (e.message === 'locked') return;
+      line.textContent = e.message;
+      await loadSyncBilling();
     }
   }
   $('syncSaveBtn').addEventListener('click', async () => {
@@ -6863,6 +6879,7 @@
   // --- Connect (M8, ADR 0013). Register the bundled MCP server with the Claude
   // apps. All server-supplied text is rendered via el()/textContent — never
   // innerHTML — so a config path or scope name can't inject markup.
+  let connectLoad = null;
   async function loadConnect(notes) {
     notes = notes || {};
     const box = $('connectCards');
@@ -6895,8 +6912,8 @@
     line.textContent = !(status && status.unlocked)
       ? 'Unlock your vault to change this setting.'
       : on
-        ? 'On: connected local AI apps with project scope access can call project_milestone_confirm to approve milestones.'
-        : 'Off by default. Turn on to let connected local AI apps approve milestones when you ask.';
+        ? 'On. An AI app connected here can confirm a milestone for you, in the projects it can reach.'
+        : 'Off. AI apps can report a milestone passed, and you confirm it in Projects.';
   }
 
   if ($('mcpMilestoneConfirmSwitch')) {
@@ -6997,7 +7014,7 @@
 
   // Update covers stale targets only, so a dismissed install never rides along.
   // Edited targets were customized on purpose and blocked ones are left to
-  // Connect, Desktop, which explains them, so neither is offered here.
+  // Connect, which explains them, so neither is offered here.
   function contractOfferPlan(targets, dismissed) {
     const stale = targets.filter((t) => t.status === 'stale');
     const absent = targets.filter((t) => t.status === 'absent');
@@ -7042,13 +7059,11 @@
     if (!labels.length) return '';
     const many = labels.length > 1;
     return labels.join(' and ') + (many ? ' are' : ' is') + ' not connected to NorthKeep yet. ' +
-      'The contract is installed, but project tools will not be available until you connect ' + (many ? 'them' : 'it') + ' in Connect, Desktop.';
+      'The contract is installed, but project tools will not be available until you connect ' + (many ? 'them' : 'it') + ' in Connect.';
   }
 
-  // Same as picking Connect, Desktop in the sidebar: expand the group, show the page, focus its heading.
+  // Same as picking Connect in the sidebar, then focus its heading.
   function openConnectDesktop() {
-    $('connectToggle').setAttribute('aria-expanded', 'true');
-    $('connectNavChildren').hidden = false;
     showTop('connect');
     $('connectHeading').focus();
   }
@@ -7087,12 +7102,12 @@
     const yes = el('dd');
     yes.appendChild(contractOfferItem('yes', 'Claude Code'));
     if (targets.some((t) => t.id === 'codex')) yes.appendChild(contractOfferItem('yes', 'Codex'));
-    yes.appendChild(contractOfferItem('yes', 'Cursor ', 'per project, from Connect, Desktop'));
+    yes.appendChild(contractOfferItem('yes', 'Cursor ', 'per project, from Connect'));
     const no = el('dd');
     no.append(contractOfferItem('no', 'Claude Desktop plain chat'), contractOfferItem('no', 'ChatGPT'));
     reach.append(el('dt', '', 'Reaches'), yes, el('dt', '', 'Does not reach'), no);
     main.appendChild(reach);
-    main.appendChild(el('p', 'fine', 'A standing instruction the apps read, not a lock. Remove it any time in Connect, Desktop.'));
+    main.appendChild(el('p', 'fine', 'A standing instruction the apps read, not a lock. Remove it any time in Connect.'));
 
     const actions = el('div', 'contract-offer-actions');
     const install = el('button', 'btn primary', (update ? 'Update' : 'Install') + ' for ' + names);
@@ -7136,7 +7151,7 @@
       const copy = el('div');
       const doneTitle = el('h3', '', (update ? 'Updated' : 'Installed') + ' for ' + names);
       doneTitle.id = 'contractOfferTitle';
-      copy.append(doneTitle, el('p', '', 'It takes effect the next time you start a session in each app. Manage it in Connect, Desktop.'));
+      copy.append(doneTitle, el('p', '', 'It takes effect the next time you start a session in each app. Manage it in Connect.'));
       for (const line of kept) copy.appendChild(el('p', 'kept', line));
       const connectNote = el('p', 'kept');
       connectNote.setAttribute('role', 'status');
@@ -7156,7 +7171,7 @@
       const line = contractConnectLine(unconnected.map((t) => connectLabel[t.id] || t.label));
       if (!line || box.hidden) return;
       connectNote.textContent = line;
-      const open = el('button', 'btn', 'Open Connect, Desktop');
+      const open = el('button', 'btn', 'Open Connect');
       open.type = 'button';
       open.addEventListener('click', () => { box.hidden = true; openConnectDesktop(); });
       doneActions.insertBefore(open, done);
@@ -7326,6 +7341,8 @@
   function renderShareScopes(s) {
     const list = $('shareScopeList');
     list.textContent = '';
+    shareAllStatus = s;
+    $('shareAllRow').hidden = !(s.configured && s.unlocked && s.shareable && s.shareable.scopes.some((x) => !x.blocked));
     if (!s.configured) {
       list.appendChild(el('p', 'muted', 'Set a connector server above to start sharing.'));
       return;
@@ -7377,6 +7394,89 @@
     }
   }
 
+  // ADR 0111. The list starts unticked: Select all ticks boxes in plain view,
+  // and only the ticked names, with the counts shown, are sent.
+  let shareAllStatus = null;
+  function shareAllTotals(status, ticked) {
+    const picked = status.shareable.scopes.filter((x) => ticked.has(x.scope));
+    const sum = (key) => picked.reduce((n, x) => n + x[key], 0);
+    const count = sum('count');
+    const over = status.shareable.shared.count + count > status.share_limits.count || status.shareable.shared.bytes + sum('bytes') > status.share_limits.bytes;
+    return { scopes: picked.length, count, over };
+  }
+  // No status means this page stopped waiting; the share may still finish.
+  function shareFailureText(e) {
+    return e.status ? e.message : 'NorthKeep has not answered yet. A scope marked Shared may have been sent. Look again in a minute, then use Sync now.';
+  }
+
+  function openShareAll(returnTo) {
+    const s = shareAllStatus;
+    const ticked = new Set();
+    const boxes = [];
+    openGuardDialog('Share all', 'share-all-dialog', (body) => {
+      body.appendChild(el('p', undefined, 'Tick the scopes your AI apps may read in full. Nothing is shared until you press Share.'));
+      const all = el('button', 'btn', 'Select all'); all.type = 'button'; all.style.minHeight = '44px'; all.setAttribute('data-autofocus', '');
+      const list = el('div', 'share-all-list'); list.setAttribute('role', 'group'); list.setAttribute('aria-label', 'Private scopes');
+      const total = el('p', undefined, ''); total.setAttribute('role', 'status');
+      const err = el('div', 'err'); err.setAttribute('role', 'alert');
+      const share = el('button', 'btn primary', 'Share'); share.type = 'button';
+      const update = () => {
+        const t = shareAllTotals(s, ticked);
+        total.textContent = t.over
+          ? 'That is more than Cloud Connect can hold (5,000 memories or 4 MB in all). Untick some scopes.'
+          : t.scopes === 0 ? 'Nothing is ticked.' : t.count + (t.count === 1 ? ' memory' : ' memories') + ' will be copied off ' + devicePlace() + '.';
+        share.textContent = t.scopes === 0 ? 'Share' : 'Share ' + t.scopes + (t.scopes === 1 ? ' scope' : ' scopes');
+        share.disabled = t.scopes === 0 || t.over;
+      };
+      for (const x of s.shareable.scopes) {
+        const row = el('label', 'share-all-row');
+        const box = document.createElement('input'); box.type = 'checkbox'; box.disabled = Boolean(x.blocked);
+        box.addEventListener('change', () => { if (box.checked) ticked.add(x.scope); else ticked.delete(x.scope); update(); });
+        const text = el('span');
+        text.append(el('strong', undefined, x.scope), el('small', undefined, x.count + (x.count === 1 ? ' memory' : ' memories')
+          + (x.blocked === 'too_large' ? '. One is too large to share. Shorten it first.'
+            : x.blocked === 'name' ? '. This name cannot be shared.'
+            : x.turned_off_before ? '. Sharing was turned off before, so Select all skips it.' : '')));
+        row.append(box, text); list.appendChild(row);
+        if (!x.blocked && !x.turned_off_before) boxes.push({ box, scope: x.scope });
+      }
+      all.disabled = boxes.length === 0;
+      all.addEventListener('click', () => { for (const b of boxes) { b.box.checked = true; ticked.add(b.scope); } update(); });
+      const facts = el('ul', 'share-all-facts');
+      for (const line of [
+        'Cloud Connect stores them encrypted and briefly decrypts them to answer your apps. It can always see scope names, counts and when they change.',
+        'This applies on every device that syncs this vault. Scopes you make later start private.',
+        'If a connected app saved something to a private project, sharing that project lets it in.',
+        'You can turn sharing off for any scope, which deletes it from our server.',
+      ]) facts.appendChild(el('li', undefined, line));
+      const row = el('div', 'row'); row.style.justifyContent = 'flex-end';
+      const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', closeGuardDialog);
+      const subscribe = el('button', 'btn primary', 'Subscribe to share'); subscribe.type = 'button'; subscribe.hidden = true;
+      subscribe.addEventListener('click', () => subscribeToShare(subscribe, err));
+      share.addEventListener('click', async () => {
+        const scopes = s.shareable.scopes.filter((x) => ticked.has(x.scope)).map((x) => ({ scope: x.scope, count: x.count }));
+        err.textContent = ''; share.disabled = true; share.textContent = 'Sharing…';
+        try {
+          await api('/api/share/add-listed', { method: 'POST', json: { scopes } });
+          closeGuardDialog(); await loadSharing();
+        } catch (e) {
+          if (e.message === 'locked') { closeGuardDialog(); return; }
+          if (e.status === 402) {
+            update(); subscribe.hidden = false;
+            err.textContent = 'Sharing needs the $10/month hosted subscription (the same one that covers Sync). Subscribe, then share again.';
+            return;
+          }
+          // The marks may have changed, so the list behind this dialog is read again.
+          closeGuardDialog(); await loadSharing(); $('shareScopeErr').textContent = shareFailureText(e);
+        }
+      });
+      row.append(cancel, subscribe, share);
+      body.append(all, list, total, facts, err, row);
+      update();
+    }, returnTo);
+  }
+  $('shareAllBtn').addEventListener('click', (e) => openShareAll(e.currentTarget));
+
   function askShareConfirm(scope, count) {
     pendingShareScope = scope;
     $('shareConfirmTitle').textContent = "Share the '" + scope + "' scope?";
@@ -7411,7 +7511,9 @@
     } catch (e) {
       yes.disabled = false;
       yes.textContent = yesLabel;
-      if (e.status === 402) {
+      if (e.code === 'push_unknown' || e.code === 'stale_push' || (!e.status && e.message !== 'locked')) {
+        closeShareConfirm(); await loadSharing(); $('shareScopeErr').textContent = shareFailureText(e);
+      } else if (e.status === 402) {
         // Sharing rides the same $10/mo hosted subscription as Sync. Reveal a
         // Subscribe action; leave Share visible so a retry works once the
         // subscription is active (the desktop re-fetches its entitlement).
@@ -7424,20 +7526,20 @@
       }
     }
   });
-  $('shareConfirmSubscribe').addEventListener('click', async () => {
-    const btn = $('shareConfirmSubscribe');
+  $('shareConfirmSubscribe').addEventListener('click', () => subscribeToShare($('shareConfirmSubscribe'), $('shareConfirmErr')));
+  async function subscribeToShare(btn, errNode) {
     btn.disabled = true;
     try {
       const r = await api('/api/sync/subscribe', { method: 'POST' });
       // Same guard as openStripe(), but keep any error in THIS dialog.
       if (typeof r.url === 'string' && /^https:\/\//i.test(r.url)) openExternal(r.url);
-      else $('shareConfirmErr').textContent = 'The server returned an unexpected checkout link. Not opening it.';
+      else errNode.textContent = 'The server returned an unexpected checkout link. Not opening it.';
     } catch (e) {
-      if (e.message !== 'locked') $('shareConfirmErr').textContent = e.message;
+      if (e.message !== 'locked') errNode.textContent = e.message;
     } finally {
       btn.disabled = false;
     }
-  });
+  }
 
   // Unshare goes through the same in-app confirm overlay as Share — never
   // window.confirm, which is unreliable in the desktop webview and made the
@@ -9890,7 +9992,8 @@
   let liveBackoffMs = 1500;
   let liveRefreshTimer = null;
   function scheduleLiveRefresh(ev) {
-    if (ev && ev.detail === 'external') showLiveToast('Vault updated by AI app');
+    // A changed file does not say who wrote it: an AI app, the command line, or a sync.
+    if (ev && ev.detail === 'external') showLiveToast('Vault updated by another app or a sync');
     else if (ev && ev.kind === 'call_log') showLiveToast('New MCP agent activity');
     clearTimeout(liveRefreshTimer);
     liveRefreshTimer = setTimeout(() => {

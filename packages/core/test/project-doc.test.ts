@@ -232,11 +232,10 @@ describe('merge semantics', () => {
 
 describe('size cap', () => {
   it('refuses a merge that would pass 16 KiB, with a prune-the-Log message', () => {
-    // ADR 0045: merge no longer enforces size; the host rolls, then asserts.
     const huge = 'x'.repeat(PROJECT_DOC_MAX_CHARS);
     const merged = mergeProjectDoc(emptyProjectDoc(), { status: huge });
     const rolled = rollProjectLog(merged);
-    expect(rolled.archived).toEqual([]); // nothing in the Log to roll
+    expect(rolled.archived).toEqual([]);
     expect(() => assertProjectDocSize(serializeProjectDoc(rolled.doc))).toThrow(PROJECT_DOC_CAP_MESSAGE);
     expect(PROJECT_DOC_CAP_MESSAGE).toMatch(/Shorten What & Why, Current Status, Next Actions, or Milestones, then try again\./);
     expect(PROJECT_DOC_CAP_MESSAGE).not.toMatch(/[—–]/);
@@ -256,7 +255,7 @@ describe('Log rolling (ADR 0045)', () => {
     let doc = emptyProjectDoc();
     doc = mergeProjectDoc(doc, { status: 'Status.', nextActions: '- [ ] one' });
     const lines = [];
-    for (let i = n; i >= 1; i -= 1) lines.push(entry(i)); // newest first, like the tool writes
+    for (let i = n; i >= 1; i -= 1) lines.push(entry(i));
     doc.sections.find((s) => s.title === 'Log')!.body = lines.join('\n');
     return doc;
   }
@@ -269,7 +268,7 @@ describe('Log rolling (ADR 0045)', () => {
   });
 
   it('keeps the newest entries and returns the rest oldest first, whole entries only', () => {
-    const doc = bigDoc(40); // ~24 KB of Log
+    const doc = bigDoc(40);
     const rolled = rollProjectLog(doc);
     const kept = splitLogEntries(getProjectSection(rolled.doc, 'Log'));
     expect(kept).toHaveLength(PROJECT_LOG_KEEP_ENTRIES);
@@ -312,8 +311,6 @@ describe('draft line detection (ADR 0052 Decision 4)', () => {
   const BODY = '\n\n## What & Why\n\nWhy this exists.';
   const LINE = formatProjectDraftLine('claude-code', new Date('2026-09-21T00:00:00Z'));
 
-  // An invisible character in front of the line must not hide a draft: the
-  // document is still unverified whatever a paste or a hand edit left there.
   const INVISIBLES: Array<[string, string]> = [
     ['none', ''],
     ['BOM', '﻿'],

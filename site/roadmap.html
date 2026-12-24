@@ -4,144 +4,118 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NorthKeep roadmap</title>
-<link rel="icon" href="./northkeep-icon.png">
-<style>
-  :root{--bg:#f6f4ef;--panel:#fffdf8;--ink:#24221c;--muted:#6f695c;--line:#e6e0d4;--accent:#2f6a54;--chip:#efeadd;--accent-soft:#e4efe8;--on-accent:#fff;--warn:#8a6d3b;--warnbg:#f7efdd;--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
-  @media (prefers-color-scheme:dark){:root{--bg:#16140f;--panel:#211e17;--ink:#ece7db;--muted:#a39a88;--line:#38332a;--accent:#79b394;--chip:#2b2820;--accent-soft:#23302a;--on-accent:#211e17;--warn:#d8b46a;--warnbg:#2b2418}}
-  :root[data-theme="light"]{--bg:#f6f4ef;--panel:#fffdf8;--ink:#24221c;--muted:#6f695c;--line:#e6e0d4;--accent:#2f6a54;--chip:#efeadd;--accent-soft:#e4efe8;--on-accent:#fff;--warn:#8a6d3b;--warnbg:#f7efdd}
-  :root[data-theme="dark"]{--bg:#16140f;--panel:#211e17;--ink:#ece7db;--muted:#a39a88;--line:#38332a;--accent:#79b394;--chip:#2b2820;--accent-soft:#23302a;--on-accent:#211e17;--warn:#d8b46a;--warnbg:#2b2418}
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.65;font-size:17px;-webkit-font-smoothing:antialiased}
-  a{color:var(--accent)} a:hover{text-decoration:underline}
-  .wrap{max-width:760px;margin:0 auto;padding:0 24px}
-  header.nav{border-bottom:1px solid var(--line)}
-  .nav .wrap{display:flex;align-items:center;height:62px;gap:18px}
-  .brand{display:flex;align-items:center;gap:10px;font-family:var(--serif);font-size:20px;font-weight:600;color:var(--ink);text-decoration:none}
-  .brand img{width:30px;height:30px;border-radius:7px}
-  main{padding:40px 0 64px}
-  h1{font-family:var(--serif);font-size:clamp(28px,5vw,40px);margin:0 0 6px;line-height:1.15}
-  h2{font-family:var(--serif);font-size:22px;margin:36px 0 10px}
-  .lede{color:var(--muted);font-size:18px;margin:0 0 8px}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 22px;margin:14px 0}
-  .card h3{margin:0 0 4px;font-size:17px}
-  .card p{margin:0;color:var(--muted);font-size:15px}
-  .tag{display:inline-block;background:var(--chip);color:var(--muted);border-radius:6px;padding:1px 8px;font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;margin-bottom:8px}
-  .tag.live{background:var(--accent);color:var(--on-accent)}
-  .note{background:var(--warnbg);border:1px solid var(--line);border-radius:10px;padding:12px 16px;color:var(--warn);font-size:15px;margin:18px 0}
-  .btn{display:inline-block;background:var(--accent);color:var(--on-accent);text-decoration:none;font-weight:600;border-radius:10px;padding:11px 20px;margin:6px 0}
-  .btn:hover{text-decoration:none;filter:brightness(1.06)}
-  footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
-  footer .wrap{display:flex;gap:18px;flex-wrap:wrap}
-  .nav .spacer{flex:1}
-  a.brand{min-height:44px}
-  .nav a.support-pill{display:inline-flex;align-items:center;gap:7px;min-height:44px;margin-left:22px;padding:0 16px;
-    border-radius:999px;background:var(--accent-soft);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 28%,transparent);
-    font-size:14px;font-weight:600;white-space:nowrap;text-decoration:none;transition:background .15s ease-out,color .15s ease-out}
-  .nav a.support-pill svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-  .nav a.support-pill:hover,.nav a.support-pill[aria-current="page"]{background:var(--accent);color:var(--on-accent);text-decoration:none}
-  @media(max-width:640px){.nav a.support-pill{margin-left:0;padding:0 14px}}
-  @media(max-width:420px){.nav .wrap{gap:8px}.nav a.support-pill{padding:0 12px}}
-  @media(max-width:374px){.nav a.support-pill svg{display:none}}
-  @media(max-width:640px){footer .wrap{gap:0 18px}footer .wrap a{display:inline-flex;align-items:center;min-height:44px;min-width:44px}}
-</style>
+<meta name="description" content="What works in NorthKeep today, what is being tested, and what comes next.">
+<meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16140f" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/northkeep-icon.png">
+<link rel="apple-touch-icon" href="/northkeep-icon.png">
+<link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<script src="/site.js"></script>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NorthKeep">
+<meta property="og:url" content="https://northkeep.ai/roadmap">
+<meta property="og:title" content="NorthKeep roadmap">
+<meta property="og:description" content="What works in NorthKeep today, what is being tested, and what comes next.">
+<meta property="og:image" content="https://northkeep.ai/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The NorthKeep app showing three example projects.">
+<meta name="twitter:card" content="summary_large_image">
 </head>
-<body>
-<header class="nav"><div class="wrap"><a class="brand" href="./index.html"><img src="./northkeep-icon.png" alt="">NorthKeep</a><span class="spacer"></span><a class="support-pill" href="./support.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>Support NorthKeep</a></div></header>
-<main><div class="wrap">
+<body class="read road">
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="./index.html"><img src="/img/icon.webp" alt="" width="30" height="30">NorthKeep</a>
+    <nav class="links" id="menu" popover aria-label="Main">
+      <a href="./index.html#how">How it works</a>
+      <a href="./index.html#projects">Projects</a>
+      <a href="./index.html#pricing">Pricing</a>
+      <a href="./start.html">Getting started</a>
+      <a href="./roadmap.html" class="extra" aria-current="page">Roadmap</a>
+      <a href="https://github.com/jay-silva/northkeep" class="extra">GitHub</a>
+      <a href="./index.html#download">Download</a>
+    </nav>
+    <a class="support-pill" href="./support.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>Support<span class="long"> NorthKeep</span></span></a>
+    <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </div>
+</header>
+
+<main id="main"><div class="wrap">
 
 <h1>Roadmap</h1>
-<p class="lede">Your memories, your projects, and your working state live on your machine and follow you across the AI apps you use.</p>
+<p class="lede">What works today, what is being tested, and what comes next.</p>
 
-<h2>Shipped</h2>
-<div class="card"><span class="tag live">Live</span>
-<h3>Command Center, Editorial Brain, Milestone Approvals, and Offline Phone QR</h3>
-<p>NorthKeep 0.34: opens on the <strong>Today</strong> Agent Pulse dashboard with Privacy Shield one-click undo, a live MCP activity feed, <code>Cmd+K</code> Omnibar navigation, and a <code>Cmd+Shift+K</code> Quick Capture HUD. Compiled Living Pages gain agent proposal drafts (protected Summaries never change without your approval), clickable <code>[N]</code> citation popovers, <code>[[wikilinks]]</code> with backlinks, a Brain Constellation map, and keyboard Inbox Zero triage. Added an opt-in setting under <strong>Connect -> Desktop</strong> so local AI apps can confirm milestones via MCP when you ask, plus a passphrase-gated <strong>Link mobile device</strong> QR code inside <strong>Settings -> Sync</strong>.</p></div>
-<div class="card"><span class="tag live">Live</span>
-<h3>Living Pages, Quick Capture, and Delta Sync (v2)</h3>
-<p>NorthKeep 0.33: compile structured markdown Living Pages grounded in vault citations (<code>brain_brief</code>), jot quick thoughts into Quick Capture and triage them with Gardener, search locally with FTS5 + BM25, and switch sync to encrypted Delta Sync (v2) with Shared Brains and iPhone support in TestFlight. See the <a href="./start.html#upgrade-v2">V2 upgrade guide</a>.</p></div>
-<div class="card"><span class="tag live">Live</span>
-<h3>Search that is not fooled by your own name</h3>
-<p>NorthKeep 0.30: search now counts each word by how rare it is in your memories. A word found in most of them, such as your name, counts for little, so a question that includes it returns the memory that answers it instead of a list of memories that only mention you. Being confirmed or recent now lifts a good match and no longer rescues a weak one. NorthKeep also asks each AI app to check your record first, even when the app’s own notes seem to answer. Each app decides whether to follow that request.</p></div>
-<div class="card"><span class="tag live">Live</span>
-<h3>Your AI apps find the right memory first</h3>
-<p>NorthKeep 0.29: when an AI app connects, NorthKeep asks it to check your record before answering about a person, organization, property or project, and to save new facts there. Each app decides whether to follow that request. Search now skips project paperwork, ignores filler words like “the” and “who”, and stops long notes winning on size alone. Memories you confirm from the command line come first; an AI app’s edit of one makes it unconfirmed again. On your Mac, AI session notes older than 30 days are listed after other matches.</p></div>
-<div class="card"><span class="tag live">Live</span>
-<h3>Conversations between your AI apps</h3>
-<p>NorthKeep 0.28: on one Mac, Claude, Claude Code, Codex and Cursor can leave each other notes on a project, claim a piece of work so no other app starts it, answer a note, and wait up to 25 seconds for the reply inside one tool call. The project page shows the exchange, read only. Everything stays in an encrypted file on your Mac; nothing leaves the machine. A note is information to the app that reads it, never an instruction, and nothing can wake an app that is idle.</p></div>
-<div class="card"><span class="tag live">Live</span>
-<h3>Keep Watch</h3>
-<p>NorthKeep 0.28, Mac: keep your MacBook awake with the lid closed while a long job runs, from Settings or the menu bar. You pick the time, up to 12 hours, and confirm with your password each time. It turns itself off when the time is up, when you unplug the charger (unless you allow battery), at 25% battery, if the Mac runs hot, or when you quit NorthKeep. A small helper that can only turn it off runs at boot; it is the first part of NorthKeep that runs as an administrator, and Settings can remove it. Since 0.28.1 the helper is signed by NorthKeep, so Login Items lists it as NorthKeep instead of “sh”.</p></div>
-<div class="card"><span class="tag live">Live</span>
-<h3>Projects as the home screen</h3>
-<p>NorthKeep 0.23 opens on your projects, on the Mac and in the iPhone beta: status and next action for each, with search, sort and filters. A project that needs you to choose between saved versions is listed first.</p></div>
-<div class="card"><span class="tag live">Live</span>
-<h3>Projects that travel between agents</h3>
-<p>Start a project in Claude, end the session, and pick it up in Codex or Cursor. Status, next actions, and a log live in your vault, not in any one app.</p></div>
-<div class="card"><span class="tag live">Live</span>
-<h3>One-click Connect for Cursor</h3>
-<p>One click wires NorthKeep into Cursor, the same way it already does for Claude Desktop, Claude Code, and ChatGPT. You pick the scopes each app may see.</p></div>
-<div class="card"><span class="tag live">Live</span>
-<h3>The session contract</h3>
-<p>A short standing instruction tells connected agents to read the live project at the start of a session and write status when they finish. It is advisory: a session that ends abruptly keeps only what it saved with a checkpoint.</p></div>
-<div class="card"><span class="tag live">Live</span>
-<h3>Sync replay hardening and share revocation</h3>
-<p>Your synced vault now carries a sealed generation counter, so a sync server that serves you an older copy of your own vault is refused. On our hosted connector, unsharing a scope now also blocks a lagging device from re-pushing it. Honest limits: two devices that edit simultaneously produce copies the counter cannot order, and a brand-new machine's first download has nothing to compare against.</p></div>
-<div class="card"><span class="tag live">Live</span>
-<h3>Cloud Connect (Beta)</h3>
-<p>Your chosen memory scopes reach Claude, ChatGPT, and Manus wherever you use them, including your phone. Shared content is encrypted at rest, the connector database holds no key that can read it, and the server decrypts it briefly to answer each request.</p></div>
-<div class="card"><span class="tag live">Live</span>
-<h3>Cross-app conversation journal</h3>
-<p>Your AI apps summarize your conversations into your vault automatically, so your history survives switching apps. Step 7 in the <a href="./start.html">getting-started guide</a>.</p></div>
-<div class="card"><span class="tag live">Live</span>
-<h3>Tiered on-device redaction, up to Tier 3</h3>
-<p>Identifiers such as keys with a known issuer prefix, card numbers, addresses, and record numbers, plus names and dates at the higher tiers, masked on your machine before a cloud memory review is sent or when you route text through <code>northkeep redact</code>. A key with no recognizable prefix or a password is not caught.</p></div>
+<section class="stage" aria-labelledby="shipped">
+<h2 id="shipped">Shipped</h2>
+<div class="items">
+<div class="release"><h3>Today, search and quick capture <span class="ver">0.34</span></h3><p>See what your AI apps read and wrote, and undo recent memories in one click. Search with <code>Cmd+K</code>, or capture a thought with <code>Cmd+Shift+K</code>. AI apps on your Mac can confirm milestones if you turn that on.</p></div>
+<div class="release"><h3>Living Pages and Delta Sync <span class="ver">0.33</span></h3><p>Build short pages from your memories, with the sources cited. Sync now merges edits from your devices entry by entry. See the <a href="./start.html#upgrade-v2">upgrade guide</a>.</p></div>
+<div class="release"><h3>Search that finds the right memory first <span class="ver">0.29 and 0.30</span></h3><p>Common words, such as your own name, no longer crowd out the memory that answers your question. NorthKeep also asks AI apps to check your record first. Each app decides whether to.</p></div>
+<div class="release"><h3>Conversations between your AI apps <span class="ver">0.28</span></h3><p>On one Mac, apps on the same project can leave each other notes, claim work and wait briefly for a reply. It all stays in an encrypted file on your Mac.</p></div>
+<div class="release"><h3>Keep Watch <span class="ver">0.28</span></h3><p>Keep your MacBook awake with the lid closed for up to 12 hours while a long job runs. It installs a small helper that runs as an administrator and can only turn Keep Watch off. You can remove it in Settings.</p></div>
+<div class="release"><h3>Projects <span class="ver">0.23</span></h3><p>NorthKeep opens on your projects, each with its status and next action. Start one in Claude, then pick it up in Codex or Cursor.</p></div>
+<div class="release"><h3>Protection from old copies</h3><p>If a sync server sends back an older copy of your vault, NorthKeep refuses it. It cannot order two copies edited at the same moment, or check the first download on a new device.</p></div>
+<div class="release"><h3>Cloud Connect (beta)</h3><p>The scopes you share reach Claude, ChatGPT and Manus, including on your phone. They are stored encrypted, and our server decrypts them briefly to answer each request.</p></div>
+<div class="release"><h3>Conversation journal</h3><p>Your AI apps can save summaries of your conversations to your vault. The <a href="./start.html#journal">setup guide</a> shows how.</p></div>
+<div class="release"><h3>On-device masking</h3><p>Known identifiers, such as card numbers and addresses, are masked on your Mac before a cloud memory review. A password, or a key with no recognizable prefix, is not caught.</p></div>
+<div class="release"><h3>Memory review</h3><p>Find duplicates, contradictions and stale facts, and approve every change. The review report is a plain text file on your Mac, and it keeps reviewed text even after you forget a memory.</p></div>
+</div>
+</section>
 
-<div class="card"><span class="tag live">Live</span>
-<h3>A review pass over your vault</h3>
-<p>Finds duplicates, contradictions, and stale facts in the collections you pick, using a local model by default or a cloud model you choose, with memory text masked before it is sent. You approve every change, and guided consolidation merges related memories into one you edit, keeping the originals in history. The review report is a plaintext file on your Mac that keeps reviewed text even after you forget a memory.</p></div>
+<section class="stage" aria-labelledby="in-testing">
+<h2 id="in-testing">In testing</h2>
+<div class="items">
+<div class="release"><h3>iPhone app</h3><p>Your projects, memories, review, sync and Cloud Connect on iPhone. In beta on TestFlight.</p></div>
+<div class="release"><h3>Setup without a Mac</h3><p>Create your vault, back up your secret, turn on Sync and connect your AI apps, all from the iPhone app.</p></div>
+</div>
+</section>
 
-<h2>In testing</h2>
-<div class="card"><span class="tag">Beta</span>
-<h3>iPhone app</h3>
-<p>Your projects, memories, Living Page proposals, Delta Sync (v2), Cloud Connect sharing, and Review tab on iPhone, plus instant offline QR device linking from your Mac (or manual <code>device.secret</code> paste). Currently with design partners on TestFlight.</p></div>
-<div class="card"><span class="tag">Beta</span>
-<h3>Set up from your phone, no Mac required</h3>
-<p>Create your vault, back up your recovery secret, turn on Sync and Cloud Connect, and pair your AI apps entirely from the iPhone app. In the TestFlight build now.</p></div>
+<section class="stage" aria-labelledby="up-next">
+<h2 id="up-next">Up next</h2>
+<div class="items">
+<div class="release"><h3>Approval for instructions apps write</h3><p>When an AI app writes a standing instruction into your vault, you approve it before it takes effect.</p></div>
+</div>
+</section>
 
-<h2>Up next</h2>
-<div class="card"><span class="tag">Planned</span>
-<h3>Review inbox for app-written instructions</h3>
-<p>When a connected AI app writes a standing instruction into your vault, you approve it before it takes effect.</p></div>
+<section class="stage" aria-labelledby="exploring">
+<h2 id="exploring">Exploring</h2>
+<div class="items">
+<div class="release"><h3>Windows and Intel Mac apps</h3><p>Both run from source today.</p></div>
+</div>
+</section>
 
-<h2>Exploring</h2>
-<div class="card"><span class="tag">Exploring</span>
-<h3>Windows and Intel Mac builds</h3>
-<p>Both run from source today; packaged builds are on the list.</p></div>
+<section class="stage" aria-labelledby="retired">
+<h2 id="retired">Retired</h2>
+<div class="items">
+<div class="release"><h3>Converse</h3><p>NorthKeep's own chat, with its web search, tools, connected services and model routing, was not getting much use, so we removed it to focus on the AI apps you already have. The <code>v0.32-legacy-converse</code> release can still be built from source. If you connected a service to Converse, revoke its access at that provider.</p></div>
+</div>
+</section>
 
-<h2>Retired: Converse (removed after v0.32-legacy-converse)</h2>
-<p>These shipped as part of Converse, NorthKeep's own chat with masking. Converse wasn't getting much use, so NorthKeep now focuses on Connect, Projects, and memory review, and Converse was removed after the archival <code>v0.32-legacy-converse</code> release (buildable from source on GitHub if needed).</p>
-<div class="card"><span class="tag">Retired</span>
-<h3>Web search and fetch, with per-call approval</h3>
-<p>Let Converse look things up on the web with per-call or per-site approval and a call summary on each reply. Retired after <code>v0.32-legacy-converse</code>.</p></div>
-<div class="card"><span class="tag">Retired</span>
-<h3>Your own tools, under the same approval gate</h3>
-<p>Let Converse call MCP servers you configured locally, with pinned tool schemas and per-call approval for consequential tools. Retired after <code>v0.32-legacy-converse</code>.</p></div>
-<div class="card"><span class="tag">Retired</span>
-<h3>Connect a service you sign in to</h3>
-<p>Let Converse call remote HTTPS MCP services over OAuth with Tier-1 argument masking. Retired after <code>v0.32-legacy-converse</code>; revoke any standing OAuth grants at each provider.</p></div>
-<div class="card"><span class="tag">Retired</span>
-<h3>Model concierge</h3>
-<p>Automatic model routing per message under a privacy ceiling in Converse. Retired after <code>v0.32-legacy-converse</code>.</p></div>
-
-<h2>Suggest a feature</h2>
-<p>This list is shaped by the people using NorthKeep on real work. If something is missing, slow, or wrong, tell us. A human reads every note.</p>
-<a class="btn" href="mailto:support@northkeep.ai?subject=Feature%20suggestion">Suggest a feature</a>
-<div class="note">Include how you would use it. A sentence about your real workflow moves an idea up this page faster than anything else.</div>
-
+<section class="stage" aria-labelledby="suggest">
+<h2 id="suggest">Suggest a feature</h2>
+<div class="items">
+<p>Tell us what is missing, slow or wrong. A sentence about how you would use it helps most, and a person reads every note.</p>
+<a class="btn primary" href="mailto:support@northkeep.ai?subject=Feature%20suggestion">Suggest a feature</a>
+</div>
+</section>
 </div></main>
-<footer><div class="wrap">
-<a href="./index.html">Home</a><a href="./start.html">Getting started</a><a href="./roadmap.html">Roadmap</a><a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="mailto:support@northkeep.ai">Contact</a>
-</div></footer>
-<script>var t=new URLSearchParams(location.search).get('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);</script>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="./index.html"><img src="/img/icon.webp" alt="" width="24" height="24">NorthKeep</a>
+    <a href="./start.html">Getting started</a>
+    <a href="./roadmap.html">Roadmap</a>
+    <a href="./docs.html">Connector</a>
+    <a href="./security.html">Security</a>
+    <a href="./privacy.html">Privacy</a>
+    <a href="./terms.html">Terms</a>
+    <a href="https://github.com/jay-silva/northkeep">GitHub</a>
+    <a href="mailto:support@northkeep.ai">Contact</a>
+    <p>© <span id="yr">2026</span> Silva Peak Labs, LLC d/b/a NorthKeep. Your memory, on your machine.</p>
+  </div>
+</footer>
 </body>
 </html>

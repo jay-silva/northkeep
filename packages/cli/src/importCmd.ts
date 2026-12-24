@@ -23,11 +23,6 @@ export interface ImportOutcome {
   model: string;
 }
 
-/**
- * Phases 1–3 of an import: parse → extract → dedupe → review. Runs WITHOUT
- * the vault open or locked (extraction takes minutes, review takes human
- * time). The caller writes the approved candidates in a short locked window.
- */
 export async function prepareImport(
   source: string,
   filePath: string | undefined,
@@ -114,7 +109,6 @@ export async function prepareImport(
   return { approved, source: source as ImportSource, model };
 }
 
-/** Phase 4: write approved candidates. Called inside the vault lock. */
 export function writeApproved(vault: Vault, outcome: ImportOutcome, scope: string): number {
   for (const candidate of outcome.approved) {
     vault.remember({

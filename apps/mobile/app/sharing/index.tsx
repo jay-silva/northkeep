@@ -37,21 +37,17 @@ export default function SharingHub() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.body}>
-        Cloud Connect makes chosen memories usable inside the AI apps you already use (Claude,
-        ChatGPT, Manus) by copying them to NorthKeep's connector server. Everything is private by
-        default. You share one scope at a time, on purpose, and you can unshare anytime. The one
-        exception: a new project an AI app creates is marked Shared when it arrives.
+        Let the AI apps you use, like Claude and ChatGPT, read the scopes you choose.
       </Text>
       <View style={styles.banner}>
-        <Text style={styles.bannerStrong}>
-          Sharing is different from Sync. The connector server can read what you share.
+        <Text style={styles.bannerStrong}>Sharing is not Sync</Text>
+        <Text style={styles.bannerBody}>
+          <Text style={styles.bannerStrong}>Sync</Text> keeps your own devices matched. Our server
+          holds your whole vault encrypted and cannot read it.
         </Text>
         <Text style={styles.bannerBody}>
-          Sync stores your vault as encrypted data the server can never read. Sharing copies a
-          scope's memories to NorthKeep's connector server, which stores them encrypted and
-          decrypts them briefly to answer each request from your AI apps. Only scopes you turn on
-          here leave this phone, except a new project an AI app creates, which is marked Shared
-          when it arrives.
+          <Text style={styles.bannerStrong}>Cloud Connect</Text> gives your AI apps the scopes you
+          share. They read them in full, and our server briefly decrypts them to answer.
         </Text>
       </View>
 

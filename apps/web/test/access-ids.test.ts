@@ -65,5 +65,5 @@ it('the sync id a blocked person is shown is the one that lets them in when the 
       { allowedTokenHashes: new Set(allowed), subscriptionActive: async () => false },
     );
   expect((await status([])).status).toBe(402);
-  expect((await status([body.access_ids.sync])).status).toBe(404); // let in; no vault stored yet
+  expect((await status([body.access_ids.sync])).status).toBe(404);
 });

@@ -49,7 +49,6 @@ describe('normalizeReviewText + reviewContentHash', () => {
   });
 
   it('does not hash-collide a Cyrillic homoglyph with ASCII', () => {
-    // Cyrillic а (U+0430), not Latin a.
     const homoglyph = reviewContentHash('Jаy');
     const ascii = reviewContentHash('Jay');
     expect(homoglyph).not.toBe(ascii);

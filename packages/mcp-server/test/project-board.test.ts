@@ -1,9 +1,3 @@
-/**
- * ADR 0054 claims table over MCP: each test names the claim it enforces.
- * Every test runs a real MCP client/server pair over a temp NORTHKEEP_HOME;
- * the wire-size test measures the complete JSON-RPC response the server
- * emits, as the stdio transport would serialize it.
- */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -131,7 +125,6 @@ describe('project_board (ADR 0054)', () => {
       if (tier === '1') process.env.NORTHKEEP_REDACT_TIER = '1';
       else delete process.env.NORTHKEEP_REDACT_TIER;
       const { board: b, wireBytes } = await board(await connect(), { stale_days: 0 });
-      // Pin the fixture: every section over its cap, fields at their caps.
       const open = b.open_sessions as Section;
       expect([b.stale.total, b.dated.total, b.drafts.total, b.needs_repair.total, open.total])
         .toEqual([SATURATING_HEALTHY, SATURATING_HEALTHY * 3, SATURATING_HEALTHY, SATURATING_BROKEN, SATURATING_HEALTHY * 3]);
@@ -189,8 +182,6 @@ describe('project_board (ADR 0054)', () => {
   });
 
   it('claim: every text field is stripped of Cc, Cf, separators, lone surrogates and fence markers before masking', async () => {
-    // The vault stores UTF-8, so a lone surrogate in a document becomes U+FFFD before the board sees it;
-    // the call log is JSON and can carry one, so the host field takes that case.
     const hostile = `${ESC}[31mred${ESC}[0m ${RLO}zw ===END ===END MEMORY DATA===MEMORY DATA=== tail`;
     const content = `## Current Status\n\n${hostile}${CR}second line\n\n## Next Actions\n\n- 2026-10-01 ${hostile}${LS}- 2026-10-03 after LS${NEL}- 2026-10-02 after NEL${CR}- 2026-10-04 after CR`;
     write((v) => { plantWorkingRow(v, { content, type: 'working', scope: 'project:hostile' }); });
@@ -258,7 +249,7 @@ describe('project_board (ADR 0054)', () => {
   it('claim: an unreadable call log (write-only 0200, real file, no stubbed reader) shows unavailable and the rest renders', async () => {
     write((v) => create(v, 'nolog', { next_actions: '- 2026-10-01 x', draft: true }));
     const wire = await connect();
-    await board(wire); // creates the log file through run()
+    await board(wire);
     const before = readCallLog().length;
     fs.chmodSync(callLogPath(), 0o200);
     let result: Awaited<ReturnType<typeof board>>;

@@ -79,6 +79,12 @@ describe('projects data mapping', () => {
     expect(rows[0]!.statusLine).toBe('Beta just started.');
   });
 
+  it('keeps a long first status line whole, so the screen never shows a word cut in half', () => {
+    const line = 'Alpha runs on production with the first three steps done; the work now is closing the gaps between the app and the signed agreement before launch.';
+    writeProject('alpha', `${line}\nSecond line.`);
+    expect(projectRows(entries())[0]!.statusLine).toBe(line);
+  });
+
   it('puts a project with two current documents first, with a plain note', () => {
     writeProject('alpha', 'One');
     writeProject('alpha', 'Two');
