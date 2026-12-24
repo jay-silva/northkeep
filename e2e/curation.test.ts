@@ -193,7 +193,6 @@ describe('curation over the real HTTP/session boundary', () => {
     saveReviewReport(report, vaultPath);
     vault.close();
     const base = { report_id: report.report_id, proposal_fingerprint: proposalFingerprint(duplicate) };
-    // A survivor naming a non-member or the entry itself is still refused.
     const bogus = await request('/api/review/ffffffff/forget', { ...base, operation_id: randomUUID(), entry_id: members[0]!.id, survivor_id: members[0]!.id });
     expect(bogus.status).toBe(400);
     const first = await request('/api/review/ffffffff/forget', { ...base, operation_id: randomUUID(), entry_id: members[0]!.id });

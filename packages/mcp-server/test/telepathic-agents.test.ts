@@ -80,7 +80,6 @@ describe('Telepathic Agents MCP surface (ADR 0105)', () => {
     const j3 = parseJson(t3);
     expect(j3.matched_project.updated_at).toMatch(/^\d{4}$/);
 
-    // Fail closed at Tier 2 if NER goes offline
     await h.close();
     h = createHarness({ ner: 'offline' });
     {
@@ -194,7 +193,6 @@ describe('Telepathic Agents MCP surface (ADR 0105)', () => {
           actor: 'agent',
         });
         pageRev = page.revision;
-        // Replacing a cited memory marks the citing page dirty; add a fresh uncited memory too.
         const mReplaced = vault.remember({ type: 'semantic', content: 'Alex founded NorthKeep in 2026.', scope: 'personal' });
         vault.markReplaced(m1.id, mReplaced.id);
         const m2 = vault.remember({ type: 'semantic', content: 'Alex added Delta Sync v2.', scope: 'personal' });
@@ -227,7 +225,6 @@ describe('Telepathic Agents MCP surface (ADR 0105)', () => {
     }));
     expect(proposed.proposed).toBe(true);
 
-    // Masking refuses page_propose_refresh
     process.env.NORTHKEEP_REDACT_TIER = '1';
     const blocked = await mcp.callTool({
       name: 'page_propose_refresh',
@@ -276,7 +273,6 @@ describe('Telepathic Agents MCP surface (ADR 0105)', () => {
 
     const mcp = await h.connect();
 
-    // Prompts registered
     const prompts = await mcp.listPrompts();
     expect(prompts.prompts.map((p) => p.name).sort()).toEqual([
       'bootstrap-repo',
@@ -287,7 +283,6 @@ describe('Telepathic Agents MCP surface (ADR 0105)', () => {
     const synth = await mcp.getPrompt({ name: 'synthesize-topic', arguments: { topic: 'topic:tax-plan' } });
     expect(JSON.stringify(synth.messages)).toContain('page_propose_refresh');
 
-    // Tier 1 resource read masks secrets and writes audit log
     process.env.NORTHKEEP_REDACT_TIER = '1';
     const resList = await mcp.listResources();
     expect(resList.resources.some((r) => r.uri === 'northkeep://brain/brief')).toBe(true);
@@ -297,7 +292,6 @@ describe('Telepathic Agents MCP surface (ADR 0105)', () => {
     expect(atlasText).toContain('<northkeep-data>');
     expect(readCallLog().some((row) => row.tool === 'resource:project' && row.ok)).toBe(true);
 
-    // Tier 2 masks page list URIs into handles and reads back through handle
     process.env.NORTHKEEP_REDACT_TIER = '2';
     const templates = await mcp.listResourceTemplates();
     expect(templates.resourceTemplates.some((t) => t.uriTemplate.includes('northkeep://pages'))).toBe(true);
@@ -312,7 +306,6 @@ describe('Telepathic Agents MCP surface (ADR 0105)', () => {
     expect(pageText).not.toContain('Zyler Okonkwo');
     expect(pageText).toContain('Approved budget');
 
-    // Scope grant blocks ungranted project resource
     process.env.NORTHKEEP_SCOPES = 'personal';
     await expect(mcp.readResource({ uri: 'northkeep://projects/atlas' })).rejects.toThrow();
   });

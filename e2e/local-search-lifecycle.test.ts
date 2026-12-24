@@ -67,7 +67,6 @@ describe('ADR 0102 E2E local search sidecar, capture, gardener, and brain_brief'
     );
     expect(captureOut).toContain('Captured to inbox');
 
-    // Also store a personal memory and a paused project to check sidecar search & gardener.
     const PERSONAL_SENTINEL = 'e2e_forget_me_token_771';
     const v1 = openVault();
     const mPersonal = v1.remember({
@@ -88,7 +87,6 @@ describe('ADR 0102 E2E local search sidecar, capture, gardener, and brain_brief'
     const searchHit = await v1.searchWithSidecar('roofing coverage');
     expect(searchHit.results.some((r) => r.entry.content.includes('Homeowners insurance'))).toBe(true);
 
-    // KS-1 forget cleans decrypted SQLite sidecar image.
     v1.forget(mPersonal.id, { actor: 'owner' });
     v1.save();
     const vaultId = v1.getVaultId();
@@ -105,12 +103,10 @@ describe('ADR 0102 E2E local search sidecar, capture, gardener, and brain_brief'
       memzero(sk);
     }
 
-    // CLI brief / gardener outputs human-readable summary with zero em dashes.
     const briefOut = execFileSync(process.execPath, [cliPath, 'brief'], { env, encoding: 'utf8' });
     expect(briefOut).toContain('Unfiled inbox captures: 1');
     expect(briefOut).not.toContain('—');
 
-    // MCP stdio server excludes inbox by default on memory_retrieve/memory_list and includes Gardener in brain_brief.
     const client = new Client({ name: 'nk-e2e-0102', version: '1.0' });
     await client.connect(
       new StdioClientTransport({

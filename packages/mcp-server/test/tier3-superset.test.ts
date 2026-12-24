@@ -3,10 +3,6 @@ import { redact } from '@northkeep/redact';
 import { SUPERSET_ENTITIES, SUPERSET_INPUTS, missingAtTier3, supersetNer } from '../../redact/test/superset-fixture.js';
 import { createHarness, text, type Harness } from './harness-0060.js';
 
-/**
- * ADR 0060 W2 over MCP: at NORTHKEEP_REDACT_TIER=3 no value that Tier 2
- * masks in a returned memory is returned in the clear.
- */
 let h: Harness;
 afterEach(async () => { await h.close(); });
 

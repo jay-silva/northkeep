@@ -1,9 +1,3 @@
-/**
- * Typed errors the extract package throws. The UI can switch on `.name` (or
- * `instanceof`) to show the user a clear, actionable message instead of a
- * stack trace.
- */
-
 /** The filename's extension is one we do not handle (or it has none). */
 export class UnsupportedFileTypeError extends Error {
   /** The lowercased extension without a leading dot, e.g. `docx`. Empty when

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  ConnectorPushUnknownError,
   ConnectorStalePushError,
   holdMessage,
   LAPSED_UNSHARE_HINT,
@@ -10,6 +11,7 @@ import {
   UNSHARE_LOCAL_SAVE_FAILED_MESSAGE,
   vaultServerHash,
 } from '@northkeep/sync';
+import { ShareListChangedError } from '@northkeep/core';
 import {
   CONNECTOR_NETWORK_MESSAGE,
   CONNECTOR_PRIVATE_BETA_MESSAGE,
@@ -29,12 +31,16 @@ import {
   newlySharedMessage,
   phoneVaultStamp,
   runConnectorSyncNow,
-  runShareScope,
+  runShareScopes,
   runUnshareScope,
   scopeRows,
   shareIdFromConnectorToken,
   vaultServerHashForPhone,
-  type ShareScopePorts,
+  type ShareScopesPorts,
+  selectAllScopes,
+  shareAllTotals,
+  PHONE_PUSH_UNKNOWN_MESSAGE,
+  PHONE_SHARE_STALE_MESSAGE,
   type SharedScopeStore,
   unshareFailureText,
 } from '../src/lib/connect-flow.js';
@@ -73,23 +79,37 @@ function memStore(initial: string[] = []) {
   return { store, saves, get: () => [...scopes] };
 }
 
-/** runShareScope's ports over a memStore: in sync with no stamp, the mark saved locally, each step logged in order. */
+/**
+ * runShareScopes over a memStore: `share` names are marked as a delta, as the
+ * vault does it. In sync with no stamp, a refusal takes back every added mark
+ * unless a test says otherwise, and each step is logged in order.
+ */
 function sharePorts(
   store: SharedScopeStore,
-  over: Partial<ShareScopePorts> = {},
-): { ports: ShareScopePorts; steps: string[] } {
+  share: string[],
+  over: Partial<ShareScopesPorts> = {},
+): { ports: ShareScopesPorts; steps: string[] } {
   const steps: string[] = [];
-  const ports: ShareScopePorts = {
-    store,
+  const ports: ShareScopesPorts = {
     stamp: async () => {
       steps.push('stamp');
       return undefined;
     },
-    markLocal: async (scopes) => {
+    mark: async () => {
       steps.push('mark');
-      await store.save(scopes);
+      const before = await store.load();
+      const added = share.filter((s) => !before.includes(s));
+      const shared = [...before, ...added].sort();
+      if (added.length > 0) await store.save(shared);
+      return { added: added.map((scope) => ({ scope, unshared_at: null })), shared };
     },
     pushScopes: async () => ({ pushed: 0 }),
+    marksToUndo: async (_error, added) => added,
+    unmark: async (marks) => {
+      steps.push('unmark');
+      const scopes = marks.map((m) => m.scope);
+      await store.save((await store.load()).filter((s) => !scopes.includes(s)));
+    },
     syncVault: async () => {
       steps.push('vault push');
     },
@@ -164,20 +184,19 @@ describe('scopeRows', () => {
   });
 });
 
-describe('runShareScope', () => {
+describe('runShareScopes', () => {
   it('persists the mark (deduped, sorted) and pushes ALL shared scopes', async () => {
     const { store, get } = memStore(['work']);
     const pushedWith: string[][] = [];
-    const outcome = await runShareScope(
-      sharePorts(store, {
+    const outcome = await runShareScopes(
+      sharePorts(store, ['conversations'], {
           pushScopes: async (scopes) => {
             pushedWith.push(scopes);
             return { pushed: 7 };
           },
       }).ports,
-      'conversations',
     );
-    expect(outcome).toEqual({ kind: 'shared', scope: 'conversations', pushed: 7 });
+    expect(outcome).toEqual({ kind: 'shared', scopes: ['conversations'], pushed: 7 });
     // The push must carry the FULL shared list, not just the new scope.
     expect(pushedWith).toEqual([[ 'conversations', 'work' ]]);
     expect(get()).toEqual(['conversations', 'work']);
@@ -185,13 +204,12 @@ describe('runShareScope', () => {
 
   it('rolls the mark back when the push fails, and classifies the 402 neutrally', async () => {
     const { store, saves, get } = memStore(['work']);
-    const outcome = await runShareScope(
-      sharePorts(store, {
+    const outcome = await runShareScopes(
+      sharePorts(store, ['conversations'], {
           pushScopes: async () => {
             throw new Error('Connector server returned HTTP 402 on push.');
           },
       }).ports,
-      'conversations',
     );
     expect(outcome.kind).toBe('failed');
     if (outcome.kind === 'failed') {
@@ -214,13 +232,12 @@ describe('runShareScope', () => {
    */
   it('never rolls back a scope that was already shared before the call', async () => {
     const { store, get } = memStore(['conversations', 'work']);
-    const outcome = await runShareScope(
-      sharePorts(store, {
+    const outcome = await runShareScopes(
+      sharePorts(store, ['work'], {
           pushScopes: async () => {
-            throw new Error('Connector server returned HTTP 500 on push.');
+            throw new Error('Connector server returned HTTP 400 on push.');
           },
       }).ports,
-      'work', // already in the store
     );
     expect(outcome.kind).toBe('failed');
     expect(get()).toEqual(['conversations', 'work']); // mark untouched
@@ -228,17 +245,16 @@ describe('runShareScope', () => {
 
   it('rollback removes only its OWN scope, keeping a concurrent writer\'s mark', async () => {
     const { store, get } = memStore(['work']);
-    const outcome = await runShareScope(
-      sharePorts(store, {
+    const outcome = await runShareScopes(
+      sharePorts(store, ['conversations'], {
           pushScopes: async () => {
             // While the push is in flight, a concurrent writer marks another
             // scope. The rollback must not blind-overwrite with the stale
             // pre-push snapshot and erase it.
             await store.save(['concurrent', 'conversations', 'work']);
-            throw new Error('Connector server returned HTTP 500 on push.');
+            throw new Error('Connector server returned HTTP 400 on push.');
           },
       }).ports,
-      'conversations',
     );
     expect(outcome.kind).toBe('failed');
     // Only 'conversations' (this call's own mark) is removed; the concurrent
@@ -248,16 +264,124 @@ describe('runShareScope', () => {
 
   it('maps a transport failure to the connector-flavored network copy', async () => {
     const { store, get } = memStore([]);
-    const outcome = await runShareScope(
-      sharePorts(store, {
+    const outcome = await runShareScopes(
+      sharePorts(store, ['work'], {
           pushScopes: async () => {
             throw new TypeError('Network request failed');
           },
       }).ports,
-      'work',
     );
     expect(outcome).toEqual({ kind: 'failed', errorKind: 'network', message: CONNECTOR_NETWORK_MESSAGE });
     expect(get()).toEqual([]);
+  });
+});
+
+describe('ADR 0111: Share all on the phone', () => {
+  it('an unknown result keeps every mark, still syncs the vault, and offers Send again', async () => {
+    const { store, get } = memStore(['work']);
+    const { ports, steps } = sharePorts(store, ['a', 'b'], {
+      pushScopes: async () => {
+        throw new ConnectorPushUnknownError();
+      },
+      marksToUndo: async () => [],
+    });
+    expect(await runShareScopes(ports)).toEqual({ kind: 'kept', message: PHONE_PUSH_UNKNOWN_MESSAGE });
+    expect(get()).toEqual(['a', 'b', 'work']);
+    expect(steps).toEqual(['stamp', 'mark', 'vault push']);
+    expect(PHONE_PUSH_UNKNOWN_MESSAGE).toContain('Send again');
+    expectSteeringClean(PHONE_PUSH_UNKNOWN_MESSAGE);
+  });
+
+  it('a refusal takes back only the marks Cloud Connect does not hold', async () => {
+    const { store, get } = memStore([]);
+    const outcome = await runShareScopes(
+      sharePorts(store, ['a', 'b'], {
+        pushScopes: async () => {
+          throw new Error('Connector server returned HTTP 400 on push.');
+        },
+        marksToUndo: async () => ['b'],
+      }).ports,
+    );
+    expect(outcome.kind).toBe('failed');
+    expect(get()).toEqual(['a']);
+  });
+
+  it('another device pushing first keeps the marks and says so', async () => {
+    const { store, get } = memStore([]);
+    const { ports } = sharePorts(store, ['a'], {
+      pushScopes: async () => {
+        throw new ConnectorStalePushError(9);
+      },
+    });
+    expect(await runShareScopes(ports)).toEqual({ kind: 'kept', message: PHONE_SHARE_STALE_MESSAGE });
+    expect(get()).toEqual(['a']);
+    expect(PHONE_SHARE_STALE_MESSAGE).toContain('stay marked Shared');
+  });
+
+  it('a refused push still takes its marks back when Cloud Connect cannot be asked', async () => {
+    const { store, get } = memStore(['work']);
+    const outcome = await runShareScopes(
+      sharePorts(store, ['a'], {
+        pushScopes: async () => {
+          throw new Error('refused before sending');
+        },
+        marksToUndo: async () => {
+          throw new Error('refused before asking');
+        },
+      }).ports,
+    );
+    expect(outcome.kind).toBe('failed');
+    expect(get()).toEqual(['work']);
+  });
+
+  it('says the marks stay when they could not be taken back', async () => {
+    const { store, get } = memStore([]);
+    const { ports } = sharePorts(store, ['a'], {
+      pushScopes: async () => {
+        throw new Error('Connector server returned HTTP 400 on push.');
+      },
+      unmark: async () => {
+        throw new Error('Unlock the vault before changing sharing.');
+      },
+    });
+    expect((await runShareScopes(ports)).kind).toBe('kept');
+    expect(get()).toEqual(['a']);
+  });
+
+  it('marks and sends nothing when the list changed since it was shown', async () => {
+    const { store, saves } = memStore([]);
+    let pushes = 0;
+    const outcome = await runShareScopes(
+      sharePorts(store, ['a'], {
+        mark: async () => {
+          throw new ShareListChangedError('a');
+        },
+        pushScopes: async () => {
+          pushes += 1;
+          return { pushed: 0 };
+        },
+      }).ports,
+    );
+    expect(outcome).toEqual({ kind: 'failed', errorKind: 'other', message: new ShareListChangedError('a').message });
+    expect([saves, pushes]).toEqual([[], 0]);
+  });
+
+  const row = (scope: string, count: number, bytes: number, extra = {}) => ({ scope, count, bytes, blocked: null, turned_off_before: false, ...extra });
+
+  it('Select all skips what cannot be shared and what was turned off before', () => {
+    const list = {
+      scopes: [row('a', 1, 1), row('b', 1, 1, { turned_off_before: true }), row('c', 1, 1, { blocked: 'too_large' as const }), row('d', 1, 1)],
+      shared: { count: 0, bytes: 0 },
+    };
+    expect(selectAllScopes(list)).toEqual(['a', 'd']);
+  });
+
+  it('counts what is already shared toward the limits', () => {
+    const list = { scopes: [row('a', 10, 100), row('b', 1, 100)], shared: { count: 4990, bytes: 0 } };
+    expect(shareAllTotals(list, new Set(['a']))).toEqual({ scopes: 1, count: 10, over: false });
+    expect(shareAllTotals(list, new Set(['a', 'b']))).toEqual({ scopes: 2, count: 11, over: true });
+    const heavy = { scopes: [row('a', 1, 2)], shared: { count: 1, bytes: 4 * 1024 * 1024 - 1 } };
+    expect(shareAllTotals(heavy, new Set(['a'])).over).toBe(true);
   });
 });
 
@@ -489,14 +613,14 @@ describe('phoneVaultStamp (ADR 0063 D5 on the phone)', () => {
   it('a phone that is not in sync refuses before writing anything: no mark, no Cloud Connect push, no vault push', async () => {
     const { store, saves } = memStore(['work']);
     let pushes = 0;
-    const { ports, steps } = sharePorts(store, {
+    const { ports, steps } = sharePorts(store, ['conversations'], {
       stamp: async () => phoneVaultStamp({ syncServerUrl: SERVER, status, localSha: 'b'.repeat(64) }),
       pushScopes: async () => {
         pushes += 1;
         return { pushed: 1 };
       },
     });
-    const outcome = await runShareScope(ports, 'conversations');
+    const outcome = await runShareScopes(ports);
     expect(outcome).toEqual({ kind: 'failed', errorKind: 'other', message: PHONE_NOT_IN_SYNC_MESSAGE });
     expect(PHONE_NOT_IN_SYNC_MESSAGE).toBe(
       'This phone is not in sync with your other devices yet, so nothing was shared. Let sync finish, then share again.',
@@ -510,7 +634,7 @@ describe('phoneVaultStamp (ADR 0063 D5 on the phone)', () => {
     const { store } = memStore([]);
     const stamped = phoneVaultStamp({ syncServerUrl: SERVER, status, localSha: status.sha256 });
     let sent: unknown = null;
-    const { ports, steps } = sharePorts(store, {
+    const { ports, steps } = sharePorts(store, ['work'], {
       stamp: async () => {
         steps.push('stamp');
         return stamped;
@@ -521,32 +645,31 @@ describe('phoneVaultStamp (ADR 0063 D5 on the phone)', () => {
         return { pushed: 2 };
       },
     });
-    expect(await runShareScope(ports, 'work')).toEqual({ kind: 'shared', scope: 'work', pushed: 2 });
+    expect(await runShareScopes(ports)).toEqual({ kind: 'shared', scopes: ['work'], pushed: 2 });
     expect(steps).toEqual(['stamp', 'mark', 'cloud push', 'vault push']);
     expect(sent).toEqual({ server: vaultServerHashForPhone(SERVER), version: status.version });
   });
 
   it('a vault push that fails after Cloud Connect accepted keeps the share and its mark', async () => {
     const { store, get } = memStore([]);
-    const { ports } = sharePorts(store, {
+    const { ports } = sharePorts(store, ['work'], {
       pushScopes: async () => ({ pushed: 3 }),
       syncVault: async () => {
         throw new Error('No device secret on this phone yet.');
       },
     });
-    expect(await runShareScope(ports, 'work')).toEqual({ kind: 'shared', scope: 'work', pushed: 3 });
+    expect(await runShareScopes(ports)).toEqual({ kind: 'shared', scopes: ['work'], pushed: 3 });
     expect(get()).toEqual(['work']);
   });
 
   it('a refused share rolls its mark back and says why on the phone', async () => {
     const { store, get } = memStore([]);
-    const outcome = await runShareScope(
-      sharePorts(store, {
+    const outcome = await runShareScopes(
+      sharePorts(store, ['work'], {
           pushScopes: async () => {
             throw new PhoneNotInSyncError();
           },
       }).ports,
-      'work',
     );
     expect(outcome).toEqual({ kind: 'failed', errorKind: 'other', message: PHONE_NOT_IN_SYNC_MESSAGE });
     expect(get()).toEqual([]);

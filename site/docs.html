@@ -5,45 +5,46 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NorthKeep connector</title>
 <meta name="description" content="How to connect an AI app to the memories and projects you have shared from NorthKeep.">
-<link rel="icon" href="./northkeep-icon.png">
-<style>
-  :root{--bg:#f6f4ef;--panel:#fffdf8;--ink:#24221c;--muted:#6f695c;--line:#e6e0d4;--accent:#2f6a54;--chip:#efeadd;--accent-soft:#e4efe8;--on-accent:#fff;--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
-  @media (prefers-color-scheme:dark){:root{--bg:#16140f;--panel:#211e17;--ink:#ece7db;--muted:#a39a88;--line:#38332a;--accent:#79b394;--chip:#2b2820;--accent-soft:#23302a;--on-accent:#211e17}}
-  :root[data-theme="light"]{--bg:#f6f4ef;--panel:#fffdf8;--ink:#24221c;--muted:#6f695c;--line:#e6e0d4;--accent:#2f6a54;--chip:#efeadd;--accent-soft:#e4efe8;--on-accent:#fff}
-  :root[data-theme="dark"]{--bg:#16140f;--panel:#211e17;--ink:#ece7db;--muted:#a39a88;--line:#38332a;--accent:#79b394;--chip:#2b2820;--accent-soft:#23302a;--on-accent:#211e17}
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.65;font-size:17px;-webkit-font-smoothing:antialiased}
-  a{color:var(--accent)}
-  .wrap{max-width:800px;margin:0 auto;padding:0 24px}
-  header.nav{border-bottom:1px solid var(--line)}
-  .nav .wrap{display:flex;align-items:center;height:62px;gap:12px;max-width:1160px}
-  .brand{display:flex;align-items:center;gap:10px;min-height:44px;font-family:var(--serif);font-size:20px;font-weight:600;color:var(--ink);text-decoration:none}
-  .brand img{width:30px;height:30px;border-radius:7px}
-  .nav .spacer{flex:1}
-  .nav a.support-pill{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 16px;border-radius:999px;background:var(--accent-soft);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 28%,transparent);font-size:14px;font-weight:600;text-decoration:none}
-  .nav a.support-pill svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-  main{padding:40px 0 64px}
-  h1{font-family:var(--serif);font-size:clamp(32px,5vw,44px);line-height:1.15;margin:0 0 8px}
-  h2{font-family:var(--serif);font-size:26px;margin:36px 0 8px}
-  .lede{color:var(--muted);font-size:18px;margin:0 0 18px}
-  code{background:var(--chip);padding:2px 6px;border-radius:5px;font-size:.92em}
-  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:15px}
-  th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}
-  th{font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
-  tr:last-child td{border-bottom:0}
-  ol,ul{padding-left:22px} li{margin:8px 0}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 22px;margin:16px 0}
-  footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
-  footer .wrap{display:flex;gap:18px;flex-wrap:wrap}
-  footer a{display:inline-flex;align-items:center;min-height:44px}
-  .icon-row{display:flex;align-items:center;gap:14px;margin:18px 0}
-  .icon-row img{width:64px;height:64px;border-radius:14px}
-</style>
+<meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16140f" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/northkeep-icon.png">
+<link rel="apple-touch-icon" href="/northkeep-icon.png">
+<link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<script src="/site.js"></script>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NorthKeep">
+<meta property="og:url" content="https://northkeep.ai/docs">
+<meta property="og:title" content="NorthKeep connector">
+<meta property="og:description" content="How to connect an AI app to the memories and projects you have shared from NorthKeep.">
+<meta property="og:image" content="https://northkeep.ai/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The NorthKeep app showing three example projects.">
+<meta name="twitter:card" content="summary_large_image">
 </head>
-<body>
-<header class="nav"><div class="wrap"><a class="brand" href="./index.html"><img src="./northkeep-icon.png" alt="">NorthKeep</a><span class="spacer"></span><a class="support-pill" href="./support.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>Support NorthKeep</a></div></header>
-<main><div class="wrap">
-<div class="icon-row"><img src="./connector-icon.png" alt=""><div><h1>Connect an AI app</h1><p class="lede">The connector lets Claude, Cursor, ChatGPT, and other MCP apps read and update only the scopes you have marked Shared.</p></div></div>
+<body class="read">
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="./index.html"><img src="/img/icon.webp" alt="" width="30" height="30">NorthKeep</a>
+    <nav class="links" id="menu" popover aria-label="Main">
+      <a href="./index.html#how">How it works</a>
+      <a href="./index.html#projects">Projects</a>
+      <a href="./index.html#pricing">Pricing</a>
+      <a href="./start.html">Getting started</a>
+      <a href="./roadmap.html" class="extra">Roadmap</a>
+      <a href="https://github.com/jay-silva/northkeep" class="extra">GitHub</a>
+      <a href="./index.html#download">Download</a>
+    </nav>
+    <a class="support-pill" href="./support.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>Support<span class="long"> NorthKeep</span></span></a>
+    <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </div>
+</header>
+
+<main id="main"><div class="wrap">
+<h1>Connect an AI app</h1><p class="lede">The connector lets Claude, Cursor, ChatGPT, and other MCP apps read and update only the scopes you have marked Shared.</p>
 
 <h2>Server address</h2>
 <p>Use this address when an app asks for a remote MCP server:</p>
@@ -52,12 +53,12 @@
 
 <h2>Set it up</h2>
 <ol>
-  <li>In the NorthKeep app, open <strong>Connect</strong>, then <strong>Cloud</strong>. Cloud Connect is part of the Sync + Cloud Connect subscription.</li>
+  <li>In the NorthKeep app, open <strong>Settings</strong>, then <strong>Cloud Connect</strong>. Cloud Connect is part of the Sync + Cloud Connect subscription.</li>
   <li>Share a scope. NorthKeep shows you what will leave your Mac, and it waits for you to confirm. Private scopes stay on your machine.</li>
   <li>NorthKeep shows a server address and a one-time pairing code. In the AI app, add the server address above. When the app opens the NorthKeep page, enter the code.</li>
   <li>Ask the app to look something up from a scope you shared. It can use the tools below. It cannot see the rest of your vault.</li>
 </ol>
-<div class="card">
+<div class="panel">
   <p>One exception to the confirmation step: if a connected app creates a project in a scope that has no project on your Mac yet, that project arrives already shared, so the app can keep it updated. From then on it is an ordinary shared scope. You can unshare it.</p>
 </div>
 
@@ -93,15 +94,26 @@
 
 <h2>Revoke access</h2>
 <ul>
-  <li><strong>Stop sharing a scope.</strong> In NorthKeep, open <strong>Connect</strong>, then <strong>Cloud</strong>, and unshare the scope. NorthKeep deletes that scope's memories, and any replacement waiting in it, from the connector. That includes anything an app wrote there that has not synced yet. An answer or cleanup an app reported about the scope can stay longer, encrypted; the privacy policy says how long. Your vault keeps its own copy of what has synced.</li>
+  <li><strong>Stop sharing a scope.</strong> In NorthKeep, open <strong>Settings</strong>, then <strong>Cloud Connect</strong>, and unshare the scope. NorthKeep deletes that scope's memories, and any replacement waiting in it, from the connector. That includes anything an app wrote there that has not synced yet. An answer or cleanup an app reported about the scope can stay longer, encrypted; the privacy policy says how long. Your vault keeps its own copy of what has synced.</li>
   <li><strong>Disconnect the app.</strong> Remove NorthKeep in the AI app's connector settings. That drops the app's token. You can also revoke it from the app if it offers that.</li>
   <li><strong>Ask us to delete the account.</strong> Email <a href="mailto:support@northkeep.ai">support@northkeep.ai</a> and we will delete the shared content and connector records for your account.</li>
 </ul>
 <p>The security notes are on the <a href="./security.html">security page</a>. The privacy policy is at <a href="./privacy.html">northkeep.ai/privacy</a>.</p>
 </div></main>
-<footer><div class="wrap">
-<a href="./index.html">Home</a><a href="./docs.html">Connector</a><a href="./security.html">Security</a><a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="mailto:support@northkeep.ai">Contact</a>
-</div></footer>
-<script>var t=new URLSearchParams(location.search).get('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);</script>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="./index.html"><img src="/img/icon.webp" alt="" width="24" height="24">NorthKeep</a>
+    <a href="./start.html">Getting started</a>
+    <a href="./roadmap.html">Roadmap</a>
+    <a href="./docs.html">Connector</a>
+    <a href="./security.html">Security</a>
+    <a href="./privacy.html">Privacy</a>
+    <a href="./terms.html">Terms</a>
+    <a href="https://github.com/jay-silva/northkeep">GitHub</a>
+    <a href="mailto:support@northkeep.ai">Contact</a>
+    <p>© <span id="yr">2026</span> Silva Peak Labs, LLC d/b/a NorthKeep. Your memory, on your machine.</p>
+  </div>
+</footer>
 </body>
 </html>

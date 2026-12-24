@@ -2,12 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { PROJECT_DOC_CAP_MESSAGE } from '@northkeep/core';
 import { createHarness, text, type Harness } from './harness-0060.js';
 
-/**
- * ADR 0060 Decision 6 (D8): the local project_update description told agents
- * that big documents are refused and to prune the Log, which ADR 0045 made
- * false. The new text states the true rule, including the edge it still refuses.
- */
-
 let h: Harness;
 afterEach(async () => { await h.close(); });
 

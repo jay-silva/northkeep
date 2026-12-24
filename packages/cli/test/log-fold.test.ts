@@ -1,7 +1,3 @@
-/**
- * ADR 0060 C18c through the real CLI: `northkeep log` shows one line per
- * call, labels a call with no outcome, and counts calls, not raw rows.
- */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

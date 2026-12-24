@@ -35,9 +35,9 @@ function fakeDom() {
 const textOf = (n: Node): string => [n.text, ...n.children.map(textOf)].join('');
 const all = (n: Node, pred: (x: Node) => boolean): Node[] => [...(pred(n) ? [n] : []), ...n.children.flatMap((c) => all(c, pred))];
 
-function render(project: unknown): Node {
+function render(project: unknown, status: Record<string, unknown> = {}): Node {
   const dom = fakeDom();
-  const context = vm.createContext({ ...dom, Date, String, Number, Array, openMilestoneRepair: () => {}, confirmMilestone: () => {} });
+  const context = vm.createContext({ ...dom, Date, String, Number, Array, openMilestoneRepair: () => {}, confirmMilestone: () => {}, openMilestoneSwitch: () => {}, devicePlace: () => 'this Mac', status });
   vm.runInContext([functionSource('milestoneDay'), functionSource('milestoneWho'), functionSource('renderProjectMilestones')].join('\n'), context);
   return (context.renderProjectMilestones as (p: unknown) => Node)(project);
 }
@@ -66,7 +66,14 @@ describe('Milestones block (ADR 0065 Decision 5, desktop)', () => {
     expect(textOf(rows[1]!)).toBe('✓M2 Shortlist 3 marketsPassed Oct 9 · reported by an AI appConfirm');
     expect(textOf(rows[2]!)).toBe('M3 Underwrite top 5 listings, current milestoneTest: each has a pro formaMark passed');
     const buttons = all(block, (n) => n.tag === 'button');
-    expect(buttons.map((b) => [b.text, b.attrs['aria-label']])).toEqual([['Confirm', 'Confirm M2 passed'], ['Mark passed', 'Mark M3 passed']]);
+    expect(buttons.map((b) => [b.text, b.attrs['aria-label']])).toEqual([
+      ['Confirm', 'Confirm M2 passed'], ['Mark passed', 'Mark M3 passed'], ['Change', 'Change whether AI apps can confirm milestones']]);
+  });
+
+  it('says who can confirm, and links to the switch', () => {
+    expect(textOf(render({ milestones: PLAN }))).toContain('AI apps can report a milestone passed. Only you can confirm it. Change');
+    expect(textOf(render({ milestones: PLAN }, { allow_mcp_milestone_confirm: true }))).toContain('AI apps connected on this Mac can confirm milestones for you. Change');
+    expect(functionSource('openMilestoneSwitch')).toContain("$('mcpMilestoneConfirmSwitch').focus()");
   });
 
   it('says no plan yet, no plan on purpose, or offers repair', () => {

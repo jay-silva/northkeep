@@ -1,8 +1,3 @@
-/**
- * Hidden passphrase input with no dependencies. Order of precedence:
- * NORTHKEEP_PASSPHRASE env var (scripting/tests — mind your shell history),
- * then an interactive no-echo prompt on a TTY.
- */
 export async function getPassphrase(promptText: string): Promise<string> {
   const fromEnv = process.env.NORTHKEEP_PASSPHRASE;
   if (fromEnv !== undefined) {
@@ -17,7 +12,6 @@ export async function getPassphrase(promptText: string): Promise<string> {
   return promptHidden(promptText);
 }
 
-/** Visible single-line prompt (review flows — not for secrets). */
 export function promptLine(question: string): Promise<string> {
   return new Promise((resolve) => {
     const { stdin, stdout } = process;

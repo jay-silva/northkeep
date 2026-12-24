@@ -18,7 +18,7 @@
     "@neondatabase/serverless": "^0.10.0",
     "express": "^4.22.3",
     "libsodium-wrappers": "^0.8.4",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.16",

@@ -194,8 +194,6 @@ export function createLocalSearchHandler(
     const current = await status();
     if (!session.isUnlocked()) return error(423, 'Vault is locked.');
     if (current.runtime !== 'running') return error(409, 'Start Ollama before downloading the search model.');
-    // Status probing yields. A competing request may have started the same pull
-    // while this one waited, so close the race before creating another job.
     const raced = activePull();
     if (raced !== null) return response(200, { job_id: raced.id });
 
@@ -222,8 +220,6 @@ export function createLocalSearchHandler(
     };
     let pulling: Promise<void>;
     try {
-      // Keep this invocation synchronous with the lock recheck above. The
-      // injected/default client may throw before returning a Promise.
       pulling = deps.pullModel(deps.model, (progress) => {
         job.status = 'downloading';
         if (typeof progress.completedBytes === 'number' && Number.isFinite(progress.completedBytes)) {

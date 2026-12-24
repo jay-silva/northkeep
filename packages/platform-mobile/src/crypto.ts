@@ -4,23 +4,6 @@ import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { type Argon2idFn, pwhashViaArgon2id } from './argon2.js';
 import type { SodiumApi } from './sodium-api.js';
 
-/**
- * Mobile CryptoProvider: the platform-node reference (sodium-native) rebuilt on
- * a libsodium-wrappers-shaped backend + a generic Argon2id. This factory is
- * PURE — it never imports a React Native module — so the Node byte-exactness
- * suite (test/byte-exact.test.ts) constructs it with wasm/OpenSSL stand-ins
- * (libsodium-wrappers-sumo + node:crypto.argon2Sync) and asserts every output
- * is byte-identical to nodeCryptoProvider(). native.ts wires the real device
- * backends (react-native-libsodium) into the SAME
- * code. Changing any primitive here is a key-handling change: invariant #3
- * adversarial review required (ADR 0023).
- *
- * Known hardening loss vs desktop (documented in ADR 0018/0021): no
- * sodium_malloc on RN, so pwhash/generichashSecure return plain buffers and
- * secureZero is a best-effort fill(0) rather than sodium_memzero.
- */
-
-/** Zero-copy Buffer view over whatever the backend returned. */
 function asBuffer(x: Uint8Array): Buffer {
   return Buffer.isBuffer(x) ? x : Buffer.from(x.buffer, x.byteOffset, x.byteLength);
 }

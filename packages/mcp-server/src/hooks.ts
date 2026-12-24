@@ -1,14 +1,3 @@
-/**
- * `northkeep hooks` (ADR 0105 D5): automatic SessionStart orientation and Stop
- * handoff reminder hooks for Claude Code, Codex, and Cursor.
- *
- * Security & privacy guarantees:
- * - Never prompts for passphrase.
- * - Prints '' whenever NORTHKEEP_REDACT_TIER is set (>0) or invalid, or when
- *   the vault is missing or locked.
- * - Preserves all non-NorthKeep hooks on install/uninstall and creates a
- *   `<file>.northkeep-bak` before modifying an existing hooks config.
- */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -253,7 +242,6 @@ export interface OrientHookOptions {
 export async function runOrientHook(options: OrientHookOptions): Promise<string> {
   try {
     const tier = parseReturnRedactionTier();
-    // Never emit unmasked vault data when any redaction tier is active or invalid.
     if (!tier.ok || tier.tier !== 0) return '';
 
     const vaultPath = options.vaultPath ?? defaultVaultPath();

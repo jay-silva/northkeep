@@ -55,7 +55,6 @@ function preflight(repo: string, vaultId = VAULT) {
   });
 }
 
-/** One export the way exportProjects will do it: contain, hash, write, commit. */
 async function exportFiles(ctx: GitContext, info: RepoInfo, files: Record<string, string | Buffer>) {
   const add = [];
   for (const [rel, body] of Object.entries(files)) {
@@ -304,7 +303,6 @@ describe('preflightRepository', () => {
     await firstExport(repo);
     const wt = path.join(lab.root, 'wt');
     fx(lab, repo, ['worktree', 'add', '-q', '--detach', wt]);
-    // A detached worktree shares no branch with main, so both are accepted.
     expect((await preflight(wt)).info.ownership).toBe('owned');
     fx(lab, wt, ['checkout', '-q', '--ignore-other-worktrees', 'main']);
     await expectRefusal(preflight(repo), 'branch_elsewhere');
@@ -438,7 +436,6 @@ describe('plumbingCommit', () => {
     fx(lab, repo, ['commit', '-q', '-m', 'user: notes']);
     const userHead = fx(lab, repo, ['rev-parse', 'HEAD']);
     const { ctx, info } = await preflight(repo);
-    // What a concurrent run did in a5b: remove the index files under export/ after this run's read-tree.
     let fired = false;
     setGitSpawnObserver((v) => {
       if (v !== 'update-index' || fired) return;
@@ -525,7 +522,6 @@ describe('plumbingCommit', () => {
     expect(res.indexRefreshed).toBe(false);
     expect(res.note).toBe(INDEX_NOT_REFRESHED);
     expect(fx(lab, repo, ['rev-parse', 'HEAD'])).toBe(res.commit);
-    // The next run, once the lock is gone, refreshes the index even with nothing to commit.
     fs.rmSync(path.join(info.gitDir, 'index.lock'));
     setGitSpawnObserver(null);
     const { ctx: c2, info: i2 } = await preflight(repo);
@@ -628,11 +624,9 @@ describe('a hostile repository', () => {
     fx(lab, repo, ['config', 'commit.gpgsign', 'true']);
     fx(lab, repo, ['config', 'core.hooksPath', hooksDir]);
     fs.writeFileSync(path.join(repo, '.git', 'info', 'attributes'), 'projects/demo.md filter=evil\n');
-    // A replace ref on HEAD's tree: under GIT_NO_REPLACE_OBJECTS the real tree is read.
     const realTree = fx(lab, repo, ['rev-parse', 'HEAD^{tree}']);
     const foreign = fx(lab, repo, ['mktree'], '');
     fx(lab, repo, ['replace', '-f', realTree, foreign]);
-    // Fixture setup above runs ordinary git, which fires the armed hooks; only the product run counts.
     fs.writeFileSync(fired, '');
 
     const { ctx, info } = await preflight(repo);
@@ -643,7 +637,6 @@ describe('a hostile repository', () => {
     expect(await headBlob(ctx, 'INDEX.md')).not.toBeNull();
     expect(await hashFile(ctx, path.join(ctx.repo, 'projects/demo.md'))).toBe(await headBlob(ctx, 'projects/demo.md'));
 
-    // Controls: the same repository, ordinary git, fires the plants.
     const plain = (args: string[]) => {
       try {
         fx(lab, repo, args);
@@ -660,7 +653,6 @@ describe('a hostile repository', () => {
     for (const want of ['filter.evil.clean', 'hook:hooksPath/reference-transaction', 'gpg.program']) {
       expect(firedNow, want).toContain(want);
     }
-    // Replace-ref control: plain git reads the empty stand-in for the parent's tree, which our commit did not.
     expect(fx(lab, repo, ['ls-tree', `${res.commit}^`])).toBe('');
   });
 });

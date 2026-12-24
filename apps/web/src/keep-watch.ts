@@ -1,9 +1,3 @@
-// Keep Watch (ADR 0080): keeps a MacBook awake with the lid closed. The
-// controller runs here in the local server; the root helper it installs can
-// only ever turn the mode off, and does so whenever this server stops
-// refreshing the heartbeat. The helper script below must match
-// docs/design/adr-0080-keep-watch.md and the signed program's C source
-// (ADR 0082) word for word (tests check).
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,7 +40,6 @@ export const HELPER_SCRIPT = [
 export const HELPER_LABEL = 'ai.northkeep.keepwatch-helper';
 export const HELPER_PLIST_PATH = `/Library/LaunchDaemons/${HELPER_LABEL}.plist`;
 export const HELPER_PROGRAM_PATH = `/Library/PrivilegedHelperTools/${HELPER_LABEL}`;
-// The 0.28.0 helper ran /bin/sh itself, so Login Items called it "sh" (ADR 0082).
 export const LEGACY_LABEL = 'ai.northkeep.keepwatch';
 export const LEGACY_PLIST_PATH = `/Library/LaunchDaemons/${LEGACY_LABEL}.plist`;
 export const MARKER_PATH = '/var/db/ai.northkeep.keepwatch';
@@ -57,7 +50,6 @@ export const CEILING_MS = 12 * 60 * 60 * 1000;
 export const BATTERY_FLOOR = 25;
 export const TICK_MS = 15_000;
 
-// A constant: nothing from the user's side is ever spliced in (ADR 0080 D4).
 export const HELPER_PLIST = [
   '<?xml version="1.0" encoding="UTF-8"?>',
   '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
@@ -84,11 +76,7 @@ function b64(text: string): string {
   return Buffer.from(text, 'utf8').toString('base64');
 }
 
-/**
- * Root lines that install the signed helper from the app bundle. The copy is
- * verified after it is root-owned, so swapping the bundle file mid-install
- * gains nothing; `cat` drops the download quarantine tag that `cp` keeps.
- */
+/** `cat` drops the download quarantine tag that `cp` keeps. */
 function installLines(helperSource: string): string[] {
   return [
     `src=$(printf %s '${b64(helperSource)}' | /usr/bin/base64 -D)`,
@@ -118,7 +106,6 @@ export function updateHelperCommand(helperSource: string): string {
   return ['set -e', ...installLines(helperSource)].join('\n');
 }
 
-/** Root shell for turn-on. The heartbeat path travels as base64; the ceiling comes from root's own clock. */
 export function turnOnCommand(heartbeatPath: string, helperSource?: string): string {
   const lines = ['set -e'];
   if (helperSource !== undefined) lines.push(...installLines(helperSource));
@@ -149,7 +136,6 @@ export const REMOVE_HELPER_COMMAND = [
   `/bin/rm -f ${LEGACY_PLIST_PATH}`,
 ].join('\n');
 
-/** `osascript` arguments that run a root shell command behind the macOS admin prompt. */
 export function adminScriptArgs(command: string, prompt: string): string[] {
   const q = (text: string) => text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   // `with prompt` names NorthKeep in the dialog; without it macOS says only "osascript".
@@ -224,7 +210,6 @@ export interface KeepWatchDependencies {
   exec: (file: string, args: string[], timeoutMs: number) => Promise<ExecResult>;
   exists: (file: string) => boolean;
   readText: (file: string) => string | null;
-  /** The signed helper inside the app bundle (ADR 0082). */
   bundledHelper: () => string;
   notify: (message: string) => void;
 }
@@ -322,7 +307,6 @@ export class KeepWatchController {
     return path.join(this.deps.home(), 'keep-watch', 'heartbeat');
   }
 
-  /** Server start: any heartbeat left by an earlier run is deleted, so the helper turns that run's mode off. */
   async start(): Promise<void> {
     if (!this.supported()) return;
     if (this.removeHeartbeat() && this.deps.exists(MARKER_PATH)) this.beginTurningOff('startup');
@@ -330,7 +314,6 @@ export class KeepWatchController {
     this.timer.unref();
   }
 
-  /** Server shutdown: synchronous, so it runs even on a fast exit. */
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
@@ -385,7 +368,6 @@ export class KeepWatchController {
     return (await this.deps.exec('/bin/launchctl', ['print', `system/${label}`], 5000)).code === 0;
   }
 
-  /** Outdated outranks disabled, so a user who switched off the old "sh" item can still replace it. */
   private async helperState(): Promise<HelperState> {
     if (this.deps.exists(LEGACY_PLIST_PATH)) return 'outdated';
     if (!this.deps.exists(HELPER_PLIST_PATH)) return 'missing';
@@ -397,12 +379,10 @@ export class KeepWatchController {
     return (await this.loaded(HELPER_LABEL)) ? 'installed' : 'disabled';
   }
 
-  /** Either label's daemon is off-only and reads the same marker, so either can turn the mode off. */
   private async helperRunning(): Promise<boolean> {
     return (await this.loaded(HELPER_LABEL)) || (await this.loaded(LEGACY_LABEL));
   }
 
-  /** Why Keep Watch must not be on right now, or null. Unknown readings count as a reason. */
   private offReason(): string | null {
     if (this.deps.now() >= this.endsAt) return 'timer';
     const p = this.power;
@@ -428,7 +408,6 @@ export class KeepWatchController {
       if (reason) {
         this.beginTurningOff(reason);
       } else if (!(await this.helperRunning()) || !this.deps.exists(MARKER_PATH)) {
-        // The helper reads on its own and fails closed, so it may already have turned the mode off.
         const out = await this.read('/usr/bin/pmset', ['-g']);
         if (out !== null && parseSleepDisabled(out) === 0) {
           this.removeHeartbeat();
@@ -525,7 +504,6 @@ export class KeepWatchController {
     if (this.state === 'on') this.beginTurningOff('user');
   }
 
-  /** One more hour, never past the root-set ceiling (less a minute for clock skew between us and root). */
   extend(): boolean {
     if (this.state !== 'on') return false;
     const cap = this.onAt + CEILING_MS - 60_000;
@@ -547,7 +525,6 @@ export class KeepWatchController {
     }
   }
 
-  /** Replaces an outdated helper without turning Keep Watch on (ADR 0082 D5). */
   async updateHelper(): Promise<{ ok: true } | { ok: false; error: string }> {
     if (this.busy || this.state !== 'off') return { ok: false, error: 'Turn Keep Watch off first.' };
     if (!(await this.bundledHelperSigned())) return { ok: false, error: UNSIGNED_BUILD };

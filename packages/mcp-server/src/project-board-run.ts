@@ -1,10 +1,3 @@
-/**
- * Assembles the project board (ADR 0054 Decision 2) for the MCP tool and the
- * CLI. Reads projects through core only (never the project_get or
- * project_resume tools, which would plant the open sessions the board
- * reports), narrowed by the connection grant on both reads and on open
- * sessions. Takes a reader, not a Vault, so it has no write to make.
- */
 import {
   ProjectHandoffError,
   buildBoard,
@@ -30,7 +23,6 @@ export interface BoardRunOptions {
   currentSessionId: string;
   /** Strict: returns [] only when the log does not exist, throws when it cannot be read. */
   readLog: () => CallLogEntry[];
-  /** ADR 0102 (schema 0.6): optional explicit lifecycle states keyed by scope/slug. */
   projectStates?: ReadonlyMap<string, ProjectLifecycleStatus>;
 }
 
@@ -50,7 +42,6 @@ export function collectBoard(reader: ProjectVaultReader, options: BoardRunOption
     try {
       views.set(summary.project, getProjectView(reader, summary.project, options.granted));
     } catch (error) {
-      // One refused document goes to needs repair; any other failure fails the call.
       if (!(error instanceof ProjectHandoffError)) throw error;
     }
   }
@@ -66,7 +57,6 @@ export function collectBoard(reader: ProjectVaultReader, options: BoardRunOption
     sessions = { unavailable: BOARD_CALL_LOG_UNREADABLE };
   } else {
     sessions = new Map();
-    // Only projects already in the granted result, so a row about any other scope never reaches the payload.
     for (const slug of views.keys()) {
       const summary = summaries.find((s) => s.project === slug)!;
       sessions.set(slug, openSessions(rows, summary.scope, options.currentSessionId, options.now));

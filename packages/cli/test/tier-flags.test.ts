@@ -1,7 +1,3 @@
-/**
- * ADR 0060 code review item 5: `northkeep redact --tier 3` honours or refuses
- * the tier by name (invariant 6). The name model is pointed at a closed port.
- */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

@@ -7,7 +7,6 @@ import { NeonStorage } from '../src/neon-storage.js';
 import { accountStorageName } from '../src/storage-name.js';
 import { InMemoryStorage, type Storage } from '../src/storage.js';
 
-/** ADR 0109: one token's rows are never reachable through another token's ids. */
 const ANA = 'ana-token-'.padEnd(40, 'a');
 const BEN = 'ben-token-'.padEnd(40, 'b');
 const ID = '1'.repeat(64);
@@ -30,7 +29,6 @@ const op = (id: string) => ({
   envelope_json: `{"${id}":1}`,
 });
 
-/** Token hashes with a subscription, or null when billing is off. */
 let paid: Set<string> | null = null;
 afterEach(() => {
   paid = null;
@@ -183,7 +181,6 @@ describe.each(['memory', 'postgres'])('account ids belong to the token that sent
     await storage.put(hex(ANA), old, hex(old), 0);
     await db.query('UPDATE sync_blobs SET migrated_to_v2 = true, version = $1', [version]);
     const status = await call(ANA, 'GET', '/api/status');
-    // Version 0 is an account that never saved, so it reads as empty.
     expect(status.status).toBe(version === 0 ? 404 : 200);
     const retry = await call(ANA, 'POST', '/api/v2/migrate-from-v1', {
       account_id: ID,

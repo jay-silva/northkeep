@@ -1,7 +1,3 @@
-/**
- * @northkeep/domain — strictly zero-Node, zero-crypto shared domain rules.
- * Node-only helpers (such as ip-key.ts) MUST NOT be exported from this barrel.
- */
 export * from './project-doc.js';
 export * from './living-page-doc.js';
 export * from './project-milestones.js';

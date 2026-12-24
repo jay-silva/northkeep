@@ -1,13 +1,5 @@
 import { readCallLog, type CallLogEntry } from './log.js';
 
-/**
- * The audit export (M4): the call log rendered for a human auditor — who
- * (provider) asked what of the vault, under which scope grant, what was
- * disclosed (entry ids + their scopes), whether it was denied, and at which
- * redaction tier. Still content-free: entry ids and scope labels only, never
- * memory content.
- */
-
 const COLUMNS = [
   'timestamp',
   'provider',
@@ -25,7 +17,6 @@ const COLUMNS = [
   'privacy',
   'created_ids',
   'route_reason',
-  // Appended, never inserted: an auditor's saved column positions must hold.
   'session_id',
   'phase',
   'call_id',

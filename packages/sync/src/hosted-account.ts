@@ -385,7 +385,7 @@ export function deletionNotice(preview: HostedPreview, opts: NoticeOptions): Del
 function keepHint(w: Waiting, opts: NoticeOptions): string {
   const them = waitingTotal(w) === 1 ? 'it' : 'them';
   if (opts.tookIn === 'lapsed') return `${them === 'it' ? 'It' : 'They'} can only be brought in with an active subscription.`;
-  if (opts.device === 'computer') return `To keep ${them}, open Cloud, choose Sync now, and review ${them} first.`;
+  if (opts.device === 'computer') return `To keep ${them}, open Settings, then Cloud Connect, choose Sync now, and review ${them} first.`;
   if (w.page_edits + w.answers + w.replaces > 0) return `To keep ${them}, open NorthKeep on your computer first and choose Sync now.`;
   return `Bringing ${them} in did not work just now. Try again in a minute to keep ${them}.`;
 }

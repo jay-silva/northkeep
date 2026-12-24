@@ -1,7 +1,4 @@
 #!/bin/sh
-# Runs the ADR 0062 vitest cases against the product code of BASE (default a7eecbf^, whose
-# packages/core/src equals 3202785) and then against HEAD, printing one line per test and side.
-# packages/core/src must be committed; it is restored from HEAD afterwards.
 set -eu
 export NORTHKEEP_HOME="$(mktemp -d)" NORTHKEEP_NO_KEYCHAIN=1
 unset DATABASE_URL CONNECTOR_KEK_PEPPER

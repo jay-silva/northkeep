@@ -1,7 +1,3 @@
-/**
- * On-device LLM seam (M6-4, ADR 0020). See types.ts for the contract and the
- * device-unverified caveat.
- */
 export type {
   LocalBackend,
   LocalChatMessage,

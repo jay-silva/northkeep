@@ -22,8 +22,6 @@ import {
   type MemoryEntry,
 } from '../src/index.js';
 
-/** ADR 0092: answers an app reports, the rule for what waits, the mark and the undo. Temp files and fictional facts only. */
-
 let dir = '';
 let vault: Vault;
 const DAY = new Date(2026, 10, 27, 10, 0, 0);
@@ -281,7 +279,6 @@ describe('takeInCloudAnswers at a pull', () => {
     vault.remember({ content, type: 'semantic', scope: 'harbor', source: 'connector:example.test', metadata: { connector: { server_id: serverId, app } } });
   const textOf = (id: string) =>
     vault.list({ includeSuperseded: true, includeForgotten: true }).find((e) => e.id === id || (e.metadata?.connector as { server_id?: string } | undefined)?.server_id === id)?.content;
-  /** What the connector seals: the pair key and pick from the words the app was shown, these rows' words unless `shown` says otherwise. */
   const sealed = (first: string, second: string, answer: string, shown?: [string, string]) => {
     const [a, b] = shown ?? [textOf(first), textOf(second)];
     if (a === undefined || b === undefined) return { pair_key: null, pick: null };
@@ -378,7 +375,6 @@ describe('takeInCloudAnswers at a pull', () => {
   it("drops an answer given on a swapped pair, and holds one given on other words or none sealed", () => {
     const n = add('The ferry office is by the north ramp.');
     const s = pulled('The ferry office is by the south ramp.', 'conn_south');
-    // A writer with no key moved each sealed row under the other id: the app showed "north" under the south id.
     take([cloud('ans_x', n.id, 'conn_south', 'second', 'Cloud Two', 'It is the north ramp.', [s.content, n.content])]);
     expect(state('ans_x')).toEqual(['void', 'mismatch', 0]);
     expect(liveTexts()).toEqual([n.content, s.content]);

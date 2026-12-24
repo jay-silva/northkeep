@@ -38,6 +38,8 @@ import { throwIfDeleted } from './hosted-account.js';
 import { cloudRowKeepsPasses, milestonePassChanges, type MilestonePassChange } from './milestone-changes.js';
 
 const TIMEOUT_MS = 30_000;
+/** A push can carry thousands of memories; giving up early leaves its result unknown. */
+const PUSH_TIMEOUT_MS = 90_000;
 
 export const UNSHARE_FAILED_MESSAGE =
   'Could not delete this scope from the connector server, so it is still marked Shared. ' +
@@ -202,6 +204,61 @@ export class ConnectorStalePushError extends Error {
   }
 }
 
+/**
+ * ADR 0111 D5: the push left this device and no answer proves whether Cloud
+ * Connect stored it. The scopes must stay marked Shared, because an unmarked
+ * scope is never cleaned up on the server.
+ */
+export class ConnectorPushUnknownError extends Error {
+  constructor() {
+    super(
+      'NorthKeep could not confirm that Cloud Connect received this. These scopes stay marked Shared, because a copy may be there. ' +
+        'Use Sync now to finish, or turn sharing off to delete it.',
+    );
+    this.name = 'ConnectorPushUnknownError';
+  }
+}
+
+/** The connection was never made, so nothing was sent. Node names the reason; the phone does not. */
+function neverConnected(err: unknown): boolean {
+  const code = (err as { cause?: { code?: unknown } } | null)?.cause?.code;
+  return code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'EAI_AGAIN';
+}
+
+/**
+ * ADR 0111 D4: which of the marks a failed share added may be taken back.
+ * None when the result is unknown or another device pushed meanwhile, and
+ * never one Cloud Connect already holds memories for.
+ */
+export async function marksToUndo(opts: {
+  server: string;
+  deviceSecret: Buffer;
+  entitlement?: string;
+  error: unknown;
+  added: readonly string[];
+}): Promise<string[]> {
+  if (opts.added.length === 0) return [];
+  if (opts.error instanceof ConnectorPushUnknownError || opts.error instanceof ConnectorStalePushError) return [];
+  try {
+    const { entries } = await getConnectorManifest(opts);
+    const held = new Set(entries.filter((e) => e.pending !== true).map((e) => e.scope));
+    return opts.added.filter((scope) => !held.has(scope));
+  } catch {
+    return [...opts.added]; // refused outright, and the manifest cannot say otherwise
+  }
+}
+
+/**
+ * "Make these scopes match": read the live (non-forgotten, non-superseded)
+ * entries in each shared scope from the OPEN vault and PUT them so the server's
+ * rows for those scopes become EXACTLY these. A vault entry the user forgot or
+ * removed disappears server-side on the next push.
+ *
+ * `scopes` MUST be the user's configured shared-scope list, not the scopes that
+ * happen to have entries — a scope emptied of its last memory must still be sent
+ * so the server clears its now-stale rows.
+ */
+// Names which cap a 413 hit using fixed text only; the server's own words are never echoed.
 export function capRejection(serverError: string): string {
   const lead = 'The connector server rejected the push: ';
   const count = /^Too many shared memories \((\d+)\)/.exec(serverError);
@@ -308,7 +365,7 @@ export async function pushSharedScopes(opts: {
     if (scopes.includes(row.scope) && row.shared_at) shared_at[row.scope] = row.shared_at;
   }
   const answers = opts.vault.answerStatesForPush?.(scopes) ?? null;
-  const res = await fetch(`${server}/client/entries`, {
+  const request: RequestInit = {
     method: 'PUT',
     headers: { ...authHeaders(opts.deviceSecret, opts.entitlement), 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -320,8 +377,18 @@ export async function pushSharedScopes(opts: {
       ...(opts.reset === true ? { reset: true } : {}),
     }),
     redirect: 'error',
-    signal: timeoutSignal(TIMEOUT_MS),
-  });
+    signal: timeoutSignal(PUSH_TIMEOUT_MS),
+  };
+  let res: Response;
+  try {
+    res = await fetch(`${server}/client/entries`, request);
+  } catch (err) {
+    if (neverConnected(err)) throw err;
+    throw new ConnectorPushUnknownError();
+  }
+  // The rows commit before the request's last steps, so a server error proves nothing either way.
+  if (res.status >= 500) throw new ConnectorPushUnknownError();
+  // First, so a stale push is never read as the 409 re-encrypt or 412 tombstone error.
   if (res.status === 428) {
     const body = (await res.json().catch(() => ({}))) as { vault_version?: unknown };
     throw new ConnectorStalePushError(typeof body.vault_version === 'number' ? body.vault_version : null);

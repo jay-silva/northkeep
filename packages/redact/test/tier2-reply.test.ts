@@ -3,12 +3,6 @@ import type { OllamaClient } from '@northkeep/librarian';
 import { redact } from '../src/index.js';
 import { readNerReply } from '../src/ner-reply.js';
 
-/**
- * ADR 0060 code review, kill shot: a real llama3.2:3b answered with the
- * "entities" key twice. JSON.parse kept only the last one, the found name was
- * dropped, and "Bob Henderson" went out while the call reported Tier 2 (8 of
- * 10 real runs). These are the review's exact raw replies.
- */
 const TEXT = 'Call Bob Henderson, SSN 123-45-6789, at 774-555-0134\n';
 const REAL_DUPLICATE_ORG =
   '{"entities":[{"text":"Bob Henderson","kind":"person"}],"entities":[{"text":"[PHONE_1]","kind":"org"},{"text":"[SSN_1]","kind":"location"}]}';

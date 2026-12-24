@@ -65,7 +65,6 @@ export interface RetrieveOptions {
   type?: MemoryType;
   scope?: string;
   limit?: number;
-  /** Capability allowlist — see ListFilter.allowedScopes. */
   allowedScopes?: string[];
   /** Leave out project documents and archives, which the project tools serve (ADR 0084 D3). */
   skipProjectPaperwork?: boolean;
@@ -130,7 +129,6 @@ export interface ExportedMemory {
   metadata: Record<string, unknown> | null;
 }
 
-/** ADR 0102: Explicit project lifecycle status (schema 0.6). */
 export const PROJECT_LIFECYCLE_STATUSES = ['active', 'waiting', 'paused', 'done', 'archived'] as const;
 export type ProjectLifecycleStatus = (typeof PROJECT_LIFECYCLE_STATUSES)[number];
 
@@ -141,7 +139,6 @@ export interface ProjectStateRecord {
   updated_by: string;
 }
 
-/** ADR 0102: Typed 1-hop entity relationship predicates (schema 0.6). */
 export const ENTITY_LINK_PREDICATES = [
   'owns',
   'manages',
@@ -213,7 +210,6 @@ export interface VaultExport {
   entity_links?: EntityLink[];
 }
 
-/** ADR 0092 section 8: one answer an app reported, or (ADR 0094) one fact to confirm. */
 export interface QuestionRecord {
   id: string;
   kind: 'pair' | 'confirm';

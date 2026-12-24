@@ -17,9 +17,6 @@ function isLivingPageKind(value: string): value is LivingPageKind {
   return (LIVING_PAGE_KINDS as readonly string[]).includes(value);
 }
 
-/**
- * `northkeep pages list [--scope <scope>] [--kind <kind>] [--stale] [--json]`
- */
 export async function pagesListCmd(
   options: { scope?: string; kind?: string; stale?: boolean; json?: boolean },
   withVault: WithVault,
@@ -150,12 +147,6 @@ function parseCompiledSections(
   return { ...(title ? { title } : {}), ...(entityKind !== undefined ? { entityKind } : {}), sections };
 }
 
-/**
- * `northkeep pages compile [page] [--scope <scope>] [--all] [--model <model>] [--json]`
- *
- * Snapshot read & final CAS write happen inside `withVault`; Ollama inference
- * runs strictly outside the vault file lock (ADR 0101 §6.3).
- */
 export async function pagesCompileCmd(
   pageArg: string | undefined,
   options: { scope?: string; all?: boolean; model?: string; json?: boolean },
@@ -178,7 +169,6 @@ export async function pagesCompileCmd(
     fail(`Invalid Living Page key "${pageArg}". Expected me, person:<slug>, org:<slug>, property:<slug>, or topic:<slug>.`);
   }
 
-  // Step 1: Gather snapshot under lock (and mark nothing written).
   const targets = await withVault((vault): CompileSnapshotTarget[] => {
     const collectMemories = (scope: string) =>
       vault
@@ -250,7 +240,6 @@ export async function pagesCompileCmd(
     return;
   }
 
-  // Step 2: Run Ollama inference strictly OUTSIDE the vault file lock (ADR 0101 §6.3).
   const ollama = ollamaClient ?? createOllamaClient();
   const available = await ollama.available();
   if (!available) {
@@ -297,7 +286,6 @@ export async function pagesCompileCmd(
     });
   }
 
-  // Step 3: Commit under lock with optimistic CAS (`expectedRevision`).
   const results: LivingPageView[] = compiledOutputs.length === 0 ? [] : await withVault((vault) => {
     const updated: LivingPageView[] = [];
     for (const item of compiledOutputs) {

@@ -159,7 +159,6 @@ describe('Living Page refresh proposals (ADR 0105)', () => {
         actor: 'agent',
       });
 
-      // Dropping confirmed citation must be refused even in a proposal.
       expect(() =>
         vault.proposeLivingPageRefresh({
           key: 'person:riley',
@@ -172,7 +171,6 @@ describe('Living Page refresh proposals (ADR 0105)', () => {
         }),
       ).toThrowError(LivingPageError);
 
-      // Wrong base revision must refuse as stale_page.
       expect(() =>
         vault.proposeLivingPageRefresh({
           key: 'person:riley',
@@ -198,10 +196,8 @@ describe('Living Page refresh proposals (ADR 0105)', () => {
       expect(proposal.base_revision).toBe(live.revision);
       expect(vault.listLivingPageProposals()).toHaveLength(1);
 
-      // Live page unchanged until owner accepts.
       expect(vault.getLivingPage({ key: 'person:riley', scope: 'personal' }).content).not.toContain('Scout');
 
-      // Excluded from retrieve, listLivingPages count, brain_brief facts, and tidy.
       const searchHits = vault.retrieve('Scout', { skipProjectPaperwork: true });
       expect(searchHits.map((s) => s.entry.id)).toEqual([mNew.id]);
       expect(vault.listLivingPages().pages).toHaveLength(1);
@@ -210,16 +206,13 @@ describe('Living Page refresh proposals (ADR 0105)', () => {
       const tidiable = tidyRows(liveRows, new Set(), Date.now());
       expect(tidiable.some((r) => r.id === proposal.id)).toBe(false);
 
-      // Agent cannot delete/edit a proposal directly via memory_forget / editMemory.
       expect(() => vault.forget(proposal.id, { actor: 'agent' })).toThrow(/proposals cannot be deleted/);
 
-      // Accepting promotes proposal content to live Living Page head and clears queue.
       const accepted = vault.acceptLivingPageProposal(proposal.id);
       expect(accepted.content).toContain('with Scout');
       expect(accepted.compiler).toBe('mcp:claude-code');
       expect(vault.listLivingPageProposals()).toHaveLength(0);
 
-      // Dismiss flow removes staged proposal without touching live page.
       const second = vault.proposeLivingPageRefresh({
         key: 'person:riley',
         scope: 'personal',

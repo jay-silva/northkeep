@@ -1,16 +1,3 @@
-/**
- * The local git mirror's renderer (ADR 0053 M-A1, Decisions 1, 3, 7 and 9).
- * Pure: it takes project views and summaries and returns file bytes, the
- * header, the INDEX table, the one-line staleness summary and the commit
- * message. No filesystem, no git, no clock except the `now` a caller passes to
- * summarizeMirror. The same vault state renders the same bytes: no generation
- * timestamp, dates from stored created_at as YYYY-MM-DD UTC, the document's
- * own section order, plain code-unit slug order, LF endings and one trailing
- * newline. The git layer in packages/mcp-server owns writing, hashing,
- * journaling and committing; this module never decides ownership, it only
- * prints the header that classifyTarget reads back. No node:* import, so core
- * stays usable on mobile.
- */
 import { firstNonEmptyLine, splitLogEntries } from './project-doc.js';
 import {
   ProjectHandoffError,
@@ -33,7 +20,6 @@ export interface MirrorFile {
   revision: string | null;
 }
 
-/** The root marker is not a MirrorFile so an exhaustive switch on MirrorFile.kind stays exhaustive. */
 export interface MirrorMarkerFile {
   path: '.northkeep-mirror';
   bytes: Uint8Array;
@@ -69,10 +55,8 @@ const HEADER_RE = new RegExp(
   `^<!-- northkeep: vault (${UUID})(?: project ([a-z0-9-]{1,40}) revision (${UUID}))? kind (document|log|index|marker)(?: mirror (${UUID}))?\\n` +
     `${HEADER_SECOND_LINE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`,
 );
-/** Built per call, never at import time, so loading core needs no TextEncoder. */
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 
-/** Code-unit order, so the output does not depend on the host's locale collation. */
 function byCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
@@ -129,7 +113,6 @@ export function parseMirrorHeader(text: string): MirrorHeader | null {
   return { vaultId: match[1]!, slug, revision, kind, mirrorId, length: match[0].length };
 }
 
-/** ADR 0053's name for the same parser. */
 export const parseExportHeader = parseMirrorHeader;
 
 function withHeader(header: string, body: string): Uint8Array {
@@ -137,17 +120,11 @@ function withHeader(header: string, body: string): Uint8Array {
   return utf8(`${header}\n${lf}${lf.endsWith('\n') ? '' : '\n'}`);
 }
 
-/** `projects/<slug>.md`: the stored document verbatim under its header. */
 export function renderProjectFile(view: ProjectView): MirrorFile {
   const header = formatMirrorHeader({ vaultId: view.vault_id, kind: 'document', slug: view.project, revision: view.revision });
   return { path: `projects/${view.project}.md`, bytes: withHeader(header, view.content), slug: view.project, kind: 'document', revision: view.revision };
 }
 
-/**
- * An archive's note paragraph and its entries. The note is whatever precedes
- * the first bullet after the heading line; rolled, imported and connector
- * archives all keep that shape.
- */
 export function splitLogArchive(content: string): { note: string; entries: string[] } {
   const lines = content.replace(/\r\n?/g, '\n').split('\n');
   const rest = lines.slice(1).join('\n').replace(/^\n+/, '');
@@ -157,7 +134,6 @@ export function splitLogArchive(content: string): { note: string; entries: strin
   return { note: rest.slice(0, gap), entries: splitLogEntries(rest.slice(gap + 2)) };
 }
 
-/** Heading of one archive inside a log part; import reads the date back from it. */
 export const MIRROR_ARCHIVE_SECTION_PREFIX = 'Archive rolled ';
 
 function renderArchiveSection(archive: ProjectArchive): string {
@@ -202,12 +178,10 @@ export function renderLogFile(view: ProjectView): MirrorFile[] {
 
 const UNSAFE_CELL_CHARS = /[\p{Cc}\p{Cf}\u2028\u2029]+/gu;
 
-/** One table cell: controls and line breaks become a space, then pipes are escaped. */
 function cell(text: string): string {
   return text.replace(UNSAFE_CELL_CHARS, ' ').replace(/\|/g, '\\|');
 }
 
-/** First non-empty line, cut by code points before escaping so a cut never splits an escape. */
 export function mirrorStatusLine(status: string | null): string {
   const line = firstNonEmptyLine((status ?? '').replace(/\r\n?|[\u2028\u2029]/g, '\n'));
   const points = Array.from(line);
@@ -236,11 +210,6 @@ export function renderIndexFile(summaries: ProjectSummary[], vaultId: string): M
   return { path: MIRROR_INDEX_PATH, bytes: withHeader(header, body), slug: null, kind: 'index', revision: null };
 }
 
-/**
- * `.northkeep-mirror`, the root marker that says this folder is a NorthKeep
- * mirror of one vault (Decision 4). The mirror id survives a move of the
- * folder, so the journal can be found again when the path changes.
- */
 export function renderMarkerFile(vaultId: string, mirrorId: string): MirrorMarkerFile {
   if (typeof mirrorId !== 'string' || !UUID_V4_RE.test(mirrorId)) throw new Error('Mirror marker needs a lowercase v4 UUID mirror id.');
   const header = formatMirrorHeader({ vaultId, kind: 'marker', mirrorId });
@@ -273,7 +242,6 @@ export function renderMirror(vault: ProjectVaultReader, allowedScopes?: string[]
   return files;
 }
 
-/** The Decision 7 state file, as far as the summary reads it. Field names are the ADR's. */
 export interface MirrorState {
   last_success?: { at: string; commit?: string } | null;
   last_failure?: { at: string; code?: string } | null;

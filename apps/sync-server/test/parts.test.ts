@@ -7,12 +7,6 @@ import { NeonStorage } from '../src/neon-storage.js';
 import { PART_BYTES } from '../src/parts.js';
 import { InMemoryStorage, type Storage } from '../src/storage.js';
 
-/**
- * ADR 0078 parts protocol, run against both storages: the in-memory one and
- * NeonStorage over PGlite (real Postgres SQL, one connection). Each statement
- * the server sends is checked for what it promises, not how it is written.
- */
-
 const TOKEN = 'a'.repeat(64);
 const OTHER = 'b'.repeat(64);
 const CAP = 10 * 1024 * 1024;

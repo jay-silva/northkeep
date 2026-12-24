@@ -168,7 +168,7 @@ An AI app can list memories a page at a time, ask you about them, and set aside,
 - The connector answers for `https://mcp.northkeep.ai` and for `https://northkeep-connector-server.vercel.app`. Discovery names the host you connected to when that host is one of those, or the configured public URL. A different Host header does not choose the issuer.
 - A token keeps working on either host when it was issued for either host's `/mcp` resource. A refresh that names the other host's resource is refused. Send the original resource, or leave it out.
 - Tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) are hints for the AI app. The connector still limits every call to the signed-in account's shared rows.
-- Client ID Metadata Documents: when a client uses an https URL as its client id, the connector fetches that URL. It allows port 443 only, refuses private, loopback, and link-local addresses, and does not follow redirects. The address is checked before the connection, so a name that changes address in between can still be reached. That residual remains. Documents are size-capped and are not stored. A name that contains a control or hidden-direction character is refused. The consent page shows the client id as well as the name, because the name is the app's own words. A redirect target is no broader than dynamic client registration already allowed.
+- Client ID Metadata Documents: when a client uses an https URL as its client id, the connector fetches that URL. It allows port 443 only, refuses private, loopback, and link-local addresses, and does not follow redirects. The address is checked before the connection, so a name that changes address in between can still be reached. That residual remains. Documents are size-capped and are not stored. The app must offer sign-in without a client key (`none`). The connector does not check signed client assertions, so an app that offers only those is refused, and one that offers both, as ChatGPT does, signs in without one. A name that contains a control or hidden-direction character is refused. The consent page shows the client id as well as the name, because the name is the app's own words. A redirect target is no broader than dynamic client registration already allowed.
 - The reviewer seed writes only rows whose ids start with `sample-`, and only on the account of the token you pass in the environment. If that account already has any other row, it writes nothing. It never lists or edits another account. The pairing code it creates is single-use, lasts seven days, and is written to a file outside the repo. It is not a normal user's ten-minute code.
 
 ## Local Projects handoffs, current
@@ -184,7 +184,7 @@ An AI app can list memories a page at a time, ask you about them, and set aside,
 
 These claims hold only on devices running a K1 or later build. Vault sync replaces the whole file, so a second Mac on an older build can still write without these checks, and its changes arrive here.
 
-- Through NorthKeep's own tools, on your Mac or through the Cloud connector, an AI app cannot change or remove a milestone that has passed, and by default it cannot record a milestone as confirmed by you. If you explicitly turn on **Allow local AI apps to confirm milestones via MCP** in NorthKeep (`Connect -> Desktop`) or run `northkeep projects mcp-confirm on` in a terminal, any connected local AI app granted that project scope can call `project_milestone_confirm` to stamp a milestone `(you)` (logged with its host name in `call-log.jsonl` and Activity). Cloud Connect never exposes `project_milestone_confirm`: a cloud change that would add or alter a `(you)` pass waits for your decision on down-sync. NorthKeep's milestone views (the Mac app, the phone, and `northkeep projects milestones`) show that record.
+- Through NorthKeep's own tools, on your Mac or through the Cloud connector, an AI app cannot change or remove a milestone that has passed, and by default it cannot record a milestone as confirmed by you. If you explicitly turn on **Let connected AI apps confirm milestones** in NorthKeep (`Connect`) or run `northkeep projects mcp-confirm on` in a terminal, any connected local AI app granted that project scope can call `project_milestone_confirm` to stamp a milestone `(you)` (logged with its host name in `call-log.jsonl` and Activity). Cloud Connect never exposes `project_milestone_confirm`: a cloud change that would add or alter a `(you)` pass waits for your decision on down-sync. NorthKeep's milestone views (the Mac app, the phone, and `northkeep projects milestones`) show that record.
 - Elsewhere in a project's text, an AI app can still write words that claim a milestone passed or was confirmed. NorthKeep refuses the common shapes of a forged milestone line, but it cannot catch every phrasing, so trust the milestone views, not the prose.
 - An AI app that can run commands on your Mac, as Claude Code can, is not limited by this. While your vault is unlocked, a program on your Mac can change milestones through the NorthKeep command line, by importing a project, by starting the NorthKeep app server and calling it, or with your passphrase. `northkeep projects pass` checks only that it runs in a terminal, and a program can fake one with a pseudo-terminal tool such as `script` or `expect`: for example `echo yes | script -qec "northkeep projects pass rental M1" /dev/null` confirms M1 with no person typing. The check stops a plain pipe and nothing more.
 - Whether an AI app shows NorthKeep's standing instructions to its model is up to that app. Verified: Claude Code 2.1.296 (command line, 2026-10-14, with no NorthKeep contract installed: in 3 of 3 fresh sessions it proposed milestones and waited for agreement before creating the project). claude.ai through Cloud Connect (2026-10-14, one session run by Jay): it proposed milestones and waited for agreement before creating the project, and NorthKeep refused its attempt to mark a pass and to forget the project document. The hosted `project_create` description also asks for an agreed plan, so this does not show whether claude.ai passes the standing instructions themselves to its model. Not verified: Claude Desktop, Cursor, Codex, ChatGPT.
@@ -367,17 +367,24 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   full custody? The server is self-hostable.
 - **A second machine needs your `device.secret` file (or offline QR on mobile).**
   It's the account root: sync derives your identity from it. A second computer
-  needs `~/.northkeep/device.secret` copied over by hand; linking a phone uses
+  needs `~/.northkeep/device.secret` copied over by hand. The Mac app also needs
+  `~/.northkeep/vault.nkv` copied over before it is set up there: it has no step
+  for opening an existing vault, and a vault created separately cannot join the
+  account, even with the same device secret and passphrase. Linking a phone uses
   the offline passphrase-gated QR code in **Settings -> Sync -> Link mobile
   device** (auto-hides after 90 seconds, or manual paste on iOS). NorthKeep
   never transports `device.secret` over any server (that would defeat the
   two-secret model), and losing it still loses the vault. Guard it like a
   recovery key.
-- **Conflicts are whole-vault, last-writer-wins.** If two machines edit before
+- **Until you upgrade to Delta Sync (v2), conflicts are whole-vault,
+  last-writer-wins.** Delta Sync merges per entry. Without it, if two machines edit before
   syncing, pulling replaces your local vault with the server's version; your
   prior local state is kept as `vault.nkv.bak`, not merged entry-by-entry.
-  Per-entry merge is future work; for now, pull before you edit on a second
-  machine.
+  Pull before you edit on a second machine, or upgrade.
+- **Delta Sync can miss another device's edit in Mac 0.34.1, iPhone 0.34.0 and
+  earlier.** If one device pushes while another is part-way through a sync, the
+  second can skip that edit for good. The edit stays on the device that made it.
+  Later releases stop new misses but do not bring back one already skipped.
 - **Access is gated by subscription OR allowlist.** The hosted service (M5b)
   requires a **$10/month Stripe subscription** for anyone not on the allowlist;
   a non-subscribed, non-allowlisted account gets a 402 and can't sync. The
@@ -550,7 +557,9 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   (no card data, no PCI scope on us). The honest cost: the operator can now
   correlate *which paying customer owns which encrypted vault*, never its
   contents (still ciphertext-only). **Self-hosting keeps account data away from us** when every app points at
-  your own servers (no Stripe, allowlist only); the iPhone app defaults to ours.
+  your own servers (no Stripe, allowlist only); the iPhone app defaults to ours. The exception is
+  Delete my hosted data, which also contacts NorthKeep's servers and leaves a hash
+  of your account there.
 - **The gate leans on Stripe webhooks.** A cancelled subscription flips your
   account off when Stripe delivers the `subscription.deleted` webhook; if that's
   delayed, the `current_period_end` time check is the backstop (you keep syncing
@@ -589,6 +598,16 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   which creates two subscriptions, and both charge. The account follows the
   later one. Support must cancel the earlier one, or it can be cancelled in the
   portal after the later one ends.
+
+## Delete my hosted data (ADR 0107), from Mac and phone 0.35.0
+
+- **The erase is not immediate.** The app closes the account on NorthKeep sync and Cloud Connect, and from then on every sync or AI request for it is refused. If one service cannot be reached, only the other is closed, and the screen asks you to try again. Each server erases the account about an hour later, when any request reaches it. The same screen says "deleted" only once that server has confirmed the erase.
+- **Closing is final.** That vault, and every device linked to it, can never use hosted sync or Cloud Connect again. On a Mac a new vault keeps the same identity, so there it stays closed even with a new vault. A shared brain you own ends for every member; one you only joined stays, without you, and what you wrote in it stays there for its members.
+- **It does not erase the vault on any device or cancel a subscription.** On the device you use, it turns sync and Cloud Connect off and marks shared collections private. Checking what would be deleted can first add waiting AI saves to your vault. Cancel through Stripe or Apple separately.
+- **What stays on our side.** A row holding a one-way hash of the account, the two dates, whether it held data, a count of erase attempts and, if the vault ever asked to buy in the iPhone app, a random purchase id. Billing rows stay until the subscription can no longer bill. Our database provider's restore history outlives the erase.
+- **AI saves still waiting on the server are erased too.** The screen counts them first when it can, and one that lands in the same moment as the close is lost.
+- **It reaches only servers the app knows about.** It always closes NorthKeep's own two services, so a device that only ever used its own server sends them its token for the first time, and they keep only its hash. A server of your own that you left before 0.35.0 is not remembered. It cannot recall copies on other devices or anything an AI app already read.
+- **Older versions stop syncing but do not say why.** Before 0.35.0 the Mac can call it a private server, and the phone says your account is not enabled for the private beta.
 
 ## Legacy Converse removed (ADR 0104), current
 
@@ -1272,9 +1291,23 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   read." If you never share a scope, nothing changes.
 - **Sharing is per-scope and opt-in; private is the default.** A scope you do not
   turn on is never sent. Turning one on requires an explicit, loud confirmation,
-  and a shared scope shows a SHARED badge everywhere it appears. One exception
+  and a shared scope shows a SHARED badge everywhere it appears. "Share all"
+  (ADR 0111, from Mac and phone 0.35.0) lists the private scopes with their
+  counts, all unticked, and shares only the ones you tick. "Select all" skips a
+  scope whose sharing was turned off before, but an older vault did not record
+  that, so read the list. Scopes you make later start private. One exception
   (ADR 0050): a project a connected app creates in a scope that is empty on
   this device is marked Shared without a dialog when it arrives (see M14).
+- **A share that fails part-way can stay marked Shared.** If the connection
+  drops or the server fails before NorthKeep learns the result, or another
+  device sent a newer copy first, the scope keeps its SHARED badge, because a
+  copy may be on the server or the next push will send it. Sync now on a Mac,
+  or Send again on the iPhone, finishes it; turning sharing off deletes any
+  copy. Before 0.35.0 the badge was removed in that case, so a copy could stay
+  on the server unseen. If a share failed on an older version, share that scope
+  again and turn it off, or write to support@northkeep.ai if you cannot. Every
+  app now refuses to share a scope whose name has spaces or other characters
+  Cloud Connect does not accept.
 - **A breach of the connector database alone yields ciphertext, not content.**
   Stolen database or backups, an insider with database-only access, or legal
   process against the database alone get encrypted content they cannot read (plus

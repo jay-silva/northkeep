@@ -1,7 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import type { NeonQueryFunction } from '@neondatabase/serverless';
 
-/** PGlite behind Neon's query shape: a query runs when awaited, or as one step of transaction(). */
 export function asNeon(pg: PGlite): NeonQueryFunction<false, false> {
   const query = (text: string, values: unknown[]) => ({
     text,
@@ -23,6 +22,5 @@ export function asNeon(pg: PGlite): NeonQueryFunction<false, false> {
   return sql as unknown as NeonQueryFunction<false, false>;
 }
 
-/** For tests in packages that do not depend on PGlite themselves. */
 export const newDb = (): PGlite => new PGlite();
 export type { PGlite };

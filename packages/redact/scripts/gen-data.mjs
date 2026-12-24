@@ -1,7 +1,3 @@
-// Regenerates src/data.gen.ts from data/*.txt (ADR 0022 name lists).
-// The generated module is CHECKED IN so tests and fresh clones work without a
-// build step, and so Metro (mobile) can bundle the lists without node:fs.
-// Run after refreshing the .txt sources: node scripts/gen-data.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

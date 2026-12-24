@@ -2,7 +2,7 @@
 
 **Provider:** Silva Peak Labs, LLC d/b/a NorthKeep ("we," "us"), a Massachusetts
 limited liability company.
-**Contact:** support@northkeep.ai · **Posted:** December 1, 2026 · **Effective date:** December 16, 2026
+**Contact:** support@northkeep.ai · **Posted:** December 21, 2026 · **Effective date:** January 5, 2027
 
 NorthKeep is built on a simple promise: **your AI memory lives on your device,
 encrypted, and we never see its contents** (the only exception is content you
@@ -22,7 +22,10 @@ this policy and, for material changes, tell you before the change takes effect
   **encrypted vault on your device**. We cannot read them.
 - **No telemetry. No analytics. No tracking.** The app does not phone home: it
   makes no network connection except the ones you initiate or enable: syncing
-  your encrypted vault, sharing a scope with the connector, a check for requests
+  your encrypted vault, sharing a scope with the connector, the subscription
+  screen in the iPhone app, which also sends Apple's record of any NorthKeep
+  purchase on your Apple Account to the sync server when you unlock your vault,
+  deleting your hosted data and checking its progress, a check for requests
   waiting for your yes (on an iPhone that uses Cloud Connect, when you open the
   app, at most once every 15 minutes, or its Review tab), reaching an AI
   provider you connect on a Mac for a cloud memory review, or, on the Mac, a
@@ -34,10 +37,11 @@ this policy and, for material changes, tell you before the change takes effect
   blob it cannot decrypt** plus the bookkeeping needed to serve it (such as a
   version number, its size, a checksum, and when it last changed), never a key,
   never plaintext.
-- If you **subscribe**, payment is handled by Stripe; your card and email live
-  with Stripe, not us. We store your Stripe customer and subscription IDs, your
-  subscription's status, and its current period end, linked to your hashed
-  account identifier.
+- If you **subscribe**, payment is handled by Stripe when you subscribe on the
+  web, or by Apple when you subscribe in the iPhone app. Your payment details
+  stay with them, not us. We store the IDs Stripe or Apple gives the
+  subscription, its status, and the date the paid period ends, linked to your
+  hashed account identifier.
 - **If you self-host** and point every NorthKeep app you use at your own
   servers, no account data reaches us. The iPhone app is set to our hosted
   servers until you change it.
@@ -82,18 +86,36 @@ mapping between your hashed account identifier and your **Stripe customer and
 subscription IDs, subscription status, and current period end,** and the time
 that record last changed. We pass your hashed account identifier to Stripe as
 the checkout reference and on the subscription that checkout starts, so the
-subscription can be matched to your account.
-Your **payment card and email are collected and held by Stripe**, our payment
-processor, not by us. Checkout is Stripe-hosted; card data never touches
-NorthKeep. See Stripe's privacy policy at https://stripe.com/privacy. The honest
-consequence: while a subscription is active, we can tell *which paying customer
-is associated with which encrypted vault*, but never that vault's contents,
-which remain ciphertext to us. The billing record stays after a subscription
-ends, marked as ended, until you ask us to delete it or another subscription of
-your account takes its place. Optional tips you leave at
-northkeep.ai/support are processed by Stripe the same way: Stripe collects your
-card and email, and we receive Stripe's record of the payment; our sync server
-keeps no record of it.
+subscription can be matched to your account. Your **payment card and email are
+collected and held by Stripe**, our payment processor, not by us. Checkout is
+Stripe-hosted; card data never touches NorthKeep. See Stripe's privacy policy at
+https://stripe.com/privacy. The honest consequence: while a subscription is
+active, we can tell *which paying customer is associated with which encrypted
+vault*, but never that vault's contents, which remain ciphertext to us. The
+billing record stays after a subscription ends, marked as ended, until you use
+"Delete my hosted data", you ask us to delete it, or another subscription of
+your account takes its place. Optional tips you leave at northkeep.ai/support
+are processed by Stripe the same way: Stripe collects your card and email, and
+we receive Stripe's record of the payment; our sync server keeps no record of
+it.
+
+**If you subscribe in the iPhone app**, Apple sells the subscription and takes
+the payment under its own privacy policy. We do not receive your name, email or
+card from Apple. Our sync server makes a random ID, which it keeps with your
+account and with each payment, and the app gives that ID to Apple with the
+purchase, so the subscription can be matched to your vault. Apple does not
+receive your account identifier. The app and Apple send our server signed
+messages about the purchase, its renewals and refunds. From them we store
+Apple's ID for the subscription and for each payment, when each paid period
+ends, any refund date, and whether it is set to renew, linked to your hashed
+account identifier. We also keep whether it is a test purchase, such as one made
+in TestFlight, the date your first test purchase reached us, when Apple signed
+each message, any grace period Apple gives, when Apple told us a subscription
+had ended, and when you moved it to another vault. A refund message we cannot
+match to an account is kept without one until after that paid period ends. We do
+not store the price or country in those messages. These records stay after a
+subscription ends. "Data retention and deletion" below says which ones "Delete
+my hosted data" removes, and when.
 
 ## Website waitlist (optional)
 
@@ -138,7 +160,8 @@ memories you choose. You can use it from the Mac app and from the iPhone app
 (Settings, Cloud Connect).
 
 - **It is off by default and opt-in per scope.** Nothing is shared until you
-  explicitly mark a specific scope Shared, after a clear confirmation, with one
+  explicitly mark a scope Shared, one at a time or several at once from a list
+  that starts with nothing ticked, after a clear confirmation, with one
   exception: a new project that one of your connected apps creates (see
   "Connected apps can write" below). A scope you keep private is never sent to
   the connector at all.
@@ -286,12 +309,13 @@ memories you choose. You can use it from the Mac app and from the iPhone app
     ask us at support@northkeep.ai to delete it. The record of pairs already
     answered stays until you subscribe again and your Mac uploads shared scopes,
     or you ask us to delete it.
-  - Deletion removes the memories you chose to expose; it cannot recall copies
-    an AI app already retrieved. The records listed above (unshared scope names,
-    the request log, and connected-app registrations) remain until you ask us to
-    delete them, as does anything an app writes that your device holds back
+  - Unsharing removes the memories you chose to expose; it cannot recall copies
+    an AI app already retrieved. The records listed above (unshared scope names
+    and the request log) remain until you use "Delete my hosted data" or ask us
+    to delete them, as does anything an app writes that your device holds back
     without adding (for example, into a project that already exists on your
-    device but is not shared).
+    device but is not shared). Connected-app registrations stay even after that,
+    as described under "Data retention and deletion" below.
 
 Pointing every app at a connector you host yourself, or simply never sharing a
 scope and never connecting an app to ours, means no shared memory ever transits
@@ -364,16 +388,33 @@ UK, the GDPR's 72-hour notification rule, without undue delay.
 
 - **Local data** is under your control, delete your vault, or individual
   memories, on your device at any time.
-- **Hosted sync data:** cancel your subscription and request deletion at
-  support@northkeep.ai, and we will delete your encrypted vault blob and billing
-  mapping. We delete the billing mapping once your subscription has ended at
-  Stripe; before then our server would store it again. Stripe's own record of
-  your subscription, which includes your hashed account identifier, is not
-  deleted by this. Because the stored blob is ciphertext we cannot read, deletion
-  removes bytes we could never interpret in the first place.
-- **Connector data:** unshare scopes as described above, or request deletion at
-  support@northkeep.ai, and we will delete your shared content and the connector
-  records linked to your account.
+- **Hosted data:** use "Delete my hosted data" in the app, in Settings on iPhone
+  or on the Sync page on Mac. It covers hosted sync and Cloud Connect, works
+  whether or not you still subscribe, and cannot be undone: that vault and the
+  devices linked to it can never use our hosted services again, and on a Mac
+  that includes any new vault you make there. Syncing and sharing stop for your
+  account from that moment. Usually about an hour later, both services erase the
+  synced copy of your vault, everything you shared, the request log, the
+  sign-ins of your connected apps, and any shared brain you own, which ends for
+  all its members. The vault on each of your devices stays. The device you
+  delete from also marks every scope private; other devices may still show
+  scopes as Shared, but nothing is sent. You can also ask us at
+  support@northkeep.ai.
+- **What we keep after that deletion:** the hash of your account token, the time
+  you asked, the time we erased, whether there was data, and a count of erase
+  attempts, so the account stays closed. If you ever started a purchase in the
+  iPhone app, we also keep the random ID made for it, so a later charge can
+  still be shown to you, and the date your first test purchase reached us, if
+  you made one. The registration details an AI app sent when it connected, such
+  as its name and return address, stay too, no longer linked to your account.
+  Anything you wrote in a shared brain someone else owns stays there.
+- **Deleting does not cancel a subscription.** Cancel it with Apple or through
+  the Stripe billing portal, wherever you bought it. We keep the billing record
+  until the seller can no longer charge you, then delete it. If Apple refunded a
+  period that has not ended, we keep Apple's IDs and dates for that payment
+  until after that period ends. Stripe's and Apple's own records are not deleted
+  by this.
+- **Connector data only:** unshare scopes as described above.
 - Deletion removes data from our live databases. A copy can remain in our
   database provider's backups until those backups expire under its retention
   settings.
@@ -386,7 +427,7 @@ UK, the GDPR's 72-hour notification rule, without undue delay.
 Depending on where you live (for example under GDPR or the CCPA), you may have
 rights to access, correct, delete, or export the personal data we hold about you.
 In practice we hold very little, such as: a hashed account identifier; only if you
-subscribe, the Stripe billing mapping described above; only if you use the
+subscribe, the billing record described above; only if you use the
 connector, your shared content and the connector records described above; and
 any email you send us or submit through the waitlist form. To exercise any
 right, or to ask what we hold, contact support@northkeep.ai. We do not sell

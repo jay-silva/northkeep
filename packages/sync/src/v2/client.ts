@@ -500,6 +500,10 @@ export function enqueueSealedV2Op(
   return { envelope, opHash };
 }
 
+/**
+ * `latestSeq` is the caller's next cursor, not the server's head: another device can push
+ * between our pull and this push, and its ops must stay ahead of the cursor to be pulled.
+ */
 export async function pushOplogV2(
   vault: Vault,
   opts: V2ClientOptions,
@@ -510,8 +514,7 @@ export async function pushOplogV2(
 ): Promise<{ latestSeq: number; pushedCount: number }> {
   const rawPending = vault.listOplogPending(params.targetId);
   if (rawPending.length === 0) {
-    const st = await v2GetStatus(opts, params.targetId);
-    return { latestSeq: st.latest_seq, pushedCount: 0 };
+    return { latestSeq: params.clientCursor, pushedCount: 0 };
   }
   const pending = [
     ...rawPending.filter((p) => p.envelope.envelope_kind === 'vault_control'),
@@ -546,7 +549,10 @@ export async function pushOplogV2(
       op_hash: p.envelope.prev_op_hash,
     });
   }
-  return { latestSeq: resp.latest_seq, pushedCount: pending.length };
+  const ownSeqs = new Set(resp.seqs.map((s) => s.server_seq));
+  let latestSeq = params.clientCursor;
+  while (ownSeqs.has(latestSeq + 1)) latestSeq += 1;
+  return { latestSeq, pushedCount: pending.length };
 }
 
 export async function pullOplogV2(

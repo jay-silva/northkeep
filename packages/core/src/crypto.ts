@@ -1,25 +1,12 @@
 import type { CryptoProvider } from './crypto-provider.js';
 import { getPlatform } from './platform-context.js';
 
-/**
- * All cryptography in NorthKeep goes through this module and uses libsodium
- * primitives only (CLAUDE.md invariant #3). Design rationale: SPEC/decisions/0001.
- *
- * The primitives themselves now live behind CryptoProvider (the platform seam,
- * ADR 0018) so the same code runs on Node (sodium-native) and, later, on a mobile
- * runtime — but the constants, parameters, and byte formats below are FIXED and
- * identical across platforms. The libsodium constants are inlined as literals so
- * core carries no native dependency; @northkeep/platform-node asserts at startup
- * that they still match the linked libsodium.
- */
-
 export const KEY_BYTES = 32;
 export const SALT_BYTES = 16; // crypto_pwhash_SALTBYTES
 export const NONCE_BYTES = 24; // crypto_aead_xchacha20poly1305_ietf_NPUBBYTES
 export const AEAD_OVERHEAD = 16; // crypto_aead_xchacha20poly1305_ietf_ABYTES
 export const DEVICE_SECRET_BYTES = 32;
 
-// libsodium crypto_pwhash cost-limit constants, inlined (see module note).
 const OPSLIMIT_MIN = 1; // crypto_pwhash_OPSLIMIT_MIN
 const OPSLIMIT_MODERATE = 3; // crypto_pwhash_OPSLIMIT_MODERATE
 const MEMLIMIT_MIN = 8192; // crypto_pwhash_MEMLIMIT_MIN
@@ -32,7 +19,6 @@ export interface KdfParams {
   memlimit: number;
 }
 
-/** Production parameters. Tests may pass INTERACTIVE for speed. */
 export const KDF_MODERATE: KdfParams = {
   opslimit: OPSLIMIT_MODERATE,
   memlimit: MEMLIMIT_MODERATE,
@@ -43,11 +29,6 @@ export const KDF_INTERACTIVE: KdfParams = {
   memlimit: MEMLIMIT_INTERACTIVE,
 };
 
-/**
- * KDF params are read from the (unauthenticated) vault header before the key
- * exists, so they must be bounded: a tampered header could otherwise demand
- * terabytes of Argon2id memory and hang or OOM the process pre-authentication.
- */
 export function kdfParamsInBounds(kdf: KdfParams): boolean {
   return (
     Number.isInteger(kdf.opslimit) &&
@@ -55,7 +36,7 @@ export function kdfParamsInBounds(kdf: KdfParams): boolean {
     kdf.opslimit >= OPSLIMIT_MIN &&
     kdf.opslimit <= OPSLIMIT_MODERATE * 4 &&
     kdf.memlimit >= MEMLIMIT_MIN &&
-    kdf.memlimit <= 1024 * 1024 * 1024 // 1 GiB absolute cap
+    kdf.memlimit <= 1024 * 1024 * 1024
   );
 }
 
@@ -119,13 +100,9 @@ export function deriveMasterKey(
     throw new Error(`device secret must be ${DEVICE_SECRET_BYTES} bytes`);
   }
   const passphraseBuf = Buffer.from(passphrase, 'utf8');
-  // The passphrase buffer must be zeroed even if pwhash throws (e.g. OOM during
-  // Argon2id), so it is created OUTSIDE the try and the try covers pwhash too.
   let passwordKey: Buffer | null = null;
   try {
     passwordKey = provider.pwhash(passphraseBuf, salt, kdf.opslimit, kdf.memlimit);
-    // generichashSecure: the master key is held for the whole unlock session, so
-    // it goes into guarded memory (sodium_malloc on Node), matching the original.
     return provider.generichashSecure(passwordKey, deviceSecret);
   } finally {
     if (passwordKey) provider.secureZero(passwordKey);
@@ -194,15 +171,11 @@ export function deriveSearchKey(masterKey: Buffer, provider: CryptoProvider = ge
   return provider.generichash(SEARCH_KEY_LABEL, masterKey);
 }
 
-/**
- * Guarded-memory variant of deriveSearchKey for long-lived unlocked sessions.
- */
 export function deriveSearchKeySecure(masterKey: Buffer, provider: CryptoProvider = getPlatform().crypto): Buffer {
   if (masterKey.length !== KEY_BYTES) throw new Error('A search key needs a 32-byte master key.');
   return provider.generichashSecure(SEARCH_KEY_LABEL, masterKey);
 }
 
-/** BLAKE2b-256 hex digest — the hash-chain primitive. */
 export function blake2bHex(
   input: string | Buffer,
   provider: CryptoProvider = getPlatform().crypto,
