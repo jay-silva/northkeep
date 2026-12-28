@@ -26,16 +26,47 @@ The first outside tester asked reworded questions and got nothing back. PR 172 l
 - `words`: "Eight to fifteen single words the saved note may contain, none taken from the question: everyday names for the thing, specific kinds of it, causes, opposites, people and places involved, and other forms of the word." plus one example.
 
 ## Rules in detail
-- Limits: the first 8 guesses of up to 300 characters and the first 30 words of up to 60 characters are used; longer strings are cut. Null, a missing field, or an entry that is not text is ignored. The query keeps its 1,024 character limit on the Mac.
+- Limits: the first 8 guesses of up to 300 characters and the first 30 words of up to 60 characters are used; longer strings are cut. Null, a missing field, or an entry that is not text is ignored. Text in place of a list is split into one. The query keeps its 1,024 character limit on the Mac. Cloud Connect still refuses any call holding more than 1,000 list entries (GHSA-46jr-4wx8-v453).
 - The word "user" in a guess is dropped before scoring, since every guess holds it and so do many memories.
-- Taking turns: first from today's ranking, then from the word ranking, skipping a memory already taken, until the limit. With 25 places, the first 13 of today's ranking are always there, so nothing today's eight show can be pushed out.
+- Taking turns: first from today's order, then from the word ranking, skipping a memory already taken. With 25 places the first 13 of today's order are always there. A `limit` up to 12 with guesses returns twice as many, so all of what that limit returns today is there too. Above 12, and in Cloud Connect, places 14 and later can be lost.
 - Without guesses or words there is one ranking and the order is today's.
-- Old AI notes: the word ranking picks without looking at age. After picking, old notes move to the end of the list, so ADR 0084 D8's order holds in what the app sees.
-- The full list (D5): the test is on every memory the connection may read, before any type or scope filter, so filtering a large vault does not trigger it. What is listed still follows the filter. Lines are flattened to one line each. They carry no id or date; the note tells the app to search for the line to get those.
-- The list travels under the `content` key so secret masking (tier 1) covers it.
-- `search` in Cloud Connect keeps its one-field input, which ChatGPT's own tools expect. It gets 25 results, and D5 when its result rows fit the same 18,000 characters.
-- `brain_context` and NorthKeep's own search box are unchanged.
+- Old AI notes: the word ranking picks without looking at age, since with this many words nearly every memory matches something and an old note would never be picked. After picking, old notes move to the end, as ADR 0084 D8 has it. Without guesses, age decides as it does today. Cloud Connect cannot see who wrote a row, so it does none of this.
+- What is shown whole on the Mac: the first eight of today's order (or as many as an explicit `limit` asks for), wherever they land in the reply. Weak matches under the cutoff do not count. Everything else over 500 characters is cut, around the words of the query, guesses and words together. The cut is now centred on the match; it used to start at it and lose the words before. It also works on text without spaces.
+- Reading the rest: on the Mac, searching with a memory's id returns that memory whole. Cloud Connect has `fetch`.
+- Masking runs on the whole text of every memory, listed ones included, and only then is anything cut or joined into lines.
+- The whole list (D5): the size test is on every searchable memory the connection may read, before any type or scope filter, so filtering a large vault does not trigger it. Project documents, archives, pages and page proposals are not searchable, so they are neither counted nor listed. Lines carry no id or date. Searching with a line, or the first 40 characters of one, puts that memory first, in any script.
+- `search` in Cloud Connect keeps its one-field input, which ChatGPT's own tools expect. It gets 25 results, or all of them when the result rows fit in 18,000 characters.
+- `memory_list`, `brain_context` and NorthKeep's own search box are unchanged.
+
+## Review 1 (2026-12-28, fresh eyes, design only, rules run in throwaway scripts): CLEARED WITH WOUNDS
+1. Answers today's search returns were pushed out except at the Mac default. Answered in part: a `limit` up to 12 now keeps all of today's. Cloud Connect's places 14 to 20 and a Mac `limit` above 13 can still lose one, since going past 25 is more than Jay was asked about. In KNOWN-LIMITS.
+2. Cutting before masking exposed secrets. Fixed: masking first, with a test.
+3. The whole list escaped tier 1 masking as an array of strings. Fixed: rows under `content` until masked, with a test.
+4. An answer's text could vanish while its id was returned. Fixed: today's first eight are whole wherever they land, and nothing is cut when the whole list is sent.
+5. The cut did not bound text without spaces. Fixed, with a test.
+6. Searching for a line to get its id failed for long lines and other scripts. Fixed, with tests.
+7. D8 claimed more than the rules did. Reworded.
+
+Not answered: a small `limit` turns the whole list off (decided, not a gap); the log entry for a whole list of very short memories can be long.
+
+## The build, scored on new questions
+60 invented pairs that share no word, 150 other invented memories, both written by a Claude that had not seen the design; guesses written by another that saw only the questions and the field wording. Padding to 1,000 and 5,000 is the invented filler from the first test. Run through the real stdio server (Mac) and the real connector code in process (Cloud Connect). A question counts only when the memory's full text is in the reply. "Today" is the version before this change, given the same question.
+
+| Memories | Today, no Ollama | Now, no Ollama | Today, Ollama | Now, Ollama | Cloud today | Cloud now |
+| --- | --- | --- | --- | --- | --- | --- |
+| 210 (whole list sent) | 0 | 60 | 31 | 60 | 0 | 60 |
+| 1,000 | 0 | 58 | 14 | 58 | 0 | 58 |
+| 5,000 | 0 | 56 | not run | not run | 0 | 55 |
+| 1,000, the 60 buried mid-way in long notes | 3 | 57 | 5 | 57 | not run | 57 |
+
+- With `limit` 8 at 1,000: 57 now with or without Ollama, against 14 today with it. With `limit` 25: 58 against 31 with Ollama, 0 without.
+- An app that sends no guesses, 1,000 memories: 37 with Ollama, 0 without.
+- With Ollama, no question today's version answers was lost in any run.
+- Zero for word search today is by construction: the pairs share no word. Ordinary questions often do share one.
+- These are a strong model's guesses. A smaller one does worse.
+- Reply size, median characters: about 21,000 for 210 memories, 8,000 for 1,000, against 2,000 to 3,300 today.
 
 ## Not covered
-- Real Claude and ChatGPT apps filling in the fields. A small local model filled them in 1 of 23 calls; a larger one in 54 of 54.
+- Real Claude and ChatGPT apps filling in the fields. In the first test a small local model filled them in 1 of 23 calls; a larger one in 54 of 54.
 - An app whose tool list was approved in a directory may need to resubmit after a description change.
+- Masking tiers 2 and 3 with a live name model.
