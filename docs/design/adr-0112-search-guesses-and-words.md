@@ -32,10 +32,10 @@ The first outside tester asked reworded questions and got nothing back. PR 172 l
 - Without guesses or words there is one ranking and the order is today's.
 - Old AI notes: the word ranking picks without looking at age, since with this many words nearly every memory matches something and an old note would never be picked. After picking, old notes move to the end, as ADR 0084 D8 has it. Without guesses, age decides as it does today. Cloud Connect cannot see who wrote a row, so it does none of this.
 - What is shown whole on the Mac: the first eight of today's order (or as many as an explicit `limit` asks for), wherever they land in the reply. Weak matches under the cutoff do not count. Everything else over 500 characters is cut to one stretch of about 400, centred on the words of the query, guesses and words together.
-- What Cloud Connect shows of a long memory: the stretch it shows today, chosen by the query alone, and beside it a second one chosen by the query, guesses and words. A memory the query alone would not return gets only the second. So a guess can add text but never replace what is shown today. The second one also works on text without spaces, which the first shows whole, as today.
+- What Cloud Connect shows of a long memory: the stretch it shows today, chosen by the query alone, and beside it a second one chosen by the query, guesses and words. A memory the query alone would not return gets only the second. So a guess can add text but never replace what is shown today. The second one also works on text without spaces, which the first cuts as today: whole when the match is inside the unbroken text.
 - Reading the rest: on the Mac, searching with a memory's id returns that memory whole. Cloud Connect has `fetch`.
 - Masking runs on the whole text of every memory, listed ones included, and only then is anything cut or joined into lines.
-- The whole list (D5): the size test is on every searchable memory the connection may read, before any type or scope filter, so filtering a large vault does not trigger it. Project documents, archives, pages and page proposals are not searchable, so they are neither counted nor listed. Lines carry no id or date. Searching with a line as printed, or at least the first 40 characters of one, puts that memory first, in any script. The reply says so.
+- The whole list (D5): the size test is on every searchable memory the connection may read, before any type or scope filter, so filtering a large vault does not trigger it. Project documents, archives, pages and page proposals are not searchable, so they are neither counted nor listed. Lines carry no id or date. Searching with a line as printed, or the first 120 characters of one, puts that memory first, in any script. The reply says so.
 - The closing note says the reply is complete only when nothing was left out and nothing was cut.
 - `search` in Cloud Connect keeps its one-field input, which ChatGPT's own tools expect. It gets 25 results, or all of them when the result rows fit in 18,000 characters. Its rows stay short snippets.
 - `memory_list`, `brain_context` and NorthKeep's own search box are unchanged.
@@ -59,6 +59,9 @@ No scope, inbox, masking, log or audit fault. Five findings closed, the first op
 B and C closed, no scope, masking or log fault. A was still open for links: words over 60 characters were split before the first stretch was chosen, so a link could lose its start. Fixed: the first stretch uses today's words unchanged, and the second splits only text over 400 characters without a space. A 900 KB query to Cloud Connect took 5.6 seconds; fixed by reading the query once.
 
 Left as they are: a line holding a masked secret in a script without spaces is not found again by that line; and at tier 1 a memory just under 500 characters can grow past it when masked, so it is cut, marked as cut, while the closing note still calls the reply complete.
+
+### Recheck 3 (the same reviewer): CLEARED WITH WOUNDS, nothing to fix
+A closed: 11,244 rows compared with today's Cloud Connect, no text lost. The large query takes 27 ms. The verdict is held back only because the hosted service is untested until this is merged: check one search there after the merge. The place 14 to 20 loss is disclosed and is Jay's to accept.
 
 Not answered: a small `limit` turns the whole list off (decided, not a gap); the log entry for a whole list of very short memories can be long.
 
