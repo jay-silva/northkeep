@@ -31,11 +31,13 @@ The first outside tester asked reworded questions and got nothing back. PR 172 l
 - Taking turns: first from today's order, then from the word ranking, skipping a memory already taken. With 25 places the first 13 of today's order are always there. A `limit` up to 12 with guesses returns twice as many, so all of what that limit returns today is there too. Above 12, and in Cloud Connect, places 14 and later can be lost.
 - Without guesses or words there is one ranking and the order is today's.
 - Old AI notes: the word ranking picks without looking at age, since with this many words nearly every memory matches something and an old note would never be picked. After picking, old notes move to the end, as ADR 0084 D8 has it. Without guesses, age decides as it does today. Cloud Connect cannot see who wrote a row, so it does none of this.
-- What is shown whole on the Mac: the first eight of today's order (or as many as an explicit `limit` asks for), wherever they land in the reply. Weak matches under the cutoff do not count. Everything else over 500 characters is cut, around the words of the query, guesses and words together. The cut is now centred on the match; it used to start at it and lose the words before. It also works on text without spaces.
+- What is shown whole on the Mac: the first eight of today's order (or as many as an explicit `limit` asks for), wherever they land in the reply. Weak matches under the cutoff do not count. Everything else over 500 characters is cut to one stretch of about 400, centred on the words of the query, guesses and words together.
+- What Cloud Connect shows of a long memory: the stretch it shows today, chosen by the query alone, and beside it a second one chosen by the query, guesses and words. A memory the query alone would not return gets only the second. So a guess can add text but never replace what is shown today. The cut now also works on text without spaces.
 - Reading the rest: on the Mac, searching with a memory's id returns that memory whole. Cloud Connect has `fetch`.
 - Masking runs on the whole text of every memory, listed ones included, and only then is anything cut or joined into lines.
-- The whole list (D5): the size test is on every searchable memory the connection may read, before any type or scope filter, so filtering a large vault does not trigger it. Project documents, archives, pages and page proposals are not searchable, so they are neither counted nor listed. Lines carry no id or date. Searching with a line, or the first 40 characters of one, puts that memory first, in any script.
-- `search` in Cloud Connect keeps its one-field input, which ChatGPT's own tools expect. It gets 25 results, or all of them when the result rows fit in 18,000 characters.
+- The whole list (D5): the size test is on every searchable memory the connection may read, before any type or scope filter, so filtering a large vault does not trigger it. Project documents, archives, pages and page proposals are not searchable, so they are neither counted nor listed. Lines carry no id or date. Searching with a line as printed, or at least the first 40 characters of one, puts that memory first, in any script. The reply says so.
+- The closing note says the reply is complete only when nothing was left out and nothing was cut.
+- `search` in Cloud Connect keeps its one-field input, which ChatGPT's own tools expect. It gets 25 results, or all of them when the result rows fit in 18,000 characters. Its rows stay short snippets.
 - `memory_list`, `brain_context` and NorthKeep's own search box are unchanged.
 
 ## Review 1 (2026-12-28, fresh eyes, design only, rules run in throwaway scripts): CLEARED WITH WOUNDS
@@ -46,6 +48,12 @@ The first outside tester asked reworded questions and got nothing back. PR 172 l
 5. The cut did not bound text without spaces. Fixed, with a test.
 6. Searching for a line to get its id failed for long lines and other scripts. Fixed, with tests.
 7. D8 claimed more than the rules did. Reworded.
+
+### Recheck 1 (the same reviewer, on the built code): CLEARED WITH WOUNDS
+No scope, inbox, masking, log or audit fault. Five findings closed, the first open as disclosed. Three faults, fixed with tests:
+- A. In Cloud Connect a guess could move the cut off an answer today's search shows, and centring the cut could too. Fixed by showing both stretches, the first cut exactly as today.
+- B. A listed line searched for as printed, with its dash and scope, was not found in other scripts. Fixed.
+- C. The note called a reply complete when long memories in it were cut. Fixed.
 
 Not answered: a small `limit` turns the whole list off (decided, not a gap); the log entry for a whole list of very short memories can be long.
 

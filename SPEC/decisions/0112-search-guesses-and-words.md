@@ -1,6 +1,6 @@
 # ADR 0112: The asking AI sends guesses and likely words, and a search returns more
 
-Status: Proposed 2026-12-28 · Jay, 2026-12-28, on showing apps more memories per search: "Yes, make that happen." · Review 1: cleared with wounds, answered; recheck pending
+Status: Proposed 2026-12-28 · Jay, 2026-12-28, on showing apps more memories per search: "Yes, make that happen." · Review 1: cleared with wounds, answered; recheck 1: three faults, fixed; recheck 2 pending
 
 ## Context
 Reworded questions miss their memory. Word search found 0 to 9 of 40 test questions; search by meaning, which needs Ollama, 18 to 23 (300 memories, eight results). The asking app is itself a strong language model, yet sends one short query.
@@ -9,7 +9,7 @@ Reworded questions miss their memory. Word search found 0 to 9 of 40 test questi
 - D1: `memory_retrieve`, on the Mac and in Cloud Connect, takes two optional fields: `guesses` (short guesses at the saved note) and `words` (likely words in it). A badly formed field never refuses a search.
 - D2: Two rankings take turns: today's order for the query alone, then ADR 0090 word search over query, guesses and words. Embedding the guesses did worse.
 - D3: On the Mac, an app's search by meaning lists rows under the 0.52 cutoff after today's results, closest first.
-- D4: Results go from 8 (Mac) and 20 (Cloud Connect, `search` included) to 25. With guesses, an explicit `limit` returns up to twice as many, never over 25. Long memories are cut to about 400 characters around the words searched for, except on the Mac those today's search shows whole.
+- D4: Results go from 8 (Mac) and 20 (Cloud Connect, `search` included) to 25. With guesses, an explicit `limit` returns up to twice as many, never over 25. Long memories show the part today's search shows, plus one chosen by the guesses.
 - D5: Without a `limit`, when every searchable memory the connection may read fits in 18,000 characters, the reply adds the rest, one line each, and cuts nothing. Scope grants, inbox rule and filters apply; project documents and pages are left out. The log lists every memory shown.
 - D6: The reply says how many memories were searched and shown, and to try other guesses before saying nothing is saved.
 - D7: With name masking on (tier 2 or 3), the default stays 8 and D5 is off. Masking always runs before cutting.

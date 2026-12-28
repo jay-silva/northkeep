@@ -114,6 +114,14 @@ describe('ADR 0112: guesses and words', () => {
     expect((await search({ query: 'kayak', words: ['paddle'] })).results[0]!.content).toContain('lastword');
   });
 
+  it('does not call the reply complete when long memories were cut', async () => {
+    seed(Array.from({ length: 10 }, (_, i) => ({ content: `kayak ${pad(400, `river${i}x`)}` })));
+    const reply = await search({ query: 'kayak' });
+    expect(reply.results).toHaveLength(10);
+    expect(reply.results.filter((row) => row.part_of_longer)).toHaveLength(2);
+    expect(reply.note).toMatch(/^Memories searched: 10, all of them in this reply, but long ones only in part\./);
+  });
+
   it('never refuses a search over a badly formed field', async () => {
     const [id] = seed([{ content: 'Morgan gets seasick on every ferry' }, ...big()]);
     for (const bad of [null, '', 7, { a: 1 }, [null, 3, { b: 2 }], ['x'.repeat(5000)], Array.from({ length: 200 }, () => 'zebra')]) {
@@ -174,6 +182,7 @@ describe('ADR 0112 D5: a small vault is sent whole', () => {
     const [jam, chinese] = seed([{ content: 'Morgan likes\nplum jam' }, { content: '用户住在港口附近' }, ...big()]);
     expect((await search({ query: 'Morgan likes plum jam' })).results[0]!.id).toBe(jam);
     expect((await search({ query: '用户住在港口附近' })).results[0]!.id).toBe(chinese);
+    expect((await search({ query: '- 用户住在港口附近' })).results[0]!.id).toBe(chinese);
   });
 });
 

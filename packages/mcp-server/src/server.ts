@@ -111,6 +111,8 @@ import {
   excerptQuery,
   flatText,
   searchedNote,
+  FIND_LINE,
+  EXCERPT_OVER,
 } from '@northkeep/core';
 import {
   LOCAL_SECTION_TEXT_RULES as SECTION_TEXT_RULES,
@@ -320,12 +322,12 @@ function shortenSearchReply(reply: SearchReply, whole: ReadonlySet<string> | und
     ...reply,
     results: reply.results.map((row) => {
       if (whole === undefined || whole.has(row.id)) return row;
-      const { text, cut } = excerptFor(row.content, shownBy);
+      const { text, cut } = excerptFor(row.content, null, shownBy);
       return cut ? { ...row, content: text, part_of_longer: 'Only part is shown. To read all of it, search with this id as the query.' } : row;
     }),
     ...(reply.other_memories === undefined ? {} : {
       other_memories: {
-        about: 'The rest of the saved memories, one line each. To get the id or date of one, search with its line as the query.',
+        about: `The rest of the saved memories, one line each. To get the id or date of one, ${FIND_LINE}.`,
         lines: reply.other_memories.map((row) => `- ${flatText(row.content)}`).join('\n'),
       },
     }),
@@ -1013,6 +1015,7 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
             });
           const rest = r.rest ?? [];
           const everyRow = [...r.results, ...rest];
+          const partly = r.rest === null && r.results.some((entry) => !r.whole.has(entry.id) && flatText(entry.content).length > EXCERPT_OVER);
           const entries = r.results.map((entry) => {
             const links = vault.listEntityLinks({ memory_id: entry.id, allowedScopes: readScopes });
             return {
@@ -1034,10 +1037,10 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
             ? northkeepNote(noteCode(randomBytesForNote), vault.answeredAmong(r.results))
             : undefined;
           const note = [
-            ...(everyRow.length > 0 || r.searched > 0 ? [searchedNote(r.searched, r.results.length, everyRow.length === r.searched)] : []),
+            ...(everyRow.length > 0 || r.searched > 0 ? [searchedNote(r.searched, everyRow.length, partly)] : []),
             ...(r.mode === 'keyword' && r.rest === null && query.trim() !== r.results[0]?.id ? [keywordOnlyNote(r.reason, r.results.length > 0)] : []),
           ].join(' ') || 'No matching memories.';
-          const shownBy = excerptQuery(query, help);
+          const shownBy = excerptQuery(query, help) ?? query;
           return {
             payload: {
               results: entries,

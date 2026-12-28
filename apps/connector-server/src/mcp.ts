@@ -109,6 +109,9 @@ import {
   saveNormalForm,
   searchableShared,
   searchedNote,
+  EXCERPT_OVER,
+  FIND_LINE,
+  flatText,
 } from './generated/search-rules.js';
 import { flatLine, tameAppName } from './generated/text-safe.js';
 import { SHARED_ENTRY_CAP_BYTES, SHARED_LIVING_PAGE_CAP_BYTES } from './generated/agent-write-limits.js';
@@ -176,9 +179,10 @@ function memoryLine(entry: SharedEntry, query: string): string {
     : `- [${entry.scope}] ${text} (id ${entry.entryId})`;
 }
 
-function retrieveLine(entry: SharedEntry, query: string, whole: boolean): string {
+/** `whole` shows all of it; otherwise the stretch for the query (null when the query alone would not find this row) and the one for the app's guesses. */
+function retrieveLine(entry: SharedEntry, whole: boolean, query: string | null, helped: string | undefined): string {
   const flat = flatLine(entry.content);
-  const { text, cut } = whole ? { text: flat, cut: false } : excerptFor(flat, query);
+  const { text, cut } = whole ? { text: flat, cut: false } : excerptFor(flat, query, helped);
   const line = stripNoteMarker(text);
   return cut
     ? `- [${entry.scope}] ${line} (part of a longer memory; read all of it with fetch, id ${entry.entryId})`
@@ -470,7 +474,7 @@ export function createMcpServer(
       }
       const searchable = searchableShared(all);
       const ranked = rankSharedEntries(all, query ?? '', SEARCH_LIMIT, help);
-      const everything = fitsWholeList(searchable.map((e) => e.content));
+      const everything = fitsWholeList(searchable.map((e) => `[${e.scope}] ${e.content}`));
       const listed = new Set(ranked);
       const rest = everything ? searchable.filter((e) => !listed.has(e)) : [];
       const shown = [...ranked, ...rest];
@@ -485,16 +489,18 @@ export function createMcpServer(
         resultIds: shown.map((e) => e.entryId),
       });
 
-      const shownBy = excerptQuery(query ?? '', help);
+      const helped = excerptQuery(query ?? '', help);
+      const own = new Set(helped === undefined ? ranked : rankSharedEntries(all, query ?? '', SEARCH_LIMIT));
+      const partly = !everything && ranked.some((e) => flatText(e.content).length > EXCERPT_OVER);
       const text = [
         ranked.length
-          ? `Shared memories for "${query}":\n` + ranked.map((e) => retrieveLine(e, shownBy, everything)).join('\n')
+          ? `Shared memories for "${query}":\n` + ranked.map((e) => retrieveLine(e, everything, own.has(e) ? query ?? '' : null, helped)).join('\n')
           : `No shared memories matched "${query}".`,
         ...(rest.length
-          ? ['The rest of the shared memories, one line each. To get the id of one, search with its line as the query:\n' +
+          ? ['The rest of the shared memories, one line each. To get the id of one, ' + FIND_LINE + ':\n' +
              rest.map((e) => `- [${e.scope}] ${stripNoteMarker(flatLine(e.content))}`).join('\n')]
           : []),
-        ...(searchable.length ? [searchedNote(searchable.length, ranked.length, shown.length === searchable.length)] : []),
+        ...(searchable.length ? [searchedNote(searchable.length, shown.length, partly)] : []),
       ].join('\n');
       const note = await noteFor(ranked);
       return { content: [{ type: 'text' as const, text }, ...(note === null ? [] : [{ type: 'text' as const, text: note }])] };

@@ -98,9 +98,10 @@ export function helpedTerms(query: string, help: SearchHelp): Set<string> | null
   return extra.size === 0 ? null : new Set([...searchTerms(query), ...extra]);
 }
 
-/** What a long memory's excerpt is chosen by: the guesses and words too, since a reworded question may share none of its words. */
-export function excerptQuery(query: string, help: SearchHelp): string {
-  return [...(helpedTerms(query, help) ?? searchTerms(query))].join(' ');
+/** The words that pick a long memory's second stretch: a reworded question may share none of its words. */
+export function excerptQuery(query: string, help: SearchHelp): string | undefined {
+  const terms = helpedTerms(query, help);
+  return terms === null ? undefined : [...terms].join(' ');
 }
 
 /**
@@ -128,10 +129,11 @@ export function flatText(text: string): string {
 
 /** Lines of the whole list carry no id. Searching for a line, or 40 characters of its start, finds that memory in any script. */
 export function isLineOf(query: string, content: string): boolean {
-  const wanted = flatText(query);
-  if (wanted === '') return false;
+  const asked = flatText(query);
   const flat = flatText(content);
-  return flat === wanted || (wanted.length >= 40 && flat.startsWith(wanted));
+  // The line may come back as it was printed, with its dash and scope.
+  return [asked, asked.replace(/^- /, ''), asked.replace(/^- (?:\[[^\]]*\] )?/, '')]
+    .some((wanted) => wanted !== '' && (flat === wanted || (wanted.length >= 40 && flat.startsWith(wanted))));
 }
 
 export function fitsWholeList(contents: readonly string[]): boolean {
@@ -155,9 +157,12 @@ export const WORDS_FIELD =
 export const GUESSES_DECIDE =
   'Memories are short plain statements that often share no word with the question, so the guesses and words decide what is found.';
 
-/** Tells the app how much it saw, and to try again before saying nothing is saved (D6). */
-export function searchedNote(searched: number, shown: number, everything: boolean): string {
-  if (everything) return `Memories searched: ${searched}, all of them in this reply. Searching again with the same filters finds nothing more.`;
+export const FIND_LINE = 'search with its line as the query (the first 100 characters are enough)';
+
+/** Tells the app how much it saw, and to look again before saying nothing is saved (D6). `partly`: a long memory was cut. */
+export function searchedNote(searched: number, shown: number, partly: boolean): string {
+  if (shown === searched && !partly) return `Memories searched: ${searched}, all of them in this reply. Searching again with the same filters finds nothing more.`;
+  if (shown === searched) return `Memories searched: ${searched}, all of them in this reply, but long ones only in part. Read those in full before telling the user nothing is saved.`;
   return (
     `Memories searched: ${searched}. Shown: ${shown}, and some may not fit the question. If none answers it, search again ` +
     'with different guesses and words before telling the user nothing is saved.'
@@ -344,18 +349,16 @@ export function rankSharedEntries<T extends SharedRow>(
 export const EXCERPT_OVER = 500;
 const EXCERPT_LENGTH = 400;
 
-export function excerptFor(content: string, query: string): { text: string; cut: boolean } {
-  const flat = flatText(content);
-  if (flat.length <= EXCERPT_OVER) return { text: content, cut: false };
-  const wanted = searchTerms(query);
-  const words = [...flat.matchAll(/\S{1,60}/gu)].map((m) => ({ at: m.index, end: m.index + m[0].length, terms: searchTerms(m[0]) }));
+type ExcerptWord = { at: number; end: number; terms: Set<string> };
+
+/** The last stretch holding the most wanted words, or its middle position when several hold as many. */
+function stretchOf(words: readonly ExcerptWord[], wanted: ReadonlySet<string>, centred: boolean): { from: number; to: number } {
   const span = (i: number): number => {
     const start = words[i]?.at ?? 0;
     let j = i;
     while (j + 1 < words.length && (words[j + 1]?.end ?? 0) - start <= EXCERPT_LENGTH) j += 1;
     return j;
   };
-  // The middle of the last run of equally good starts, so the words around the match are shown too.
   let first = 0;
   let last = 0;
   let bestHits = 0;
@@ -369,8 +372,29 @@ export function excerptFor(content: string, query: string): { text: string; cut:
       last = i;
     }
   }
-  const best = Math.floor((first + last) / 2);
-  const from = words[best]?.at ?? 0;
-  const to = words[span(best)]?.end ?? flat.length;
-  return { text: `${from > 0 ? '… ' : ''}${flat.slice(from, to)}${to < flat.length ? ' …' : ''}`, cut: true };
+  const best = centred ? Math.floor((first + last) / 2) : last;
+  return { from: words[best]?.at ?? 0, to: words[span(best)]?.end ?? 0 };
+}
+
+/**
+ * The part of a long memory to show. `query` picks the stretch it always has;
+ * `helped` (the app's guesses and words) adds a second one, so a guess never
+ * replaces text the question alone would show. Null leaves the first out.
+ */
+export function excerptFor(content: string, query: string | null, helped?: string): { text: string; cut: boolean } {
+  const flat = flatText(content);
+  if (flat.length <= EXCERPT_OVER) return { text: content, cut: false };
+  const words = [...flat.matchAll(/\S{1,60}/gu)].map((m) => ({ at: m.index, end: m.index + m[0].length, terms: searchTerms(m[0]) }));
+  const parts = [
+    ...(query === null ? [] : [stretchOf(words, searchTerms(query), false)]),
+    ...(helped === undefined ? [] : [stretchOf(words, searchTerms(helped), true)]),
+  ].sort((a, b) => a.from - b.from);
+  const joined: { from: number; to: number }[] = [];
+  for (const part of parts) {
+    const before = joined.at(-1);
+    if (before && part.from <= before.to + 1) before.to = Math.max(before.to, part.to);
+    else joined.push({ ...part });
+  }
+  const text = joined.map((part) => flat.slice(part.from, part.to)).join(' … ');
+  return { text: `${(joined[0]?.from ?? 0) > 0 ? '… ' : ''}${text}${(joined.at(-1)?.to ?? 0) < flat.length ? ' …' : ''}`, cut: true };
 }

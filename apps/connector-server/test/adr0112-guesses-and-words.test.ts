@@ -52,6 +52,29 @@ describe('ADR 0112 on the connector', () => {
     expect(found).toContain('read all of it with fetch, id long');
   });
 
+  it('a guess never replaces the stretch the question alone shows', async () => {
+    const far = `boiler shutoff ${pad(30, 'pipe')} answer-code ${pad(120, 'gap')} heating budget radiator winter ${pad(120, 'tail')}`;
+    await seed({ long: far, ...big() });
+    expect(await call('memory_retrieve', { query: 'boiler shutoff' })).toContain('answer-code');
+    const helped = await call('memory_retrieve', { query: 'boiler shutoff', words: ['heating', 'budget', 'radiator', 'winter'] });
+    expect(helped).toContain('answer-code');
+    expect(helped).toContain('heating budget radiator winter');
+  });
+
+  it('finds a listed memory from its line as printed, in any script', async () => {
+    await seed({ jam: 'Morgan likes plum jam', home: '用户住在港口附近', ...big() });
+    for (const [line, id] of [['- [personal] Morgan likes plum jam', 'jam'], ['- [personal] 用户住在港口附近', 'home']] as const) {
+      expect((await call('memory_retrieve', { query: line })).split('\n').find((l) => l.startsWith('- '))).toContain(`id ${id})`);
+    }
+  });
+
+  it('does not call the reply complete when long memories were cut', async () => {
+    await seed(Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`long-${i}`, `kayak ${pad(700, `river${i}x`)}`])));
+    const found = await call('memory_retrieve', { query: 'kayak' });
+    expect(found).toContain('Memories searched: 5, all of them in this reply, but long ones only in part.');
+    expect(found).not.toContain('finds nothing more');
+  });
+
   it('sends a small shared vault whole, without paperwork, and records every id', async () => {
     await seed({ kayak: 'Morgan paddles a kayak', jam: 'Morgan likes plum jam' });
     await seed({ doc: '## What & Why\n\nHarbor move' }, { scope: 'project:harbor', type: 'working' });

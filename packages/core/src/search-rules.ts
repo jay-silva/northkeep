@@ -29,6 +29,8 @@ export {
   WORDS_FIELD,
   GUESSES_DECIDE,
   searchedNote,
+  FIND_LINE,
+  EXCERPT_OVER,
   type SearchHelp,
   CONFIRMED_METADATA_KEY,
   ARCHIVE_METADATA_KEY,
