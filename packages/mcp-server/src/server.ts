@@ -63,6 +63,7 @@ import {
   projectScope,
   setPlatform,
   withFileLock,
+  type AppSearch,
   type MemoryEntry,
   type MemoryType,
   type BudgetRefusal as BudgetCode,
@@ -98,6 +99,18 @@ import {
   noteCode,
   northkeepNote,
   stripNoteMarker,
+  QUERY_FIELD,
+  GUESSES_FIELD,
+  WORDS_FIELD,
+  GUESSES_DECIDE,
+  SEARCH_KEPT,
+  SEARCH_LIMIT,
+  readGuesses,
+  readWords,
+  excerptFor,
+  excerptQuery,
+  flatText,
+  searchedNote,
 } from '@northkeep/core';
 import {
   LOCAL_SECTION_TEXT_RULES as SECTION_TEXT_RULES,
@@ -293,6 +306,29 @@ function publicEntry(entry: MemoryEntry) {
     ...(entry.due_at ? { due_at: entry.due_at } : {}),
     ...(entry.expires_at ? { expires_at: entry.expires_at } : {}),
     ...(entry.review_after ? { review_after: entry.review_after } : {}),
+  };
+}
+
+interface SearchReply {
+  results: ({ id: string; content: string } & Record<string, unknown>)[];
+  other_memories?: { content: string }[];
+}
+
+/** Cuts long memories past the kept ones and turns the rest of the list into plain lines. `whole` undefined: cut nothing. */
+function shortenSearchReply(reply: SearchReply, whole: ReadonlySet<string> | undefined, shownBy: string): unknown {
+  return {
+    ...reply,
+    results: reply.results.map((row) => {
+      if (whole === undefined || whole.has(row.id)) return row;
+      const { text, cut } = excerptFor(row.content, shownBy);
+      return cut ? { ...row, content: text, part_of_longer: 'Only part is shown. To read all of it, search with this id as the query.' } : row;
+    }),
+    ...(reply.other_memories === undefined ? {} : {
+      other_memories: {
+        about: 'The rest of the saved memories, one line each. To get the id or date of one, search with its line as the query.',
+        lines: reply.other_memories.map((row) => `- ${flatText(row.content)}`).join('\n'),
+      },
+    }),
   };
 }
 
@@ -932,17 +968,22 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
       description:
         "Search the user's personal memory vault for facts, preferences, past events, and " +
         'how they like things done. Use it when the answer depends on who the user is, what they ' +
-        'have done, or how they like things done. Returns entries ranked by meaning when the local search ' +
-        'model is available (search_mode "semantic"), otherwise by keyword + recency ' +
-        '(search_mode "keyword"); the response says which.',
+        `have done, or how they like things done. ${GUESSES_DECIDE} ` +
+        'Ranked by meaning too when the local search model is available (search_mode "semantic"), otherwise by words ' +
+        '(search_mode "keyword"). A long memory further down is shown in part; pass its id as the query to read all of it.',
       inputSchema: {
-        query: z.string().max(1024).describe('What you want to know about the user'),
+        query: z.string().max(1024).describe(QUERY_FIELD),
+        guesses: z.preprocess(readGuesses, z.array(z.string())).optional().describe(GUESSES_FIELD),
+        words: z.preprocess(readWords, z.array(z.string())).optional().describe(WORDS_FIELD),
         type: typeEnum.optional().describe('Restrict to one memory type'),
         scope: scopeSchema.optional().describe('Restrict to one scope, e.g. "personal" or "work"'),
-        limit: z.number().int().min(1).max(25).optional().describe('Max results (default 8)'),
+        limit: z.number().int().min(1).max(SEARCH_LIMIT).optional().describe(
+          `Leave this out unless you need a shorter reply (default ${SEARCH_LIMIT}). With guesses or words you may get up to twice as many.`,
+        ),
       },
     },
-    async ({ query, type, scope, limit }) => {
+    async ({ query, guesses, words, type, scope, limit }) => {
+      const help = { guesses: guesses ?? [], words: words ?? [] };
       return run(
         ctx,
         'memory_retrieve',
@@ -956,22 +997,27 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
         async (vault, granted) => {
           const readScopes = effectiveReadScopes(vault, granted);
           const blockedInbox = scope === 'inbox' && !inboxAllowed(granted);
-          const r = blockedInbox
-            ? { results: [], mode: 'keyword' as const, semanticAvailable: false, reason: 'inbox excluded by default' }
-            : await vault.retrieveSemantic(query, searchEmbedder, {
-              type: type as MemoryType,
+          const tier = parseReturnRedactionTier();
+          const masksNames = !tier.ok || tier.tier >= 2;
+          const r: AppSearch = blockedInbox
+            ? { results: [], whole: new Set(), searched: 0, rest: null, mode: 'keyword', reason: 'inbox excluded by default' }
+            : await vault.searchForApp(query, searchEmbedder, {
+              type: type as MemoryType | undefined,
               scope,
               limit,
               allowedScopes: readScopes,
-              skipProjectPaperwork: true,
+              help,
+              // Each line would pass through a local model (ADR 0112 D7).
+              wholeList: !masksNames,
+              defaultLimit: masksNames ? SEARCH_KEPT : SEARCH_LIMIT,
             });
-          const results = r.results;
-          const entries = results.map((s) => {
-            const links = vault.listEntityLinks({ memory_id: s.entry.id, allowedScopes: readScopes });
+          const rest = r.rest ?? [];
+          const everyRow = [...r.results, ...rest];
+          const entries = r.results.map((entry) => {
+            const links = vault.listEntityLinks({ memory_id: entry.id, allowedScopes: readScopes });
             return {
-              ...publicEntry(s.entry),
-              content: stripNoteMarker(s.entry.content),
-              relevance: Number(s.score.toFixed(3)),
+              ...publicEntry(entry),
+              content: stripNoteMarker(entry.content),
               ...(links.length > 0
                 ? {
                     entity_links: links.map((l) => ({
@@ -984,19 +1030,27 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
                 : {}),
             };
           });
-          const northkeepNoteText = results.length >= 2
-            ? northkeepNote(noteCode(randomBytesForNote), vault.answeredAmong(results.map((s) => s.entry)))
+          const northkeepNoteText = r.results.length >= 2
+            ? northkeepNote(noteCode(randomBytesForNote), vault.answeredAmong(r.results))
             : undefined;
-          const note = results.length === 0
-            ? (r.mode === 'semantic'
-              ? 'No matching memories. Ranked by meaning; try describing it differently.'
-              : keywordOnlyNote(r.reason, false))
-            : (r.mode === 'keyword' ? keywordOnlyNote(r.reason, true) : undefined);
+          const note = [
+            ...(everyRow.length > 0 || r.searched > 0 ? [searchedNote(r.searched, r.results.length, everyRow.length === r.searched)] : []),
+            ...(r.mode === 'keyword' && r.rest === null && query.trim() !== r.results[0]?.id ? [keywordOnlyNote(r.reason, r.results.length > 0)] : []),
+          ].join(' ') || 'No matching memories.';
+          const shownBy = excerptQuery(query, help);
           return {
-            payload: { results: entries, search_mode: r.mode, note, northkeep_note: northkeepNoteText },
-            result_count: results.length,
-            result_ids: results.map((s) => s.entry.id),
-            disclosed_scopes: distinctScopes(results.map((s) => s.entry.scope)),
+            payload: {
+              results: entries,
+              ...(rest.length > 0 ? { other_memories: rest.map((entry) => ({ content: stripNoteMarker(entry.content) })) } : {}),
+              search_mode: r.mode,
+              note,
+              northkeep_note: northkeepNoteText,
+            },
+            // After masking, never before: a cut can remove the label a detector needs.
+            finish: (masked) => shortenSearchReply(masked as SearchReply, r.rest !== null ? undefined : r.whole, shownBy),
+            result_count: everyRow.length,
+            result_ids: everyRow.map((entry) => entry.id),
+            disclosed_scopes: distinctScopes(everyRow.map((entry) => entry.scope)),
           };
         },
       );

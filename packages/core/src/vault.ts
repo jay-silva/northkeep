@@ -99,6 +99,8 @@ import {
   type QuestionApplied,
   type QuestionRecord,
   type RememberInput,
+  type AppSearch,
+  type AppSearchOptions,
   type RetrieveOptions,
   type ScopeKeyRecord,
   type ScoredEntry,
@@ -155,7 +157,7 @@ import {
   type TidyShape,
   type TidyUndoResult,
 } from './tidy.js';
-import { ARCHIVE_METADATA_KEY, CONFIRMED_BOOST, CONFIRMED_METADATA_KEY, confirmationLevel, isConfirmed, isLiveLivingPageDoc, isLivingPageDoc, isLivingPageProposal, isMarkedArchive, isProjectPaperwork, lengthPenalty, saveNormalForm, searchTerms, compareSearchResults, weightedMatch, wordWeights } from './search-rules.js';
+import { ARCHIVE_METADATA_KEY, CONFIRMED_BOOST, CONFIRMED_METADATA_KEY, confirmationLevel, isConfirmed, isLiveLivingPageDoc, isLivingPageDoc, isLivingPageProposal, isMarkedArchive, isProjectPaperwork, lengthPenalty, saveNormalForm, searchTerms, compareSearchResults, weightedMatch, wordWeights, SEARCH_KEPT, fitsWholeList, helpedLimit, helpedTerms, isLineOf, isOldAgentNote, takeTurns } from './search-rules.js';
 import {
   LIVING_PAGE_CONFIRM_MESSAGE,
   LIVING_PAGE_FORGET_REFUSAL_MESSAGE,
@@ -4456,6 +4458,7 @@ export class Vault {
     const now = Date.now();
     const dim = queryVec.length;
     const scored: ScoredEntry[] = [];
+    const weak: ScoredEntry[] = [];
     for (const { entry, entryTerms } of rows) {
       let vec = this.getCachedEmbedding(entry.id, embedder.model, dim);
       if (vec === null) {
@@ -4470,11 +4473,65 @@ export class Vault {
       // Relevance gate: keep an entry only if it shares a keyword OR is
       // genuinely close in meaning, so a query that matches nothing doesn't
       // drag in unrelated filler.
-      if (match === 0 && sem < SEMANTIC_FLOOR) continue;
+      if (match === 0 && sem < SEMANTIC_FLOOR) {
+        if (options.showWeak === true) weak.push({ entry, score: sem, weak: true });
+        continue;
+      }
       scored.push({ entry, score: (SEMANTIC_WEIGHT * sem + match) * bonusFactor(entry, now) });
     }
     scored.sort((a, b) => compareSearchResults(a, b, now));
-    return scored.slice(0, limit);
+    weak.sort((a, b) => b.score - a.score);
+    return [...scored, ...weak].slice(0, limit);
+  }
+
+  /** Word ranking over the query and the app's help. Age is left out here: with this many words
+   * nearly every row matches something, and old notes would never be picked. */
+  private helpedRank(terms: ReadonlySet<string>, candidates: readonly MemoryEntry[]): MemoryEntry[] {
+    const rows = candidates.map((entry) => ({ entry, entryTerms: searchTerms(entry.content) }));
+    const weights = wordWeights(terms, rows.map((row) => row.entryTerms));
+    const now = Date.now();
+    return rows
+      .map(({ entry, entryTerms }) => ({ entry, score: keywordMatch(weights, entry, entryTerms) * bonusFactor(entry, now) }))
+      .filter((row) => row.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map((row) => row.entry);
+  }
+
+  /** A connected app's search (ADR 0112): today's order and a word ranking over the app's guesses take turns. */
+  async searchForApp(query: string, embedder: Embedder, options: AppSearchOptions): Promise<AppSearch> {
+    this.assertOpen();
+    const { type, scope, allowedScopes, help } = options;
+    const candidates = this.searchCandidates({ type, scope, allowedScopes, skipProjectPaperwork: true });
+    const byId = candidates.find((entry) => entry.id === query.trim());
+    if (byId) return { results: [byId], whole: new Set([byId.id]), searched: candidates.length, rest: null, mode: 'keyword' };
+    const today = await this.retrieveSemantic(query, embedder, {
+      type, scope, allowedScopes, skipProjectPaperwork: true, showWeak: true, limit: Number.MAX_SAFE_INTEGER,
+    });
+    const place = new Map(candidates.map((entry) => [entry.id, entry]));
+    const strong = today.results.filter((row) => row.weak !== true).map((row) => row.entry.id);
+    const exact = candidates.filter((entry) => isLineOf(query, entry.content)).map((entry) => entry.id);
+    const own = [...new Set([...exact, ...today.results.map((row) => row.entry.id)])];
+    const terms = helpedTerms(query, help);
+    const helped = terms === null ? [] : this.helpedRank(terms, candidates).map((entry) => entry.id);
+    const asked = options.limit ?? options.defaultLimit;
+    const picked = takeTurns(own, helped, helpedLimit(asked, terms !== null)).map((id) => place.get(id)!);
+    const now = Date.now();
+    const results = [...picked.filter((entry) => !isOldAgentNote(entry, now)), ...picked.filter((entry) => isOldAgentNote(entry, now))];
+    const readable = type === undefined && scope === undefined
+      ? candidates
+      : this.searchCandidates({ allowedScopes, skipProjectPaperwork: true });
+    const shown = new Set(results.map((entry) => entry.id));
+    const rest = options.wholeList && options.limit === undefined && fitsWholeList(readable.map((entry) => entry.content))
+      ? candidates.filter((entry) => !shown.has(entry.id))
+      : null;
+    return {
+      results,
+      whole: new Set([...exact.slice(0, 1), ...strong.slice(0, options.limit ?? SEARCH_KEPT)]),
+      searched: candidates.length,
+      rest,
+      mode: today.mode,
+      ...(today.mode === 'keyword' && today.reason !== undefined ? { reason: today.reason } : {}),
+    };
   }
 
   private purgeSidecarSync(memoryIds: readonly string[], batch: boolean): void {

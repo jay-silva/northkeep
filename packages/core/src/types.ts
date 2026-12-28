@@ -1,3 +1,4 @@
+import type { SearchHelp } from './search-rules.js';
 import type { TidyChange } from './tidy.js';
 export const MEMORY_TYPES = [
   'episodic',
@@ -68,6 +69,34 @@ export interface RetrieveOptions {
   allowedScopes?: string[];
   /** Leave out project documents and archives, which the project tools serve (ADR 0084 D3). */
   skipProjectPaperwork?: boolean;
+  /** Search by meaning also lists rows under the cutoff, after every other result, closest first (ADR 0112 D3). */
+  showWeak?: boolean;
+}
+
+/** A search from a connected AI app (ADR 0112). */
+export interface AppSearchOptions {
+  type?: MemoryType;
+  scope?: string;
+  allowedScopes?: string[];
+  /** The limit the app asked for, if it did. */
+  limit?: number;
+  help: SearchHelp;
+  /** Offer the whole list when it fits. Off under name masking (D7). */
+  wholeList: boolean;
+  /** Results when the app names no limit. */
+  defaultLimit: number;
+}
+
+export interface AppSearch {
+  results: MemoryEntry[];
+  /** Ids shown in full however long they are: the first of today's order. */
+  whole: Set<string>;
+  /** Memories searched, after the scope grant and the filters. */
+  searched: number;
+  /** The rest of what this app may read, when all of it fits (D5); otherwise null. */
+  rest: MemoryEntry[] | null;
+  mode: 'semantic' | 'keyword';
+  reason?: string;
 }
 
 /** True when `scope` is permitted by an allowlist (undefined allowlist = all). */
@@ -78,6 +107,8 @@ export function scopeAllowed(scope: string, allowedScopes: string[] | undefined)
 export interface ScoredEntry {
   entry: MemoryEntry;
   score: number;
+  /** Under the meaning cutoff with no shared word; only with showWeak. */
+  weak?: true;
 }
 
 /**

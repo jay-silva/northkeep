@@ -50,6 +50,119 @@ export function weightedMatch(weights: ReadonlyMap<string, number>, rowTerms: Re
   return total === 0 ? 0 : matched / total;
 }
 
+/** ADR 0112: how many memories one search returns unless the app asks for fewer. */
+export const SEARCH_LIMIT = 25;
+/** The first places of today's order: always returned, and shown whole on the Mac. */
+export const SEARCH_KEPT = 8;
+/** ADR 0112 D5: the whole list goes along when every readable memory fits in this. */
+export const WHOLE_LIST_MAX_CHARS = 18_000;
+const GUESSES_MAX = 8;
+const GUESS_CHARS = 300;
+const WORDS_MAX = 30;
+const WORD_CHARS = 60;
+
+export interface SearchHelp { guesses: string[]; words: string[] }
+
+function helpList(raw: unknown, separator: RegExp, max: number, chars: number): string[] {
+  let value = raw;
+  if (typeof value === 'string') {
+    const text = value;
+    try { value = JSON.parse(text); } catch { value = undefined; }
+    if (!Array.isArray(value)) value = text.slice(0, max * chars).split(separator);
+  }
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || item.trim() === '') continue;
+    out.push(item.trim().slice(0, chars));
+    if (out.length === max) break;
+  }
+  return out;
+}
+
+/** Whatever an app sends as guesses, read as far as it can be, so a bad field never fails a search. */
+export function readGuesses(raw: unknown): string[] {
+  return helpList(raw, /[\n;]+/, GUESSES_MAX, GUESS_CHARS);
+}
+
+/** The same for likely words. */
+export function readWords(raw: unknown): string[] {
+  return helpList(raw, /[\n;,]+/, WORDS_MAX, WORD_CHARS);
+}
+
+/** The query's words plus the app's, or null when the app sent none. "user" is in every guess, so it says nothing. */
+export function helpedTerms(query: string, help: SearchHelp): Set<string> | null {
+  const extra = new Set<string>();
+  for (const text of [...help.guesses, ...help.words]) for (const term of searchTerms(text)) if (term !== 'user') extra.add(term);
+  return extra.size === 0 ? null : new Set([...searchTerms(query), ...extra]);
+}
+
+/** What a long memory's excerpt is chosen by: the guesses and words too, since a reworded question may share none of its words. */
+export function excerptQuery(query: string, help: SearchHelp): string {
+  return [...(helpedTerms(query, help) ?? searchTerms(query))].join(' ');
+}
+
+/**
+ * With help, a limit of up to 12 gets as many places again, so all of today's
+ * order still fits. SEARCH_LIMIT is the ceiling: above 12, only the first 13 of
+ * today's order are sure of a place.
+ */
+export function helpedLimit(limit: number, helped: boolean): number {
+  return helped ? Math.min(SEARCH_LIMIT, limit * 2) : limit;
+}
+
+/** One from each list in turn, first list first, no repeats. */
+export function takeTurns<T>(first: readonly T[], second: readonly T[], limit: number): T[] {
+  const taken = new Set<T>();
+  for (let i = 0; taken.size < limit && i < Math.max(first.length, second.length); i += 1) {
+    if (i < first.length) taken.add(first[i]!);
+    if (taken.size < limit && i < second.length) taken.add(second[i]!);
+  }
+  return [...taken];
+}
+
+export function flatText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** Lines of the whole list carry no id. Searching for a line, or 40 characters of its start, finds that memory in any script. */
+export function isLineOf(query: string, content: string): boolean {
+  const wanted = flatText(query);
+  if (wanted === '') return false;
+  const flat = flatText(content);
+  return flat === wanted || (wanted.length >= 40 && flat.startsWith(wanted));
+}
+
+export function fitsWholeList(contents: readonly string[]): boolean {
+  let total = 0;
+  for (const content of contents) {
+    total += flatText(content).length + 3;
+    if (total > WHOLE_LIST_MAX_CHARS) return false;
+  }
+  return true;
+}
+
+export const QUERY_FIELD = "The user's question, in their own words";
+export const GUESSES_FIELD =
+  'Three to five short guesses at the saved note that would answer this, written as plain statements about the user. ' +
+  'Make each guess a different answer. For "Will I be warm enough at the match?": "The user feels the cold easily", ' +
+  '"The user has poor circulation in their hands", "The user owns a heated jacket".';
+export const WORDS_FIELD =
+  'Eight to fifteen single words the saved note may contain, none taken from the question: everyday names for the thing, ' +
+  'specific kinds of it, causes, opposites, people and places involved, and other forms of the word. For "Will I be warm ' +
+  'enough at the match?": cold, chilly, shiver, circulation, coat, jacket, gloves, thermal, outdoors, stadium.';
+export const GUESSES_DECIDE =
+  'Memories are short plain statements that often share no word with the question, so the guesses and words decide what is found.';
+
+/** Tells the app how much it saw, and to try again before saying nothing is saved (D6). */
+export function searchedNote(searched: number, shown: number, everything: boolean): string {
+  if (everything) return `Memories searched: ${searched}, all of them in this reply. Searching again with the same filters finds nothing more.`;
+  return (
+    `Memories searched: ${searched}. Shown: ${shown}, and some may not fit the question. If none answers it, search again ` +
+    'with different guesses and words before telling the user nothing is saved.'
+  );
+}
+
 /** ADR 0085 D3: the share of a save's word weight a memory must already hold for the save to be held. */
 export const SAVE_HOLD_COVER = 0.6;
 /** How many near matches a held save lists. */
@@ -180,62 +293,82 @@ export function isProjectPaperwork(row: {
   return row.archive === true || isMarkedArchive(row.metadata);
 }
 
+type SharedRow = { type: string; scope: string; content: string; confirmed?: boolean; archive?: boolean; chat?: unknown; page?: unknown; page_proposal?: unknown; metadata?: Record<string, unknown> | null };
+
+/** The shared rows a hosted search looks at. */
+export function searchableShared<T extends SharedRow>(entries: readonly T[]): T[] {
+  return entries.filter((entry) => !isProjectPaperwork(entry) && !isLivingPageDoc(entry) && !isLivingPageProposal(entry));
+}
+
 /**
  * One ranker for both hosted search tools, so they cannot drift (ADR 0090 D5).
  * A word found only in a scope or type name counts half, so filing a memory
  * under a word never counts for more than saying it.
  */
-export function rankSharedEntries<T extends { type: string; scope: string; content: string; confirmed?: boolean; archive?: boolean; chat?: unknown; page?: unknown; page_proposal?: unknown; metadata?: Record<string, unknown> | null }>(
+export function rankSharedEntries<T extends SharedRow>(
   entries: readonly T[],
   query: string,
   limit: number,
+  help: SearchHelp = { guesses: [], words: [] },
 ): T[] {
-  const rows = entries.filter((entry) => !isProjectPaperwork(entry) && !isLivingPageDoc(entry) && !isLivingPageProposal(entry))
+  const rows = searchableShared(entries)
     .map((entry) => ({ entry, text: searchTerms(entry.content), names: searchTerms(`${entry.scope} ${entry.type}`) }));
-  if (!/[a-z0-9]{2,}/i.test(query)) return rows.slice(0, limit).map((row) => row.entry);
-  const terms = searchTerms(query);
-  const weights = wordWeights(terms, rows.map((row) => new Set([...row.text, ...row.names])));
-  let total = 0;
-  for (const weight of weights.values()) total += weight;
-  if (total === 0) return [];
-  return rows
-    .map(({ entry, text, names }) => {
-      let matched = 0;
-      for (const [term, weight] of weights) matched += text.has(term) ? weight : names.has(term) ? 0.5 * weight : 0;
-      const kept = entry.confirmed === true
-        ? 1 + CONFIRMED_BOOST
-        : (entry.chat !== undefined ? 1 + CONFIRMED_BOOST / 2 : 1) - lengthPenalty(text.size);
-      return { entry, score: (matched / total) * kept };
-    })
-    .filter((row) => row.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
-    .map((row) => row.entry);
+  const all = rows.map((row) => new Set([...row.text, ...row.names]));
+  const rank = (terms: ReadonlySet<string>): T[] => {
+    const weights = wordWeights(terms, all);
+    let total = 0;
+    for (const weight of weights.values()) total += weight;
+    if (total === 0) return [];
+    return rows
+      .map(({ entry, text, names }) => {
+        let matched = 0;
+        for (const [term, weight] of weights) matched += text.has(term) ? weight : names.has(term) ? 0.5 * weight : 0;
+        const kept = entry.confirmed === true
+          ? 1 + CONFIRMED_BOOST
+          : (entry.chat !== undefined ? 1 + CONFIRMED_BOOST / 2 : 1) - lengthPenalty(text.size);
+        return { entry, score: (matched / total) * kept };
+      })
+      .filter((row) => row.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map((row) => row.entry);
+  };
+  const helped = helpedTerms(query, help);
+  const exact = rows.filter((row) => isLineOf(query, row.entry.content)).map((row) => row.entry);
+  // A query with no Latin word lists what there is, as it did before ADR 0112.
+  const listed = /[a-z0-9]{2,}/i.test(query) ? rank(searchTerms(query)) : rows.map((row) => row.entry);
+  const own = [...new Set([...exact, ...listed])];
+  return takeTurns(own, helped === null ? [] : rank(helped), helpedLimit(limit, helped !== null));
 }
 
 export const EXCERPT_OVER = 500;
 const EXCERPT_LENGTH = 400;
 
 export function excerptFor(content: string, query: string): { text: string; cut: boolean } {
-  const flat = content.replace(/\s+/g, ' ').trim();
+  const flat = flatText(content);
   if (flat.length <= EXCERPT_OVER) return { text: content, cut: false };
   const wanted = searchTerms(query);
-  const words = [...flat.matchAll(/\S+/g)].map((m) => ({ at: m.index, end: m.index + m[0].length, terms: searchTerms(m[0]) }));
+  const words = [...flat.matchAll(/\S{1,60}/gu)].map((m) => ({ at: m.index, end: m.index + m[0].length, terms: searchTerms(m[0]) }));
   const span = (i: number): number => {
     const start = words[i]?.at ?? 0;
     let j = i;
     while (j + 1 < words.length && (words[j + 1]?.end ?? 0) - start <= EXCERPT_LENGTH) j += 1;
     return j;
   };
-  let best = 0;
+  // The middle of the last run of equally good starts, so the words around the match are shown too.
+  let first = 0;
+  let last = 0;
   let bestHits = 0;
   if (wanted.size > 0) {
     for (let i = 0; i < words.length; i += 1) {
       const hits = new Set<string>();
       for (const word of words.slice(i, span(i) + 1)) for (const term of word.terms) if (wanted.has(term)) hits.add(term);
-      if (hits.size > 0 && hits.size >= bestHits) { bestHits = hits.size; best = i; }
+      if (hits.size === 0 || hits.size < bestHits) continue;
+      if (hits.size > bestHits || last !== i - 1) first = i;
+      bestHits = hits.size;
+      last = i;
     }
   }
+  const best = Math.floor((first + last) / 2);
   const from = words[best]?.at ?? 0;
   const to = words[span(best)]?.end ?? flat.length;
   return { text: `${from > 0 ? '… ' : ''}${flat.slice(from, to)}${to < flat.length ? ' …' : ''}`, cut: true };

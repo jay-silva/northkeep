@@ -87,13 +87,15 @@ describe('ADR 0084 D3 and D5 on the connector', () => {
       expect(out).toContain('movers come on Friday');
       expect(out).not.toContain('Harbor office move.');
       expect(out).not.toContain('lease');
-      expect(out).not.toContain('Harborview');
+      // ADR 0112 D5: a vault this small is sent whole, so the near-miss is there, but after the match.
+      expect(out.indexOf('Harborview')).toBeGreaterThan(out.indexOf('movers come on Friday'));
+      if (tool === 'memory_retrieve') expect(out.split('The rest of the shared memories')[0]).not.toContain('Harborview');
     }
   });
 
   it('a query of stopwords alone finds nothing', async () => {
     await seed('personal', 'semantic', 'Who is the one that was here');
-    expect(await retrieve('memory_retrieve', 'who is the')).not.toContain('Who is the one');
+    expect(await retrieve('memory_retrieve', 'who is the')).toMatch(/^No shared memories matched "who is the"\./);
   });
 });
 

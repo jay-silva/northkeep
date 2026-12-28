@@ -755,6 +755,11 @@ describe('owner requests 2026-09-13: project title and search by meaning', () =>
   });
 
   it('memory_retrieve says keyword when the embedder is unreachable and semantic when it answers', async () => {
+    const seeded = openVault();
+    // Past the size at which the whole list is sent (ADR 0112 D5).
+    for (let i = 0; i < 3; i += 1) seeded.remember({ content: Array.from({ length: 800 }, (_, n) => `filler${i}x${n}`).join(' '), type: 'semantic', scope: 'personal' });
+    seeded.save();
+    seeded.close();
     const mcp = await connect();
     await mcp.callTool({ name: 'memory_remember', arguments: { content: 'The user has a small dog named Albus.', type: 'semantic', scope: 'personal' } });
     const keyword = JSON.parse(toolText(await mcp.callTool({ name: 'memory_retrieve', arguments: { query: 'dog' } }))) as { search_mode: string; results: unknown[]; note?: string };
@@ -764,7 +769,8 @@ describe('owner requests 2026-09-13: project title and search by meaning', () =>
     expect(keyword.note).toContain('open NorthKeep, go to Memories');
     const missed = JSON.parse(toolText(await mcp.callTool({ name: 'memory_retrieve', arguments: { query: 'pet' } }))) as { results: unknown[]; note?: string };
     expect(missed.results).toEqual([]);
-    expect(missed.note).toMatch(/^No memory shares a word with this search\. Search by meaning is off/);
+    expect(missed.note).toContain('No memory shares a word with this search. Search by meaning is off');
+    expect(missed.note).toMatch(/^Memories searched: 4\. Shown: 0/);
     await mcp.close(); client = undefined;
 
     const fake = http.createServer((req, res) => {
@@ -778,8 +784,8 @@ describe('owner requests 2026-09-13: project title and search by meaning', () =>
       const mcp2 = await connect();
       const semantic = JSON.parse(toolText(await mcp2.callTool({ name: 'memory_retrieve', arguments: { query: 'Dogs' } }))) as { search_mode: string; results: unknown[]; note?: string };
       expect(semantic.search_mode).toBe('semantic');
-      expect(semantic.results).toHaveLength(1);
-      expect(semantic.note).toBeUndefined();
+      expect(semantic.results).toHaveLength(4);
+      expect(semantic.note).not.toContain('Search by meaning is off');
     } finally {
       await new Promise<void>((resolve) => fake.close(() => resolve()));
     }
