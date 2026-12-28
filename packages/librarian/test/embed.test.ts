@@ -54,6 +54,17 @@ describe('OllamaClient.embed', () => {
     await expect(createOllamaClient().embed('x')).rejects.toThrow(/HTTP 500/);
   });
 
+  it('says in plain words that the model is not downloaded, or that Ollama is not answering', async () => {
+    const port = await serve((_req, res) => {
+      res.statusCode = 404;
+      res.end(JSON.stringify({ error: 'model "nomic-embed-text" not found, try pulling it first' }));
+    });
+    process.env.NORTHKEEP_OLLAMA_URL = `http://127.0.0.1:${port}`;
+    await expect(createOllamaClient().embed('x')).rejects.toThrow('the search model has not been downloaded');
+    process.env.NORTHKEEP_OLLAMA_URL = 'http://127.0.0.1:9';
+    await expect(createOllamaClient().embed('x')).rejects.toThrow(/^Ollama is not answering on this /);
+  });
+
   it('throws when the vector is missing', async () => {
     const port = await serve((_req, res) => {
       res.setHeader('content-type', 'application/json');

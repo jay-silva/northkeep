@@ -110,13 +110,20 @@ export function createOllamaClient(): OllamaClient {
       // /api/embeddings with `prompt`. We POST /api/embed and read both shapes
       // defensively. redirect:'error' as elsewhere: a squatter must never get
       // our plaintext re-sent to its Location.
-      const res = await fetch(`${base}/api/embed`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model: EMBED_MODEL, input: text }),
-        signal: AbortSignal.timeout(60_000),
-        redirect: 'error',
-      });
+      let res: Response;
+      try {
+        res = await fetch(`${base}/api/embed`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ model: EMBED_MODEL, input: text }),
+          signal: AbortSignal.timeout(60_000),
+          redirect: 'error',
+        });
+      } catch (err) {
+        if (err instanceof Error && err.name === 'TimeoutError') throw new Error('the local search model took too long to answer');
+        throw new Error(`Ollama is not answering on ${thisDevicePhrase()}`, { cause: err });
+      }
+      if (res.status === 404) throw new Error('the search model has not been downloaded');
       if (!res.ok) throw new Error(`Ollama embeddings returned HTTP ${res.status}.`);
       const body = (await res.json()) as { embeddings?: number[][]; embedding?: number[] };
       const vec = body.embeddings?.[0] ?? body.embedding;

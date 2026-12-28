@@ -296,6 +296,15 @@ function publicEntry(entry: MemoryEntry) {
   };
 }
 
+function keywordOnlyNote(reason: string | undefined, found: boolean): string {
+  if (reason === 'empty query' || reason === 'inbox excluded by default') return `No matching memories (${reason}).`;
+  return (
+    `${found ? '' : 'No memory shares a word with this search. '}Search by meaning is off (${reason ?? 'unknown reason'}), so this keyword search finds only memories that use the ` +
+    'same words. Try other words the memory might use. To turn it on, the user can open NorthKeep, go to Memories and ' +
+    'run a search; the app shows the step that is missing.'
+  );
+}
+
 const searchEmbedder = createCachedEmbedder({
   model: createOllamaEmbedder().model,
   embed: (text) => createOllamaEmbedder().embed(text),
@@ -981,8 +990,8 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
           const note = results.length === 0
             ? (r.mode === 'semantic'
               ? 'No matching memories. Ranked by meaning; try describing it differently.'
-              : `No matching memories. Search by meaning was unavailable (${r.reason ?? 'unknown'}); retrieval was keyword-based, try different words.`)
-            : (r.mode === 'keyword' ? `Search by meaning was unavailable (${r.reason ?? 'unknown'}); results are keyword-ranked.` : undefined);
+              : keywordOnlyNote(r.reason, false))
+            : (r.mode === 'keyword' ? keywordOnlyNote(r.reason, true) : undefined);
           return {
             payload: { results: entries, search_mode: r.mode, note, northkeep_note: northkeepNoteText },
             result_count: results.length,

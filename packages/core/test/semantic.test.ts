@@ -46,6 +46,28 @@ const brokenEmbedder: Embedder = {
 };
 
 describe('retrieveSemantic (embedding-blended ranking)', () => {
+  it('returns a reworded match at 0.56 similarity and leaves out an unrelated row at 0.45', async () => {
+    const vault = createVault();
+    vault.remember({ content: 'Pat keeps a tortoise called Fern', type: 'semantic' });
+    vault.remember({ content: 'The boiler was serviced in March', type: 'semantic' });
+    const embedder = fakeEmbedder([
+      ['reptile', [1, 0, 0, 0]],
+      ['tortoise', [0.56, Math.sqrt(1 - 0.56 ** 2), 0, 0]],
+      ['boiler', [0.45, 0, Math.sqrt(1 - 0.45 ** 2), 0]],
+    ]);
+
+    const ram = await vault.retrieveSemantic('which reptile lives here', embedder);
+    vault.save();
+    await vault.backfillSearchIndex(embedder);
+    const sidecar = await vault.searchWithSidecar('which reptile lives here', { embedder });
+    vault.close();
+
+    for (const out of [ram, sidecar]) {
+      expect(out.mode).toBe('semantic');
+      expect(out.results.map((r) => r.entry.content)).toEqual(['Pat keeps a tortoise called Fern']);
+    }
+  });
+
   it('ranks the semantically-closer memory first even with no shared keywords', async () => {
     const vault = createVault();
     vault.remember({ content: 'I drive a vehicle to work', type: 'semantic' });
@@ -73,7 +95,7 @@ describe('retrieveSemantic (embedding-blended ranking)', () => {
     const out = await vault.retrieveSemantic('rental', brokenEmbedder);
     expect(out.mode).toBe('keyword');
     expect(out.semanticAvailable).toBe(false);
-    if (out.mode === 'keyword') expect(out.reason).toMatch(/unavailable/i);
+    if (out.mode === 'keyword') expect(out.reason).toMatch(/ollama not running/);
     expect(out.results).toHaveLength(1);
     expect(out.results[0]!.entry.content).toContain('Dartmouth');
     vault.close();

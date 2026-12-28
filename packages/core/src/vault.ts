@@ -4424,7 +4424,7 @@ export class Vault {
         results: keyword,
         mode: 'keyword',
         semanticAvailable: false,
-        reason: `embedder unavailable: ${errText(err)}`,
+        reason: errText(err),
       };
     }
     try {
@@ -4637,7 +4637,7 @@ export class Vault {
           results: ftsOrKeywordResults,
           mode: 'keyword',
           semanticAvailable: false,
-          reason: `embedder unavailable: ${errText(err)}`,
+          reason: errText(err),
           sidecarStatus: queried.status,
         };
       }
@@ -6610,8 +6610,10 @@ const TYPE_PRIORITY: Record<string, number> = {
  * Keyword overlap tops out near 1.0, recency at 0.3, type at 0.15 — a weight of
  * 0.7 lets meaning meaningfully re-rank without steamrolling exact matches. */
 const SEMANTIC_WEIGHT = 0.7;
-/** Minimum cosine for a keyword-less entry to survive as a semantic-only hit. */
-const SEMANTIC_FLOOR = 0.6;
+/** Minimum cosine for a keyword-less entry to survive as a semantic-only hit.
+ * Measured for nomic-embed-text: 0.6 dropped about half of correct paraphrases,
+ * and below 0.5 unrelated rows fill the results. Another model needs its own. */
+const SEMANTIC_FLOOR = 0.52;
 
 /** Cosine similarity of two vectors; 0 on length mismatch or a zero vector. */
 export function cosineSimilarity(a: ArrayLike<number>, b: ArrayLike<number>): number {
