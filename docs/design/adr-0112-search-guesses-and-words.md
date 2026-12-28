@@ -62,11 +62,12 @@ Not answered: a small `limit` turns the whole list off (decided, not a gap); the
 - With `limit` 8 at 1,000: 57 now with or without Ollama, against 14 today with it. With `limit` 25: 58 against 31 with Ollama, 0 without.
 - An app that sends no guesses, 1,000 memories: 37 with Ollama, 0 without.
 - With Ollama, no question today's version answers was lost in any run.
+- Real Claude Code (a Sonnet model), asked 16 of the 60 as plain questions with this server connected to the 1,000-memory vault and no Ollama: it chose to search for 13, filled in both fields every time, and the right memory was in the reply for 12. For the other three it answered without searching, which this change cannot fix.
 - Zero for word search today is by construction: the pairs share no word. Ordinary questions often do share one.
 - These are a strong model's guesses. A smaller one does worse.
 - Reply size, median characters: about 21,000 for 210 memories, 8,000 for 1,000, against 2,000 to 3,300 today.
 
 ## Not covered
-- Real Claude and ChatGPT apps filling in the fields. In the first test a small local model filled them in 1 of 23 calls; a larger one in 54 of 54.
+- ChatGPT and the Claude app. In the first test a small local model filled the fields in 1 of 23 calls; a larger one in 54 of 54.
 - An app whose tool list was approved in a directory may need to resubmit after a description change.
 - Masking tiers 2 and 3 with a live name model.

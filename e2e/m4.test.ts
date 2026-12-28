@@ -63,15 +63,19 @@ describe('M4 acceptance — scopes + audit', () => {
       expect(list.memories.every((m) => m.scope === 'personal')).toBe(true);
       expect(list.memories).toHaveLength(1);
 
-      const retrieve = JSON.parse(text(await client.callTool({
-        name: 'memory_retrieve', arguments: { query: 'Henderson settlement confidential' },
-      }))) as { results: unknown[] };
-      expect(retrieve.results).toHaveLength(0);
+      // ADR 0112: a small vault is sent whole, so the granted memory may come back; nothing else may, anywhere in the reply.
+      const help = { guesses: ['The Henderson settlement is confidential', 'The Acme merger closes in Q3'], words: ['Henderson', 'Acme'] };
+      const retrieve = text(await client.callTool({
+        name: 'memory_retrieve', arguments: { query: 'settlement confidential', ...help },
+      }));
+      expect(retrieve).not.toMatch(/Henderson|Acme|merger|client:/);
+      expect(retrieve).toContain('My coffee is black');
 
-      const scoped = JSON.parse(text(await client.callTool({
-        name: 'memory_retrieve', arguments: { query: 'Acme merger', scope: 'client:acme' },
-      }))) as { results: unknown[] };
-      expect(scoped.results).toHaveLength(0);
+      const scoped = text(await client.callTool({
+        name: 'memory_retrieve', arguments: { query: 'merger', scope: 'client:acme', ...help },
+      }));
+      expect((JSON.parse(scoped) as { results: unknown[] }).results).toHaveLength(0);
+      expect(scoped).not.toMatch(/Henderson|Acme|closes in Q3|coffee/);
     } finally {
       await client.close();
     }
