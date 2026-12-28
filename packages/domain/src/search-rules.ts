@@ -127,12 +127,14 @@ export function flatText(text: string): string {
 }
 
 /** Lines of the whole list carry no id. Searching for a line, or 40 characters of its start, finds that memory in any script. */
-export function isLineOf(query: string, content: string): boolean {
+export function lineFinder(query: string): (content: string) => boolean {
   const asked = flatText(query);
-  const flat = flatText(content);
   // The line may come back as it was printed, with its dash and scope.
-  return [asked, asked.replace(/^- /, ''), asked.replace(/^- (?:\[[^\]]*\] )?/, '')]
-    .some((wanted) => wanted !== '' && (flat === wanted || (wanted.length >= 40 && flat.startsWith(wanted))));
+  const wanted = [asked, asked.replace(/^- /, ''), asked.replace(/^(?:- )?\[[^\]]*\] /, '')].filter((line) => line !== '');
+  return (content) => {
+    const flat = flatText(content);
+    return wanted.some((line) => flat === line || (line.length >= 40 && flat.startsWith(line)));
+  };
 }
 
 export function fitsWholeList(contents: readonly string[]): boolean {
@@ -156,7 +158,7 @@ export const WORDS_FIELD =
 export const GUESSES_DECIDE =
   'Memories are short plain statements that often share no word with the question, so the guesses and words decide what is found.';
 
-export const FIND_LINE = 'search with its line as the query (the first 100 characters are enough)';
+export const FIND_LINE = 'search with its line as the query (the first 120 characters are enough)';
 
 /** Tells the app how much it saw, and to look again before saying nothing is saved (D6). `partly`: a long memory was cut. */
 export function searchedNote(searched: number, shown: number, partly: boolean): string {
@@ -338,7 +340,8 @@ export function rankSharedEntries<T extends SharedRow>(
       .map((row) => row.entry);
   };
   const helped = helpedTerms(query, help);
-  const exact = rows.filter((row) => isLineOf(query, row.entry.content)).map((row) => row.entry);
+  const isLine = lineFinder(query);
+  const exact = rows.filter((row) => isLine(row.entry.content)).map((row) => row.entry);
   // A query with no Latin word lists what there is, as it did before ADR 0112.
   const listed = /[a-z0-9]{2,}/i.test(query) ? rank(searchTerms(query)) : rows.map((row) => row.entry);
   const own = [...new Set([...exact, ...listed])];
@@ -383,10 +386,14 @@ function stretchOf(words: readonly ExcerptWord[], wanted: ReadonlySet<string>, c
 export function excerptFor(content: string, query: string | null, helped?: string): { text: string; cut: boolean } {
   const flat = flatText(content);
   if (flat.length <= EXCERPT_OVER) return { text: content, cut: false };
-  const words = [...flat.matchAll(/\S{1,60}/gu)].map((m) => ({ at: m.index, end: m.index + m[0].length, terms: searchTerms(m[0]) }));
+  const words = [...flat.matchAll(/\S+/g)].map((m) => ({ at: m.index, end: m.index + m[0].length, terms: searchTerms(m[0]) }));
+  // Text with no spaces is one word here. The second stretch splits it, or it would not be cut at all.
+  const pieces = (): ExcerptWord[] => words.flatMap((word) => word.end - word.at <= EXCERPT_LENGTH
+    ? [word]
+    : [...flat.slice(word.at, word.end).matchAll(/.{1,60}/gu)].map((m) => ({ at: word.at + m.index, end: word.at + m.index + m[0].length, terms: searchTerms(m[0]) })));
   const parts = [
     ...(query === null ? [] : [stretchOf(words, searchTerms(query), false)]),
-    ...(helped === undefined ? [] : [stretchOf(words, searchTerms(helped), true)]),
+    ...(helped === undefined ? [] : [stretchOf(pieces(), searchTerms(helped), true)]),
   ].sort((a, b) => a.from - b.from);
   const joined: { from: number; to: number }[] = [];
   for (const part of parts) {

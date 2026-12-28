@@ -32,7 +32,7 @@ The first outside tester asked reworded questions and got nothing back. PR 172 l
 - Without guesses or words there is one ranking and the order is today's.
 - Old AI notes: the word ranking picks without looking at age, since with this many words nearly every memory matches something and an old note would never be picked. After picking, old notes move to the end, as ADR 0084 D8 has it. Without guesses, age decides as it does today. Cloud Connect cannot see who wrote a row, so it does none of this.
 - What is shown whole on the Mac: the first eight of today's order (or as many as an explicit `limit` asks for), wherever they land in the reply. Weak matches under the cutoff do not count. Everything else over 500 characters is cut to one stretch of about 400, centred on the words of the query, guesses and words together.
-- What Cloud Connect shows of a long memory: the stretch it shows today, chosen by the query alone, and beside it a second one chosen by the query, guesses and words. A memory the query alone would not return gets only the second. So a guess can add text but never replace what is shown today. The cut now also works on text without spaces.
+- What Cloud Connect shows of a long memory: the stretch it shows today, chosen by the query alone, and beside it a second one chosen by the query, guesses and words. A memory the query alone would not return gets only the second. So a guess can add text but never replace what is shown today. The second one also works on text without spaces, which the first shows whole, as today.
 - Reading the rest: on the Mac, searching with a memory's id returns that memory whole. Cloud Connect has `fetch`.
 - Masking runs on the whole text of every memory, listed ones included, and only then is anything cut or joined into lines.
 - The whole list (D5): the size test is on every searchable memory the connection may read, before any type or scope filter, so filtering a large vault does not trigger it. Project documents, archives, pages and page proposals are not searchable, so they are neither counted nor listed. Lines carry no id or date. Searching with a line as printed, or at least the first 40 characters of one, puts that memory first, in any script. The reply says so.
@@ -55,6 +55,11 @@ No scope, inbox, masking, log or audit fault. Five findings closed, the first op
 - B. A listed line searched for as printed, with its dash and scope, was not found in other scripts. Fixed.
 - C. The note called a reply complete when long memories in it were cut. Fixed.
 
+### Recheck 2 (the same reviewer): CLEARED WITH WOUNDS
+B and C closed, no scope, masking or log fault. A was still open for links: words over 60 characters were split before the first stretch was chosen, so a link could lose its start. Fixed: the first stretch uses today's words unchanged, and the second splits only text over 400 characters without a space. A 900 KB query to Cloud Connect took 5.6 seconds; fixed by reading the query once.
+
+Left as they are: a line holding a masked secret in a script without spaces is not found again by that line; and at tier 1 a memory just under 500 characters can grow past it when masked, so it is cut, marked as cut, while the closing note still calls the reply complete.
+
 Not answered: a small `limit` turns the whole list off (decided, not a gap); the log entry for a whole list of very short memories can be long.
 
 ## The build, scored on new questions
@@ -65,7 +70,7 @@ Not answered: a small `limit` turns the whole list off (decided, not a gap); the
 | 210 (whole list sent) | 0 | 60 | 31 | 60 | 0 | 60 |
 | 1,000 | 0 | 58 | 14 | 58 | 0 | 58 |
 | 5,000 | 0 | 56 | not run | not run | 0 | 55 |
-| 1,000, the 60 buried mid-way in long notes | 3 | 57 | 5 | 57 | not run | 57 |
+| 1,000, the 60 buried mid-way in long notes | 3 | 57 | 5 | 57 | 4 | 57 |
 
 - With `limit` 8 at 1,000: 57 now with or without Ollama, against 14 today with it. With `limit` 25: 58 against 31 with Ollama, 0 without.
 - An app that sends no guesses, 1,000 memories: 37 with Ollama, 0 without.

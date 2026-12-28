@@ -63,7 +63,7 @@ describe('ADR 0112 on the connector', () => {
 
   it('finds a listed memory from its line as printed, in any script', async () => {
     await seed({ jam: 'Morgan likes plum jam', home: '用户住在港口附近', ...big() });
-    for (const [line, id] of [['- [personal] Morgan likes plum jam', 'jam'], ['- [personal] 用户住在港口附近', 'home']] as const) {
+    for (const [line, id] of [['- [personal] Morgan likes plum jam', 'jam'], ['- [personal] 用户住在港口附近', 'home'], ['[personal] 用户住在港口附近', 'home']] as const) {
       expect((await call('memory_retrieve', { query: line })).split('\n').find((l) => l.startsWith('- '))).toContain(`id ${id})`);
     }
   });
@@ -119,8 +119,16 @@ describe('ADR 0112 shared rules', () => {
     expect(takeTurns([1, 2, 3], [], 2)).toEqual([1, 2]);
   });
 
+  it('keeps a link whole in both stretches', () => {
+    const link = `https://example.test/${'equipment/'.repeat(9)}boiler-manual.pdf`;
+    const content = `${pad(80, 'opening')} The manual is at ${link} ${pad(80, 'closing')}`;
+    expect(excerptFor(content, 'boiler manual').text).toContain(link);
+    expect(excerptFor(content, null, 'boiler manual').text).toContain(link);
+    expect(excerptFor(content, 'opening3', 'boiler manual').text).toContain(link);
+  });
+
   it('cuts long text that has no spaces', () => {
-    const { text, cut } = excerptFor('港'.repeat(3000), 'harbor');
+    const { text, cut } = excerptFor('港'.repeat(3000), null, 'harbor');
     expect(cut).toBe(true);
     expect(text.length).toBeGreaterThan(200);
     expect(text.length).toBeLessThan(450);

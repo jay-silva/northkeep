@@ -22,7 +22,7 @@ export {
   excerptFor,
   takeTurns,
   flatText,
-  isLineOf,
+  lineFinder,
   fitsWholeList,
   QUERY_FIELD,
   GUESSES_FIELD,

@@ -157,7 +157,7 @@ import {
   type TidyShape,
   type TidyUndoResult,
 } from './tidy.js';
-import { ARCHIVE_METADATA_KEY, CONFIRMED_BOOST, CONFIRMED_METADATA_KEY, confirmationLevel, isConfirmed, isLiveLivingPageDoc, isLivingPageDoc, isLivingPageProposal, isMarkedArchive, isProjectPaperwork, lengthPenalty, saveNormalForm, searchTerms, compareSearchResults, weightedMatch, wordWeights, SEARCH_KEPT, fitsWholeList, helpedLimit, helpedTerms, isLineOf, isOldAgentNote, takeTurns } from './search-rules.js';
+import { ARCHIVE_METADATA_KEY, CONFIRMED_BOOST, CONFIRMED_METADATA_KEY, confirmationLevel, isConfirmed, isLiveLivingPageDoc, isLivingPageDoc, isLivingPageProposal, isMarkedArchive, isProjectPaperwork, lengthPenalty, saveNormalForm, searchTerms, compareSearchResults, weightedMatch, wordWeights, SEARCH_KEPT, fitsWholeList, helpedLimit, helpedTerms, isOldAgentNote, lineFinder, takeTurns } from './search-rules.js';
 import {
   LIVING_PAGE_CONFIRM_MESSAGE,
   LIVING_PAGE_FORGET_REFUSAL_MESSAGE,
@@ -4509,7 +4509,8 @@ export class Vault {
     });
     const place = new Map(candidates.map((entry) => [entry.id, entry]));
     const strong = today.results.filter((row) => row.weak !== true).map((row) => row.entry.id);
-    const exact = candidates.filter((entry) => isLineOf(query, entry.content)).map((entry) => entry.id);
+    const isLine = lineFinder(query);
+    const exact = candidates.filter((entry) => isLine(entry.content)).map((entry) => entry.id);
     const own = [...new Set([...exact, ...today.results.map((row) => row.entry.id)])];
     const terms = helpedTerms(query, help);
     const helped = terms === null ? [] : this.helpedRank(terms, candidates).map((entry) => entry.id);
