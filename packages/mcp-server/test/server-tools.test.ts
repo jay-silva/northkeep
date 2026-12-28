@@ -760,7 +760,11 @@ describe('owner requests 2026-09-13: project title and search by meaning', () =>
     const keyword = JSON.parse(toolText(await mcp.callTool({ name: 'memory_retrieve', arguments: { query: 'dog' } }))) as { search_mode: string; results: unknown[]; note?: string };
     expect(keyword.search_mode).toBe('keyword');
     expect(keyword.results).toHaveLength(1);
-    expect(keyword.note).toContain('keyword');
+    expect(keyword.note).toContain('Search by meaning is off (Ollama is not answering on this ');
+    expect(keyword.note).toContain('open NorthKeep, go to Memories');
+    const missed = JSON.parse(toolText(await mcp.callTool({ name: 'memory_retrieve', arguments: { query: 'pet' } }))) as { results: unknown[]; note?: string };
+    expect(missed.results).toEqual([]);
+    expect(missed.note).toMatch(/^No memory shares a word with this search\. Search by meaning is off/);
     await mcp.close(); client = undefined;
 
     const fake = http.createServer((req, res) => {
