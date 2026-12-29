@@ -41,6 +41,8 @@ describe('the connector search tool sends less', () => {
   it('returns a long memory in part with the id that reads the rest, and fetch returns all of it', async () => {
     await seedEncryptedEntry(storage, account, connToken, { entryId: 'long-1', scope: 'conversations', type: 'episodic', content: longNote, createdAt: '2026-11-21T00:00:00.000Z' });
     await seedEncryptedEntry(storage, account, connToken, { entryId: 'short-1', scope: 'personal', type: 'semantic', content: 'Pat walks to the harbor office', createdAt: '2026-11-21T00:00:00.000Z' });
+    // Past the size at which the whole list is sent (ADR 0112 D5).
+    for (let i = 0; i < 3; i += 1) await seedEncryptedEntry(storage, account, connToken, { entryId: `fill-${i}`, scope: 'personal', type: 'semantic', content: padding(800, `filler${i}x`), createdAt: '2026-11-21T00:00:00.000Z' });
     const dek = await testAccountDek(storage, account, connToken);
     const server = createMcpServer(storage, account, dek);
     const [a, b] = InMemoryTransport.createLinkedPair();

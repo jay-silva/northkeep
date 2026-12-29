@@ -91,7 +91,28 @@ import {
   type TidyShape,
   type TidyView,
 } from './tidy.js';
-import { checkSave, excerptFor, isProjectPaperwork, rankSharedEntries, saveNormalForm } from './generated/search-rules.js';
+import {
+  GUESSES_DECIDE,
+  GUESSES_FIELD,
+  QUERY_FIELD,
+  SEARCH_LIMIT,
+  WHOLE_LIST_MAX_CHARS,
+  WORDS_FIELD,
+  checkSave,
+  excerptFor,
+  excerptQuery,
+  fitsWholeList,
+  isProjectPaperwork,
+  rankSharedEntries,
+  readGuesses,
+  readWords,
+  saveNormalForm,
+  searchableShared,
+  searchedNote,
+  EXCERPT_OVER,
+  FIND_LINE,
+  flatText,
+} from './generated/search-rules.js';
 import { flatLine, tameAppName } from './generated/text-safe.js';
 import { SHARED_ENTRY_CAP_BYTES, SHARED_LIVING_PAGE_CAP_BYTES } from './generated/agent-write-limits.js';
 import {
@@ -121,6 +142,7 @@ import {
 import { TOMBSTONE_USER_MESSAGE } from './tombstones.js';
 import { sweepReports } from './reports.js';
 
+/** `memory_list` only; a search returns SEARCH_LIMIT. */
 const MAX_RESULTS = 20;
 const MAX_REMEMBER_BYTES = SHARED_ENTRY_CAP_BYTES;
 const MAX_PAGE_BYTES = SHARED_LIVING_PAGE_CAP_BYTES;
@@ -157,8 +179,10 @@ function memoryLine(entry: SharedEntry, query: string): string {
     : `- [${entry.scope}] ${text} (id ${entry.entryId})`;
 }
 
-function retrieveLine(entry: SharedEntry, query: string): string {
-  const { text, cut } = excerptFor(flatLine(entry.content), query);
+/** `whole` shows all of it; otherwise the stretch for the query (null when the query alone would not find this row) and the one for the app's guesses. */
+function retrieveLine(entry: SharedEntry, whole: boolean, query: string | null, helped: string | undefined): string {
+  const flat = flatLine(entry.content);
+  const { text, cut } = whole ? { text: flat, cut: false } : excerptFor(flat, query, helped);
   const line = stripNoteMarker(text);
   return cut
     ? `- [${entry.scope}] ${line} (part of a longer memory; read all of it with fetch, id ${entry.entryId})`
@@ -431,10 +455,15 @@ export function createMcpServer(
       title: 'Retrieve shared memories',
       annotations: CONNECTOR_TOOL_ANNOTATIONS.memory_retrieve,
       description:
-        'Search the memories the user has explicitly shared with this app and return the ones relevant to a query. A long memory is shown in part, with an id: pass it to `fetch` to read all of it. Only shared scopes are visible; private memories are never returned.',
-      inputSchema: { query: z.string().describe('What to search the shared memory for') },
+        `Search the memories the user has explicitly shared with this app and return the ones relevant to a query. ${GUESSES_DECIDE} A long memory is shown in part, with an id: pass it to \`fetch\` to read all of it. Only shared scopes are visible; private memories are never returned.`,
+      inputSchema: {
+        query: z.string().describe(QUERY_FIELD),
+        guesses: z.preprocess(readGuesses, z.array(z.string())).optional().describe(GUESSES_FIELD),
+        words: z.preprocess(readWords, z.array(z.string())).optional().describe(WORDS_FIELD),
+      },
     },
-    async ({ query }) => {
+    async ({ query, guesses, words }) => {
+      const help = { guesses: guesses ?? [], words: words ?? [] };
       const terms = tokenize(query ?? '');
       let all: SharedEntry[];
       try {
@@ -443,7 +472,12 @@ export function createMcpServer(
         if (err instanceof ConnectorCryptoError) return reencryptResult('memory_retrieve');
         throw err;
       }
-      const ranked = rankSharedEntries(all, query ?? '', MAX_RESULTS);
+      const searchable = searchableShared(all);
+      const ranked = rankSharedEntries(all, query ?? '', SEARCH_LIMIT, help);
+      const everything = fitsWholeList(searchable.map((e) => `[${e.scope}] ${e.content}`));
+      const listed = new Set(ranked);
+      const rest = everything ? searchable.filter((e) => !listed.has(e)) : [];
+      const shown = [...ranked, ...rest];
 
       await storage.appendAudit({
         ts: new Date().toISOString(),
@@ -451,13 +485,23 @@ export function createMcpServer(
         tool: 'memory_retrieve',
         params: { query_terms: terms.length },
         ok: true,
-        resultCount: ranked.length,
-        resultIds: ranked.map((e) => e.entryId),
+        resultCount: shown.length,
+        resultIds: shown.map((e) => e.entryId),
       });
 
-      const text = ranked.length
-        ? `Shared memories for "${query}":\n` + ranked.map((e) => retrieveLine(e, query ?? '')).join('\n')
-        : `No shared memories matched "${query}".`;
+      const helped = excerptQuery(query ?? '', help);
+      const own = new Set(helped === undefined ? ranked : rankSharedEntries(all, query ?? '', SEARCH_LIMIT));
+      const partly = !everything && ranked.some((e) => flatText(e.content).length > EXCERPT_OVER);
+      const text = [
+        ranked.length
+          ? `Shared memories for "${query}":\n` + ranked.map((e) => retrieveLine(e, everything, own.has(e) ? query ?? '' : null, helped)).join('\n')
+          : `No shared memories matched "${query}".`,
+        ...(rest.length
+          ? ['The rest of the shared memories, one line each. To get the id of one, ' + FIND_LINE + ':\n' +
+             rest.map((e) => `- [${e.scope}] ${stripNoteMarker(flatLine(e.content))}`).join('\n')]
+          : []),
+        ...(searchable.length ? [searchedNote(searchable.length, shown.length, partly)] : []),
+      ].join('\n');
       const note = await noteFor(ranked);
       return { content: [{ type: 'text' as const, text }, ...(note === null ? [] : [{ type: 'text' as const, text: note }])] };
     },
@@ -819,7 +863,10 @@ export function createMcpServer(
         if (err instanceof ConnectorCryptoError) return reencryptResult('search');
         throw err;
       }
-      const ranked = rankSharedEntries(all, query ?? '', MAX_RESULTS);
+      const row = (e: SharedEntry) => ({ id: e.entryId, title: stripNoteMarker(titleFor(e)), snippet: stripNoteMarker(snippetOf(e.content)) });
+      const best = rankSharedEntries(all, query ?? '', SEARCH_LIMIT);
+      const whole = [...new Set([...best, ...searchableShared(all)])];
+      const ranked = JSON.stringify(whole.map(row)).length <= WHOLE_LIST_MAX_CHARS ? whole : best;
 
       await storage.appendAudit({
         ts: new Date().toISOString(),
@@ -831,8 +878,8 @@ export function createMcpServer(
         resultIds: ranked.map((e) => e.entryId),
       });
 
-      const results = ranked.map((e) => ({ id: e.entryId, title: stripNoteMarker(titleFor(e)), snippet: stripNoteMarker(snippetOf(e.content)) }));
-      const note = await noteFor(ranked);
+      const results = ranked.map(row);
+      const note = await noteFor(best);
       const structuredContent = { results, ...(note === null ? {} : { northkeep_note: note }) };
       return { structuredContent, content: [{ type: 'text', text: JSON.stringify(structuredContent) }] };
     },
