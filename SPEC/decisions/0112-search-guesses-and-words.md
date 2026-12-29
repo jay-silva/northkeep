@@ -1,6 +1,6 @@
 # ADR 0112: The asking AI sends guesses and likely words, and a search returns more
 
-Status: Proposed 2026-12-28 · Jay, 2026-12-28, on showing apps more memories per search: "Yes, make that happen." · Review: cleared with wounds after three rechecks, no open fault; one live check after merge
+Status: Accepted 2026-12-28 (Jay, after trying it: "Let's apply this fix") · Review: cleared with wounds after three rechecks, no open fault; one live check after merge
 
 ## Context
 Reworded questions miss their memory. Word search found 0 to 9 of 40 test questions; search by meaning, which needs Ollama, 18 to 23 (300 memories, eight results). The asking app is itself a strong language model, yet sends one short query.
