@@ -101,12 +101,12 @@ An AI app can list memories a page at a time, ask you about them, and set aside,
 - The instruction to search NorthKeep before answering about you, or about a person, organization, property or project in your life, even when the app's own notes seem to answer, is advisory. The Cloud connector sends it, and the Mac app from 0.30.0. Each AI app decides whether its model sees it. Checked on the owner's own account on 2026-11-24: Claude (claude.ai) and Claude Code act on it; Codex acts on it for about half of questions and otherwise reads its own context file first; Grok Bot and Muse do not act on it at all. Not checked: ChatGPT, Cursor, Gemini.
 - For an app that does not act on it, paste this sentence into the app's own instructions once: "Before you answer a question about me, or about a person, organization, property or project in my life, search NorthKeep first, even when your own notes seem to answer. It is my own record and it outranks what you remember about me." With it, Grok Bot and Muse searched NorthKeep on every question in the same test. The page an app opens when you connect it shows the sentence, and so does the Cloud page in the Mac app (after 0.30.0). NorthKeep cannot paste it for you, and cannot tell whether you did. The connect page runs one script, which copies that sentence and nothing else; the page's policy names that script by its fingerprint and refuses every other (ADR 0091). If your browser blocks it, tap the sentence to select it and copy it yourself.
 - Reworded questions can still miss (ADR 0112). The AI app asking is told to send a few guesses at the saved note and likely words with its search. An app may ignore that, and a smaller model guesses worse. In our own test with a strong model, 58 of 60 reworded questions reached the right memory among 1,000, and 55 or 56 among 5,000. Without guesses and without the optional local search model, a memory that uses different words from the question ("dachshund" for "dog") is not found. Plurals ending in a plain "s" are folded; other word forms are not.
-- NorthKeep's own search box, on the Mac and the phone, gets no guesses. It works as before.
+- NorthKeep's own search box, on the Mac and the phone, gets no guesses. Neither does Cloud Connect's `search` tool (its `memory_retrieve` does), which also does not say how many memories it searched.
 - With guesses, a reply mixes the usual order with matches for the guesses. Only the first 13 of the usual order are sure of a place. On the Cloud connector, which returned 20, and for a Mac app that asks for more than 13, a memory further down can be left out.
-- A search now returns up to 25 memories to an AI app, and when all the memories that app may read come to 18,000 characters or less, it gets all of them. Many will have nothing to do with the question. The app sees only scopes you gave it, and the activity log lists every memory it was shown. With name masking on, a search returns 8, or up to 16 with guesses, and never the whole list.
+- A search now returns up to 25 memories to an AI app, and when all the memories that app may read come to 18,000 characters or less, a search with no limit or filter returns all of them, project documents and pages aside. Many will have nothing to do with the question. The app sees only scopes you gave it. For apps connected on your Mac, the activity log lists the id of every memory shown; the Mac app has no such list for Cloud Connect. With name masking on, a search returns up to 8, or 16 with guesses, unless the app asks for another number, and never the whole list.
 - A new Mac starts with search by words. Search by meaning needs Ollama, which NorthKeep does not install, and a search model, which it downloads only when you click. The Memories page shows the missing step after a search, and an AI app is told in its search result.
 - With search by meaning on, NorthKeep's own search box returns a memory that shares no word with the question only when its similarity is at least 0.52 (0.60 in 0.35.1 and earlier, which left out many correct answers). An AI app gets the ones below that too, last. A question your memories do not answer can return unrelated ones either way.
-- A memory that shares any one word with the question is returned, so "favorite language" can return a memory about a favorite food. The relevance number in the Mac app orders the results of one search; it is not comparable between searches. AI apps no longer get it.
+- A memory that shares any one word with the question is returned, so "favorite language" can return a memory about a favorite food. The relevance number in the Mac app orders the results of one search; it is not comparable between searches. `memory_retrieve` no longer gives it to AI apps; `brain_context` still does.
 - Memory search skips project documents, project log archives, and rows marked as archives. Read those with `project_get`. Anyone who can write a scope can make a row look like a log archive and so hide it from search; the same writer can already edit or forget it.
 - A confirmed memory ranks above an unconfirmed one that matches the question about as well, but is never added to results that do not match the question. For now only the command line confirms; the Mac app has no confirm button yet. An AI app that can run commands on your Mac, as Claude Code can, can run the confirm command too, the same limit as milestones.
 - An AI app's edit of a confirmed memory makes the new version unconfirmed.
@@ -1133,17 +1133,17 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   mode 0600, and it is not encrypted. That is the ADR 0001 design, not the
   unlock store. Provider API keys (used for cloud memory review) are still
   not written to files on Linux.
-- **The hosted connector uses keyword matching.** The connector's
-  `memory_retrieve` ranks by word overlap, recency, and type priority, and will
-  miss synonyms ("car" won't find "vehicle"). The local MCP `memory_retrieve`
+- **The hosted connector matches words.** The connector's `memory_retrieve`
+  ranks by the words in the question and in the guesses and likely words the
+  app sends. Without those it misses synonyms ("car" won't find "vehicle"). The local MCP `memory_retrieve`
   ranks by meaning when the local embedder is running (below), as do
   `northkeep search` and the GUI Memories tab.
 - **Retrieval by meaning needs the local embedder running.** Since 2026-09-13
   `memory_retrieve` ranks by meaning through the loopback Ollama embedder
   (`nomic-embed-text`) when it is reachable and says `search_mode: "semantic"`;
   when it is not, the tool falls back to keyword + recency, says
-  `search_mode: "keyword"` with the reason, and misses synonyms exactly as
-  before. Vectors are memoized in the server process (RAM only, never
+  `search_mode: "keyword"` with the reason, and misses synonyms
+  unless the app sends guesses. Vectors are memoized in the server process (RAM only, never
   exported); the first retrieve after a cold start on a large vault can take
   tens of seconds while they are computed, and the standalone server starts
   computing them at launch.
