@@ -86,6 +86,7 @@ describe('typed input on the desktop page', () => {
       clearLinkDeviceQr() {},
       closeKeyAsk() {},
       clearPrintedKey() {},
+      clearPairCode() {},
       hideUnlock() { unlock.hidden = true; },
     });
     vm.runInContext(`${functionSource('focusDialogField')}\n${functionSource('showUnlock')}\n${functionSource('showSetup')}`, context);

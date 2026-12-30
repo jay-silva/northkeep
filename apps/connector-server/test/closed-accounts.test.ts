@@ -202,7 +202,7 @@ describe('closing', () => {
     expect(await form('/token', refresh)).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
     const page = await form('/consent', { client_id: app.client.client_id, redirect_uri: REDIRECT, code_challenge: app.challenge, pairing_code: pairing });
     expect([page.status, page.location]).toEqual([200, null]);
-    expect(page.text).toContain('wrong, already used, or expired');
+    expect(page.text).toContain('That code is wrong, used, or expired.');
   });
 
   it('refuses the operator seed for a closed account, and closing the old health check token', async () => {

@@ -228,27 +228,6 @@
   /* Project docs reuse the reply markdown renderer; turn off the card's
      pre-wrap so heading/list spacing comes from .md margins. */
   .content .md { white-space: normal; }
-  /* BETA marker: same warn palette as the SHARED badge, but compact enough to sit
-     inline in the rail without making the "Cloud" button taller than its siblings
-     (font + padding keep its box within the 14px sub-item text line). */
-  .badge.beta { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid var(--warn-line);
-    font-size: 9px; padding: 1px 5px; letter-spacing: .06em; vertical-align: middle; margin-left: 6px; }
-  .scoperow { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
-  .scoperow:first-child { border-top: none; }
-  .scoperow .sname { font-weight: 600; overflow-wrap: anywhere; }
-  .scoperow .muted { white-space: nowrap; }
-  .scoperow .grow { flex: 1; }
-  /* The share control reads as an on/off chip: muted when off, green when on,
-     so a glance down the list shows exactly which scopes are shared. */
-  /* The pill IS the control: an outline "Share" chip that fills solid green
-     "Shared" when on — same look as a primary button. The checkbox drives the
-     state but is visually hidden (the label click still toggles it). */
-  .sharetoggle { display: inline-flex; align-items: center; gap: 7px; padding: 8px 16px;
-    border: 1px solid var(--line); border-radius: 999px; font: 500 14px/1 var(--sans);
-    color: var(--ink); background: var(--panel); cursor: pointer; user-select: none; white-space: nowrap; }
-  .sharetoggle input { position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0; pointer-events: none; }
-  .sharetoggle:has(input:checked) { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
-  .sharetoggle:has(input:disabled) { opacity: .5; cursor: not-allowed; }
   .conv-toolbar { display: flex; align-items: center;
     gap: 10px 8px; flex-wrap: wrap; margin-bottom: 22px; }
   .conv-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; }
@@ -800,6 +779,27 @@
     .project-choice .project-writer { margin-top:0; }
     .project-choice strong { font-size:18px; }
   }
+  .after-list { margin:14px 0 26px; }
+  .app-line { display:flex; align-items:center; gap:12px; min-height:64px; padding:10px 0; border-bottom:1px solid var(--line); }
+  .app-line .grow, .folder-row .grow { flex:1; min-width:0; }
+  .app-line strong, .folder-row strong { display:block; font:600 17px/1.3 var(--sans); overflow-wrap:anywhere; }
+  .app-line small, .folder-row small { display:block; margin-top:3px; font-size:14px; color:var(--muted); overflow-wrap:anywhere; }
+  .app-line .app-note { color:var(--warn-ink); font-weight:600; }
+  .app-line .tag, .folder-row .tag { flex:none; font:600 13px/1 var(--sans); padding:6px 11px; border-radius:99px; }
+  .switch-row.folder-row { min-height:60px; margin:0; padding:10px 0; border-bottom:1px solid var(--line); }
+  .share-actions { margin:0 0 14px; }
+  .choice { display:flex; align-items:center; justify-content:space-between; gap:14px; min-height:54px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .choice strong { font-size:17px; overflow-wrap:anywhere; }
+  .choice input { width:22px; height:22px; flex:none; margin:0; }
+  .app-access select { width:100%; min-height:44px; margin-top:12px; }
+  .share-dialog p { color:var(--ink); font-size:16px; }
+  .big-steps { list-style:none; counter-reset:step; margin:0 0 18px; padding:0; display:grid; gap:22px; }
+  .big-steps > li { counter-increment:step; position:relative; padding-left:48px; font-size:16px; }
+  .big-steps > li::before { content:counter(step); position:absolute; left:0; top:-3px; width:32px; height:32px; border-radius:50%; display:grid; place-items:center; background:var(--chip); font:600 16px/1 var(--sans); }
+  .big-steps strong { font-size:18px; }
+  .copy-box { margin:10px 0; padding:14px 16px; border:1px solid var(--line); border-radius:12px; background:var(--panel); overflow-wrap:anywhere; }
+  .code-box { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+  .code-box code { font:700 32px/1.2 var(--mono); letter-spacing:.12em; }
   /* First-run setup (welcome → password → connect → try → recovery key). */
   .setup-dialog { width:min(460px, calc(100vw - 32px)); max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px); overflow-y:auto; }
   .setup-dialog [hidden] { display:none !important; } /* the flex rows below would otherwise ignore hidden */
@@ -1478,103 +1478,63 @@
       <button data-sub="activity">Recent activity</button>
     </div>
     <h3 class="sect">On <span data-place>this computer</span></h3>
-    <div class="banner" style="margin:16px 0 22px">
-      <strong>Desktop Connect shares your memory. It does not redact your chat.</strong>
-      <div style="margin-top:6px">Connecting hands that app your <strong>owned, portable memory</strong>
-        under the scope you pick. It does <strong>not</strong> change what you type into that app:
-        the app still sends your whole chat to its provider. Connecting NorthKeep does not
-        add a privacy firewall to your messages.</div>
-    </div>
     <div id="connectCards"></div>
+    <p class="muted after-list">These apps still send your chats to the companies that make them.</p>
     <section id="contractOffer" class="contract-offer" hidden></section>
-    <h3 class="sect">Session contract</h3>
-    <p class="muted" style="font-size:13px;margin:0 0 12px">Installs a short standing instruction so a cold agent reads a named project at session start and writes status plus a log entry at session end. Advisory, not enforced. Does not reach Claude Desktop plain chat or ChatGPT chat.</p>
-    <div id="contractCard"></div>
+    <details class="drow"><summary>Keep projects up to date</summary>
+      <p class="muted">Adds a short note to your AI app. It reads a project when it starts, and saves where you left off. It is a reminder, not a promise.</p>
+      <div id="contractCard"></div>
+    </details>
   </section>
   <section id="view-sharing" hidden>
-    <div class="page-head settings-intro"><div><h2>Cloud Connect</h2><p class="muted">Let the AI apps you use, like Claude and ChatGPT, read the scopes you choose.</p></div><span class="badge beta">BETA</span></div>
-    <div class="banner" style="margin:0 0 22px">
-      <strong>Sharing is not Sync</strong>
-      <ul style="margin:8px 0 0;padding-left:18px;line-height:1.55">
-        <li><strong>Sync</strong> keeps your own devices matched. Our server holds your whole vault encrypted and cannot read it.</li>
-        <li><strong>Cloud Connect</strong> gives your AI apps the scopes you share. They read them in full, and our server briefly decrypts them to answer.</li>
-      </ul>
-      <details style="margin-top:8px">
-        <summary style="cursor:pointer;padding:12px 0;font-weight:600">What our server can see</summary>
-        <div>Shared memories are stored encrypted, and the database holds no key that can read them. The key is rebuilt for each request from your app's own credential plus a secret on our server, so this is not end-to-end encryption. The server can always see each shared scope's name, how many memories it holds, and when they change.</div>
-      </details>
+    <div class="page-head simple"><h2>Web and phone apps</h2></div>
+    <p class="plain-lead">They see only what you turn on, and any project they start.</p>
+    <div class="row share-actions">
+      <button class="btn primary tall" id="shareJoinBtn" type="button">Connect an app</button>
+      <span id="shareAllRow" hidden><button class="btn tall" id="shareAllBtn" type="button">Share several…</button></span>
     </div>
-    <h3 class="sect">Scopes</h3>
-    <div class="card">
-      <p class="muted" style="margin:0 0 12px;font-size:13px">Every scope is <strong>private</strong> until you share it, and unsharing deletes it from our server.
-        One exception: a new project an AI app creates, which <span data-place>this computer</span> does not have yet, is marked Shared when it arrives, and later edits to it are pushed.
-        What an app writes into one of your private projects is held until you share it.</p>
-      <div class="row" id="shareAllRow" hidden style="margin:0 0 12px"><button class="btn" id="shareAllBtn" type="button" style="min-height:44px">Share all…</button></div>
-      <div id="shareScopeList"><p class="muted">Loading…</p></div>
-      <div class="err" id="shareScopeErr"></div>
-    </div>
-    <h3 class="sect">Connect an AI app</h3>
-    <div class="card">
-      <p class="muted" style="margin:0 0 10px;font-size:13px">Generate a one-time code, then add NorthKeep
-        as a connector in Claude or ChatGPT. You only need to do this once per app.</p>
-      <div class="row"><button class="btn primary" id="sharePairBtn">Get a pairing code</button></div>
-      <div id="sharePairOut" hidden style="margin-top:14px">
-        <p style="margin:0 0 6px">Connector URL to paste into the app:</p>
-        <div class="row" style="margin-bottom:12px">
-          <code id="shareMcpUrl" class="tag" style="font-size:13px;padding:6px 10px"></code>
-          <button class="btn" id="shareCopyUrl">Copy</button>
-        </div>
-        <p style="margin:0 0 6px">Pairing code (type this on the app's consent page):</p>
-        <div class="row" style="align-items:center;margin-bottom:6px">
-          <code id="sharePairCode" style="font:700 26px/1 var(--mono);letter-spacing:.12em;background:var(--chip);padding:10px 16px;border-radius:10px"></code>
-          <button class="btn" id="shareCopyCode">Copy</button>
-          <span class="muted" id="sharePairCountdown" style="font-size:13px"></span>
-        </div>
-        <div style="margin-top:14px">
-          <p style="margin:0 0 4px;font-weight:600">In Claude:</p>
-          <ol class="muted" style="font-size:13px;margin:0;padding-left:20px;line-height:1.6">
-            <li>Open Settings, then Connectors.</li>
-            <li>Click "Add custom connector" and paste the connector URL above.</li>
-            <li>Claude opens NorthKeep's sign-in page. Type the pairing code above and approve.</li>
-            <li>Your shared scopes are now readable inside Claude. Nothing else is.</li>
-          </ol>
-        </div>
-        <div style="margin-top:14px">
-          <p style="margin:0 0 4px;font-weight:600">In ChatGPT:</p>
-          <ol class="muted" style="font-size:13px;margin:0;padding-left:20px;line-height:1.6">
-            <li>Custom connectors need Developer Mode, a beta feature in ChatGPT's Settings. Some plans need a paid subscription. Open Settings and turn Developer Mode on (look under Connectors, then Advanced; on some accounts it is under Security and login).</li>
-            <li>Go to Settings, then Connectors, and click Create (or open chatgpt.com/plugins and click the plus).</li>
-            <li>Give it a name like "NorthKeep", paste the connector URL above as the MCP server URL, set Authentication to OAuth, and click Create.</li>
-            <li>ChatGPT opens NorthKeep's sign-in page. Type the pairing code above and approve.</li>
-            <li>Start a new chat, click the plus button near the message box, choose More, and turn on the NorthKeep connector for that chat. Your shared scopes are now readable there.</li>
-          </ol>
-        </div>
-      </div>
-      <div class="err" id="sharePairErr"></div>
-      <div style="margin-top:16px;border-top:1px solid var(--line);padding-top:14px">
-        <p style="margin:0 0 4px;font-weight:600">Tell the app to look here first</p>
-        <p class="muted" style="margin:0 0 8px;font-size:13px">Some apps do not look in NorthKeep unless you ask them to. Paste this into the app's instructions once.</p>
-        <p id="lookFirstSentence" style="margin:0 0 8px;font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px">Before you answer a question about me, or about a person, organization, property or project in my life, search NorthKeep first, even when your own notes seem to answer. It is my own record and it outranks what you remember about me.</p>
-        <div class="row" style="align-items:center">
-          <button class="btn" id="lookFirstCopy" type="button" style="min-height:44px">Copy sentence</button>
-        </div>
-        <ul class="muted" style="font-size:13px;margin:10px 0 0;padding-left:20px;line-height:1.6">
-          <li><strong>Needs it:</strong> Grok Bot, Muse.</li>
-          <li><strong>Not needed:</strong> Claude.</li>
-          <li><strong>Not yet checked:</strong> ChatGPT, Cursor, Gemini. Pasting it does no harm.</li>
-        </ul>
-      </div>
-    </div>
-    <h3 class="sect">Sync now</h3>
-    <div class="card">
-      <p class="muted" style="margin:0 0 10px;font-size:13px">Pull memories you created (or forgot) inside your
-        AI apps back into this vault, then re-push so the server matches. Pushes only your shared scopes. Once <span data-place>this computer</span> is paired it also brings in a new project an AI app created: that project is marked Shared,
-        and later edits to it are pushed.</p>
-      <label class="switch-row" for="shareAutoPush"><span><strong>Keep Cloud Connect up to date automatically</strong><small id="shareAutoPushLine" role="status" aria-live="polite"></small></span><input type="checkbox" role="switch" id="shareAutoPush"></label>
-      <p class="muted" id="shareLastPushed" style="margin:0 0 10px;font-size:13px"></p>
+    <div id="shareScopeList"><p class="muted">Loading…</p></div>
+    <div class="err" id="shareScopeErr" role="alert"></div>
+    <div class="row-list"><button type="button" id="shareWhoRow">Who can read shared folders?</button></div>
+    <details class="drow" id="shareUpdates"><summary>Updates<span class="row-note" id="shareUpdatesNote"></span></summary>
+      <label class="switch-row" for="shareAutoPush"><span><strong>Update by itself</strong><small id="shareAutoPushLine" role="status" aria-live="polite"></small></span><input type="checkbox" role="switch" id="shareAutoPush"></label>
+      <p class="muted" id="shareLastPushed"></p>
       <div class="row"><button class="btn" id="shareSyncBtn">Sync now</button></div>
-      <div class="muted" id="shareSyncResult" role="status" aria-live="polite" hidden style="margin:10px 0 0;font-size:13px;white-space:pre-line"></div>
+      <p class="muted">Brings in what your apps saved, then sends your shared folders.</p>
+      <div class="muted" id="shareSyncResult" role="status" aria-live="polite" hidden style="white-space:pre-line"></div>
       <div class="err" id="shareSyncErr" role="alert"></div>
+    </details>
+  </section>
+  <section id="view-join" hidden>
+    <div id="joinPick">
+      <div class="page-head simple"><h2 tabindex="-1">Which app?</h2></div>
+      <div class="row-list"><button type="button" data-join="Claude">Claude</button><button type="button" data-join="ChatGPT">ChatGPT</button><button type="button" data-join="">Another app</button></div>
+    </div>
+    <div id="joinAdd" hidden>
+      <div class="page-head simple"><h2 id="joinAddTitle" tabindex="-1">Connect</h2></div>
+      <ol class="big-steps">
+        <li><strong>Copy this address</strong>
+          <p class="copy-box" id="shareMcpUrl"></p>
+          <button class="btn" id="shareCopyUrl" type="button">Copy</button></li>
+        <li><strong id="joinWhere"></strong><p class="muted" id="joinPaste"></p>
+          <button class="btn link" id="joinDevMode" type="button" hidden>I don’t see Create</button></li>
+      </ol>
+      <div class="err" id="sharePairErr" role="alert"></div>
+      <button class="btn primary tall" id="sharePairBtn" type="button">Next</button>
+    </div>
+    <div id="joinCode" hidden>
+      <div class="page-head simple"><h2 id="joinCodeTitle" tabindex="-1">Type this code</h2></div>
+      <div class="big-box code-box"><code id="sharePairCode"></code><button class="btn" id="shareCopyCode" type="button">Copy</button></div>
+      <div class="say-box"><strong id="joinOnly"></strong> We’ll never ask you for it.</div>
+      <p class="muted" id="sharePairCountdown" role="timer"></p>
+      <button class="btn" id="sharePairAgain" type="button" hidden>Get a new code</button>
+      <p id="joinPerChat" hidden>Then, in each new chat, press +, More, and turn on NorthKeep.</p>
+      <button class="btn primary tall" id="joinDone" type="button">Done</button>
+      <details class="drow"><summary>If it doesn’t look in NorthKeep</summary>
+        <p class="muted">Paste this into the app’s instructions once. Grok Bot and Muse need it. Claude doesn’t.</p>
+        <p class="copy-box" id="lookFirstSentence">Before you answer a question about me, or about a person, organization, property or project in my life, search NorthKeep first, even when your own notes seem to answer. It is my own record and it outranks what you remember about me.</p>
+        <button class="btn" id="lookFirstCopy" type="button">Copy</button>
+      </details>
     </div>
   </section>
   <section id="view-keepwatch" hidden>
@@ -1616,26 +1576,6 @@
   </section>
 </main>
 </div>
-<div class="overlay" id="shareConfirmOverlay" hidden>
-  <div class="dialog" style="width:500px">
-    <h2 id="shareConfirmTitle">Share this scope?</h2>
-    <div class="banner" style="margin:0 0 14px">
-      <div id="shareConfirmLead" style="font-weight:600"></div>
-    </div>
-    <ul style="margin:0 0 16px;padding-left:18px;font-size:14px;color:var(--ink);line-height:1.65">
-      <li><strong>What leaves <span data-place="your">your computer</span>:</strong> the memories in this scope, as plain readable text.</li>
-      <li><strong>How the server stores them:</strong> encrypted. The database holds only ciphertext and no key that can read it; it is decrypted only in memory to answer your app's request. <strong>What the server can still see:</strong> this scope's name, how many memories, and when they change.</li>
-      <li><strong>What stays private:</strong> every scope you have not shared stays on <span data-place>this computer</span>. The one exception is a new project an AI app creates, which is marked Shared when it arrives.</li>
-      <li><strong>You can undo this:</strong> Unshare deletes these memories from the connector server.</li>
-    </ul>
-    <div class="err" id="shareConfirmErr"></div>
-    <div class="row" style="justify-content:flex-end">
-      <button class="btn" id="shareConfirmCancel">Cancel</button>
-      <button class="btn primary" id="shareConfirmSubscribe" hidden>Subscribe to share</button>
-      <button class="btn primary" id="shareConfirmYes">Share this scope</button>
-    </div>
-  </div>
-</div>
 <div class="overlay" id="reviewApiOverlay" hidden>
   <div class="dialog" style="width:520px">
     <h2>Send memories to a cloud model?</h2>
@@ -1675,24 +1615,6 @@
   <div class="dialog curation-dialog" role="dialog" aria-modal="true" aria-labelledby="curationDialogTitle">
     <h2 id="curationDialogTitle">Confirm consolidation</h2><div id="curationDialogBody"></div>
     <div class="err" id="curationDialogErr" role="alert"></div><div class="row" id="curationDialogActions" style="justify-content:flex-end"></div>
-  </div>
-</div>
-<div class="overlay" id="unshareConfirmOverlay" hidden>
-  <div class="dialog" style="width:460px">
-    <h2 id="unshareConfirmTitle">Stop sharing this scope?</h2>
-    <div class="banner" style="margin:0 0 14px">
-      <div id="unshareConfirmLead" style="font-weight:600"></div>
-    </div>
-    <ul style="margin:0 0 16px;padding-left:18px;font-size:14px;color:var(--ink);line-height:1.65">
-      <li><strong>What happens:</strong> these memories are deleted from the connector server, so connected AI apps can no longer read them.</li>
-      <li><strong>Your vault keeps them:</strong> the memories stay on <span data-place>this computer</span>, untouched.</li>
-      <li><strong>One limit:</strong> this cannot recall a copy an app already retrieved.</li>
-    </ul>
-    <div class="err" id="unshareConfirmErr"></div>
-    <div class="row" style="justify-content:flex-end">
-      <button class="btn" id="unshareConfirmCancel">Keep sharing</button>
-      <button class="btn danger" id="unshareConfirmYes">Stop sharing</button>
-    </div>
   </div>
 </div>
 <div class="overlay" id="unlockOverlay" hidden>
@@ -1941,11 +1863,12 @@
   });
 
   // --- views: top-level tabs, plus a Settings group.
-  const sections = ['memories', 'pages', 'projects', 'curation', 'connect', 'settings', 'tidy', 'sharing', 'models', 'import', 'activity', 'sync', 'keepwatch', 'about', 'subscription', 'advanced', 'servers', 'hosted', 'people', 'key'];
+  const sections = ['memories', 'pages', 'projects', 'curation', 'connect', 'settings', 'tidy', 'sharing', 'models', 'import', 'activity', 'sync', 'keepwatch', 'about', 'subscription', 'advanced', 'servers', 'hosted', 'people', 'key', 'join'];
   // A page opened from another page: where Back goes, and which menu item stays lit.
   const PARENTS = {
     pages: { menu: 'memories', label: 'Summaries', back: () => openSummaries() },
     sharing: { menu: 'connect', label: 'Apps', back: () => showTop('connect') },
+    join: { menu: 'connect', label: 'Web and phone apps', back: () => showTop('sharing') },
     ...Object.fromEntries(['activity', 'people'].map((v) => [v, { menu: 'connect', label: 'Apps', back: () => showTop('connect') }])),
     ...Object.fromEntries(['tidy', 'import', 'key', 'sync', 'keepwatch', 'subscription', 'advanced'].map((v) =>
       [v, { menu: 'settings', label: 'Settings', back: () => showTop('settings') }])),
@@ -1971,6 +1894,7 @@
     else if (v === 'key') renderKeyPanel($('keyPanel'));
     else if (v === 'connect') { loadConnect(); showAppsShared(); }
     else if (v === 'sharing') loadSharing();
+    else if (v === 'join') { joinStep('joinPick'); loadSharing(); }
     else if (v === 'about') loadAbout();
     else if (v === 'keepwatch') loadKeepWatch();
   }
@@ -2076,6 +2000,7 @@
     if (v !== 'memories') stopLocalSearchView();
     if (v !== 'sync') clearLinkDeviceQr(true);
     if (v !== 'key') clearPrintedKey();
+    if (v !== 'join') clearPairCode();
     sections.forEach((s) => { $('view-' + s).hidden = s !== v; });
     $('degradedBanner').hidden = status.ollama_available || !OLLAMA_BANNER_VIEWS.has(v);
     const parent = PARENTS[v];
@@ -2267,7 +2192,7 @@
   }
   function showUnlock() {
     if (!$('setupOverlay').hidden) return;
-    clearCurationSensitive(); clearTidySensitive(); clearMemorySensitive(); clearDetailedReviewSensitive(); clearProjectsSensitive(); clearWaitingSensitive(); clearPagesSensitive(); clearLinkDeviceQr(true); closeKeyAsk(); clearPrintedKey();
+    clearCurationSensitive(); clearTidySensitive(); clearMemorySensitive(); clearDetailedReviewSensitive(); clearProjectsSensitive(); clearWaitingSensitive(); clearPagesSensitive(); clearLinkDeviceQr(true); closeKeyAsk(); clearPrintedKey(); clearPairCode();
     if (!$('guardDialogOverlay').hidden) closeGuardDialog(); // it may be showing a memory
     $('unlockOverlay').hidden = false;
     focusDialogField($('unlockOverlay'), $('passphrase'));
@@ -2818,10 +2743,10 @@
       const again = el('button', 'btn', 'Copy again'); again.type = 'button';
       again.addEventListener('click', (event) => copyToClipboard(text, event.currentTarget));
       retry.addEventListener('click', async () => {
-        retry.disabled = true; result.textContent = 'Sending to Cloud Connect…';
+        retry.disabled = true; result.textContent = 'Sending to your web apps…';
         try {
           const push = await api('/api/share/push', { method:'POST', json:{} });
-          result.textContent = 'Done. Sent ' + plural(push.pushed || 0, 'memory', 'memories') + ' to Cloud Connect.';
+          result.textContent = 'Done. Sent ' + plural(push.pushed || 0, 'memory', 'memories') + ' to your web apps.';
         } catch (e) {
           result.textContent = e.message === 'locked' ? 'Your vault is locked. Unlock it, then try again.' : e.message;
         } finally { retry.disabled = false; }
@@ -3573,7 +3498,7 @@
     body.appendChild(compare);
     const milestoneWarning = renderRestoreMilestones(project.restore_milestones && project.restore_milestones[row.id]);
     if (milestoneWarning) body.appendChild(milestoneWarning);
-    if (project.shared) body.appendChild(el('p', 'shared-note', (project.title || project.project) + ' is shared. Your AI apps see the restored version after ' + devicePlace() + ' next sends to Cloud Connect.'));
+    if (project.shared) body.appendChild(el('p', 'shared-note', (project.title || project.project) + ' is shared. Your AI apps see the restored version after ' + devicePlace() + ' next sends to your web apps.'));
     const err = el('div', 'err'); err.setAttribute('role', 'alert'); body.appendChild(err);
     const actions = el('div', 'row'); actions.style.justifyContent = 'flex-end';
     const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.dataset.autofocus = ''; cancel.addEventListener('click', closeGuardDialog);
@@ -3683,7 +3608,7 @@
     if (c.reason === 'milestones_changed') return 'A connected app saved a version that changes which milestones have passed. Only you can decide that.';
     if (c.reason === 'legacy') return 'A connected app wrote this before NorthKeep recorded which version it started from.';
     if (c.reason === 'several_heads') return 'This project has more than one current version on ' + devicePlace() + ', so NorthKeep cannot tell which one the cloud version replaces.';
-    if (c.reason === 'stale') return 'A connected app edited this from an older version, and Cloud Connect already has a newer one.';
+    if (c.reason === 'stale') return 'A connected app edited this from an older version, and there is already a newer one online.';
     return 'A connected app edited this from a version you have since changed.';
   }
 
@@ -4050,6 +3975,13 @@
     if (scope === AI_NOTES_SCOPE) return 'AI notes';
     if (String(scope).startsWith('project:')) return projectName(String(scope).slice(8));
     return String(scope || '').split(/[-_.:\s]+/).filter(Boolean).map((part) => part[0].toUpperCase() + part.slice(1)).join(' ');
+  }
+
+  // Two folders that would read the same show their full names (ADR 0114 D1).
+  function folderLabels(scopes) {
+    const seen = new Map();
+    for (const scope of scopes) seen.set(folderName(scope), (seen.get(folderName(scope)) || 0) + 1);
+    return new Map(scopes.map((scope) => [scope, seen.get(folderName(scope)) > 1 ? folderName(scope) + ' (' + scope + ')' : folderName(scope)]));
   }
 
   // One line for a list: the first sentence, without a leading date or markdown marks.
@@ -5082,8 +5014,8 @@
     }
     box.appendChild(list);
     box.appendChild(el('p', 'muted',
-      'Shared scopes are already visible to apps you connected. This send is a new egress to ' +
-      data.endpoint.host + ', on top of Cloud Connect.'));
+      'Apps you connected can already read this folder. This sends it to ' +
+      data.endpoint.host + ' too.'));
     const tierLine = {
       1: 'Tier 1 masks keys with a known issuer prefix, card numbers, SSNs, emails, phone numbers and similar identifiers. A key with no recognizable prefix, or a password, is not caught.',
       2: 'Tier 2 masks those secrets and replaces names, using the local model.',
@@ -6154,7 +6086,7 @@
     openGuardDialog('Help code', 'memory-dialog', (body) => {
       const foot = el('div', 'stack-btns'), close = el('button', 'btn', 'Close'); close.type = 'button'; close.addEventListener('click', closeGuardDialog);
       if (!ids) { body.replaceChildren(el('p', 'plain-lead', 'Turn on Your devices first. Then your code shows here.')); foot.append(close); body.appendChild(foot); return; }
-      const text = 'Sync id: ' + ids.sync + '\nCloud Connect id: ' + ids.cloud;
+      const text = 'Sync id: ' + ids.sync + '\nWeb apps id: ' + ids.cloud;
       const code = el('p', 'memory-quote', text); code.style.cssText = 'white-space:pre-wrap;font:400 13px/1.6 var(--mono)';
       const copy = el('button', 'btn primary', 'Copy'); copy.type = 'button'; copy.setAttribute('data-autofocus', ''); copy.addEventListener('click', () => copyToClipboard(text, copy));
       foot.append(copy, close);
@@ -6340,9 +6272,8 @@
       return;
     }
     const card = el('div', 'card');
-    card.appendChild(el('strong', '', 'Project session contract'));
-    card.appendChild(el('p', 'muted',
-      'Install for Claude Code and Codex. For Cursor, copy the text and paste it into Settings, Rules, or run northkeep contract install cursor --project <dir>.'));
+        card.appendChild(el('p', 'muted',
+      'Works in Claude Code and Codex. For Cursor, copy the note and paste it into Settings, Rules.'));
     const err = el('div', 'err');
     for (const t of data.targets || []) {
       const row = el('div', 'row');
@@ -6350,10 +6281,10 @@
       const left = el('div', '');
       left.appendChild(el('span', '', t.label + '  '));
       left.appendChild(el('span', 'badge ' + (t.status === 'installed' ? 'private' : 'auto'),
-        t.status === 'edited' ? 'EDITED BY YOU' : String(t.status || 'absent').toUpperCase()));
+        { installed: 'On', edited: 'You changed it', stale: 'Needs an update', blocked: 'Can’t add it' }[t.status] || 'Off'));
       row.appendChild(left);
       const btns = el('div', 'row');
-      const installBtn = el('button', 'btn primary', t.status === 'installed' || t.status === 'edited' ? 'Reinstall' : 'Install');
+      const installBtn = el('button', 'btn primary', t.status === 'installed' || t.status === 'edited' ? 'Add again' : t.status === 'stale' ? 'Update' : 'Add');
       installBtn.addEventListener('click', async () => {
         err.textContent = '';
         try {
@@ -6385,7 +6316,7 @@
     card.appendChild(err);
     const copyRow = el('div', 'row');
     copyRow.style.marginTop = '12px';
-    const copyBtn = el('button', 'btn', 'Copy contract');
+    const copyBtn = el('button', 'btn', 'Copy the note');
     copyBtn.addEventListener('click', (e) => copyToClipboard(data.contract_text || '', e.currentTarget));
     copyRow.appendChild(copyBtn);
     card.appendChild(copyRow);
@@ -6571,113 +6502,87 @@
     box.append(main, actions);
   }
 
-  function connectRestartLine(id) {
-    return id === 'claude-desktop'
-      ? 'Restart Claude Desktop to load it.'
-      : id === 'chatgpt'
-      ? 'Restart ChatGPT to load it (it reads MCP config at launch).'
-      : id === 'cursor'
-      ? 'Restart Cursor, or toggle the server in Cursor Settings → MCP.'
-      : 'Open a new Claude Code session to load it.';
+  function connectRestartLine(id, label) {
+    return id === 'claude-code' ? 'Open a new Claude Code session to start.' : 'Restart ' + label + ' to start.';
   }
 
   function connectCard(t, scopesInVault, note) {
-    const card = el('div', 'card');
-    const head = el('div', 'row');
-    head.style.justifyContent = 'space-between';
-    head.appendChild(el('strong', '', t.label));
-    head.appendChild(el('span', 'badge ' + (t.connected ? 'private' : 'auto'),
-      t.connected ? 'CONNECTED' : 'NOT CONNECTED'));
-    card.appendChild(head);
+    const row = el('div', 'app-line');
+    const words = el('div', 'grow');
+    words.appendChild(el('strong', undefined, t.label));
+    const labels = folderLabels([...new Set([...scopesInVault, ...(t.scopes || [])])]);
+    const sees = !t.available ? 'Not installed'
+      : !t.connected ? '' : t.scopes && t.scopes.length ? 'Sees only ' + t.scopes.map((x) => labels.get(x)).join(', ') : 'Sees everything';
+    if (sees) words.appendChild(el('small', undefined, sees));
+    if (note) words.appendChild(el('small', 'app-note', note));
+    row.appendChild(words);
+    if (!t.available) return row;
+    if (t.connected) row.appendChild(el('span', 'tag', 'Connected'));
+    const btn = el('button', t.connected ? 'btn' : 'btn primary', t.connected ? 'Change' : 'Connect'); btn.type = 'button';
+    btn.setAttribute('aria-label', (t.connected ? 'Change ' : 'Connect ') + t.label);
+    btn.addEventListener('click', () => askAppAccess(t, scopesInVault, labels));
+    row.appendChild(btn);
+    return row;
+  }
 
-    // Claude Code with no CLI on PATH: disabled card, honest reason.
-    if (!t.available) {
-      card.style.opacity = '.6';
-      card.appendChild(el('p', 'muted', 'Claude Code CLI not found. Install it to connect.'));
-      return card;
-    }
-
-    const status = el('p', t.connected ? '' : 'muted', '');
-    status.style.margin = '12px 0';
-    if (t.connected) {
-      status.textContent = t.scopes && t.scopes.length
-        ? '✓ Connected: sharing ' + t.scopes.join(', ')
-        : '✓ Connected: full access';
-    } else {
-      status.textContent = 'Not connected.';
-    }
-    card.appendChild(status);
-
-    // Scope preset: "Everything" (no scopes) + "Personal only" + one option per
-    // other scope the vault actually holds. The chosen value maps to the scopes
-    // array we POST: '' → [] (full), otherwise → [value] (a single enforced scope).
-    const presetRow = el('div', 'row');
-    presetRow.style.margin = '0 0 12px';
-    const presetLabel = el('label', 'muted', 'Share: ');
-    const sel = el('select');
-    const opts = [['', 'Everything (full access)'], ['personal', 'Personal only']];
-    for (const s of scopesInVault) {
-      if (s === 'personal') continue;
-      opts.push([s, s + ' only']);
-    }
-    for (const [val, label] of opts) {
-      const o = el('option', '', label);
-      o.value = val;
-      sel.appendChild(o);
-    }
-    if (t.connected && t.scopes && t.scopes.length === 1) sel.value = t.scopes[0];
-    presetLabel.appendChild(sel);
-    presetRow.appendChild(presetLabel);
-    card.appendChild(presetRow);
-
-    const err = el('div', 'err');
-    const btnRow = el('div', 'row');
-    const connectBtn = el('button', 'btn primary', t.connected ? 'Reconnect' : 'Connect');
-    connectBtn.addEventListener('click', async () => {
-      err.textContent = '';
-      connectBtn.disabled = true;
-      const val = sel.value;
-      const scopes = val ? [val] : [];
-      try {
-        await api('/api/connect/' + t.id, { method: 'POST', json: { scopes } });
-        await loadConnect({ [t.id]: connectRestartLine(t.id) });
-      } catch (e) {
-        if (e.message !== 'locked') err.textContent = e.message;
-        connectBtn.disabled = false;
+  // Everything, or one folder. A set of several folders made with the command line is kept as its own choice.
+  function askAppAccess(t, scopesInVault, labels) {
+    const held = t.connected && t.scopes && t.scopes.length ? t.scopes : [];
+    openGuardDialog('What can ' + t.label + ' see?', 'app-access', (body) => {
+      const choice = (value, title) => {
+        const line = el('label', 'choice');
+        const radio = el('input'); radio.type = 'radio'; radio.name = 'appAccess'; radio.value = value;
+        line.append(el('strong', undefined, title), radio); body.appendChild(line); return radio;
+      };
+      const all = choice('all', 'Everything');
+      const several = held.length > 1 ? choice('several', held.map((x) => labels.get(x)).join(', ')) : null;
+      const one = choice('one', 'One folder');
+      const pick = el('select'); pick.setAttribute('aria-label', 'Folder');
+      for (const scope of new Set(['personal', ...held, ...scopesInVault])) {
+        const o = el('option', undefined, labels.get(scope) || folderName(scope)); o.value = scope; pick.appendChild(o);
       }
-    });
-    btnRow.appendChild(connectBtn);
-    if (t.connected) {
-      const disconnectBtn = el('button', 'btn danger', 'Disconnect');
-      disconnectBtn.addEventListener('click', async () => {
+      if (held.length === 1) pick.value = held[0];
+      (several || (held.length === 1 ? one : all)).checked = true;
+      const show = () => { pick.hidden = !one.checked; };
+      for (const radio of [all, several, one]) if (radio) radio.addEventListener('change', show);
+      show();
+      body.append(pick, el('p', 'muted', 'It can save memories there too.'));
+      const err = el('div', 'err'); err.setAttribute('role', 'alert');
+      const row = el('div', 'row');
+      const send = async (path, options, note) => {
         err.textContent = '';
-        disconnectBtn.disabled = true;
+        for (const b of row.children) b.disabled = true;
         try {
-          await api('/api/disconnect/' + t.id, { method: 'POST' });
-          await loadConnect();
+          await api(path, options);
+          closeGuardDialog();
+          await loadConnect(note ? { [t.id]: note } : undefined);
+          $('connectHeading').focus();
         } catch (e) {
-          if (e.message !== 'locked') err.textContent = e.message;
-          disconnectBtn.disabled = false;
+          if (e.message === 'locked') return;
+          err.textContent = e.message;
+          for (const b of row.children) b.disabled = false;
         }
+      };
+      const save = el('button', 'btn primary', t.connected ? 'Done' : 'Connect'); save.type = 'button';
+      save.addEventListener('click', () => {
+        const scopes = one.checked ? [pick.value] : several && several.checked ? held : [];
+        void send('/api/connect/' + t.id, { method: 'POST', json: { scopes } }, connectRestartLine(t.id, t.label));
       });
-      btnRow.appendChild(disconnectBtn);
-    }
-    card.appendChild(btnRow);
-    card.appendChild(err);
-
-    if (note) {
-      const n = el('p', '', note);
-      n.style.cssText = 'margin:12px 0 0;color:var(--warn-ink);font-weight:600;font-size:13px';
-      card.appendChild(n);
-    }
-    return card;
+      const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', closeGuardDialog);
+      row.append(save, cancel);
+      if (t.connected) {
+        const off = el('button', 'btn danger', 'Disconnect'); off.type = 'button';
+        off.addEventListener('click', () => void send('/api/disconnect/' + t.id, { method: 'POST' }));
+        row.appendChild(off);
+      }
+      body.append(err, row);
+    });
   }
 
   // --- Sharing / hosted connector (ADR 0019). Mirrors the CLI `northkeep share`
-  // flow, with a LOUD confirmation before any scope's plaintext leaves the Mac.
-  // Private is the default everywhere; a shared scope wears a SHARED badge.
+  // flow, with a clear confirmation before any folder is copied off the Mac.
+  // Private is the default everywhere; a shared folder wears a Shared tag.
   let sharePairTimer = null;
-  let pendingShareScope = null;
 
   async function loadSharing() {
     const list = $('shareScopeList');
@@ -6704,86 +6609,105 @@
     sl.textContent = s.server ? 'Using ' + s.server : '';
     const hasServer = Boolean(s.server);
     $('sharePairBtn').disabled = !hasServer;
+    $('shareJoinBtn').hidden = !hasServer;
+    $('shareMcpUrl').textContent = s.mcp_url || '';
     // Paired with nothing shared still syncs: that is how a project created in
     // a connected app first arrives (ADR 0050). Never paired means no account.
     $('shareSyncBtn').disabled = !hasServer || ((s.shared_scopes || []).length === 0 && !s.paired);
     const last = s.last_pushed_at ? new Date(s.last_pushed_at) : null;
     $('shareLastPushed').textContent = !hasServer ? ''
-      : last && !isNaN(last) ? 'Last sent to Cloud Connect from ' + devicePlace() + ': ' + last.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) + '.'
-      : 'No send to Cloud Connect from ' + devicePlace() + ' is on record yet.';
+      : last && !isNaN(last) ? 'Last sent ' + last.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) + '.'
+      : 'Nothing sent from ' + devicePlace() + ' yet.';
     // ADR 0063 D5: whether Cloud Connect updates on its own right now, and why not.
     const auto = s.auto_push;
     $('shareAutoPush').checked = Boolean(auto && auto.enabled);
     $('shareAutoPush').disabled = !hasServer || !auto;
     $('shareAutoPushLine').textContent = !hasServer ? 'Set up sharing first.' : auto ? autoPushSentence(auto) : '';
+    const stuck = hasServer && autoPushStuck(auto);
+    $('shareUpdatesNote').textContent = stuck ? 'Needs you' : '';
+    if (stuck) $('shareUpdates').open = true;
     renderShareScopes(s);
   }
 
+  function autoPushRunning(auto) {
+    return Boolean(auto && auto.enabled && (auto.phase === 'idle' || auto.phase === 'pending' || auto.phase === 'pushing') && auto.reason !== 'locked');
+  }
+  // On, but held up by something only the person can clear.
+  function autoPushStuck(auto) {
+    return Boolean(auto && !autoPushRunning(auto) && auto.reason && !['switched_off', 'locked'].includes(auto.reason));
+  }
   // The engine's own messages name CLI commands in two places; the app says what to do here instead.
   function autoPushSentence(auto) {
-    if (auto.enabled && (auto.phase === 'idle' || auto.phase === 'pending' || auto.phase === 'pushing') && auto.reason !== 'locked')
-      return 'On. Cloud Connect updates on its own a few seconds after ' + devicePlace() + ' syncs with your other devices.';
-    if (auto.reason === 'switched_off') return 'Off. Cloud Connect updates only when you use Sync now.';
-    if (auto.reason === 'stale_push') return 'Another device pushed a newer copy to Cloud Connect, so automatic updates are paused. Let ' + devicePlace() + ' finish syncing, then use Sync now.';
-    if (auto.reason === 'reencrypt') return 'Cloud Connect cannot read this account\'s shared data. Use Sync now to send it again.';
-    return auto.message || 'Cloud Connect updates only when you use Sync now.';
+    if (autoPushRunning(auto)) return 'On. Your apps get changes within seconds.';
+    if (auto.reason === 'switched_off') return 'Off. Your apps get changes when you press Sync now.';
+    if (auto.reason === 'stale_push') return 'Paused. Another device sent something newer. Let ' + devicePlace() + ' finish syncing, then press Sync now.';
+    if (auto.reason === 'reencrypt') return 'Your apps can’t read the shared folders right now. Press Sync now to send them again.';
+    return plainWords(auto.message) || 'Your apps get changes when you press Sync now.';
+  }
+  // Engine and command line messages say scope and Cloud Connect; the screens say folder and web apps.
+  function plainWords(text) {
+    return String(text || '').replace(/\bscope(s?)\b/g, 'folder$1').replace(/\bScope(s?)\b/g, 'Folder$1')
+      .replace(/\b[Uu]nshare(d?)\b/g, (_, d) => d ? 'stopped sharing' : 'stop sharing')
+      .replace(/(?:NorthKeep's |[Tt]he )?connector server/g, 'our server').replace(/Cloud Connect/g, 'our server').replace(/^our server/, 'Our server');
   }
 
+  let shareProjectsOpen = false;
   function renderShareScopes(s) {
     const list = $('shareScopeList');
     list.textContent = '';
     shareAllStatus = s;
     $('shareAllRow').hidden = !(s.configured && s.unlocked && s.shareable && s.shareable.scopes.some((x) => !x.blocked));
+    $('shareUpdates').hidden = !s.configured;
     if (!s.configured) {
       const start = el('button', 'btn primary tall', 'Set up'); start.type = 'button';
       start.addEventListener('click', () => $('shareServerBtn').click());
-      list.append(el('p', 'muted', 'Let web and phone apps read the folders you choose.'), start);
+      list.append(start);
       return;
     }
-    // Which scopes are shared now lives in the vault (ADR 0038), so while
-    // locked the honest answer is "unknown", not "none" — the server returns
-    // shared_scopes: null and we show an unlock prompt instead of guessing.
+    // Which folders are shared lives in the vault (ADR 0038), so while locked
+    // the honest answer is "unknown", not "none".
     if (!s.unlocked) {
-      list.appendChild(el('p', 'muted',
-        'Your vault is locked. Unlock it to see and manage sharing: the shared-scope list lives inside the vault, so it syncs to every device.'));
+      list.appendChild(el('p', 'muted', 'Unlock NorthKeep to see what is shared.'));
       return;
     }
     const shared = new Set(s.shared_scopes || []);
-    // Union of the vault's scopes and the shared list: a shared scope emptied of
-    // its last memory still needs a row so the user can turn it off.
-    const all = [...new Set([...(s.vault_scopes || []), ...(s.shared_scopes || [])])].sort();
+    // A shared folder emptied of its last memory still needs a row so it can be turned off.
+    const all = [...new Set([...(s.vault_scopes || []), ...(s.shared_scopes || [])])];
     if (all.length === 0) {
-      list.appendChild(el('p', 'muted', 'No scopes yet. Add memories, then share a scope here.'));
+      list.appendChild(el('p', 'muted', 'Nothing to share yet. Save a memory first.'));
       return;
     }
+    const labels = folderLabels(all);
+    const isProject = (scope) => scope.startsWith('project:');
+    all.sort((a, b) => isProject(a) - isProject(b) || shared.has(b) - shared.has(a) || labels.get(a).localeCompare(labels.get(b)));
+    // Projects can run to dozens, so they fold away. The number shared stays in view.
+    const projects = all.filter(isProject);
+    let into = list;
+    const keepOpen = Boolean(shareProjectsOpen);
     for (const scope of all) {
-      const row = el('div', 'scoperow');
-      row.appendChild(el('span', 'sname', scope));
-      const count = s.counts ? s.counts[scope] : undefined;
-      if (count !== undefined) row.appendChild(el('span', 'muted', count + (count === 1 ? ' memory' : ' memories')));
-      if (shared.has(scope)) row.appendChild(el('span', 'badge shared', 'SHARED'));
-      row.appendChild(el('span', 'grow'));
-      const toggle = el('label', 'sharetoggle');
+      if (scope === projects[0] && projects.length < all.length) {
+        const fold = el('details', 'drow'); fold.open = keepOpen;
+        fold.addEventListener('toggle', () => { shareProjectsOpen = fold.open; });
+        const on = projects.filter((x) => shared.has(x)).length;
+        const head = el('summary', undefined, 'Projects'); head.appendChild(el('span', 'row-note', on ? on + ' shared' : ''));
+        fold.appendChild(head); list.appendChild(fold); into = el('div'); fold.appendChild(into);
+      }
+      const row = el('label', 'switch-row folder-row');
+      const words = el('span', 'grow');
+      words.appendChild(el('strong', undefined, labels.get(scope)));
+      row.appendChild(words);
+      if (shared.has(scope)) row.appendChild(el('span', 'tag warn', 'Shared'));
       const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.checked = shared.has(scope);
-      // This list only renders while unlocked now (the marks live in the
-      // vault), so every toggle is live.
-      cb.disabled = false;
-      const cbLabel = document.createTextNode(cb.checked ? 'Shared' : 'Share');
-      toggle.appendChild(cb);
-      toggle.appendChild(cbLabel);
+      cb.type = 'checkbox'; cb.setAttribute('role', 'switch'); cb.setAttribute('aria-label', 'Share ' + labels.get(scope));
+      cb.checked = shared.has(scope); cb.dataset.shareScope = scope;
+      // The switch moves only after the dialog's change has really happened.
       cb.addEventListener('change', () => {
-        if (cb.checked) {
-          cb.checked = false; // the confirm dialog drives the real change
-          askShareConfirm(scope, count);
-        } else {
-          cb.checked = true; // stays Shared until the confirm dialog completes the unshare
-          askUnshareConfirm(scope, count);
-        }
+        const on = cb.checked;
+        cb.checked = !on;
+        if (on) askShareConfirm(scope, labels.get(scope), cb); else askUnshareConfirm(scope, labels.get(scope), cb);
       });
-      row.appendChild(toggle);
-      list.appendChild(row);
+      row.appendChild(cb);
+      into.appendChild(row);
     }
   }
 
@@ -6799,26 +6723,27 @@
   }
   // No status means this page stopped waiting; the share may still finish.
   function shareFailureText(e) {
-    return e.status ? e.message : 'NorthKeep has not answered yet. A scope marked Shared may have been sent. Look again in a minute, then use Sync now.';
+    return e.status ? plainWords(e.message) : 'NorthKeep has not answered yet. A folder marked Shared may have been sent. Look again in a minute, then press Sync now.';
   }
 
   function openShareAll(returnTo) {
     const s = shareAllStatus;
     const ticked = new Set();
     const boxes = [];
-    openGuardDialog('Share all', 'share-all-dialog', (body) => {
-      body.appendChild(el('p', undefined, 'Tick the scopes your AI apps may read in full. Nothing is shared until you press Share.'));
+    const labels = folderLabels(s.shareable.scopes.map((x) => x.scope));
+    openGuardDialog('Share several folders', 'share-all-dialog', (body) => {
+      body.appendChild(el('p', undefined, 'Your web apps can read everything in the ones you tick, now and later.'));
       const all = el('button', 'btn', 'Select all'); all.type = 'button'; all.style.minHeight = '44px'; all.setAttribute('data-autofocus', '');
-      const list = el('div', 'share-all-list'); list.setAttribute('role', 'group'); list.setAttribute('aria-label', 'Private scopes');
+      const list = el('div', 'share-all-list'); list.setAttribute('role', 'group'); list.setAttribute('aria-label', 'Private folders');
       const total = el('p', undefined, ''); total.setAttribute('role', 'status');
       const err = el('div', 'err'); err.setAttribute('role', 'alert');
       const share = el('button', 'btn primary', 'Share'); share.type = 'button';
       const update = () => {
         const t = shareAllTotals(s, ticked);
         total.textContent = t.over
-          ? 'That is more than Cloud Connect can hold (5,000 memories or 4 MB in all). Untick some scopes.'
+          ? 'That is too much to share (5,000 memories or 4 MB in all). Untick some.'
           : t.scopes === 0 ? 'Nothing is ticked.' : t.count + (t.count === 1 ? ' memory' : ' memories') + ' will be copied off ' + devicePlace() + '.';
-        share.textContent = t.scopes === 0 ? 'Share' : 'Share ' + t.scopes + (t.scopes === 1 ? ' scope' : ' scopes');
+        share.textContent = t.scopes === 0 ? 'Share' : 'Share ' + t.scopes + (t.scopes === 1 ? ' folder' : ' folders');
         share.disabled = t.scopes === 0 || t.over;
       };
       for (const x of s.shareable.scopes) {
@@ -6826,7 +6751,7 @@
         const box = document.createElement('input'); box.type = 'checkbox'; box.disabled = Boolean(x.blocked);
         box.addEventListener('change', () => { if (box.checked) ticked.add(x.scope); else ticked.delete(x.scope); update(); });
         const text = el('span');
-        text.append(el('strong', undefined, x.scope), el('small', undefined, x.count + (x.count === 1 ? ' memory' : ' memories')
+        text.append(el('strong', undefined, labels.get(x.scope)), el('small', undefined, x.count + (x.count === 1 ? ' memory' : ' memories')
           + (x.blocked === 'too_large' ? '. One is too large to share. Shorten it first.'
             : x.blocked === 'name' ? '. This name cannot be shared.'
             : x.turned_off_before ? '. Sharing was turned off before, so Select all skips it.' : '')));
@@ -6837,10 +6762,9 @@
       all.addEventListener('click', () => { for (const b of boxes) { b.box.checked = true; ticked.add(b.scope); } update(); });
       const facts = el('ul', 'share-all-facts');
       for (const line of [
-        'Cloud Connect stores them encrypted and briefly decrypts them to answer your apps. It can always see scope names, counts and when they change.',
-        'This applies on every device that syncs this vault. Scopes you make later start private.',
-        'If a connected app saved something to a private project, sharing that project lets it in.',
-        'You can turn sharing off for any scope, which deletes it from our server.',
+        'They are copied to our server, which unlocks them briefly to answer your apps.',
+        'This applies on all your devices. Anything an app was waiting to add comes in too.',
+        'You can turn any of them off later.',
       ]) facts.appendChild(el('li', undefined, line));
       const row = el('div', 'row'); row.style.justifyContent = 'flex-end';
       const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', closeGuardDialog);
@@ -6856,7 +6780,7 @@
           if (e.message === 'locked') { closeGuardDialog(); return; }
           if (e.status === 402) {
             update(); subscribe.hidden = false;
-            err.textContent = 'Sharing needs the $10/month hosted subscription (the same one that covers Sync). Subscribe, then share again.';
+            err.textContent = SHARE_NEEDS_PLAN;
             return;
           }
           // The marks may have changed, so the list behind this dialog is read again.
@@ -6870,56 +6794,45 @@
   }
   $('shareAllBtn').addEventListener('click', (e) => openShareAll(e.currentTarget));
 
-  function askShareConfirm(scope, count) {
-    pendingShareScope = scope;
-    $('shareConfirmTitle').textContent = "Share the '" + scope + "' scope?";
-    const n = count === undefined ? 'the memories' : (count + (count === 1 ? ' memory' : ' memories'));
-    $('shareConfirmLead').textContent =
-      'You are about to copy ' + n + " in the '" + scope + "' scope off " + devicePlace() + " to " +
-      "NorthKeep's connector server, where the AI apps you connect can read them. " +
-      'Sharing applies to this scope on every device that syncs this vault, and so does unsharing.';
-    $('shareConfirmErr').textContent = '';
-    $('shareConfirmYes').disabled = false;
-    $('shareConfirmYes').textContent = 'Share this scope'; // reset after a prior "Sharing…" run
-    $('shareConfirmSubscribe').hidden = true; // reset after a prior 402 (subscription required)
-    $('shareConfirmOverlay').hidden = false;
+  const SHARE_NEEDS_PLAN = 'Sharing is part of the $10 a month plan. Subscribe, then press Share again.';
+  // Rebuilding the list replaces the switch that opened the dialog, so find it again.
+  async function reloadSharingAt(scope) {
+    await loadSharing();
+    const box = Array.from($('shareScopeList').querySelectorAll('input')).find((x) => x.dataset.shareScope === scope);
+    if (box && $('guardDialogOverlay').hidden) box.focus();
   }
-  function closeShareConfirm() {
-    $('shareConfirmOverlay').hidden = true;
-    pendingShareScope = null;
+  // ADR 0114 D2: every line here stays in view before Share is pressed.
+  function askShareConfirm(scope, label, returnTo) {
+    openGuardDialog('Share ' + label + '?', 'share-dialog', (body) => {
+      for (const line of [
+        'Your web apps can read everything in it, now and later.',
+        'It’s copied to our server, which unlocks it briefly to answer them.',
+        'This applies on all your devices. Anything an app was waiting to add here comes in too.',
+      ]) body.appendChild(el('p', undefined, line));
+      const err = el('div', 'err'); err.setAttribute('role', 'alert');
+      const row = el('div', 'row');
+      const yes = el('button', 'btn primary', 'Share'); yes.type = 'button';
+      const no = el('button', 'btn', 'Keep private'); no.type = 'button'; no.dataset.autofocus = ''; no.addEventListener('click', closeGuardDialog);
+      const subscribe = el('button', 'btn primary', 'Subscribe'); subscribe.type = 'button'; subscribe.hidden = true;
+      subscribe.addEventListener('click', () => subscribeToShare(subscribe, err));
+      yes.addEventListener('click', async () => {
+        err.textContent = ''; yes.disabled = true; yes.textContent = 'Sharing…';
+        try {
+          await api('/api/share/add', { method: 'POST', json: { scope } });
+          closeGuardDialog(); await reloadSharingAt(scope);
+        } catch (e) {
+          if (e.message === 'locked') return;
+          yes.disabled = false; yes.textContent = 'Share';
+          if (e.code === 'push_unknown' || e.code === 'stale_push' || !e.status) {
+            closeGuardDialog(); await reloadSharingAt(scope); $('shareScopeErr').textContent = shareFailureText(e);
+          } else if (e.status === 402) {
+            subscribe.hidden = false; err.textContent = SHARE_NEEDS_PLAN;
+          } else err.textContent = plainWords(e.message);
+        }
+      });
+      row.append(yes, subscribe, no); body.append(err, row);
+    }, returnTo);
   }
-  $('shareConfirmCancel').addEventListener('click', () => { closeShareConfirm(); loadSharing(); });
-  $('shareConfirmYes').addEventListener('click', async () => {
-    if (!pendingShareScope) return;
-    const scope = pendingShareScope;
-    const yes = $('shareConfirmYes');
-    const yesLabel = yes.textContent;
-    $('shareConfirmErr').textContent = '';
-    yes.disabled = true;
-    yes.textContent = 'Sharing…'; // pushing plaintext to the server can take a moment
-    try {
-      await api('/api/share/add', { method: 'POST', json: { scope } });
-      closeShareConfirm();
-      await loadSharing();
-    } catch (e) {
-      yes.disabled = false;
-      yes.textContent = yesLabel;
-      if (e.code === 'push_unknown' || e.code === 'stale_push' || (!e.status && e.message !== 'locked')) {
-        closeShareConfirm(); await loadSharing(); $('shareScopeErr').textContent = shareFailureText(e);
-      } else if (e.status === 402) {
-        // Sharing rides the same $10/mo hosted subscription as Sync. Reveal a
-        // Subscribe action; leave Share visible so a retry works once the
-        // subscription is active (the desktop re-fetches its entitlement).
-        $('shareConfirmSubscribe').hidden = false;
-        $('shareConfirmErr').textContent =
-          'Sharing needs the $10/month hosted subscription (the same one that covers Sync). Subscribe, then Share again.';
-      } else {
-        $('shareConfirmErr').textContent =
-          e.message === 'locked' ? 'Your vault is locked. Unlock it, then share again.' : e.message;
-      }
-    }
-  });
-  $('shareConfirmSubscribe').addEventListener('click', () => subscribeToShare($('shareConfirmSubscribe'), $('shareConfirmErr')));
   async function subscribeToShare(btn, errNode) {
     btn.disabled = true;
     try {
@@ -6934,50 +6847,81 @@
     }
   }
 
-  // Unshare goes through the same in-app confirm overlay as Share — never
-  // window.confirm, which is unreliable in the desktop webview and made the
-  // toggle look stuck. The scope stays visibly Shared until the server delete
-  // actually succeeds; any failure is shown in the dialog, never swallowed by a
-  // silent snap-back (which reads as "the scope won't turn off").
-  let pendingUnshareScope = null;
-  function askUnshareConfirm(scope, count) {
-    pendingUnshareScope = scope;
-    const n = count === undefined ? 'the memories' : (count + (count === 1 ? ' memory' : ' memories'));
-    $('unshareConfirmTitle').textContent = "Stop sharing the '" + scope + "' scope?";
-    $('unshareConfirmLead').textContent =
-      'This removes ' + n + " in the '" + scope + "' scope from NorthKeep's connector server.";
-    $('unshareConfirmErr').textContent = '';
-    const yes = $('unshareConfirmYes');
-    yes.disabled = false;
-    yes.textContent = 'Stop sharing';
-    $('unshareConfirmOverlay').hidden = false;
+  // The folder stays marked Shared until the server delete succeeds, and a
+  // failure is said in the dialog, never hidden by the switch moving back.
+  function askUnshareConfirm(scope, label, returnTo) {
+    openGuardDialog('Stop sharing ' + label + '?', 'share-dialog', (body) => {
+      for (const line of [
+        'We delete the copy on our server. Your memories stay on your devices.',
+        'Apps may keep what they already read.',
+        'This applies on all your devices.',
+      ]) body.appendChild(el('p', undefined, line));
+      const err = el('div', 'err'); err.setAttribute('role', 'alert');
+      const row = el('div', 'row');
+      const yes = el('button', 'btn danger', 'Stop sharing'); yes.type = 'button';
+      const no = el('button', 'btn', 'Keep sharing'); no.type = 'button'; no.dataset.autofocus = ''; no.addEventListener('click', closeGuardDialog);
+      yes.addEventListener('click', async () => {
+        err.textContent = ''; yes.disabled = true; yes.textContent = 'Stopping…';
+        try {
+          await api('/api/share/remove', { method: 'POST', json: { scope } });
+          closeGuardDialog(); await reloadSharingAt(scope);
+        } catch (e) {
+          if (e.message === 'locked') return;
+          yes.disabled = false; yes.textContent = 'Stop sharing';
+          err.textContent = plainWords(e.message) || 'We couldn’t reach our server. This folder is still shared. Try again.';
+        }
+      });
+      row.append(yes, no); body.append(err, row);
+    }, returnTo);
   }
-  function closeUnshareConfirm() {
-    $('unshareConfirmOverlay').hidden = true;
-    pendingUnshareScope = null;
+  function tellInDialog(title, lines) {
+    openGuardDialog(title, 'share-dialog', (body) => {
+      for (const [lead, text] of lines) {
+        const line = el('p'); if (lead) line.append(el('strong', undefined, lead), ' '); line.append(text); body.appendChild(line);
+      }
+      const row = el('div', 'row'); const ok = el('button', 'btn primary', 'OK'); ok.type = 'button'; ok.addEventListener('click', closeGuardDialog);
+      row.appendChild(ok); body.appendChild(row);
+    });
   }
-  $('unshareConfirmCancel').addEventListener('click', () => { closeUnshareConfirm(); loadSharing(); });
-  $('unshareConfirmYes').addEventListener('click', async () => {
-    if (!pendingUnshareScope) return;
-    const scope = pendingUnshareScope;
-    const yes = $('unshareConfirmYes');
-    const yesLabel = yes.textContent;
-    $('unshareConfirmErr').textContent = '';
-    yes.disabled = true;
-    yes.textContent = 'Stopping…';
-    try {
-      await api('/api/share/remove', { method: 'POST', json: { scope } });
-      closeUnshareConfirm();
-      await loadSharing();
-    } catch (e) {
-      yes.disabled = false;
-      yes.textContent = yesLabel;
-      $('unshareConfirmErr').textContent =
-        e.message && e.message !== 'locked'
-          ? e.message
-          : 'Could not reach the connector server. Your scope is still shared. Try again.';
-    }
+  $('shareWhoRow').addEventListener('click', () => tellInDialog('Who can read shared folders?', [
+    ['The apps you connect.', 'They read everything in them.'],
+    ['Our server, for a moment.', 'It unlocks them to answer your apps, then locks them again.'],
+    ['', 'It always sees folder names, how many memories, and when they change.'],
+  ]));
+
+  // --- Connect an app: which one, where to paste the address, then the code.
+  let joinApp = '';
+  function joinStep(id) {
+    for (const step of ['joinPick', 'joinAdd', 'joinCode']) $(step).hidden = step !== id;
+    if (id !== 'joinCode') clearPairCode();
+    const title = $(id).querySelector('h2');
+    if (!$('view-join').hidden) title.focus();
+  }
+  function clearPairCode() {
+    if (sharePairTimer) { clearInterval(sharePairTimer); sharePairTimer = null; }
+    $('sharePairCode').textContent = ''; $('sharePairCountdown').textContent = '';
+  }
+  $('shareJoinBtn').addEventListener('click', () => showTop('join'));
+  for (const button of $('joinPick').querySelectorAll('[data-join]')) button.addEventListener('click', () => {
+    joinApp = button.dataset.join;
+    const app = joinApp || 'the app';
+    $('joinAddTitle').textContent = 'Connect ' + (joinApp || 'your app');
+    $('joinWhere').textContent = joinApp === 'ChatGPT' ? 'In ChatGPT, open Settings, Connectors, Create'
+      : joinApp === 'Claude' ? 'In Claude, open Settings, Connectors, Add custom connector' : 'In the app, add a custom connector';
+    $('joinPaste').textContent = joinApp === 'ChatGPT' ? 'Name it NorthKeep, paste the address, and pick OAuth.' : 'Paste the address there.';
+    $('joinDevMode').hidden = joinApp !== 'ChatGPT';
+    $('joinPerChat').hidden = joinApp !== 'ChatGPT';
+    $('joinCodeTitle').textContent = 'Type this code in ' + app;
+    $('joinOnly').textContent = 'Only type it on the NorthKeep page that ' + app + ' opens.';
+    $('sharePairErr').textContent = '';
+    joinStep('joinAdd');
   });
+  $('joinDevMode').addEventListener('click', () => tellInDialog('Turn on Developer Mode', [
+    ['', 'In ChatGPT: Settings, Connectors, Advanced, Developer Mode.'],
+    ['', 'Some accounts have it under Security. Some plans don’t offer it.'],
+  ]));
+  $('sharePairAgain').addEventListener('click', () => $('sharePairBtn').click());
+  $('joinDone').addEventListener('click', () => showTop('sharing'));
 
   $('shareServerBtn').addEventListener('click', async () => {
     const url = $('shareServerUrl').value.trim();
@@ -6998,13 +6942,12 @@
     $('sharePairBtn').disabled = true;
     try {
       const r = await api('/api/share/pair', { method: 'POST' });
-      $('shareMcpUrl').textContent = r.mcp_url || '';
+      if ($('view-join').hidden) return; // left the page while it was asked for
+      joinStep('joinCode');
       $('sharePairCode').textContent = r.code || '';
-      $('sharePairCode').style.opacity = '1';
-      $('sharePairOut').hidden = false;
       startPairCountdown(r.expires_in_seconds || 600);
     } catch (e) {
-      if (e.message !== 'locked') $('sharePairErr').textContent = e.message;
+      if (e.message !== 'locked') { joinStep('joinAdd'); $('sharePairErr').textContent = plainWords(e.message); }
     } finally {
       $('sharePairBtn').disabled = false;
       // Pairing is what enables Sync now with nothing shared; refresh the button.
@@ -7054,17 +6997,17 @@
   function startPairCountdown(seconds) {
     if (sharePairTimer) clearInterval(sharePairTimer);
     const cd = $('sharePairCountdown');
-    let left = seconds;
+    const until = Date.now() + seconds * 1000;
+    $('sharePairAgain').hidden = true;
     const tick = () => {
+      const left = Math.ceil((until - Date.now()) / 1000);
       if (left <= 0) {
-        clearInterval(sharePairTimer); sharePairTimer = null;
-        cd.textContent = 'This code has expired. Get a new one.';
-        $('sharePairCode').style.opacity = '.4';
+        clearPairCode();
+        $('sharePairCode').textContent = 'Expired';
+        $('sharePairAgain').hidden = false;
         return;
       }
-      const m = Math.floor(left / 60), sec = left % 60;
-      cd.textContent = 'Valid for ' + m + ':' + String(sec).padStart(2, '0');
-      left -= 1;
+      cd.textContent = 'Good for ' + (left > 60 ? Math.ceil(left / 60) + ' minutes.' : left + ' seconds.');
     };
     tick();
     sharePairTimer = setInterval(tick, 1000);
@@ -7137,7 +7080,11 @@
     if (detail) copy.appendChild(el('p', undefined, detail));
     item.append(box, copy); return { item, box };
   }
-  function scopeLabel(scope) { return String(scope || '').replace(/^project:/, ''); }
+  // Named against every folder here, so a new one cannot pass for one already on this device.
+  function scopeLabel(scope) {
+    const known = shareAllStatus ? [...(shareAllStatus.vault_scopes || []), ...(shareAllStatus.shared_scopes || [])] : [];
+    return folderLabels([...new Set([...known, scope])]).get(scope);
+  }
 
   // How many changes Apply makes: every addition, plus the checked updates and removals.
   function syncApplyCount(plan, approve) {
@@ -7145,30 +7092,30 @@
   }
 
   function openSyncPreview(plan, returnTo = $('shareSyncBtn')) {
-    openGuardDialog('Review this sync', 'sync-dialog', (body) => {
+    openGuardDialog('Bring these in?', 'sync-dialog', (body) => {
       body.replaceChildren();
-      body.appendChild(el('p', 'lead muted', 'Your AI apps made changes since ' + devicePlace() + ' last synced. Nothing on ' + devicePlace() + ' has changed yet.'));
+      body.appendChild(el('p', 'lead muted', 'Your web apps changed these. Nothing here has changed yet.'));
       const byScope = Object.entries((plan.additions && plan.additions.by_scope) || {});
       const addCount = (plan.additions ? plan.additions.count : 0) + (plan.new_projects || []).length;
       if (addCount) {
         const group = planGroup('Will add', addCount);
         for (const [scope, n] of byScope) group.appendChild(planItem(n + (n === 1 ? ' new memory in ' : ' new memories in ') + scopeLabel(scope)));
-        for (const slug of plan.new_projects || []) group.appendChild(planItem('New project: ' + slug, 'A connected app created it. It arrives marked Shared, and later edits to it are pushed.'));
+        for (const slug of plan.new_projects || []) group.appendChild(planItem('New project: ' + scopeLabel('project:' + slug), 'A connected app started it. It arrives shared with your web apps.'));
         body.appendChild(group);
       }
       const updates = [], removes = [];
       if ((plan.replacements || []).length) {
         const group = planGroup('Will update', plan.replacements.length);
-        group.appendChild(el('p', 'plan-note muted', 'Uncheck any you want to leave as they are. An unchecked one asks again next time.'));
+        group.appendChild(el('p', 'plan-note muted', 'Untick any to leave as they are. They ask again next time.'));
         for (const r of plan.replacements) {
-          const pick = planPick(r.project, '', 'A connected app updated it from your current version' + (r.local_updated_at ? ', saved ' + projectDate(r.local_updated_at) : '') + '. Your current version stays in history.', true);
+          const pick = planPick(r.project, '', 'A connected app updated it' + (r.local_updated_at ? '. Yours is from ' + projectDate(r.local_updated_at) : '') + ', and stays in history.', true);
           updates.push({ id: r.server_id, box: pick.box }); group.appendChild(pick.item);
         }
         body.appendChild(group);
       }
       if ((plan.conflicts || []).length) {
         const group = planGroup('Needs your decision', plan.conflicts.length, 'decide');
-        group.appendChild(el('p', 'plan-note muted', 'Apply leaves these alone. They wait here until you choose.'));
+        group.appendChild(el('p', 'plan-note muted', 'These wait until you choose.'));
         for (const c of plan.conflicts) {
           const item = planItem(c.project, [decisionReason(c), decisionDates(c)].filter(Boolean).join(' '));
           const review = el('button', 'btn', 'Review'); review.type = 'button'; review.setAttribute('aria-label', 'Review ' + c.project);
@@ -7179,7 +7126,7 @@
       }
       if ((plan.forgets || []).length) {
         const group = planGroup('Will remove', plan.forgets.length);
-        group.appendChild(el('p', 'plan-note muted', 'Forgotten in your AI apps. They leave current memories on ' + devicePlace() + '. Uncheck any you want to keep. An unchecked one asks again next time.'));
+        group.appendChild(el('p', 'plan-note muted', 'You forgot these in your web apps. Untick any to keep. They ask again next time.'));
         for (const f of plan.forgets) {
           const passed = (f.passed || []).length ? 'Passed milestones it removes: ' + f.passed.join(', ') : '';
           const combined = f.combined ? 'Also removes the combined memory that holds it: "' + f.combined + '". The other memories in it come back.' : '';
@@ -7192,16 +7139,16 @@
       const swaps = [];
       if ((plan.cloud_replaces || []).length) {
         const group = planGroup('Will replace', plan.cloud_replaces.length);
-        group.appendChild(el('p', 'plan-note muted', 'An AI app saved a newer version of these memories. The old one stays in history. Uncheck any you want to keep as they are. An unchecked one asks again next time.'));
+        group.appendChild(el('p', 'plan-note muted', 'An app saved a newer version. The old one stays in history. Untick any to leave as they are. They ask again next time.'));
         for (const r of plan.cloud_replaces) {
           const pick = planPick(scopeLabel(r.scope), r.line, '', true);
           swaps.push({ id: r.replace_id, box: pick.box }); group.appendChild(pick.item);
         }
         body.appendChild(group);
       }
-      for (const message of plan.held_messages || []) body.appendChild(el('p', 'plan-held muted', message));
+      for (const message of plan.held_messages || []) body.appendChild(el('p', 'plan-held muted', plainWords(message)));
       const err = el('div', 'err'); err.setAttribute('role', 'alert'); body.appendChild(err);
-      const foot = el('div', 'plan-foot'); foot.appendChild(el('p', 'muted', 'Anything that arrives after this preview waits for the next Sync now.'));
+      const foot = el('div', 'plan-foot'); foot.appendChild(el('p', 'muted', 'Anything newer waits for the next Sync now.'));
       const actions = el('div', 'row');
       const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.dataset.autofocus = '';
       cancel.addEventListener('click', () => { closeGuardDialog(); $('shareSyncResult').textContent = 'Nothing changed. Sync now again when you are ready.'; });
@@ -7231,15 +7178,15 @@
     if (tidy.applied) changed.push('applied ' + plural(tidy.applied, 'cleanup', 'cleanups') + ' you agreed to in chat');
     if (tidy.undone) changed.push('undid ' + plural(tidy.undone, 'cleanup', 'cleanups'));
     lines.push((changed.length ? 'Done. ' + changed.join(', ').replace(/^./, (c) => c.toUpperCase()) + '.' : 'Done. Nothing new from your AI apps.') +
-      (r.push_error ? '' : ' Sent ' + plural(r.pushed || 0, 'memory', 'memories') + ' to Cloud Connect.'));
+      (r.push_error ? '' : ' Sent ' + plural(r.pushed || 0, 'memory', 'memories') + ' to your web apps.'));
     const waiting = ((r.needs_review && r.needs_review.replacements) || []).length + ((r.needs_review && r.needs_review.forgets) || []).length + ((r.needs_review && r.needs_review.cloud_replaces) || []).length;
     if (tidy.undo_refused) lines.push(plural(tidy.undo_refused, 'Undo', 'Undos') + ' from a connected app could not be done. Review says why.');
     if (tidy.refused) lines.push(plural(tidy.refused, 'cleanup', 'cleanups') + ' from a connected app could not be applied. Review says why.');
     if (tidy.deferred) lines.push(plural(tidy.deferred, 'cleanup waits', 'cleanups wait') + ' for tomorrow, because today\'s limit is reached. Press Sync now again then.');
     if (waiting) lines.push(plural(waiting, 'change you left unchecked waits', 'changes you left unchecked wait') + ' for the next Sync now.');
-    if (r.push_error) lines.push('Saved on ' + devicePlace() + ', but Cloud Connect was not updated: ' + pushErrorText(r.push_error, r.push_oversize));
-    for (const m of r.held_messages || []) lines.push(m);
-    for (const s of r.newly_shared || []) lines.push('"' + s + '" came from a connected app and is now marked Shared. Later edits to it are pushed; unshare it above to stop.');
+    if (r.push_error) lines.push('Saved on ' + devicePlace() + ', but your web apps did not get it: ' + plainWords(pushErrorText(r.push_error, r.push_oversize)));
+    for (const m of r.held_messages || []) lines.push(plainWords(m));
+    for (const s of r.newly_shared || []) lines.push(scopeLabel(s) + ' came from a connected app, so it is shared. You can turn that off above.');
     return lines;
   }
 
@@ -7268,7 +7215,7 @@
       showShareSyncResult(r);
       return true;
     } catch (e) {
-      const text = e.message === 'locked' ? 'Your vault is locked. Unlock it, then Sync now again.' : e.message;
+      const text = e.message === 'locked' ? 'Unlock NorthKeep, then press Sync now again.' : plainWords(e.message);
       if (errNode) errNode.textContent = text; else { $('shareSyncResult').hidden = true; $('shareSyncErr').textContent = text; }
       return false;
     } finally {
@@ -7289,7 +7236,7 @@
       plan = await api('/api/share/sync', { method: 'POST', json: {} });
     } catch (e) {
       out.hidden = true;
-      err.textContent = e.message === 'locked' ? 'Your vault is locked. Unlock it, then Sync now again.' : e.message;
+      err.textContent = e.message === 'locked' ? 'Unlock NorthKeep, then press Sync now again.' : plainWords(e.message);
       $('shareSyncBtn').disabled = false;
       return;
     }
@@ -8146,7 +8093,7 @@
 
   $('brainCreateBtn').addEventListener('click', async () => {
     const scope = $('brainCreateScope').value.trim();
-    if (!scope) { $('brainResult').textContent = 'Enter a local scope name.'; return; }
+    if (!scope) { $('brainResult').textContent = 'Type a folder name first.'; return; }
     try {
       const r = await api('/api/brains/create', { method: 'POST', json: { local_scope: scope } });
       $('brainResult').textContent = 'Created Shared Brain ' + r.brain_id + ' (' + r.local_scope + ').';

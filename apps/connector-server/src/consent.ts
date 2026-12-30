@@ -58,8 +58,8 @@ export function renderConsentPage(p: ConsentParams, opts: { error?: string } = {
 <title>Connect to NorthKeep</title>
 <body style="font-family:system-ui,-apple-system,sans-serif;max-width:30rem;margin:8vh auto;padding:0 1.5rem;color:#24221c;background:#f6f4ef;line-height:1.5">
   <h1 style="font-weight:600;font-size:1.4rem">Connect ${who} to NorthKeep</h1>
-  <p style="color:#6b665a">${who} wants to read the memory scopes you have marked <b>Shared</b>. Enter the pairing code from NorthKeep to allow it. It never sees your private scopes.</p>
-  <p style="color:#6b665a">After you allow it, NorthKeep sends you to <b>${esc(redirectHost(p.redirectUri))}</b>. If that is not the app you meant to connect, stop here. The name above comes from the app and is not verified.</p>
+  <p style="color:#6b665a">${who} wants to read and change the folders you share. Type the code from NorthKeep to allow it. It never sees your private folders.</p>
+  <p style="color:#6b665a">You will go back to <b>${esc(redirectHost(p.redirectUri))}</b>. If that is not the app you meant to connect, stop here. The app chose its own name, and we have not checked it.</p>
   <p style="color:#8a8477;font-size:.85rem">App ID <code>${esc(p.clientId)}</code></p>
   ${errorBanner}
   <form method="POST" action="/consent">
@@ -69,14 +69,14 @@ export function renderConsentPage(p: ConsentParams, opts: { error?: string } = {
     ${hidden('state', p.state)}
     ${hidden('scope', p.scope)}
     ${hidden('resource', p.resource)}
-    <label style="display:block;margin:1.25rem 0 .4rem;font-weight:600">Pairing code</label>
+    <label style="display:block;margin:1.25rem 0 .4rem;font-weight:600">Code</label>
     <input name="pairing_code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"
       placeholder="8 characters" required
       style="width:100%;box-sizing:border-box;font-size:1.25rem;letter-spacing:.15em;text-transform:uppercase;padding:.7rem .8rem;border:1px solid #cfc9ba;border-radius:8px;background:#fff">
-    <p style="color:#8a8477;font-size:.85rem;margin-top:.5rem">Get a code with <code>northkeep share code</code> or the Sharing tab. A code from the app is single-use and expires after 10 minutes.</p>
+    <p style="color:#8a8477;font-size:.85rem;margin-top:.5rem">In NorthKeep, open Apps, Web and phone apps, Connect an app. Each code works once, for 10 minutes. We will never ask you for it.</p>
     <div style="margin-top:1.5rem;border-top:1px solid #e6e0d4;padding-top:1rem">
-      <h2 style="font-size:1rem;font-weight:700;margin:0 0 .4rem">Before you allow it, copy this</h2>
-      <p style="color:#6b665a;margin:0 0 .6rem">Some apps do not look in NorthKeep unless you ask them to. Paste this into the app's instructions once and it will.</p>
+      <h2 style="font-size:1rem;font-weight:700;margin:0 0 .4rem">For some apps, copy this first</h2>
+      <p style="color:#6b665a;margin:0 0 .6rem">Some apps only look in NorthKeep when told to. Paste this into the app's instructions once.</p>
       <p id="nk-sentence" style="background:#fffdf8;border:1px solid #e6e0d4;border-radius:8px;padding:.75rem;margin:0 0 .6rem;-webkit-user-select:all;user-select:all">${esc(LOOK_FIRST_SENTENCE)}</p>
       <p style="margin:0 0 .6rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap">
         <button type="button" id="nk-copy" hidden style="min-height:44px;font-size:.95rem;font-weight:600;padding:0 .9rem;border:1px solid #cfc9ba;border-radius:8px;background:#fffdf8;color:#24221c;cursor:pointer">Copy sentence</button>
