@@ -56,7 +56,7 @@ export function registerTeamTools(server: McpServer, deps: TeamToolDeps): Regist
     const team = deps.openProven(vaultPath, stamps);
     try {
       team.keepOnly(new Set(vault.scopes().map(parseProjectSlug).filter((slug): slug is string => slug !== null)));
-      team.forProject(project, vault.projectGeneration(project));
+      team.forProject(project, vault.projectLineage(project));
       return fn(team);
     } finally {
       team.close();

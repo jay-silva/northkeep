@@ -42,7 +42,7 @@ Builds on the rules of ADR 0072 and ADR 0079 and leaves their notes, claims and 
 
 A new SQLite file beside the notes file, named for its vault by the same rule as the notes file, so two vaults never share one. Message rows are sealed the way notes are, with a key derived under its own label and with the table, row id and project as associated data. It has its own key-check row. Older builds do not know the file.
 
-- `policy(project, changed_at, blob)`: one sealed record for each project: `{ stamp, handoffs, paused, members: [{ id, app, chat_id, name }] }`. This is the only place membership, the switch and Pause live. There is no plain copy. A chat that leaves is dropped from it, and its unread messages are marked expired. `changed_at` tells a server when to look again.
+- `policy(project, changed_at, blob)`: one sealed record for each project: `{ stamp, anchor, handoffs, paused, members: [{ id, app, chat_id, name }] }`. This is the only place membership, the switch and Pause live. There is no plain copy. A chat that leaves is dropped from it, and its unread messages are marked expired. `changed_at` tells a server when to look again.
 - `requests(id, project, asked_at, blob)`: chats asking to join, sealed: `{ app, chat_id, name }`. Asking never touches the policy record. The user can decline one; it lapses after 24 hours, and a project holds at most 10.
 - `wakes(member_id, project, app, state, sent_at, answered_at, tries, fails, failed_since)`: `state` is `none`, `sending`, `out` or `failed`
 - `messages(seq, id, project, created_at, client_id, blob)`: `{ from, from_name, to, to_names, body, reply_to?, thread, handoff }`. Names are kept so history still reads after someone leaves. A notice from NorthKeep has no `from`
@@ -52,9 +52,9 @@ A new SQLite file beside the notes file, named for its vault by the same rule as
 
 **Old records cannot be put back.** Every change to a `policy` record gives it a new random 128-bit `stamp`, and the current stamp for each project is kept in the Mac's Keychain beside the vault key. A record with any other stamp, or no Keychain entry, counts as no team: no members, handoffs off, and the Mac app says the team must be set up again. Stamps never repeat. A Keychain that could not be read is not the same as one with no entry: the call fails and nothing changes. Where the Keychain is not used, there are no teams.
 
-**A team belongs to one project, not to its name.** The record and each request to join also hold the project's *generation*: the ids of its deleted documents in the vault. Deleting a project changes it, here or through sync; saving or clearing old history does not. Every team call from a tool or the Mac app compares it first and clears a team or request left by an earlier project of the same name, even one whose file was moved away and put back.
+**A team belongs to one project, not to its name.** The record and each request to join also hold an *anchor*: the id of the oldest version of the project's document when they were made. The vault keeps the chain of versions through saves and history clearing. A project deleted, or whose document was moved away, and then made again starts a new chain, here or through sync. Every team call from a tool or the Mac app checks that the anchor is in the current document's chain, and clears a team or request that belongs to an earlier project of the same name, even one whose file was moved away and put back. A sync conflict that left two current documents can lose the anchor when one is deleted; the team is then cleared.
 
-A change holds the file's write lock while it reads the record, writes the Keychain and writes the record, so two changes cannot lose one another. A reader that finds a mismatch looks once more under that lock before it says there is no team, so it never sees a change half made. A crash between the two writes closes the team, never opens it. Only the Mac app, a leaving member and project delete change the record. Delete clears the team when it can and never fails because of this file. A file that is no longer a database is renamed aside by the next team call that holds the vault, and the team is set up again.
+A change is made in three steps under the file's write lock, so two changes cannot lose one another: the Keychain entry is set to both the old stamp and the new one, the record is saved with the new one, then the entry is set to the new one alone. Whichever step fails, or the program dies between them, the saved record still matches, and the team is as it was before the change or after it. If the last step fails, the old record would still be accepted until the next read finishes it. A reader that finds a mismatch looks once more under that lock before it says there is no team, so it never sees a change half made. Only the Mac app, a leaving member and project delete change the record. Delete clears the team when it can and never fails because of this file. A file that is no longer a database is renamed aside by the next team call that holds the vault, and the team is set up again.
 
 Plain columns hold only ids, times, counts and wake state. Editing them can delay, repeat or hide a wake or a notice, lift the daily limit, or offer a read message again. It cannot let a chat in, turn on handoffs, end a Pause or show a message.
 
@@ -193,7 +193,7 @@ Of the first draft, which added fields to 0079 notes. Nine flesh wounds, all ans
 |---|---|
 | A wake could answer a question the agent had asked the user | Waking, step 3; the remaining moment is recorded |
 | A failed, paused or crashed wake was never retried | Due rows with three tries, then the sender is told |
-| The handoff switch survived deleting a project | Cleared on delete, and tied to the project's generation |
+| The handoff switch survived deleting a project | Cleared on delete, and tied to the project's document |
 | 200 ordinary notes could push out an unread work order | Own file; unread is never pruned for space |
 | A reply went to the app, not the member | `team_send` defaults to the sender |
 | A program with a shell could turn handoffs on | Passphrase |
@@ -251,12 +251,21 @@ Run against the built code with throwaway vaults and a stubbed Keychain. Forged 
 |---|---|
 | Kill shot: one failed Keychain read while letting a chat in erased the team and its messages | Only the Keychain's own "not found" (exit 44, checked on a real Mac) counts as no entry; anything else stops the call |
 | A Claude chat's server used up another Claude chat's wake, and called it unreachable | Only a chat's own server may take its wake |
-| An old team, handoffs on, could return in a new project of the same name | The project's generation, above |
+| An old team, handoffs on, could return in a new project of the same name | The team is tied to the project's document, above |
 | A damaged team file stopped creating and deleting projects | Neither depends on it now; the next team call sets it aside |
 | "Set up again" froze NorthKeep for 2 to 6 s at a time | No waiting: one second look under the lock |
 | Letting a chat in did not say handoffs were already on | The dialog says so, and a team left empty turns them off |
 | A sender was not told when its reader left | Told at once |
-| Scar: a wake sent with the clock days ahead left the chat asleep | A wake dated in the future no longer counts |
+| Scar: a wake sent with the clock days ahead left the chat asleep | Times written ahead of the clock are brought back to now |
 | Scar: a long message half read was not followed up | It is woken for and reported like an unread one |
 
 Also changed: connecting Claude Code adds the team entry first, so a half-finished connect is not shown as connected; variation selectors are stripped from messages; the join row says when the chat being replaced is still open. Accepted: a message held back by redaction does not wake its reader when redaction is turned off.
+
+### Recheck of the code review (same reviewer): NOT CLEARED
+
+Five of seven closed. Two were answered by a changed approach, so the code gets a fresh review:
+
+- One failed Keychain read just after the new stamp was written still lost the team, because the old stamp was already gone. A change now goes through both stamps, above. A test fails each Keychain step of every kind of change, once and for good, before and after it takes effect; every case ends as before or after the change.
+- The first fix told projects apart by their deleted documents, so moving a document away and making a new project brought the old team back. The team is now tied to the document's own chain of versions.
+
+Also fixed: a clock that had been days ahead woke a chat over and over.

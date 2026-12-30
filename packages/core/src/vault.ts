@@ -3308,14 +3308,18 @@ export class Vault {
   }
 
   /**
-   * Changes whenever this project's current document is deleted, here or on
-   * another device, and never on a save or a history cleanup. Lets data kept
-   * outside the vault tell a project from a later one with the same name.
+   * The ids of the project's current document and every version it grew from,
+   * oldest last. Empty when there is no document. A project deleted or moved
+   * away and made again shares none, so data kept outside the vault can tell.
    */
-  projectGeneration(slug: string): string {
+  projectLineage(slug: string): string[] {
     this.assertOpen();
-    const rows = this.db.prepare("SELECT id FROM memories WHERE scope = ? AND type = 'working' AND forgotten_at IS NOT NULL AND superseded_at IS NULL ORDER BY id").all(projectScope(slug)) as Array<{ id: string }>;
-    return rows.map((r) => r.id).join(' ');
+    const rows = this.db.prepare("SELECT id, superseded_by, superseded_at IS NULL AND forgotten_at IS NULL AS live FROM memories WHERE scope = ? AND type = 'working' ORDER BY created_at DESC, rowid DESC").all(projectScope(slug)) as Array<{ id: string; superseded_by: string | null; live: number }>;
+    const before = new Map<string, string[]>();
+    for (const row of rows) if (row.superseded_by !== null) before.set(row.superseded_by, [...(before.get(row.superseded_by) ?? []), row.id]);
+    const line = new Set(rows.filter((row) => row.live === 1).map((row) => row.id));
+    for (const id of line) for (const earlier of before.get(id) ?? []) line.add(earlier);
+    return [...line];
   }
 
   /**

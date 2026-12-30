@@ -4,7 +4,7 @@
  * Mac can hold a valid session token and is not the user.
  */
 import fs from 'node:fs';
-import { TeamError, memzero, projectScope } from '@northkeep/core';
+import { TeamError, memzero } from '@northkeep/core';
 import { TeamFile, TeamKeyMismatchError, isDamaged, teamFilePath } from '@northkeep/mcp-server';
 import type { UiSession } from './session.js';
 
@@ -24,12 +24,12 @@ const FIELDS: Record<string, readonly string[]> = {
 const EMPTY = { team: null, requests: [], messages: [], set_up_again: false };
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 1024;
 
-function withTeam<T>(session: UiSession, proven: boolean, project: string, generation: string, fn: (team: TeamFile) => T): T {
+function withTeam<T>(session: UiSession, proven: boolean, project: string, lineage: readonly string[], fn: (team: TeamFile) => T): T {
   const key = session.teamKey();
   let team: TeamFile | null = null;
   try {
     team = TeamFile.open(teamFilePath(session.vaultPath)!, key, session.teamStamps, { proven });
-    team.forProject(project, generation);
+    team.forProject(project, lineage);
     return fn(team);
   } finally {
     team?.close();
@@ -99,8 +99,9 @@ async function change(session: UiSession, project: string, action: string, input
   }
   // Inside the vault lock, so a project being deleted cannot gain a team on its way out.
   return session.withVault((vault) => {
-    if (!vault.scopes().includes(projectScope(project))) return reply(404, { error: 'Project not found.', code: 'not_found' });
-    return withTeam(session, true, project, vault.projectGeneration(project), (team) => {
+    const lineage = vault.projectLineage(project);
+    if (lineage.length === 0) return reply(404, { error: 'Project not found.', code: 'not_found' });
+    return withTeam(session, true, project, lineage, (team) => {
       apply(team, Date.now());
       return reply(200, view(team, project, Date.now()));
     });
@@ -118,8 +119,8 @@ export async function handleTeamApi(session: UiSession, method: string, route: s
     const file = teamFilePath(session.vaultPath);
     if (file === null) return reply(500, { error: 'The team\'s messages could not be read.', code: 'team_failed' });
     if (action === undefined) {
-      const generation = fs.existsSync(file) ? await session.projectGeneration(project) : null;
-      return reply(200, generation === null ? EMPTY : withTeam(session, false, project, generation, (team) => view(team, project, Date.now())));
+      const lineage = fs.existsSync(file) ? await session.projectLineage(project) : [];
+      return reply(200, lineage.length === 0 ? EMPTY : withTeam(session, false, project, lineage, (team) => view(team, project, Date.now())));
     }
     const input = parse(body, action);
     return input === null ? invalid('That request was not understood.') : await change(session, project, action, input);

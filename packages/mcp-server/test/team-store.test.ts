@@ -299,7 +299,7 @@ describe('an old or edited file cannot open a team', () => {
     team.setHandoffs(P, false, T0);
     team.remove(P, ids.Astra!, T0);
     edit('UPDATE policy SET blob = ?', old);
-    expect(team.policy(P, 0)).toBeNull();
+    expect(team.policy(P)).toBeNull();
     expect(team.mustSetUpAgain(P)).toBe(true);
   });
 
@@ -308,49 +308,86 @@ describe('an old or edited file cannot open a team', () => {
     const old = (rows('SELECT * FROM policy') as Array<{ blob: Buffer; changed_at: number }>)[0]!;
     team.forget(P);
     edit('INSERT OR REPLACE INTO policy VALUES (?, ?, ?)', P, old.changed_at, old.blob);
-    expect(team.policy(P, 0)).toBeNull();
+    expect(team.policy(P)).toBeNull();
     team.join(P, OPUS, 'Opus', T0);
-    const again = team.letIn(P, team.requests(P, T0, 0).map((r) => r.id), undefined, T0);
+    const again = team.letIn(P, team.requests(P, T0).map((r) => r.id), undefined, T0);
     expect([again.handoffs, again.members.map((m) => m.name)]).toEqual([false, ['Opus']]);
     edit('UPDATE policy SET blob = ?', old.blob);
-    expect(team.policy(P, 0)).toBeNull();
+    expect(team.policy(P)).toBeNull();
   });
 
-  it('a record moved to another project, no Keychain entry, or a crash between the two writes is no team', () => {
+  it('a record moved to another project, no Keychain entry, or another stamp is no team', () => {
     home.setUp(team);
     edit('INSERT INTO policy SELECT ?, changed_at, blob FROM policy WHERE project = ?', 'other', P);
     home.stamps.held.set('other', home.stamps.held.get(P)!);
-    expect(team.policy('other', 0)).toBeNull();
-    home.stamps.held.set(P, 'f'.repeat(32));
-    expect(team.policy(P, 0)).toBeNull();
+    expect(team.policy('other')).toBeNull();
+    home.stamps.held.set(P, ['f'.repeat(32)]);
+    expect(team.policy(P)).toBeNull();
     home.stamps.held.delete(P);
-    expect(team.policy(P, 0)).toBeNull();
+    expect(team.policy(P)).toBeNull();
   });
 
-  it('a Keychain that refuses the write changes nothing', () => {
-    home.setUp(team);
-    home.stamps.failNextSet = true;
-    expect(() => team.setHandoffs(P, true, T0)).toThrow('Keychain refused');
-    expect(team.policy(P)!.handoffs).toBe(false);
+  it('whichever Keychain step fails, once or for good, the team and its messages are as before or after', () => {
+    const changes: Record<string, (t: TeamFile, ids: Record<string, string>) => unknown> = {
+      'let in': (t) => t.letIn(P, t.requests(P, T0).map((r) => r.id), undefined, T0),
+      pause: (t) => t.setPaused(P, true, T0),
+      handoffs: (t) => t.setHandoffs(P, false, T0),
+      remove: (t, ids) => t.remove(P, ids.Astra!, T0),
+      leave: (t) => t.leave(P, ASTRA, T0),
+    };
+    const seen = (t: TeamFile) => {
+      const p = t.policy(P);
+      return JSON.stringify([p?.members.map((m) => m.name), p?.paused, p?.handoffs, t.mustSetUpAgain(P), t.history(P, T0, 10).some((h) => h.message.body === 'work')]);
+    };
+    let failures = 0;
+    for (const [name, change] of Object.entries(changes)) {
+      const outcomes: string[] = [];
+      for (const lasting of [false, true]) for (const how of ['before', 'after'] as const) for (let at = 0; ; at += 1) {
+        const h = new TeamHome();
+        try {
+          const t = h.open();
+          const ids = h.setUp(t, { handoffs: true });
+          t.send(P, OPUS, { to: 'Astra', body: 'work' }, T0);
+          t.join(P, NEON, 'Neon', T0);
+          const before = seen(t);
+          const start = h.stamps.calls;
+          if (at > 0) h.stamps.fail = (n) => (lasting ? n >= start + at : n === start + at) ? how : 'no';
+          let threw = false;
+          try { change(t, ids); } catch { threw = true; }
+          const used = h.stamps.calls - start;
+          h.stamps.fail = () => 'no';
+          const after = seen(h.open());
+          if (at === 0) { outcomes.push(before, after); expect(after).not.toBe(before); continue; }
+          expect(after, `${name}, step ${at} ${how}`).toBe(threw ? before : outcomes.at(-1));
+          expect(h.stamps.held.get(P)).toHaveLength(1);
+          t.setHandoffs(P, true, T0);
+          expect(t.policy(P)!.handoffs).toBe(true);
+          failures += 1;
+          if (used < at) break;
+        } finally { h.close(); }
+      }
+    }
+    expect(failures).toBeGreaterThan(60);
   });
 
-  it('a Keychain that cannot be read for a moment erases nothing', () => {
+  it('a record saved before a change is refused once the change has settled', () => {
     home.setUp(team, { handoffs: true });
-    team.send(P, OPUS, { to: 'Astra', body: 'work' }, T0);
-    team.join(P, NEON, 'Neon', T0);
-    const ids = team.requests(P, T0).map((r) => r.id);
-    home.stamps.failReads = 1;
-    expect(() => team.letIn(P, ids, undefined, T0)).toThrow('Keychain busy');
-    const policy = team.letIn(P, ids, undefined, T0);
-    expect(policy.members.map((m) => m.name)).toEqual(['Opus', 'Astra', 'Neon']);
-    expect(policy.handoffs).toBe(true);
-    expect(team.history(P, T0, 10)).toHaveLength(1);
+    const old = (rows('SELECT blob FROM policy') as Array<{ blob: Buffer }>)[0]!.blob;
+    const start = home.stamps.calls;
+    home.stamps.fail = (n) => (n > start + 2 ? 'before' : 'no');
+    team.setPaused(P, true, T0);
+    home.stamps.fail = () => 'no';
+    expect(home.stamps.held.get(P)).toHaveLength(2);
+    expect(team.policy(P)!.paused).toBe(true);
+    expect(home.stamps.held.get(P)).toHaveLength(1);
+    edit('UPDATE policy SET blob = ?', old);
+    expect(team.policy(P)).toBeNull();
   });
 
   it('only "not found" counts as no Keychain entry', () => {
     let status: number | null = 44;
     const stamps = keychainTeamStamps('a'.repeat(32), () => { throw Object.assign(new Error('security'), { status }); }, true);
-    expect(stamps.get(P)).toBeNull();
+    expect(stamps.get(P)).toEqual([]);
     for (status of [null, 36, 51]) expect(() => stamps.get(P)).toThrow('could not be read');
   });
 
@@ -386,11 +423,15 @@ describe('an old or edited file cannot open a team', () => {
     expect(team.tellSenders(P, T0 + 61 * MIN)).toBe(1);
   });
 
-  it('a wake sent while the clock was days ahead does not leave the chat asleep', () => {
-    const ids = home.setUp(team);
-    team.send(P, OPUS, { to: 'Astra', body: 'one' }, T0 + 3 * DAY);
-    team.claimWake({ member_id: ids.Astra!, project: P, app: 'codex' }, T0 + 3 * DAY); team.wakeSent(ids.Astra!, true, T0 + 3 * DAY);
-    expect(team.due(T0 + MIN, new Set(['codex']))).toHaveLength(1);
+  it('a clock that was days ahead costs one wake, not many, and the sender still hears', () => {
+    const w = new World();
+    w.hosts.Astra.onTurn = () => { w.look('Astra'); };
+    w.now = T0 + 3 * DAY; w.send('Opus', 'Astra'); w.hosts.Astra.queued = 0;
+    w.now = T0 + MIN;
+    const before = w.hosts.Astra.turns.length;
+    w.run(65 * MIN);
+    expect(w.hosts.Astra.turns.length - before).toBeLessThanOrEqual(2);
+    expect(team.history(P, w.now, 10).filter((h) => h.message.from === null && h.message.body.startsWith('Not read yet'))).toHaveLength(1);
   });
 
   it('without a Keychain there are no teams', () => {
@@ -420,7 +461,7 @@ describe('an old or edited file cannot open a team', () => {
     expect(() => home.open({ key, proven: false })).toThrow(TeamKeyMismatchError);
     expect(team.policy(P)).not.toBeNull();
     const reset = home.open({ key });
-    expect([reset.reset, reset.policy(P, 0)]).toEqual([true, null]);
+    expect([reset.reset, reset.policy(P)]).toEqual([true, null]);
   });
 });
 

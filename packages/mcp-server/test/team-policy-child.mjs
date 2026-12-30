@@ -7,10 +7,10 @@ setPlatform(nodePlatform());
 const [file, keyHex, stampFile, job, n] = process.argv.slice(2);
 const read = () => JSON.parse(fs.readFileSync(stampFile, 'utf8'));
 const write = (value) => { fs.writeFileSync(`${stampFile}.${process.pid}`, JSON.stringify(value)); fs.renameSync(`${stampFile}.${process.pid}`, stampFile); };
-const stamps = { available: true, get: (p) => read()[p] ?? null, set: (p, s) => write({ ...read(), [p]: s }), delete: (p) => { const all = read(); delete all[p]; write(all); } };
+const stamps = { available: true, get: (p) => read()[p] ?? [], set: (p, s) => write({ ...read(), [p]: s }), delete: (p) => { const all = read(); delete all[p]; write(all); } };
 const team = TeamFile.open(file, Buffer.from(keyHex, 'hex'), stamps, { proven: false });
 const P = 'bird-garden';
-team.forProject(P, '');
+team.forProject(P, ['doc']);
 let wins = 0;
 for (let i = 0; i < 10; i += 1) {
   if (job === 'join') {

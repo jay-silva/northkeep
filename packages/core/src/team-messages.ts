@@ -52,10 +52,10 @@ export interface TeamMember {
 
 export interface TeamPolicy {
   v: 1;
-  /** Must equal the project's stamp in the Keychain, or this record is no team. */
+  /** Must be one of the project's stamps in the Keychain, or this record is no team. */
   stamp: string;
-  /** The project's generation when the team was made. */
-  generation: string;
+  /** A version of the project's document this team belongs to. */
+  anchor: string;
   handoffs: boolean;
   paused: boolean;
   members: TeamMember[];
@@ -66,7 +66,7 @@ export interface TeamRequest {
   app: TeamApp;
   chat_id: string;
   name: string;
-  generation: string;
+  anchor: string;
 }
 
 export interface TeamMessage {
@@ -202,8 +202,6 @@ export interface WakeRow {
 
 export const NO_WAKE: Readonly<WakeRow> = { state: 'none', sent_at: 0, answered_at: 0, tries: 0, fails: 0, failed_since: 0 };
 
-const CLOCK_SLACK_MS = 5 * 60_000;
-
 export interface UnopenedDelivery {
   created_at: number;
   listed_at: number | null;
@@ -215,8 +213,6 @@ export interface UnopenedDelivery {
  */
 export function wakeDue(app: TeamApp, wake: WakeRow, unopened: readonly UnopenedDelivery[], now: number): 'new' | 'reminder' | null {
   if (unopened.length === 0) return null;
-  // The clock was wrong when it was sent; waiting for that time could take days.
-  if (wake.sent_at > now + CLOCK_SLACK_MS) return 'new';
   const age = now - wake.sent_at;
   if (wake.state === 'sending') return age >= WAKE_SENDING_LOST_MS ? 'new' : null;
   if (wake.state === 'failed') return age >= (wake.fails <= 1 ? RETRY_FIRST_MS : RETRY_LATER_MS) ? 'new' : null;

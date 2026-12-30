@@ -8,7 +8,6 @@ import {
   deriveTeamKey,
   loadDeviceSecret,
   memzero,
-  projectScope,
   withFileLock,
 } from '@northkeep/core';
 import { defaultTeamStamps, resolveMasterKey, type TeamStamps } from '@northkeep/mcp-server';
@@ -132,16 +131,16 @@ export class UiSession {
     return deriveTeamKey(this.heldKey!);
   }
 
-  private readonly generations = new Map<string, { file: string; value: string | null }>();
+  private readonly lineages = new Map<string, { file: string; value: string[] }>();
 
-  /** Read again only when the vault file has changed, because an open page asks every few seconds. Null when there is no such project. */
-  async projectGeneration(project: string): Promise<string | null> {
+  /** Read again only when the vault file has changed, because an open page asks every few seconds. Empty when there is no such project. */
+  async projectLineage(project: string): Promise<string[]> {
     const { ino, size, mtimeNs } = fs.statSync(this.vaultPath, { bigint: true });
     const file = `${ino}:${size}:${mtimeNs}`;
-    const held = this.generations.get(project);
+    const held = this.lineages.get(project);
     if (held?.file === file) return held.value;
-    const value = await this.withVault((vault) => (vault.scopes().includes(projectScope(project)) ? vault.projectGeneration(project) : null));
-    this.generations.set(project, { file, value });
+    const value = await this.withVault((vault) => vault.projectLineage(project));
+    this.lineages.set(project, { file, value });
     return value;
   }
 

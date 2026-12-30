@@ -14,6 +14,7 @@ const ASTRA = { app: 'codex' as const, chat_id: 'astra-thread-0001' };
 let dir: string;
 let session: UiSession;
 let stamps: TeamStamps;
+let lineage: string[];
 
 beforeEach(async () => {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nk-web-team-')));
@@ -23,10 +24,11 @@ beforeEach(async () => {
   const vaultPath = path.join(dir, 'vault.nkv');
   const v = Vault.create({ path: vaultPath, passphrase, deviceSecret, kdf: KDF_INTERACTIVE });
   v.updateProject({ project: 'garden', expected_revision: null, status: 'Going', writer: { host: 'test', session_id: '6f0f4b0e-0f0e-4a51-9d11-3c1f6e2a7b10' } }, { actor: 'owner' });
+  lineage = v.projectLineage('garden');
   v.save();
   v.close();
-  const held = new Map<string, string>();
-  stamps = { available: true, get: (p) => held.get(p) ?? null, set: (p, s) => { held.set(p, s); }, delete: (p) => { held.delete(p); } };
+  const held = new Map<string, readonly string[]>();
+  stamps = { available: true, get: (p) => [...(held.get(p) ?? [])], set: (p, s) => { held.set(p, s); }, delete: (p) => { held.delete(p); } };
   session = new UiSession(vaultPath);
   session.teamStamps = stamps;
   await session.unlock(passphrase);
@@ -43,7 +45,7 @@ afterEach(() => {
 
 function store<T>(fn: (team: TeamFile) => T): T {
   const team = TeamFile.open(teamFilePath(session.vaultPath)!, session.teamKey(), stamps, { proven: true });
-  team.forProject('garden', '');
+  team.forProject('garden', lineage);
   try { return fn(team); } finally { team.close(); }
 }
 async function call(method: string, action = '', json?: unknown, slug = 'garden'): Promise<{ status: number; body: any }> {
@@ -119,7 +121,7 @@ describe('the team routes (ADR 0113)', () => {
   it('never returns a whole chat id or a record stamp', async () => {
     ask();
     const { body } = await letIn();
-    for (const secret of [OPUS.chat_id, ASTRA.chat_id, stamps.get('garden')!]) expect(JSON.stringify(body)).not.toContain(secret);
+    for (const secret of [OPUS.chat_id, ASTRA.chat_id, ...stamps.get('garden')]) expect(JSON.stringify(body)).not.toContain(secret);
   });
 
   it('refuses the wrong method, extra fields, and a project that is not there', async () => {
@@ -146,7 +148,7 @@ describe('the team routes (ADR 0113)', () => {
     ask();
     await letIn({ handoffs: true });
     expect((await handleProjectsApi(session, 'DELETE', '/api/projects/garden', Buffer.alloc(0)))!.status).toBe(200);
-    expect(stamps.get('garden')).toBeNull();
+    expect(stamps.get('garden')).toEqual([]);
     expect((await call('GET')).body).toEqual({ team: null, requests: [], messages: [], set_up_again: false });
   });
 });

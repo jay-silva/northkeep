@@ -72,7 +72,7 @@ async function makeProject(slug = P): Promise<void> {
 function store<T>(fn: (team: TeamFile) => T): T {
   const team = TeamFile.open(teamFilePath(vaultPath)!, deriveTeamKey(Buffer.from(process.env.NORTHKEEP_MASTER_KEY!, 'hex')), stamps, { proven: true });
   const vault = Vault.openWithKey(vaultPath, Buffer.from(process.env.NORTHKEEP_MASTER_KEY!, 'hex'));
-  team.forProject(P, vault.projectGeneration(P));
+  team.forProject(P, vault.projectLineage(P));
   vault.close();
   try { return fn(team); } finally { team.close(); }
 }
@@ -225,6 +225,16 @@ describe('team tools end to end', () => {
     expect(store((t) => [t.policy(P), t.requests(P, Date.now())])).toEqual([null, []]);
   });
 
+  it('moving the project\'s document away does not hand its team to a new project', async () => {
+    const { astra } = await team(true);
+    const vault = Vault.openWithKey(vaultPath, Buffer.from(process.env.NORTHKEEP_MASTER_KEY!, 'hex'));
+    vault.rescope(vault.list({ scope: `project:${P}`, type: 'working' })[0]!.id, 'personal');
+    vault.save(); vault.close();
+    await makeProject();
+    expect(JSON.stringify(await call(astra, 'team_inbox', { project: P }, codex()))).toContain('not on this project');
+    expect(store((t) => t.policy(P))).toBeNull();
+  });
+
   it('saving and clearing the project keep the team', async () => {
     const { opus } = await team();
     const vault = Vault.openWithKey(vaultPath, Buffer.from(process.env.NORTHKEEP_MASTER_KEY!, 'hex'));
@@ -361,10 +371,10 @@ describe('several processes at once', () => {
     const file = path.join(home, 'shared-team.db');
     const stampFile = path.join(home, 'stamps.json');
     const key = deriveTeamKey(Buffer.from(process.env.NORTHKEEP_MASTER_KEY!, 'hex'));
-    const shared = { available: true, get: (p: string) => JSON.parse(fs.readFileSync(stampFile, 'utf8'))[p] ?? null, set: (p: string, s: string) => fs.writeFileSync(stampFile, JSON.stringify({ [p]: s })), delete: () => undefined };
+    const shared = { available: true, get: (p: string) => JSON.parse(fs.readFileSync(stampFile, 'utf8'))[p] ?? [], set: (p: string, s: readonly string[]) => fs.writeFileSync(stampFile, JSON.stringify({ [p]: s })), delete: () => undefined };
     fs.writeFileSync(stampFile, '{}');
     const t = TeamFile.open(file, key, shared, { proven: true });
-    t.forProject(P, '');
+    t.forProject(P, ['doc']);
     t.join(P, OPUS, 'Opus', Date.now());
     t.letIn(P, t.requests(P, Date.now()).map((r) => r.id), undefined, Date.now());
     const hex = key.toString('hex');

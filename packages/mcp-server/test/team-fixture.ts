@@ -6,20 +6,21 @@ import { TeamError } from '@northkeep/core';
 import type { TeamStamps } from '../src/team-stamps.js';
 import { TeamFile } from '../src/team-store.js';
 
+/** Counts every Keychain read and write; `fail` names the ones that fail. A failed write may still have landed, as with a real read-back. */
 export class FakeStamps implements TeamStamps {
   available = true;
-  readonly held = new Map<string, string>();
-  failNextSet = false;
-  failReads = 0;
-  get(project: string): string | null {
-    if (this.failReads > 0) { this.failReads -= 1; throw new TeamError('team_unreadable', 'Keychain busy'); }
-    return this.held.get(project) ?? null;
+  readonly held = new Map<string, string[]>();
+  calls = 0;
+  fail: (call: number) => 'no' | 'before' | 'after' = () => 'no';
+  private step(write: () => void): void {
+    this.calls += 1;
+    const how = this.fail(this.calls);
+    if (how !== 'before') write();
+    if (how !== 'no') throw new TeamError('team_unreadable', 'Keychain busy');
   }
-  set(project: string, stamp: string): void {
-    if (this.failNextSet) { this.failNextSet = false; throw new Error('Keychain refused'); }
-    this.held.set(project, stamp);
-  }
-  delete(project: string): void { this.held.delete(project); }
+  get(project: string): string[] { this.step(() => undefined); return [...(this.held.get(project) ?? [])]; }
+  set(project: string, stamps: readonly string[]): void { this.step(() => this.held.set(project, [...stamps])); }
+  delete(project: string): void { this.step(() => this.held.delete(project)); }
 }
 
 export const S = 1000;
@@ -41,7 +42,7 @@ export class TeamHome {
   private readonly open_: TeamFile[] = [];
   open(options: { key?: Buffer; proven?: boolean; file?: string } = {}): TeamFile {
     const team = TeamFile.open(options.file ?? this.file, options.key ?? this.key, this.stamps, { proven: options.proven ?? true });
-    for (const project of [P, 'other']) team.forProject(project, '');
+    for (const project of [P, 'other']) team.forProject(project, ['doc']);
     this.open_.push(team);
     return team;
   }

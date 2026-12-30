@@ -183,6 +183,7 @@ An AI app can list memories a page at a time, ask you about them, and set aside,
 - Limits: 100 deliveries a day for each project, 50 unread for each chat, 32,000 characters a message, kept for 7 days. Messages are in their own encrypted file on this Mac (`team-<hash>.db`), never synced, exported or backed up with the vault. Project names, app names, times, counts and random ids in it are readable; chat names, chat ids and text are not.
 - Teams need the Mac Keychain. Without it there are none.
 - If the team file is damaged, it is renamed and kept (`team-<hash>.db.damaged-<time>`), and the team and its unread messages are gone: chats ask to join again. Damage that only shows deeper in the file is not repaired; the Messages part of the project page then fails until the file is moved away by hand.
+- If two devices changed a project at once and both versions stayed, deleting one of them can clear the project's team. Chats ask to join again; senders are not told.
 - With any redaction tier set, sending is refused, and a message that cannot be masked is held back until it can be. Turning redaction off does not wake the chat for it.
 
 ## Connector directory hosts (ADR 0071), current
