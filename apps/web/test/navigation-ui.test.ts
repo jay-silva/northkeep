@@ -144,7 +144,7 @@ describe('navigation UI', () => {
       const el=(tag,klass,text)=>makeNode(text); const esc=(text)=>text; const memoryPrivacyLabel=()=>'';
       const api=async(route)=>route==='/api/scopes'?{scopes:['personal','project:garden']}:
         route==='/api/share/status'?{shared_scopes:[]}:{memories:[{scope:'personal'},{scope:'project:garden'}]};
-      const AI_NOTES_SCOPE='conversations'; const projectName=(slug)=>slug; const renderMemoryRows=()=>{};
+      const AI_NOTES_SCOPE='conversations'; const projectName=(slug)=>slug; const renderMemoryRows=()=>{}, showMemoryShareNote=()=>{}, memorySharedWith=()=>'', loadSharedBrains=async()=>{}; let sharedBrainScopes=new Set(), sharingUnknown=false;
       ${functionSource('folderName')}
       ${functionSource('fillFolderSelect')}
       ${functionSource('loadScopes')}
@@ -173,7 +173,7 @@ describe('navigation UI', () => {
       const memories=Array.from({length:13},(_,i)=>({scope:i<10?'personal':'work'})).concat([{scope:'project:garden'}]);
       const api=async(route)=>route==='/api/scopes'?{scopes:['personal','work','project:garden']}:
         route==='/api/share/status'?{shared_scopes:[]}:{memories};
-      const AI_NOTES_SCOPE='conversations'; const projectName=(slug)=>slug; const renderMemoryRows=()=>{};
+      const AI_NOTES_SCOPE='conversations'; const projectName=(slug)=>slug; const renderMemoryRows=()=>{}, showMemoryShareNote=()=>{}, memorySharedWith=()=>'', loadSharedBrains=async()=>{}; let sharedBrainScopes=new Set(), sharingUnknown=false;
       ${functionSource('folderName')}
       ${functionSource('fillFolderSelect')}
       ${functionSource('loadScopes')}
@@ -234,7 +234,7 @@ describe('navigation UI', () => {
         const made=[]; const el=(...a)=>{const n=node(...a);made.push(n);return n};
         const AI_NOTES_SCOPE='conversations', knownScopes=['home','work'], NEW_SCOPE='+new';
         ${memoryTypeTable()} const TYPES=Object.keys(MEMORY_TYPE_LABELS);
-        const memorySharedWith=()=>'', memorySavedBy=()=>'', projectWorkingMemoryWarning=()=>'', closeGuardDialog=()=>{}, showLiveToast=()=>{}, refreshStatus=async()=>{};
+        const memorySharedWith=()=>'', memorySavedBy=()=>'', projectWorkingMemoryWarning=()=>'', sharingUnknown=false, SHARING_UNKNOWN='', closeGuardDialog=()=>{}, showLiveToast=()=>{}, refreshStatus=async()=>{};
         const projectName=(s)=>s;
         ${functionSource('folderName')} ${functionSource('fillFolderSelect')} ${functionSource('isStandingInstruction')}
         ${functionSource('renderMemoryEditor')}
@@ -298,7 +298,7 @@ describe('navigation UI', () => {
     };
     const context = vm.createContext({ api, $: render });
     vm.runInContext(`let memoryScopeEpoch=0,scopeLoadSequence=0;
-      const status={unlocked:true}; ${functionSource('loadScopes')};
+      const status={unlocked:true}; const loadSharedBrains=async()=>{}; ${functionSource('loadScopes')};
       this.start=loadScopes; this.lock=()=>{status.unlocked=false;memoryScopeEpoch+=1;};`, context);
     const pending = context.start();
     await reached;
@@ -318,6 +318,33 @@ describe('navigation UI', () => {
     expect(context.label('family')).toBe('The people you share this folder with can read it.');
     expect(context.label('personal')).toBe('');
     expect(functionSource('clearMemorySensitive')).toContain('memorySharedScopes = null');
+  });
+
+  it('never lets unknown sharing look private, on Memories or Apps', async () => {
+    const node = () => ({ textContent: '', hidden: true });
+    const nodes: Record<string, ReturnType<typeof node>> = {};
+    const context = vm.createContext({ $: (id: string) => (nodes[id] ??= node()) });
+    vm.runInContext(`
+      let memorySharedScopes=null, sharedBrainScopes=null, sharingUnknown=true, memTab='m', filterScope='', memSearching=false, reply;
+      const status={unlocked:true}; const AI_NOTES_SCOPE='conversations'; const api=async()=>{if(reply instanceof Error)throw reply;return reply;};
+      ${script.match(/const SHARING_UNKNOWN = .*/)![0]}
+      ${functionSource('folderName')} ${functionSource('memorySharedWith')} ${functionSource('showMemoryShareNote')} ${functionSource('showAppsShared')}
+      this.note=()=>{showMemoryShareNote();return $('memShareNote').hidden?'':$('memShareNote').textContent;};
+      this.know=(scopes,folder)=>{memorySharedScopes=new Set(scopes);sharedBrainScopes=new Set();sharingUnknown=false;filterScope=folder;};
+      this.tag=async(value)=>{reply=value instanceof Object&&value.fail?new Error('x'):value;await showAppsShared();return $('appsSharedTag').hidden?'':$('appsSharedTag').textContent;};
+    `, context);
+    expect(context.note()).toBe("Can't check what is shared right now.");
+    context.know(['work'], 'work');
+    expect(context.note()).toBe('Saves to Work. Your web apps can read this folder.');
+    context.know(['work'], 'home');
+    expect(context.note()).toBe('');
+    context.know(['personal'], '');
+    expect(context.note()).toBe('Saves to Personal. Your web apps can read this folder.');
+    expect(await context.tag({ fail: true })).toBe("Can't check sharing");
+    expect(await context.tag({ shared_scopes: null })).toBe("Can't check sharing");
+    expect(await context.tag({ shared_scopes: ['a', 'b'] })).toBe('2 shared');
+    expect(await context.tag({ shared_scopes: [] })).toBe('');
+    expect(functionSource('loadScopes')).toContain('sharingUnknown = !memorySharedScopes || !sharedBrainScopes');
   });
 
   it('saves a new memory to the folder on screen', () => {

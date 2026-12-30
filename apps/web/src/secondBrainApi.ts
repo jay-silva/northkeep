@@ -535,7 +535,7 @@ export async function handleSecondBrainApi(
         skipped.push({
           key: target.key,
           scope: target.scope,
-          reason: `No memories in "${target.scope}" yet. Promote items from Inbox or add memories first.`,
+          reason: 'Nothing is saved in this folder yet.',
         });
         continue;
       }
@@ -546,7 +546,7 @@ export async function handleSecondBrainApi(
         skipped.push({
           key: target.key,
           scope: target.scope,
-          reason: `No cited facts found in "${target.scope}" for ${target.key}.`,
+          reason: 'Nothing about this was found in your memories.',
         });
         continue;
       }

@@ -1088,6 +1088,7 @@
     <div id="memSearchRow" class="memory-search" hidden><input type="text" id="q" aria-label="Search memories" placeholder="Search" autocomplete="off"><button class="btn" id="memSearchClose" type="button">Done</button></div>
     <div id="memorySearchStatus" class="memory-search-status" hidden><div role="status" aria-live="polite"><strong id="memorySearchTitle"></strong><p class="muted" id="memorySearchDetail"></p><a id="localSearchInstall" href="https://ollama.com/download" target="_blank" rel="noopener noreferrer" hidden>Install Ollama</a></div><button type="button" class="btn primary" id="localSearchAction" hidden></button></div>
     <form id="addMemForm" class="add-row"><textarea id="addMemContent" rows="1" aria-label="Something to remember" placeholder="Remember…"></textarea><button class="btn primary" id="addMemBtn" type="submit">Save</button></form>
+    <p class="muted" id="memShareNote" role="status" hidden></p>
     <div class="err" id="addMemErr" role="alert"></div>
     <div class="mem-filter" id="memFilter">
       <div class="mem-tabs" id="memTabs" role="group" aria-label="Show"><button type="button" data-tab="m" aria-pressed="true">Memories</button><button type="button" data-tab="s" aria-pressed="false">Summaries</button><button type="button" data-tab="a" aria-pressed="false">AI notes</button></div>
@@ -2188,7 +2189,7 @@
     if (noVault) showSetup();
     else if (!status.unlocked) showUnlock();
     else if (status.backup_confirmed === false) { if ($('setupOverlay').hidden) { showSetup('setupStepBackup'); showSetupBackup(); } }
-    else { hideUnlock(); connectLiveEvents(); loadSharedBrains(); refreshWaiting(); loadMemories(); loadReviewPanel(); loadScopes(); if (memTab === 's') loadLivingPages(); if (!$('view-projects').hidden) loadProjects(projectNavigation.mode === 'detail' ? projectNavigation.slug : ''); else if (!projectDecisionsLoaded) refreshProjectDecisions(); syncWake('launch'); }
+    else { hideUnlock(); connectLiveEvents(); refreshWaiting(); loadMemories(); loadReviewPanel(); loadScopes(); if (memTab === 's') loadLivingPages(); if (!$('view-projects').hidden) loadProjects(projectNavigation.mode === 'detail' ? projectNavigation.slug : ''); else if (!projectDecisionsLoaded) refreshProjectDecisions(); syncWake('launch'); }
   }
 
   // --- automatic sync (ADR 0044). The engine lives in the server; this page
@@ -2690,7 +2691,7 @@
   const TYPES = Object.keys(MEMORY_TYPE_LABELS);
   let filterScope = '', searchTimer = null;
   let knownScopes = [];
-  let memorySharedScopes = null;
+  let memorySharedScopes = null, sharingUnknown = false;
   let memoryScopeEpoch = 0, scopeLoadSequence = 0, memoryLoadSequence = 0;
   function clearMemorySensitive() {
     clearTimeout(searchTimer);
@@ -2702,7 +2703,7 @@
     memoryLoadSequence += 1;
     filterScope = '';
     knownScopes = [];
-    memorySharedScopes = null;
+    memorySharedScopes = null; sharingUnknown = false; $('memShareNote').hidden = true;
     memRows = []; memShown = MEMORY_PAGE_SIZE; memTab = 'm'; memSearching = false;
     $('collectionSelect').replaceChildren();
     $('memList').replaceChildren();
@@ -4105,6 +4106,7 @@
     $('summaryPanel').hidden = memSearching || memTab !== 's';
     $('memList').hidden = !memSearching && memTab === 's';
     if ($('memList').hidden) $('memMore').hidden = true;
+    showMemoryShareNote();
   }
   function closeMemorySearch(reload = true) {
     const had = $('q').value !== '';
@@ -4133,7 +4135,7 @@
     select.replaceChildren();
     const add = (value, label) => { const option = el('option', undefined, label); option.value = value; select.appendChild(option); };
     if (first) add(first[0], first[1]);
-    for (const scope of scopes) add(scope, folderName(scope));
+    for (const scope of scopes) add(scope, folderName(scope) + (memorySharedWith(scope) ? ' · Shared' : ''));
     select.value = selected;
   }
 
@@ -4142,9 +4144,10 @@
     const requestId = ++scopeLoadSequence;
     const [{ scopes }, all] = await Promise.all([api('/api/scopes'), api('/api/memories?exclude_projects=1')]);
     if (lockEpoch !== memoryScopeEpoch || requestId !== scopeLoadSequence || !status.unlocked) return;
-    const sharing = await api('/api/share/status').catch(() => null);
+    const [sharing] = await Promise.all([api('/api/share/status').catch(() => null), loadSharedBrains()]);
     if (lockEpoch !== memoryScopeEpoch || requestId !== scopeLoadSequence || !status.unlocked) return;
     memorySharedScopes = Array.isArray(sharing?.shared_scopes) ? new Set(sharing.shared_scopes) : null;
+    sharingUnknown = !memorySharedScopes || !sharedBrainScopes;
     knownScopes = scopes;
     const memoryScopes = scopes.filter((scope) => !scope.startsWith('project:') && scope !== AI_NOTES_SCOPE);
     const resetFilter = Boolean(filterScope) && !memoryScopes.includes(filterScope);
@@ -4153,12 +4156,14 @@
     $('countPill').textContent = total + ' memories';
     fillFolderSelect($('collectionSelect'), memoryScopes, filterScope, ['', 'All folders']);
     fillFolderSelect($('importScope'), [...new Set(['personal', ...scopes])], 'personal');
+    showMemoryShareNote();
     if (resetFilter) await loadMemories();
     else renderMemoryRows();
   }
   $('collectionSelect').addEventListener('change', () => {
     filterScope = $('collectionSelect').value;
     memShown = MEMORY_PAGE_SIZE;
+    showMemoryShareNote();
     loadMemories();
   });
   $('q').addEventListener('input', () => {
@@ -4189,9 +4194,16 @@
     renderMemoryRows();
   }
   // Two kinds of sharing, both worth a tag: web apps (Cloud Connect) and people (a shared brain).
+  const SHARING_UNKNOWN = "Can't check what is shared right now.";
+  // Says where a new memory goes when others can read it, before Save is pressed.
+  function showMemoryShareNote() {
+    const scope = (memTab === 'm' && filterScope) || 'personal', shared = memorySharedWith(scope);
+    $('memShareNote').textContent = shared ? 'Saves to ' + folderName(scope) + '. ' + shared : sharingUnknown ? SHARING_UNKNOWN : '';
+    $('memShareNote').hidden = memSearching || !$('memShareNote').textContent;
+  }
   function memorySharedWith(scope) {
     if (memorySharedScopes && memorySharedScopes.has(scope)) return 'Your web apps can read this folder.';
-    if (sharedBrainScopes.has(scope)) return 'The people you share this folder with can read it.';
+    if (sharedBrainScopes && sharedBrainScopes.has(scope)) return 'The people you share this folder with can read it.';
     return '';
   }
   const APP_NAMES = { 'claude-code': 'Claude Code', 'claude-desktop': 'Claude', 'claude-ai': 'Claude', claude: 'Claude', cursor: 'Cursor', codex: 'Codex', chatgpt: 'ChatGPT', grok: 'Grok', gemini: 'Gemini' };
@@ -4360,7 +4372,7 @@
       ? newFolder.value.trim().toLowerCase().replace(/[^a-z0-9:_.-]+/g, '-').replace(/^-+|-+$/g, '') : folder.value;
     const sync = () => {
       newFolder.hidden = folder.value !== NEW_SCOPE;
-      shared.textContent = memorySharedWith(chosenScope());
+      shared.textContent = memorySharedWith(chosenScope()) || (sharingUnknown ? SHARING_UNKNOWN : '');
       err.textContent = projectWorkingMemoryWarning(kind.value, chosenScope());
     };
     folder.addEventListener('change', () => { sync(); if (!newFolder.hidden) newFolder.focus(); });
@@ -6247,8 +6259,10 @@
   async function showAppsShared() {
     const tag = $('appsSharedTag');
     const share = await api('/api/share/status').catch(() => null);
-    const count = status.unlocked && share && Array.isArray(share.shared_scopes) ? share.shared_scopes.length : 0;
-    tag.textContent = count + ' shared'; tag.hidden = !count;
+    if (!status.unlocked) { tag.hidden = true; return; }
+    const known = Boolean(share) && Array.isArray(share.shared_scopes);
+    tag.textContent = known ? share.shared_scopes.length + ' shared' : "Can't check sharing";
+    tag.hidden = known && !share.shared_scopes.length;
   }
   async function loadConnect(notes) {
     notes = notes || {};
@@ -7350,7 +7364,7 @@
 
   async function loadSharedBrains() {
     try { sharedBrainScopes = new Set(((await api('/api/brains')).brains || []).map((b) => b.local_scope)); }
-    catch { sharedBrainScopes = new Set(); }
+    catch { sharedBrainScopes = null; }
   }
 
   function clearChildren(el) {
@@ -7945,8 +7959,11 @@
       if (key === 'topic:') { showLiveToast('Use letters or numbers in the name.'); return; }
       if (await loadPagesCompilerStatus()) {
         showPagesPane(''); showTop('pages');
-        await compileLivingPages({ key, scope: 'personal', title: name });
-        return;
+        if (await compileLivingPages({ key, scope: 'personal', title: name }) || !status.unlocked) return;
+        // This Mac could not write it: say why, then offer the two other ways.
+        if ($('view-pages').hidden) return;
+        const why = $('pagesCompileStatus').textContent; $('pagesCompileStatus').textContent = '';
+        openSummaries(); if (why) showLiveToast(why);
       }
       openCopyDialog('Make a NorthKeep summary ' + (me ? 'about me' : 'about “' + name + '”') + ' from my memories. Save it with page_update, key "' + key + '", and link each point to its memory.', $('pageNewBtn'), {
         label: 'Write it myself', run: () => { showTop('pages'); populateEditorFromView(null, name, key); },

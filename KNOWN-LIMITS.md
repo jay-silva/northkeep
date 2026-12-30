@@ -1036,18 +1036,22 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   terminal, but not if you only close the tab; the server keeps running.
 - **A memory's line in the list is shortened.** The Memories list shows the first
   sentence, without a leading date or Markdown marks such as `#` and `**`. Open
-  the memory to see exactly what is saved. Memories and project text are shown
-  as saved, without Markdown formatting, and never run as web page code.
+  the memory to see exactly what is saved. Neither memories nor projects
+  are shown with Markdown formatting.
+- **A project opens to a short version.** It shows the first sentence of the
+  status and the next step; Read more, Show all and the closed rows hold the
+  rest, and History shows each log line's date on its own.
 - **Web links inside memories and projects are not clickable.** A web address
   written by a connected app should not be one click away. Copy it deliberately.
 - **Content and scope are both editable.** Opening a memory lets you
   change its words, folder and kind in one save, with supersede semantics
   (ADR 0015): a new live entry is appended, the old version is kept as history,
   and the edited memory gets a new id.
-- **Editing a summary can add memories.** A line you write or change in a summary
-  is also saved as a memory in the summary's folder, so the summary can name
-  where the line came from.
-- **Deleting a memory cannot be undone from the app.** Forgetting is still a separate tombstone.
+- **Editing a summary can add memories.** A line you add or change under one of a
+  summary's standard headings, such as Key Facts, is also saved as a memory in
+  the summary's folder, so the summary can name where it came from. Lines in the
+  opening text, or in a summary you write with no headings, are not.
+- **Deleting a memory cannot be undone from the app.**
 
 ## Desktop app / distribution (M7d), current
 
