@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { startServer } from './server.js';
+import { startServer, startTeamServer } from './server.js';
 
-export { createServer, startServer, grantedScopes, inboxAllowed } from './server.js';
+export { createServer, createTeamServer, startServer, startTeamServer, grantedScopes, inboxAllowed } from './server.js';
 export { openSessions, type OpenSession } from './open-sessions.js';
 export { auditAsCsv, auditAsJson } from './audit.js';
 export {
@@ -126,7 +126,7 @@ export {
 export { ExportRefusal, GitCommandError, INDEX_NOT_REFRESHED, readRemotes, type RemoteInfo } from './git-plumbing.js';
 
 if (process.argv[1]?.endsWith('mcp-server/dist/index.js')) {
-  startServer().catch((err: unknown) => {
+  (process.argv.includes('--team') ? startTeamServer() : startServer()).catch((err: unknown) => {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
   });
@@ -150,3 +150,5 @@ export {
   type HookUninstallResult,
   type OrientHookOptions,
 } from './hooks.js';
+export { TeamFile, TeamKeyMismatchError, defaultTeamStamps, forgetTeam, teamFilePath, type PendingRequest, type SentItem } from './team-store.js';
+export type { TeamStamps } from './team-stamps.js';

@@ -32,6 +32,7 @@ import {
   RENDER_FAILED,
   collectBoard,
   exportProjects,
+  forgetTeam,
   importProjects,
   installSchedule,
   parseScheduleTime,
@@ -139,6 +140,7 @@ export async function projectsUpdateCmd(
     const current = listProjectViews(vault).find((s) => s.project === slug);
     if (current?.conflict) return { error: `Project ${slug} has two live documents; resolve that before editing it.` };
     try {
+      if (current === undefined) forgetTeam(vault.path, slug);
       const view = vault.updateProject({
         project: slug,
         expected_revision: current?.revision ?? null,
@@ -196,6 +198,7 @@ export async function projectsDeleteCmd(slug: string, options: { yes?: boolean }
   type Outcome = { error: string } | { error?: undefined; count: number };
   const outcome: Outcome = await deps.withVault((vault): Outcome => {
     try {
+      forgetTeam(vault.path, slug);
       const count = vault.deleteProject(slug);
       if (vault.sharedScopes().includes(scope)) vault.setScopeShared(scope, false);
       vault.save();

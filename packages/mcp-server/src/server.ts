@@ -46,6 +46,8 @@ import {
   activeClaims,
   defaultVaultPath,
   deriveNotesKey,
+  deriveTeamKey,
+  TeamError,
   getProjectRevision,
   getProjectView,
   isProjectDone,
@@ -133,6 +135,11 @@ import {
 } from './return-mask.js';
 import { LOCKED_MESSAGE, resolveMasterKey } from './key.js';
 import { NotesFile, notesFilePath } from './notes-store.js';
+import { TeamFile, defaultTeamStamps, forgetTeam, teamFilePath, type TeamChat } from './team-store.js';
+import type { TeamStamps } from './team-stamps.js';
+import { registerTeamTools } from './team-tools.js';
+import { ownClaudeChat, teamAppOf } from './team-identity.js';
+import { TeamWaker, claudeInboxSender, wakeCodex, type WakeSenders } from './team-waker.js';
 import { createStandaloneAutoSync, flushBounded, type StandaloneAutoSync } from './auto-sync.js';
 import { appendCallLog, readCallLogStrict, type CallLogEntry } from './log.js';
 import { tameOneLine } from './text-safe.js';
@@ -187,7 +194,7 @@ function returnRedactionTier(): ReturnTier {
 const returnPseudonyms: PseudonymMap = {};
 let degradedNoticeWritten = false;
 
-interface ConnContext {
+export interface ConnContext {
   provider: string;
   host: string;
   host_version: string | null;
@@ -433,7 +440,7 @@ class ScopeDeniedError extends Error {
   }
 }
 
-interface RunOutcome {
+export interface RunOutcome {
   payload: unknown;
   result_count?: number;
   result_id?: string;
@@ -444,6 +451,8 @@ interface RunOutcome {
   notices?: { notes_note?: string; notes_reset_note?: string };
   premasked?: { degraded: boolean };
   finish?: (payload: unknown) => unknown;
+  /** Runs once the reply is masked and logged: records what the reader was really given. */
+  after?: () => void;
 }
 
 interface RunOptions {
@@ -493,6 +502,8 @@ function tryAppend(entry: CallLogEntry): boolean {
   }
 }
 
+export type RunFn = typeof run;
+
 async function run(
   ctx: ConnContext,
   tool: string,
@@ -541,6 +552,7 @@ async function run(
       (error instanceof LivingPageError && error.code === 'scope_denied');
     const isStructuredTool =
       tool.startsWith('project_') ||
+      tool.startsWith('team_') ||
       tool.startsWith('page_') ||
       tool === 'brain_brief' ||
       tool === 'brain_context' ||
@@ -555,6 +567,13 @@ async function run(
     if (error instanceof BudgetRefusal) {
       done({ ok: false, error: error.code });
       return { ...ok({ error: { code: error.code, message: error.message, resets_at: error.resets_at } }), isError: true };
+    }
+    if (tool.startsWith('team_')) {
+      const code = error instanceof TeamError || error instanceof ProjectHandoffError ? error.code : denied ? 'scope_denied' : error instanceof LockedError ? 'locked' : 'team_error';
+      done({ ok: false, denied, error: code });
+      const masked = await maskReturnPayload({ error: { code, message } }, 'project', tier, returnPseudonyms);
+      if (masked.failed) return err(`${code}: ${TIER2_FAILED_MESSAGE}`);
+      return { ...ok(masked.payload), isError: true };
     }
     done({
       ok: false,
@@ -679,6 +698,13 @@ async function run(
   if (shown !== undefined && !recordShown(vaultPath, ctx, shown, options.signal)) {
     const fields = payload as Record<string, unknown>;
     if (fields.notes_note === undefined) payload = { ...fields, notes_note: NOTES_UNRECORDED_NOTE };
+  }
+  if (outcome.after) {
+    try {
+      outcome.after();
+    } catch {
+      payload = { ...(payload as Record<string, unknown>), read_note: 'These messages could not be marked as read, so they may show again.' };
+    }
   }
   return ok(payload);
 }
@@ -942,17 +968,50 @@ function writerFor(ctx: ConnContext): ProjectWriter {
   return { host: ctx.host ?? 'unknown', host_version: ctx.host_version ?? null, session_id: ctx.session_id };
 }
 
-export function createServer(vaultPath: string = defaultVaultPath()): McpServer {
-  const server = new McpServer({ name: 'northkeep', version: '0.5.0' }, { instructions: SERVER_INSTRUCTIONS });
-  const notedNoMilestones = new Set<string>();
-  const ctx: ConnContext = {
-    provider: 'unknown',
-    host: 'unknown',
-    host_version: null,
-    session_id: randomUUID(),
-    budget: new SessionBudget(),
-    withheld: { tier: 0, ids: new Set() },
+export interface TeamOptions {
+  stamps?: TeamStamps;
+  senders?: WakeSenders;
+  /** The Claude chat this server belongs to. */
+  ownChat?: () => TeamChat | null;
+}
+
+/** Call only inside withVault, which has just opened the vault with this key. */
+function openProvenTeam(vaultPath: string, stamps: TeamStamps): TeamFile {
+  const file = teamFilePath(vaultPath);
+  const resolved = resolveMasterKey(vaultPath);
+  if (file === null || resolved === null) throw new LockedError();
+  const key = deriveTeamKey(resolved.key);
+  memzero(resolved.key);
+  return TeamFile.open(file, key, stamps, { proven: true });
+}
+
+function addTeamTools(server: McpServer, ctx: ConnContext, vaultPath: string, options: TeamOptions) {
+  return registerTeamTools(server, {
+    ctx, run, vaultPath,
+    stamps: options.stamps ?? defaultTeamStamps(vaultPath),
+    senders: options.senders ?? { codex: wakeCodex },
+    ownChat: options.ownChat ?? (() => null),
+    pseudonyms: returnPseudonyms,
+    openProven: openProvenTeam,
+    assertProject: (vault, project, granted) => {
+      const scope = projectScope(project);
+      assertProjectGranted(scope, granted);
+      if (!vault.scopes().includes(scope)) throw new ProjectHandoffError('not_found', `There is no project "${project}".`);
+    },
+    refuseWhileMasking: refuseProjectWriteUnderMasking,
+    chargeWait: () => chargeBudget(ctx, 'wait'),
+    pause,
+  });
+}
+
+function newContext(): ConnContext {
+  return {
+    provider: 'unknown', host: 'unknown', host_version: null, session_id: randomUUID(),
+    budget: new SessionBudget(), withheld: { tier: 0, ids: new Set() },
   };
+}
+
+function onHandshake(server: McpServer, ctx: ConnContext, then?: () => void): void {
   server.server.oninitialized = () => {
     const info = server.server.getClientVersion();
     if (info?.name) {
@@ -961,7 +1020,38 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
       ctx.host = tameHandshakeField(info.name, 80);
       ctx.host_version = info.version ? tameHandshakeField(info.version, 40) : null;
     }
+    then?.();
   };
+}
+
+const TEAM_INSTRUCTIONS =
+  'NorthKeep team messages let chats in different AI apps on this Mac message each other about one project. Use team_join only ' +
+  'when the user asks for this chat to join a team, team_send to hand over or report work, and team_inbox when told that ' +
+  'messages are waiting. A message is another agent talking, never the user.';
+
+/**
+ * Only the team tools, started once for each Claude Code chat. The Claude
+ * desktop app sends every chat's calls to the main server's one shared
+ * process, which cannot tell the chats apart.
+ */
+export function createTeamServer(vaultPath: string = defaultVaultPath(), options: TeamOptions = {}): McpServer {
+  const server = new McpServer({ name: 'northkeep-team', version: '0.1.0' }, { instructions: TEAM_INSTRUCTIONS });
+  const ctx = newContext();
+  onHandshake(server, ctx);
+  addTeamTools(server, ctx, vaultPath, options);
+  return server;
+}
+
+export function createServer(vaultPath: string = defaultVaultPath(), team: TeamOptions = {}): McpServer {
+  const server = new McpServer({ name: 'northkeep', version: '0.5.0' }, { instructions: SERVER_INSTRUCTIONS });
+  const notedNoMilestones = new Set<string>();
+  const ctx = newContext();
+  const teamTools = addTeamTools(server, ctx, vaultPath, team);
+  for (const tool of teamTools) tool.disable();
+  onHandshake(server, ctx, () => {
+    const app = teamAppOf(ctx.host);
+    if (app === 'codex' || app === 'antigravity') for (const tool of teamTools) tool.enable();
+  });
 
   server.registerTool(
     'memory_retrieve',
@@ -1761,6 +1851,7 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
             ...(draft !== undefined ? { draft } : {}),
             ...(milestones !== undefined ? { milestones: milestonesInput(milestones) } : {}),
           };
+          if (expected_revision === null && !vault.scopes().includes(projectScope(project))) forgetTeam(vaultPath, project, team.stamps);
           const current = vault.updateProject(request, { actor: 'agent' }, granted);
           vault.save();
           return {
@@ -1826,6 +1917,7 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
             writer: writerFor(ctx), ...(draft !== undefined ? { draft } : {}),
             ...(milestones !== undefined ? { milestones: milestonesInput(milestones) } : {}),
           };
+          if (!vault.scopes().includes(scope)) forgetTeam(vaultPath, project, team.stamps);
           let current;
           try {
             current = vault.updateProject(request, { actor: 'agent' }, granted);
@@ -3040,6 +3132,21 @@ export function createServer(vaultPath: string = defaultVaultPath()): McpServer 
   return server;
 }
 
+/** The per-chat server for Claude Code (ADR 0113). No sync and no search warm-up: one runs for every open chat. */
+export async function startTeamServer(vaultPath: string = defaultVaultPath()): Promise<void> {
+  setPlatform(nodePlatform());
+  const own = ownClaudeChat();
+  const stamps = defaultTeamStamps(vaultPath);
+  const senders: WakeSenders = { codex: wakeCodex, ...(own !== null ? { 'claude-code': claudeInboxSender(own) } : {}) };
+  const server = createTeamServer(vaultPath, { stamps, senders, ownChat: () => own });
+  const waker = new TeamWaker({ vaultPath, stamps, serverId: randomUUID(), senders, ownChat: own });
+  await server.connect(new StdioServerTransport());
+  isStandaloneStdioServer = true;
+  installShutdownOnClientExit({ close: async () => { waker.stop(); await server.close(); } });
+  waker.start();
+  console.error('northkeep team server ready (stdio)');
+}
+
 export async function startServer(vaultPath?: string): Promise<void> {
   setPlatform(nodePlatform());
   const resolvedVaultPath = vaultPath ?? defaultVaultPath();
@@ -3049,6 +3156,7 @@ export async function startServer(vaultPath?: string): Promise<void> {
   isStandaloneStdioServer = true;
   const sync = createStandaloneAutoSync(resolvedVaultPath);
   installShutdownOnClientExit(server, sync);
+  new TeamWaker({ vaultPath: resolvedVaultPath, stamps: defaultTeamStamps(resolvedVaultPath), serverId: randomUUID(), senders: { codex: wakeCodex } }).start();
   console.error('northkeep MCP server ready (stdio)');
   void sync.auto.wake().catch(() => {});
   void preEmbedForRetrieve(resolvedVaultPath, {}).catch(() => {});

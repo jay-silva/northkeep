@@ -7,6 +7,7 @@ export * from './agent-write-limits.js';
 export * from './project-milestones.js';
 export * from './project-notes.js';
 export * from './project-notes-crypto.js';
+export * from './team-messages.js';
 export * from './project-export.js';
 export * from './project-import.js';
 export { flatLine, tameOneLine } from './text-safe.js';
@@ -26,6 +27,7 @@ export {
   kdfParamsInBounds,
   generateDeviceSecret,
   deriveNotesKey,
+  deriveTeamKey,
   deriveSearchKey,
   deriveSearchKeySecure,
   SEARCH_KEY_LABEL,
