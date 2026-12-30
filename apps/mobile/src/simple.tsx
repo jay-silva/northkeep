@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
@@ -225,15 +225,56 @@ export function CopyBox({ text }: { text: string }) {
   );
 }
 
-/** A form whose main button stays above the keyboard. */
+/** Room between the header and the footer; a tall box must never outgrow it. */
+const FormRoom = createContext(Infinity);
+
+/** A form whose buttons stay above the keyboard, and whose focused box stays in view. */
 export function FormScreen({ footer, children }: { footer: React.ReactNode; children: React.ReactNode }) {
   const headerHeight = useHeaderHeight();
   // The home-bar gap tucks behind the keyboard, so the button sits close to it.
   const { bottom } = useSafeAreaInsets();
+  const [room, setRoom] = useState(Infinity);
+  const scroll = useRef<ScrollView>(null);
+  const body = useRef<View>(null);
+
+  // Measured each time: a remembered scroll position goes stale after a flick.
+  function reveal() {
+    const input = TextInput.State.currentlyFocusedInput();
+    const frame = scroll.current?.getNativeScrollRef();
+    if (!input || !body.current || !frame) return;
+    frame.measureInWindow((_fx, frameTop, _fw, frameHeight) => {
+      body.current?.measureInWindow((_bx, bodyTop) => {
+        input.measureInWindow((_ix, top, _iw, height) => {
+          const now = frameTop - bodyTop + FORM_PAD;
+          const above = top - 12 - frameTop;
+          const below = top + height + 12 - (frameTop + frameHeight);
+          if (above >= 0 && below <= 0) return;
+          scroll.current?.scrollTo({ y: Math.max(0, now + (above < 0 ? above : Math.min(above, below))) });
+        });
+      });
+    });
+  }
+  // Waits out the keyboard animation: an earlier scroll is cut short.
+  useEffect(() => {
+    const later = setTimeout(reveal, 320);
+    return () => clearTimeout(later);
+  }, [room]);
+
   return (
     <KeyboardAvoidingView style={styles.form} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={headerHeight - bottom}>
-      <ScrollView style={styles.formScroll} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
-        {children}
+      <ScrollView
+        ref={scroll}
+        style={styles.formScroll}
+        contentContainerStyle={styles.formContent}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        onLayout={(e) => setRoom(e.nativeEvent.layout.height)}
+      >
+        <FormRoom.Provider value={room}>
+          <View ref={body} style={styles.formBody} onFocus={() => setTimeout(reveal, 50)}>
+            {children}
+          </View>
+        </FormRoom.Provider>
       </ScrollView>
       <View style={[styles.formFooter, { paddingBottom: 10 + bottom }]}>{footer}</View>
     </KeyboardAvoidingView>
@@ -241,14 +282,20 @@ export function FormScreen({ footer, children }: { footer: React.ReactNode; chil
 }
 
 export function BigInput(props: React.ComponentProps<typeof TextInput>) {
+  const room = useContext(FormRoom);
+  const tall = Math.max(TALL_MIN, Math.min(TALL_MAX, room - 32));
   return (
     <TextInput
       placeholderTextColor={colors.muted}
       {...props}
-      style={[styles.input, props.multiline && styles.inputTall, props.style]}
+      style={[styles.input, props.multiline && styles.inputTall, props.multiline && { maxHeight: tall }, props.style]}
     />
   );
 }
+
+const FORM_PAD = 16;
+const TALL_MIN = 110;
+const TALL_MAX = 320;
 
 export function Toast() {
   const [message, setMessage] = useState<string | null>(null);
@@ -280,7 +327,8 @@ export function Toast() {
 const styles = StyleSheet.create({
   form: { flex: 1, backgroundColor: colors.bg },
   formScroll: { flex: 1 },
-  formContent: { padding: 16, paddingBottom: 24, gap: 12 },
+  formContent: { padding: FORM_PAD, paddingBottom: 24 },
+  formBody: { gap: 12 },
   formFooter: { paddingHorizontal: 16, paddingVertical: 10, gap: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   pressed: { opacity: 0.7 },
   danger: { color: colors.removed },
@@ -342,7 +390,7 @@ const styles = StyleSheet.create({
     fontWeight: weight.regular,
     minHeight: 50,
   },
-  inputTall: { minHeight: 110, maxHeight: 320, textAlignVertical: 'top' },
+  inputTall: { minHeight: 110, textAlignVertical: 'top' },
   toastWrap: { position: 'absolute', left: 0, right: 0, bottom: 96, alignItems: 'center' },
   toast: {
     flexDirection: 'row',
