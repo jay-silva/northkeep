@@ -254,7 +254,11 @@ export function FormScreen({ footer, children }: { footer: React.ReactNode; chil
       });
     });
   }
-  // Waits out the keyboard animation: an earlier scroll is cut short.
+  // After the keyboard has settled: a scroll during its animation is cut short.
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', reveal);
+    return () => shown.remove();
+  }, []);
   useEffect(() => {
     const later = setTimeout(reveal, 320);
     return () => clearTimeout(later);
@@ -269,6 +273,7 @@ export function FormScreen({ footer, children }: { footer: React.ReactNode; chil
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
         onLayout={(e) => setRoom(e.nativeEvent.layout.height)}
+        onContentSizeChange={reveal}
       >
         <FormRoom.Provider value={room}>
           <View ref={body} style={styles.formBody} onFocus={() => setTimeout(reveal, 50)}>

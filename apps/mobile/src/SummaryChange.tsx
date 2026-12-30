@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { LivingPageError, plainSummaryText, tameOneLine, type LivingPageProposalView } from '@northkeep/core';
+import { LivingPageError, suggestedSummaryText, tameOneLine, type LivingPageProposalView } from '@northkeep/core';
 import { showToast } from './lib/toast';
 import { useVaultSession } from './lib/vault-session';
 import { Button, ErrorNote, colors, type } from './ui';
@@ -36,7 +36,7 @@ export function SummaryChange({ proposal, onDone }: { proposal: LivingPagePropos
       <Text style={styles.label}>New text</Text>
       <View style={styles.box}>
         <Text style={styles.text} selectable>
-          {plainSummaryText(proposal.content)}
+          {suggestedSummaryText(proposal.content, (id) => session.getMemory(id) !== undefined)}
         </Text>
       </View>
       <ErrorNote message={error} />

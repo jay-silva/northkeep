@@ -6,6 +6,7 @@ import {
   isLivingPageProposal,
   parseLivingPageDoc,
 } from './living-page-doc.js';
+import { flatLine } from './text-safe.js';
 import type { LivingPageView } from './living-pages.js';
 import { isLivingPageDoc, isProjectPaperwork } from './search-rules.js';
 import type { Vault } from './vault.js';
@@ -20,6 +21,23 @@ export function plainSummaryLine(line: string): string {
 
 export function plainSummaryText(content: string): string {
   return content.split('\n').map(plainSummaryLine).join('\n').trim();
+}
+
+/**
+ * An app's suggested text for someone deciding on it. Only codes of real
+ * memories are left out: an app can write words inside a made-up code, and
+ * Yes would store them.
+ */
+export function suggestedSummaryText(content: string, isMemory: (id: string) => boolean): string {
+  return content
+    .split('\n')
+    .map((line) =>
+      flatLine(line)
+        .replace(/\s*\[m:([A-Za-z0-9_-]{2,80})\]/g, (code, id: string) => (isMemory(id) ? '' : code))
+        .replace(/^#{1,6}\s+/, ''),
+    )
+    .join('\n')
+    .trim();
 }
 
 /**
