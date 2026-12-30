@@ -50,7 +50,7 @@ const base = {
 
 describe('Keep Watch page', () => {
   it('hides its Settings entry until the Mac app says it can run', () => {
-    expect(html).toContain('<button data-sub="keepwatch" id="keepWatchNav" hidden>Keep Watch</button>');
+    expect(html).toContain('<button data-sub="keepwatch" id="keepWatchNav" hidden>Keep Mac awake</button>');
     expect(script).toContain("$('keepWatchNav').hidden = !(status.desktop && status.platform === 'darwin');");
   });
 

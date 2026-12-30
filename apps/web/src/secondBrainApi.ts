@@ -10,10 +10,13 @@ import {
   isProjectPaperwork,
   isProjectScope,
   listProjectViews,
+  getLivingPageSection,
+  LIVING_PAGE_SUMMARY_MAX_CHARS,
   LivingPageError,
   loadDeviceSecret,
   memzero,
   MEMORY_TYPES,
+  parseLivingPageDoc,
   parseLivingPageKey,
   tameOneLine,
   type LivingPageKind,
@@ -44,6 +47,7 @@ import {
   type V2ClientOptions,
 } from '@northkeep/sync';
 import { LockedError, type UiSession } from './session.js';
+import { restoreSummaryText } from './summaryEdit.js';
 import {
   buildBrainConstellation,
   computeLineDiff,
@@ -370,6 +374,40 @@ export async function handleSecondBrainApi(
     );
   }
 
+  // The app's own editor. It sends plain text, so a line a person writes is saved
+  // as a memory in the same folder and the summary points at it.
+  if (method === 'POST' && route === '/api/pages/write') {
+    const req = parseJsonBody<{ key?: string; scope?: string; title?: string; text?: string; expected_revision?: string | null }>(body);
+    const key = typeof req.key === 'string' ? req.key.trim().toLowerCase() : '';
+    const title = typeof req.title === 'string' ? req.title.trim() : '';
+    const text = typeof req.text === 'string' ? req.text : '';
+    const scope = (typeof req.scope === 'string' && req.scope.trim()) || 'personal';
+    if (!key || !title) return bad(400, 'Give it a name first.');
+    if (!text.trim()) return bad(400, 'Write something first.');
+    if (text.length > LIVING_PAGE_SUMMARY_MAX_CHARS * 8) return bad(400, 'That is too long. Shorten it and save again.');
+    return ok(
+      await session.withVault((vault) => {
+        const revision = req.expected_revision ?? null;
+        const current = revision === null ? null : vault.getLivingPage({ key, scope });
+        const known = new Map<string, string>();
+        for (const m of vault.list({ scope })) {
+          if (!isProjectPaperwork(m) && !isLivingPageDoc(m) && !isLivingPageProposal(m)) known.set(m.content.trim(), m.id);
+        }
+        const content = restoreSummaryText(current?.content ?? '', text, (fact) => {
+          const id = known.get(fact) ?? vault.remember({ type: 'semantic', content: fact, scope, source: 'manual' }).id;
+          known.set(fact, id);
+          return id;
+        });
+        if (getLivingPageSection(parseLivingPageDoc(content), 'Summary').length > LIVING_PAGE_SUMMARY_MAX_CHARS) {
+          throw new SecondBrainRequestError(400, 'The first part is too long. Shorten it and save again.');
+        }
+        const view = vault.updateLivingPage({ key, scope, title, content, expectedRevision: revision, actor: 'owner', source: 'web:owner' });
+        vault.save(); // nothing above reaches the file if any step refused
+        return view;
+      }),
+    );
+  }
+
   if (method === 'POST' && route === '/api/pages/compile') {
     const req = parseJsonBody<{
       key?: string;
@@ -497,7 +535,7 @@ export async function handleSecondBrainApi(
         skipped.push({
           key: target.key,
           scope: target.scope,
-          reason: `No memories in "${target.scope}" yet. Promote items from Inbox or add memories first.`,
+          reason: 'Nothing is saved in this folder yet.',
         });
         continue;
       }
@@ -508,7 +546,7 @@ export async function handleSecondBrainApi(
         skipped.push({
           key: target.key,
           scope: target.scope,
-          reason: `No cited facts found in "${target.scope}" for ${target.key}.`,
+          reason: 'Nothing about this was found in your memories.',
         });
         continue;
       }

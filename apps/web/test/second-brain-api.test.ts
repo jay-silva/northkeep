@@ -208,17 +208,10 @@ describe('second-brain web API & Meridian UI', () => {
   });
 
   it('includes Pages, Quick Capture, Delta Sync v2, and Shared Brains controls in index.html', () => {
-    expect(indexHtml).toContain('data-view="pages"');
     expect(indexHtml).toContain('id="view-pages"');
-    expect(indexHtml).toContain('id="captureBtn"');
     expect(indexHtml).toContain('id="pageSaveBtn"');
     expect(indexHtml).toContain('id="pageReaderPanel"');
-    expect(indexHtml).toContain('id="pagesCompileBtn"');
     expect(indexHtml).toContain('id="pageKindSelect"');
-    expect(indexHtml).toContain('id="pageMemoryPicker"');
-    expect(indexHtml).toContain('id="pageEmptyPane"');
-    expect(indexHtml).toContain('id="pageLocalModelNote"');
-    expect(indexHtml).toContain('id="pageOpenModelsBtn"');
     expect(indexHtml).toContain('id="v2MigrateBtn"');
     expect(indexHtml).toContain('id="brainsList"');
     expect(indexHtml).toContain('id="syncProtocolBadge"');
@@ -226,11 +219,7 @@ describe('second-brain web API & Meridian UI', () => {
     expect(indexHtml).toContain('input[type=date]');
     expect(indexHtml).toContain('color-scheme: dark;');
     expect(indexHtml).not.toContain('var(--border)');
-    expect(indexHtml).toContain('body:has(#view-pages:not([hidden])) main { max-width:1220px; width:100%; }');
     expect(indexHtml).toMatch(/button\.btn:hover:not\(:disabled\)/);
-    const pagesSection = indexHtml.slice(indexHtml.indexOf('<section id="view-pages"'));
-    expect(pagesSection.indexOf('class="card brain-capture-card"')).toBeGreaterThan(-1);
-    expect(pagesSection.indexOf('class="card brain-capture-card"')).toBeLessThan(pagesSection.indexOf('class="pages-split"'));
   });
 
   it('serves GET /api/sync/status, POST /api/sync/push, and POST /api/sync/pull with protocol="v2" once migrated (no 426)', async () => {

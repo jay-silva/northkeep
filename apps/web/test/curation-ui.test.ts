@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta
 
 describe('memory curation UI', () => {
   it('exposes the approved task navigation without legacy chat', () => {
-    expect(html).toMatch(/<button data-view="memories">[\s\S]*?Memories[\s\S]*?<\/button>/);
+    expect(html).toMatch(/<button data-view="memories"[^>]*>[\s\S]*?Memories[\s\S]*?<\/button>/);
     expect(html).toMatch(/<button data-view="curation">[\s\S]*?Review[\s\S]*?<\/button>/);
     expect(html).not.toContain('data-view="collections"');
     expect(html).not.toContain('data-view="converse"');
@@ -66,14 +66,13 @@ describe('memory curation UI', () => {
   });
 
   it('uses the wide workspace and desktop comparison while preserving mobile access', () => {
-    expect(html).toContain('body:has(#view-curation:not([hidden])) main { max-width:1500px; width:100%; }');
+    expect(html).toContain('body:has(#view-tidy:not([hidden])) main { max-width:1100px; }');
     expect(html).toContain('.curation-grid { display:grid; grid-template-columns:240px minmax(0, 1fr);');
     expect(html).toContain('.curation-comparison { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.08fr);');
     expect(html).toContain('.curation-back { display:none; }');
     expect(html).toContain('.curation-back { display:inline-flex; }');
     expect(html).toContain('nav button { border: 0; background: none; width: 100%; text-align: left; cursor: pointer;');
     expect(html.match(/nav button \{[^}]*\}/)?.[0]).toContain('min-height:44px');
-    expect(html).toContain('header #countPill, header #connectPill');
     expect(html).toContain('nav::-webkit-scrollbar { display:none; }');
     expect(html).toContain('scrollbar-width:none;');
   });
@@ -138,7 +137,7 @@ describe('memory curation UI', () => {
 
   it('renders supplied review text through text nodes, never HTML parsing', () => {
     const start = html.indexOf('// --- trustworthy memory review');
-    const end = html.indexOf('// --- md-render-start');
+    const end = html.indexOf('// Byte→human size');
     const reviewSource = html.slice(start, end);
     expect(reviewSource).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
     expect(reviewSource).toContain('document.createTextNode');

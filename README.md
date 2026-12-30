@@ -33,7 +33,7 @@ Cloud Memory Review remain.
 
 ## Local workspace
 
-Projects opens first, with a searchable portfolio of current status and next actions. Sort by recent saves or name, and filter projects that need attention or are drafts. Projects that need you to choose between saved versions are listed first under either sort. Memories groups your vault by collection, with Quick Capture inbox and Gardener triage, and **Pages** brings together Living Pages (`brain_brief`, `page_list`, `page_get`, `page_update`). A project brings together current status, next actions, decisions, questions and file references, with Resume, Checkpoint and Wrap up. Local project saves check for newer changes before writing and retain saved versions. File references do not open or verify their targets. Review handles memory curation; Connect groups assistant setup.
+The Mac app has five places. **Memories** opens first: one line per memory, a box to add one, search, folders, and your summaries (Living Pages: `brain_brief`, `page_list`, `page_get`, `page_update`). **Projects** lists each project with its next step; open one to continue it in an AI app, update it, or see its steps, messages, decisions, files and saved versions. Projects that need you to choose between saved versions come first. Local project saves check for newer changes before writing and keep saved versions. File references do not open or verify their targets. **Review** shows what needs your answer, one at a time. **Apps** connects your AI apps and shows what is shared. **Settings** holds your devices, import, tidy up, export and AI models.
 
 Local project saves and the hosted connector's project updates check the revision they started from. On the phone, attention currently covers conflicting local documents; cloud versions waiting for a decision are reviewed on the Mac.
 
@@ -177,7 +177,7 @@ northkeep share code            # a one-time code you enter when connecting the 
 northkeep share sync            # pull memories you made inside the apps back in
 ```
 
-In the app, **Settings, then Cloud Connect** does all of this with the same loud
+In the app, **Apps, then Web and phone apps** does all of this with the same loud
 confirmation and a SHARED badge on every scope that leaves your machine.
 
 ## Scopes & audit (for professionals)

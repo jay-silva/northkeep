@@ -77,7 +77,7 @@ describe('Milestones block (ADR 0065 Decision 5, desktop)', () => {
   });
 
   it('says no plan yet, no plan on purpose, or offers repair', () => {
-    expect(textOf(render({ milestones: { kind: 'absent' } }))).toBe('MilestonesNo plan yetNo plan yet. Ask your AI app to propose milestones for this project.');
+    expect(textOf(render({ milestones: { kind: 'absent' } }))).toBe('MilestonesNo plan yetNo steps yet. Ask your AI app to suggest some.');
     expect(textOf(render({ milestones: { kind: 'none', reason: 'A one-off errand.' } }))).toBe('MilestonesNo plan on purposeA one-off errand.');
     const broken = render({ milestones: { kind: 'malformed', reason: 'M1 appears more than once.' } });
     expect(textOf(broken)).toBe('MilestonesNeeds repairNorthKeep cannot read this Milestones section.M1 appears more than once. AI apps cannot change it until you repair it.Repair milestones');
