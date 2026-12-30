@@ -22,6 +22,7 @@ function functionSource(name: string): string {
 interface FakeEl {
   textContent: string;
   hidden: boolean;
+  open?: boolean;
   style: Record<string, string>;
   attrs: Record<string, string>;
   classes: Set<string>;
@@ -108,9 +109,11 @@ describe('Sync page vault size card (ADR 0067 D4, ADR 0078 D2)', () => {
     expect(els.syncSizeBar.style.width).toBe('100%');
   });
 
-  it('places the card above Status on the Sync page', () => {
-    const view = html.slice(html.indexOf('<section id="view-sync"'), html.indexOf('<section id="view-connect"'));
+  it('folds the card away under Your devices, and opens it when there is a warning', () => {
+    expect(render(1 * MB).syncSizeFold.open).toBeUndefined();
+    expect(render(3 * MB).syncSizeFold.open).toBe(true);
+    expect(render(null).syncSizeFold.hidden).toBe(true);
+    const view = html.slice(html.indexOf('<section id="view-sync"'), html.indexOf('<section id="view-subscription"'));
     expect(view.indexOf('id="syncSizeCard"')).toBeGreaterThan(-1);
-    expect(view.indexOf('id="syncSizeCard"')).toBeLessThan(view.indexOf('<h3 class="sect">Status</h3>'));
   });
 });

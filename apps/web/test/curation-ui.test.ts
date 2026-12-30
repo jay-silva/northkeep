@@ -92,7 +92,6 @@ describe('memory curation UI', () => {
     expect(html).toContain('openCurationApplyPreview(group,editor.value)');
     expect(html).toContain("'Restore as new copies · '+(item.sources||[]).length+' memories'");
     expect(html).toContain("(item.sources||[]).forEach((entry)=>block.appendChild(curationSourceNode(entry,false)))");
-    expect(html).toContain("receipt.appendChild(el('strong',undefined,'Consolidation change'))");
   });
 
   it('scrubs collection, instruction, errors and modal state when the vault locks', () => {

@@ -341,6 +341,10 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   Nothing you write in the mirror flows back into the vault; `northkeep
   projects import` is a separate, explicit step.
 
+## Saved copies, current
+
+- Save a copy, and the saved activity list, are plain readable files. The Mac app writes them to your Downloads folder, readable only by your login. Anything that copies or backs up that folder copies them too.
+
 ## Guided consolidation, current
 
 - Consolidation covers 2-8 same-type memories in one private, non-project collection. It does not organize shared collections or coordinate project work.
@@ -371,14 +375,20 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   stores opaque bytes + a version number and never gets a key. That data does
   live on managed infrastructure (Neon Postgres): encrypted, but hosted. Want
   full custody? The server is self-hostable.
+- **The device secret alone opens what you share.** Someone who gets
+  `device.secret`, without your passphrase, can read and change the folders you
+  share with web and phone apps, and delete your online copy. Private memories
+  are then locked by your passphrase alone. If you sync, they can download the
+  locked copy and guess at it with no limit, so a weak passphrase is not enough.
+  Keep the backup somewhere only you can reach.
 - **A second machine needs your `device.secret` file (or offline QR on mobile).**
   It's the account root: sync derives your identity from it. A second computer
   needs `~/.northkeep/device.secret` copied over by hand. The Mac app also needs
   `~/.northkeep/vault.nkv` copied over before it is set up there: it has no step
   for opening an existing vault, and a vault created separately cannot join the
   account, even with the same device secret and passphrase. Linking a phone uses
-  the offline passphrase-gated QR code in **Settings -> Sync -> Link mobile
-  device** (auto-hides after 90 seconds, or manual paste on iOS). NorthKeep
+  the offline passphrase-gated QR code in **Settings -> Your devices -> Add my
+  iPhone** (auto-hides after 90 seconds, or manual paste on iOS). NorthKeep
   never transports `device.secret` over any server (that would defeat the
   two-secret model), and losing it still loses the vault. Guard it like a
   recovery key.
@@ -564,7 +574,7 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   correlate *which paying customer owns which encrypted vault*, never its
   contents (still ciphertext-only). **Self-hosting keeps account data away from us** when every app points at
   your own servers (no Stripe, allowlist only); the iPhone app defaults to ours. The exception is
-  Delete my hosted data, which also contacts NorthKeep's servers and leaves a hash
+  deleting your online copy, which also contacts NorthKeep's servers and leaves a hash
   of your account there.
 - **The gate leans on Stripe webhooks.** A cancelled subscription flips your
   account off when Stripe delivers the `subscription.deleted` webhook; if that's
@@ -605,7 +615,9 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   later one. Support must cancel the earlier one, or it can be cancelled in the
   portal after the later one ends.
 
-## Delete my hosted data (ADR 0107), from Mac and phone 0.35.0
+## Deleting your online copy (ADR 0107), from Mac and phone 0.35.0
+
+In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to 0.36.0, and the iPhone app, call it Delete my hosted data.
 
 - **The erase is not immediate.** The app closes the account on NorthKeep sync and Cloud Connect, and from then on every sync or AI request for it is refused. If one service cannot be reached, only the other is closed, and the screen asks you to try again. Each server erases the account about an hour later, when any request reaches it. The same screen says "deleted" only once that server has confirmed the erase.
 - **Closing is final.** That vault, and every device linked to it, can never use hosted sync or Cloud Connect again. On a Mac a new vault keeps the same identity, so there it stays closed even with a new vault. A shared brain you own ends for every member; one you only joined stays, without you, and what you wrote in it stays there for its members.
@@ -1064,7 +1076,7 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   the window is still macOS-only. Running from source still works on any
   platform.
 - **No auto-update; updates are manual.** There is a **manual** "Check for
-  updates" button (Settings → About, ADR 0017): it runs only when you click it,
+  updates" button (Settings → Advanced → About, ADR 0017): it runs only when you click it,
   does a single version lookup against the public GitHub releases API, sends no
   vault data or identifiers, and downloads/installs nothing (it points you at the
   release page to grab the new DMG yourself). There is no background polling, no

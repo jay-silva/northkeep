@@ -211,8 +211,6 @@
   .drop strong { font-size: 17px; }
   .drop.hover { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
   progress { width: 100%; height: 10px; }
-  .cand { display: flex; gap: 10px; align-items: flex-start; }
-  .cand input { margin-top: 5px; }
   .conflict { border-left: 3px solid var(--warn-ink); padding-left: 10px; margin: 6px 0; font-size: 13px; }
   .logline { border-bottom: 1px solid var(--line); padding: 12px 2px; font-size: 13px; }
   .logline:last-child { border-bottom: 0; }
@@ -410,7 +408,6 @@
   @media (max-width: 600px) {
     header { flex-wrap:nowrap; gap:8px; padding:10px 14px; }
     header #countPill, header #syncPill, header #envPill { display:none; }
-    .header-actions { display:flex; gap:6px; flex:none; }
     header .btn { padding-left:12px; padding-right:12px; }
     .review-launch-head, .review-summary { grid-template-columns:1fr; display:grid; }
     .review-grid { display:block; }
@@ -435,16 +432,7 @@
     #view-pages { --muted: #6d675c; }
     #view-pages ::placeholder { color: #6d675c; opacity: 1; }
   }
-  .curation-head { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; margin-bottom:24px; }
-  .curation-head h2 { margin:0 0 5px; font:500 34px/1.08 var(--serif); letter-spacing:-.02em; }
-  .curation-head p { margin:0; max-width:58ch; }
-  .curation-intro { max-width:680px; }
-  .curation-field { display:grid; gap:7px; margin:18px 0; }
-  .curation-field > span, .curation-label { font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
-  .curation-field select, .curation-field textarea { width:100%; }
-  .curation-field textarea { min-height:112px; resize:vertical; line-height:1.55; }
-  .curation-note { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; }
-  .curation-note::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--ok); flex:none; }
+  .curation-label { font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
   .curation-stage { border-top:1px solid var(--line); margin-top:22px; }
   .curation-summary { display:flex; align-items:center; gap:12px; padding:15px 0; border-bottom:1px solid var(--line); }
   .curation-summary strong { font-family:var(--serif); font-size:20px; font-weight:500; }
@@ -544,8 +532,6 @@
   .project-choice .row { justify-self:start; }
   #projectLive { min-height:1px; }
   @media (max-width:600px) {
-    .curation-head { display:grid; }
-    .curation-head h2 { font-size:29px; }
     .curation-grid { display:block; }
     .curation-queue { border-right:0; max-height:none; padding-right:0; }
     .curation-detail { display:none; padding:16px 0 28px; }
@@ -724,16 +710,14 @@
   #view-keepwatch .card { display:grid; gap:12px; padding:18px 20px; }
   #view-keepwatch .card h3 { margin:0; font-size:15px; }
   #view-keepwatch .switch-row { margin:0; }
-  .kw-pills { display:flex; flex-wrap:wrap; gap:8px; }
-  .kw-pills .pill { font-size:13px; color:var(--ink); font-variant-numeric:tabular-nums; }
-  .kw-pills .pill.ok { background:var(--accent); color:var(--accent-ink); }
+  #mcpMilestoneConfirmCard { padding:12px 0; }
+  #mcpMilestoneConfirmCard .switch-row strong, #view-keepwatch .switch-row strong { font-size:17px; }
+  #mcpMilestoneConfirmCard .switch-row small, #view-keepwatch .switch-row small { font-size:14px; }
+  #curationGuided { border-top:0; padding-top:0; }
   .kw-seg { display:flex; flex-wrap:wrap; gap:6px; }
   .kw-seg button { min-height:44px; padding:0 14px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--ink); font:500 14px/1 var(--sans); cursor:pointer; }
   .kw-seg button[aria-pressed="true"] { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); font-weight:600; }
   .kw-seg button:disabled { opacity:.5; cursor:not-allowed; }
-  .kw-check { display:flex; gap:12px; align-items:flex-start; min-height:44px; font-size:14px; cursor:pointer; }
-  .kw-check input { width:20px; height:20px; margin:2px 0 0; accent-color:var(--accent); flex:none; }
-  .kw-rules { margin:0; padding-left:20px; display:grid; gap:6px; font-size:14px; }
   #view-keepwatch .banner { margin:0; }
   #view-keepwatch [hidden] { display:none !important; }
   #view-keepwatch .err:empty { display:none; }
@@ -884,13 +868,12 @@
   .editor-field > span { font:600 11px/1 var(--sans); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
   .editor-field input, .editor-field select { width:100%; min-width:0; }
   /* Sync, Shared Brains & Disclosures */
-  .sync-status-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:10px; }
   .brain-row { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line); flex-wrap:wrap; }
   .brain-row:first-child { border-top:0; padding-top:4px; }
   .brain-row-info { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; }
   .brain-disclosure { margin-top:14px; border-top:1px solid var(--line); padding-top:10px; }
-  .brain-disclosure > summary, details.card.disclosure-card > summary, .import-guide > summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; color:var(--muted); }
-  .brain-disclosure[open] > summary, details.card.disclosure-card[open] > summary, .import-guide[open] > summary { color:var(--ink); }
+  .brain-disclosure > summary, details.card.disclosure-card > summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; color:var(--muted); }
+  .brain-disclosure[open] > summary, details.card.disclosure-card[open] > summary { color:var(--ink); }
   .brain-subgrid { display:grid; gap:12px; margin-top:8px; }
   .brain-subgroup { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--bg); }
   .brain-subgroup h4 { margin:0 0 10px; font:600 12px/1 var(--sans); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
@@ -1012,6 +995,19 @@
   .drow .row-list button { min-height:50px; font-size:15px; }
   .drow .project-section { padding:0; border:0; }
   .drow .project-section-head { display:none; }
+  .num-step { display:grid; grid-template-columns:32px 1fr; gap:14px; margin:18px 0; }
+  .num-step > i { display:grid; place-items:center; width:32px; height:32px; border-radius:99px; background:var(--accent); color:var(--accent-ink); font:600 16px/1 var(--sans); }
+  .num-step strong { display:block; font-size:18px; line-height:1.4; }
+  .num-step p { margin:4px 0 0; color:var(--muted); }
+  .num-step .btn, .num-step textarea { margin-top:10px; }
+  .num-step textarea { width:100%; min-height:110px; font-size:16px; }
+  .plain-lead { margin:0 0 14px; font-size:18px; line-height:1.5; max-width:60ch; }
+  .plain-list { margin:0 0 14px; padding-left:22px; font-size:17px; line-height:1.7; }
+  .say-box { margin:16px 0; padding:14px 16px; border-radius:12px; background:var(--warn-bg); color:var(--warn-ink); font-size:16px; }
+  .btn.tall { min-height:46px; font-size:15px; font-weight:600; }
+  .pick-row { display:flex; align-items:center; gap:14px; min-height:56px; padding:10px 0; border-bottom:1px solid var(--line); font-size:16px; cursor:pointer; }
+  .pick-row > span { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .pick-row input { width:22px; height:22px; margin:0; flex:none; accent-color:var(--accent); }
   .big-box { border:1px solid var(--line); border-radius:14px; background:var(--panel); padding:18px; margin:6px 0 16px; }
   .big-box.good { background:var(--ok-bg, #e6efe8); font:600 17px/1.4 var(--sans); }
   .box-top { display:flex; justify-content:space-between; gap:12px; color:var(--muted); font-size:14px; }
@@ -1065,7 +1061,7 @@
   <span id="envPill" class="pill locked" hidden title="An environment variable keeps this vault open; the Lock button can't revoke it.">env override</span>
   <span id="keyFilePill" class="pill info" hidden>Key file</span>
   <div class="grow"></div>
-  <div class="header-actions"><button class="btn" id="lockBtn" hidden>Lock</button></div>
+  
 </header>
 <div class="shell">
 <aside id="sidebar">
@@ -1173,22 +1169,21 @@
   </section>
   <section id="view-tidy" hidden>
     <div class="page-head simple"><h2>Tidy up</h2></div>
-    <details class="review-mode" id="detailedReview"><summary>Look for problems</summary>
+    <details class="drow" id="detailedReview"><summary>Look for other problems</summary>
     <div class="review-launch" id="reviewLaunch">
       <div class="review-launch-head">
-        <div><h2>Make room for what matters.</h2><p class="muted">Review suggestions, check the sources, and decide what to keep.</p></div>
-        <button class="btn" id="reviewHistoryBtn">Change history</button>
+        <button class="btn" id="reviewHistoryBtn">Past changes</button>
       </div>
       <div id="reviewCollectionPicker">
-        <div class="review-meta-title">Choose a collection</div>
+        <div class="review-meta-title">Which folder?</div>
         <div class="review-collections" id="reviewCollections"></div>
         <div class="review-readiness" id="reviewReadiness">Checking whether local review is ready…</div>
         <p class="muted" id="reviewExclusions" style="font-size:12px;margin:5px 0 12px"></p>
       </div>
       <div class="review-actions">
-        <button class="btn primary" id="reviewPassBtn" disabled>Start review</button>
-        <button class="btn" id="reviewApiBtn" disabled>Review with a cloud model…</button>
-        <button class="btn" id="reviewChangeCollectionBtn" hidden>Change collection</button>
+        <button class="btn primary" id="reviewPassBtn" disabled>Look now</button>
+        <button class="btn" id="reviewApiBtn" disabled>Use a cloud model…</button>
+        <button class="btn" id="reviewChangeCollectionBtn" hidden>Change folder</button>
       </div>
       <div class="review-run" id="reviewRun" hidden>
         <div class="review-run-bar" id="reviewRunBar" role="progressbar" aria-label="Review progress" aria-valuemin="0" aria-valuemax="100"><i></i></div>
@@ -1205,33 +1200,32 @@
     </div>
     </details>
     <div class="review-mode" id="curationGuided">
-    <div class="curation-head">
-      <div><h3>Consolidate related memories</h3><p class="muted">Combine related memories into one clear version. Nothing changes until you inspect the exact result and confirm it.</p></div>
-      <button class="btn" id="curationHistoryBtn">Consolidation history</button>
-    </div>
-    <div id="curationSetup" class="curation-intro">
-      <label class="curation-field"><span>Private collection</span><select id="curationScope"><option value="">Loading collections…</option></select></label>
-      <label class="curation-field"><span>What should this review focus on?</span><textarea id="curationInstruction" placeholder="For example: combine repeated preferences, preserve dates, and flag anything uncertain."></textarea></label>
-      <div class="curation-note">Suggestions are generated on this device. Your memories do not go to a cloud model.</div>
-      <div class="curation-actions"><button class="btn primary" id="curationStartBtn" disabled>Find suggestions</button></div>
+    <div id="curationSetup">
+      <p class="plain-lead">Find memories that repeat each other.</p>
+      <label class="field" style="max-width:320px"><span>Folder</span><select id="curationScope"><option value="">Loading…</option></select></label>
+      <button class="btn primary tall" id="curationStartBtn" style="margin-top:14px" disabled>Look now</button>
+      <p class="muted" style="margin:12px 0 0">Runs on <span data-place>this computer</span>. You approve each change.</p>
       <div class="review-live" id="curationStatus" role="status" aria-live="polite"></div>
+      <details class="drow" style="margin-top:14px"><summary>Tell it what to look for</summary>
+        <label class="field"><span>For example: join repeated preferences, and keep the dates.</span><textarea id="curationInstruction"></textarea></label>
+      </details>
     </div>
     <div class="err" id="curationErr" role="alert"></div>
     <div id="curationStage" class="curation-stage" hidden>
-      <div class="curation-summary"><strong id="curationTitle"></strong><span class="muted" id="curationCoverage"></span><span class="grow"></span><button class="btn" id="curationNewBtn">New review</button></div>
+      <div class="curation-summary"><strong id="curationTitle"></strong><span class="muted" id="curationCoverage"></span><span class="grow"></span><button class="btn" id="curationNewBtn">Start over</button></div>
       <div class="curation-grid"><div class="curation-queue"><div class="review-queue-head"><span>Suggestions</span><span id="curationCount"></span></div><div id="curationQueue"></div></div><div id="curationDetail" class="curation-detail"></div></div>
     </div>
+    <div class="row-list"><button type="button" id="curationHistoryBtn">Past changes</button></div>
     </div>
   </section>
-  <section id="view-models" hidden><div class="page-head settings-intro"><div><h2>Models</h2><p class="muted">Manage the local and cloud models available for memory review.</p></div></div><div id="modelsHome">
+  <section id="view-models" hidden><div class="page-head simple"><h2>AI models</h2></div><div id="modelsHome">
       <div id="managePanel" style="margin-bottom:14px">
-        <h3 class="sect">Endpoints</h3>
+        <h3 class="sect">Your models</h3>
         <div id="epList"></div>
         <div class="row" style="margin-top:12px">
           <button class="btn primary" id="cwOpen">Connect a model</button>
-          <span class="muted" style="font-size:13px">Guided setup for Claude, OpenAI, Gemini, Grok, and more.</span>
         </div>
-        <h3 class="sect">Local models</h3>
+        <h3 class="sect">On <span data-place>this computer</span></h3>
         <div class="card" id="localCard">
           <div id="localBody" class="muted">Checking <span data-place>this computer</span>…</div>
           <div id="localPullWrap" hidden style="margin-top:10px">
@@ -1240,10 +1234,9 @@
           </div>
           <div class="err" id="localErr"></div>
         </div>
-        <h3 class="sect">Advanced</h3>
-        <details class="card disclosure-card">
-          <summary>Add any endpoint by hand</summary>
-          <p class="muted" style="margin:8px 0 12px;font-size:13px">Point NorthKeep at any OpenAI-compatible runtime or hosted API.</p>
+        <details class="card disclosure-card" style="margin-top:18px">
+          <summary>Add one by hand</summary>
+          <p class="muted" style="margin:8px 0 12px;font-size:13px">Works with anything that speaks the OpenAI format.</p>
           <div class="row" style="margin-bottom:8px">
             <input type="text" id="epLabel" placeholder="Label (e.g. This computer: Ollama)" style="flex:0 1 240px;min-width:160px">
             <input type="text" id="epBase" placeholder="Base URL (e.g. http://localhost:11434/v1)">
@@ -1264,94 +1257,78 @@
       </div>
   </div></section>
   <section id="view-import" hidden>
-    <div class="page-head settings-intro"><div><h2>Import</h2><p class="muted">Bring your memories with you from another AI.</p></div></div>
-    <div class="row" style="margin-bottom:12px">
-      <select id="importScope"><option value="personal">scope: personal</option></select>
-      <button class="btn" id="pickFolder">Choose a folder…</button>
-      <button class="btn" id="pickFile">Choose a file…</button>
+    <div class="page-head simple"><h2>Bring in memories</h2></div>
+    <div id="importPick">
+      <p class="plain-lead">From which app?</p>
+      <div class="row-list">
+        <button type="button" data-import="chatgpt">ChatGPT</button>
+        <button type="button" data-import="claude">Claude</button>
+        <button type="button" data-import="other">Another app</button>
+      </div>
     </div>
-    <div class="drop" id="drop">
-      <strong>Drop your ChatGPT or Claude export here</strong><br>
-      <span class="muted">The whole folder or the .zip; NorthKeep finds the right files and figures out the rest.</span>
+    <div id="importExport" hidden>
+      <div class="num-step"><i>1</i><div><strong id="importWhere"></strong><p>Choose Export data. It emails you a file.</p></div></div>
+      <div class="num-step"><i>2</i><div><strong>Drop the file here</strong>
+        <div class="drop" id="drop" style="margin-top:10px"><button class="btn primary tall" id="pickFile" type="button" style="margin:0">Choose file</button></div>
+        <button class="btn link" id="pickFolder" type="button">It’s a folder</button></div></div>
+    </div>
+    <div id="importPaste" hidden>
+      <div class="num-step"><i>1</i><div><strong>Copy this and send it to the app</strong><button class="btn tall" id="copyPastePrompt" type="button">Copy</button></div></div>
+      <div class="num-step"><i>2</i><div><strong id="importAnswerLabel">Paste its answer here</strong><textarea id="importAnswer" aria-labelledby="importAnswerLabel"></textarea>
+        <div class="err" id="importAnswerErr" role="alert"></div><button class="btn primary tall" id="importAnswerNext" type="button">Next</button></div></div>
     </div>
     <input type="file" id="file" hidden>
     <input type="file" id="folder" hidden webkitdirectory>
-    <details class="import-guide" style="margin-top:12px">
-      <summary>How to get your data out of each AI</summary>
-      <div class="muted" style="font-size:14px;margin-top:10px;line-height:1.6">
-        <p style="margin:6px 0"><strong>ChatGPT:</strong> Settings → Data Controls → Export data. OpenAI emails you a .zip within minutes. Drop the whole .zip here.</p>
-        <p style="margin:6px 0"><strong>Claude:</strong> Settings → Privacy → Export data. Anthropic emails you a .zip. Drop it here (zipped is fine).</p>
-        <p style="margin:6px 0"><strong>Gemini, Grok, or any other AI:</strong> these don't offer a conversation export NorthKeep can read, so bring your memory over with a prompt instead.
-          <button class="btn" id="copyPastePrompt" style="font-size:12px;padding:2px 10px;margin:0 4px">Copy the prompt</button>
-          Paste it into that AI, save its answer as a <code>.txt</code> or <code>.md</code> file, then drop that file here.</p>
-      </div>
-    </details>
     <div id="importProgress" hidden style="margin-top:16px">
-      <p id="importStatus" class="muted"></p>
+      <p id="importStatus" class="plain-lead" role="status"></p>
       <progress id="importBar" max="100" value="0"></progress>
     </div>
-    <div id="importReview" hidden style="margin-top:16px">
-      <div id="importSummary" class="banner" style="background:var(--chip);color:var(--ink);border-color:var(--line)"></div>
+    <div id="importReview" hidden>
+      <div id="importSummary" class="plain-lead" tabindex="-1"></div>
       <div id="conflictBox" hidden></div>
       <div class="row" style="margin:10px 0">
-        <button class="btn" id="checkAll">Select all</button>
-        <button class="btn" id="checkNone">Select none</button>
-        <div class="grow"></div>
-        <button class="btn primary" id="commitBtn">Import selected</button>
+        <button class="btn" id="checkAll">Pick all</button>
+        <button class="btn" id="checkNone">Pick none</button>
       </div>
       <div id="candList"></div>
+      <label class="field" style="max-width:320px"><span>Save to</span><select id="importScope"><option value="personal">Personal</option></select></label>
+      <button class="btn primary tall" id="commitBtn" style="margin-top:14px">Add</button>
     </div>
+    <button type="button" class="btn link" id="importAgain" hidden>Start over</button>
   </section>
   <section id="view-activity" hidden>
-    <div class="page-head settings-intro"><div><h2>Activity log</h2><p class="muted">See when an AI app accessed your vault.</p></div></div>
-    <div class="row" style="justify-content:space-between;gap:12px">
-      <p class="muted" style="flex:1;margin:0">Every call an AI app has made to your vault: who asked,
-        under which scope grant, and which memories were disclosed. Never the content itself.</p>
-      <div class="row" style="gap:8px;flex:none">
-        <button class="btn" id="auditCsv">Export CSV</button>
-        <button class="btn" id="auditJson">Export JSON</button>
-      </div>
-    </div>
-    <div class="card" style="margin-top:14px">
+    <div class="page-head simple"><h2>Recent activity</h2></div>
+    <div id="activityList"></div>
+    <button class="btn tall" id="auditCsv" style="margin-top:18px">Save the full list</button>
+    <details class="drow" id="activityDetail" style="margin-top:14px"><summary>Every detail</summary>
+      <p class="muted">Which app asked, what it was allowed to see, and which memories it got. Never the words in them.</p>
       <div id="logList"></div>
-    </div>
+      <button class="btn" id="auditJson">Save for a developer (JSON)</button>
+    </details>
   </section>
   <section id="view-sync" hidden>
-    <div class="page-head settings-intro"><div><h2>Your devices</h2><p class="muted">Keep your encrypted vault in sync across your devices. The server stores ciphertext only.</p></div></div>
-    <h3 class="sect">Sync server</h3>
-    <div class="card">
-      <div class="row" style="margin-bottom:8px">
-        <input type="text" id="syncUrl" aria-label="Sync server address" placeholder="https://your-sync.vercel.app" value="https://northkeep-sync-server.vercel.app">
-        <button class="btn primary" id="syncSaveBtn">Save server</button>
-      </div>
-      <div class="err" id="syncConfigErr"></div>
-      <p class="muted" id="syncAccountId" hidden style="margin:0;font-size:13px"></p>
+    <div class="page-head simple"><h2>Your devices</h2></div>
+    <div id="syncOffBox">
+      <p class="plain-lead">Same memories on all your devices.</p>
+      <p class="muted" id="syncOffNote">$10 a month. We can’t read this copy.</p>
+      <button class="btn primary tall" id="syncTurnOnBtn" type="button">Turn on</button>
+      <div class="err" id="syncTurnOnErr" role="alert"></div>
     </div>
-    <div id="syncBillingCard" hidden>
-      <h3 class="sect">Subscription</h3>
-      <div class="card">
-        <p id="syncBillingLine" style="margin:0 0 10px">Loading…</p>
-        <div class="row">
-          <button class="btn primary" id="syncSubscribeBtn" hidden>Subscribe, $10/month</button>
-          <button class="btn" id="syncManageBtn" hidden>Manage billing</button>
-        </div>
-        <div id="syncAccessHelp" hidden style="margin-top:14px">
-          <p style="margin:0 0 8px">Testing NorthKeep with us? Send these two ids to support@northkeep.ai
-            and we will turn on Sync and Cloud Connect for you. They are safe to share and reveal nothing about your vault.</p>
-          <div style="display:grid;gap:4px;font-size:13px;overflow-wrap:anywhere">
-            <div><span class="muted">Sync id:</span> <code id="syncAccessSync"></code></div>
-            <div><span class="muted">Cloud Connect id:</span> <code id="syncAccessCloud"></code></div>
-          </div>
-          <button class="btn" id="syncAccessCopy" style="margin-top:10px;min-height:44px">Copy both ids</button>
-        </div>
-        <p class="muted" style="margin:10px 0 0;font-size:13px">Your card is entered on Stripe's
-          secure checkout; it never touches NorthKeep. We store your subscription status, the
-          Stripe customer and subscription IDs, and when the current period ends, linked to your encrypted
-          account. Never your card or the contents of your vault.</p>
+    <div id="syncOnBox" hidden>
+      <p id="syncStatusLine" class="plain-lead" role="status">Checking…</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <button class="btn tall" id="v2SyncBtn" type="button" hidden>Sync now</button>
+        <button class="btn tall" id="syncPullBtn" type="button" hidden>Get changes</button>
+        <button class="btn tall" id="syncPushBtn" type="button" hidden>Send changes</button>
+        <button class="btn primary tall" id="syncNeedsSub" type="button" hidden>Subscribe</button>
       </div>
-    </div>
+      <p class="muted" id="syncResult" role="status" aria-live="polite" hidden style="margin:10px 0 0"></p>
+      <button class="btn primary tall" id="syncLinkPhoneBtn" type="button" style="margin:18px 0">Add my iPhone</button>
+      <details class="drow"><summary>Add another computer</summary>
+        <p>Copy <code>vault.nkv</code> and <code>device.secret</code> from the <code>~/.northkeep</code> folder here to the same folder there, before you set up NorthKeep on it. Then use the same password.</p>
+      </details>
+      <details class="drow" id="syncSizeFold"><summary>Space used</summary>
     <div id="syncSizeCard" hidden>
-      <h3 class="sect">Vault size</h3>
       <div class="card">
         <div><span class="size-num" id="syncSizeNum"></span> <span class="muted" style="font-size:13px" id="syncSizeCapLine">of the sync limit</span></div>
         <div class="size-meter" id="syncSizeMeter" role="meter" aria-label="Vault size against the sync limit" aria-valuemin="0" aria-valuemax="100"><i id="syncSizeBar"></i><b></b></div>
@@ -1368,32 +1345,80 @@
         </div>
       </div>
     </div>
-    <h3 class="sect">Status</h3>
-    <div class="card">
-      <div class="sync-status-head">
-        <p class="muted" id="syncServerLine" hidden style="margin:0;font-size:13px"></p>
-        <span class="pill" id="syncProtocolBadge" hidden>Snapshot sync (v1)</span>
-      </div>
-      <p id="syncStatusLine" style="margin:0 0 6px;font-weight:500">Loading…</p>
-      <p id="v2StatusLine" class="muted" style="margin:0 0 12px;font-size:13px">Checking v2 status…</p>
-      <div class="row" style="gap:8px;flex-wrap:wrap">
-        <button class="btn primary" id="v2SyncBtn" type="button" hidden>Sync now</button>
-        <button class="btn" id="syncPushBtn">Push</button>
-        <button class="btn" id="syncPullBtn">Pull</button>
-        <button class="btn" id="v2MigrateBtn" type="button">Upgrade to Delta Sync (v2)</button>
-      </div>
-      <p class="muted" id="syncResult" role="status" aria-live="polite" hidden style="margin:10px 0 0;font-size:13px"></p>
-      <p id="v2ActionResult" class="muted" role="status" aria-live="polite" style="margin:8px 0 0;font-size:13px"></p>
-      <p id="syncAutoHint" class="muted" style="margin:10px 0 0;font-size:13px">NorthKeep syncs automatically: changes push a few seconds after you save and pull when you open or return to the app when <span data-place>this computer</span> has nothing unsynced.</p>
+      </details>
     </div>
-    <h3 class="sect">Link a phone</h3>
-    <div class="card" id="syncLinkPhoneCard">
-      <p style="margin:0 0 10px">Show an offline QR code for your phone to scan so it can open and sync this vault. The code stays on this screen and never touches any server.</p>
-      <div class="row">
-        <button class="btn" id="syncLinkPhoneBtn" type="button">Link mobile device</button>
-      </div>
+  </section>
+  <section id="view-subscription" hidden>
+    <div class="page-head simple"><h2>Subscription</h2></div>
+    <p class="plain-lead"><strong>$10 a month</strong></p>
+    <ul class="plain-list"><li>Same memories on every device</li><li>Web and phone apps</li></ul>
+    <p class="muted">Everything on <span data-place>this computer</span> is free.</p>
+    <p id="syncBillingLine" class="plain-lead" role="status">Checking…</p>
+    <div class="row">
+      <button class="btn primary tall" id="syncSubscribeBtn" hidden>Subscribe</button>
+      <button class="btn tall" id="syncManageBtn" hidden>Manage billing</button>
+      <button class="btn primary tall" id="syncSubStart" hidden>Go to Your devices</button>
     </div>
-    <h3 class="sect">Shared Brains</h3>
+    <details class="drow" style="margin-top:18px"><summary>How payment works</summary>
+      <p>You type your card on Stripe’s page. We never see it. We keep whether you’re subscribed, when it renews, and Stripe’s ids for your account.</p>
+    </details>
+  </section>
+  <section id="view-advanced" hidden>
+    <div class="page-head simple"><h2>Advanced</h2></div>
+    <nav class="row-list" aria-label="Advanced">
+      <button data-sub="models">AI models</button>
+      <button data-sub="servers">Server addresses</button>
+      <button type="button" id="helpCodeRow">Help code for support</button>
+      <button data-sub="about">About</button>
+      <button data-sub="hosted">Delete my online copy</button>
+    </nav>
+    <div id="mcpMilestoneConfirmCard">
+      <label class="switch-row" for="mcpMilestoneConfirmSwitch">
+        <span><strong>Let apps check off project steps</strong><small id="mcpMilestoneConfirmLine" role="status" aria-live="polite">Off. You confirm each one.</small></span>
+        <input type="checkbox" role="switch" id="mcpMilestoneConfirmSwitch">
+      </label>
+      <p class="muted" style="margin:6px 0 0">Only apps on <span data-place>this computer</span>. It counts as you saying the step is done.</p>
+      <div class="err" id="mcpMilestoneConfirmErr" role="alert"></div>
+    </div>
+  </section>
+  <section id="view-servers" hidden>
+    <div class="page-head simple"><h2>Server addresses</h2></div>
+    <p class="plain-lead">Only change these if you run your own server.</p>
+    <label class="field" for="syncUrl"><span>Your devices</span></label>
+    <div class="row">
+      <input type="text" id="syncUrl" placeholder="https://your-sync.vercel.app" value="https://northkeep-sync-server.vercel.app">
+      <button class="btn" id="syncSaveBtn">Save</button>
+    </div>
+    <div class="err" id="syncConfigErr" role="alert"></div>
+    <p class="muted" id="syncServerLine" hidden></p>
+    <p class="muted" id="syncAccountId" hidden></p>
+    <label class="field" for="shareServerUrl"><span>Web and phone apps</span></label>
+    <div class="row">
+      <input type="text" id="shareServerUrl" placeholder="https://your-connector.vercel.app" value="https://northkeep-connector-server.vercel.app">
+      <button class="btn" id="shareServerBtn">Save</button>
+    </div>
+    <div class="err" id="shareServerErr" role="alert"></div>
+    <p class="muted" id="shareServerLine" hidden></p>
+    <details class="drow" style="margin-top:18px"><summary>Sync version</summary>
+      <span class="pill" id="syncProtocolBadge" hidden>Snapshot sync (v1)</span>
+      <p id="v2StatusLine" class="muted">Checking…</p>
+      <button class="btn" id="v2MigrateBtn" type="button">Upgrade to Delta Sync (v2)</button>
+      <p id="v2ActionResult" class="muted" role="status" aria-live="polite"></p>
+    </details>
+  </section>
+  <section id="view-hosted" hidden>
+    <div class="page-head simple"><h2>Delete my online copy</h2></div>
+    <p id="hostedLine" class="plain-lead">This deletes your online copy, what you share, and your AI apps’ sign-ins. What’s on <span data-place>this computer</span> stays.</p>
+    <div id="hostedList" aria-live="polite"></div>
+    <div class="row">
+      <button class="btn danger tall" id="hostedDeleteBtn" type="button">Delete my online copy</button>
+      <button class="btn tall" id="hostedBillingBtn" type="button" hidden>Manage billing</button>
+    </div>
+    <div class="err" id="hostedErr" role="alert"></div>
+    <div id="hostedOthers"></div>
+  </section>
+  <section id="view-people" hidden>
+    <div class="page-head simple"><h2>Shared with people</h2></div>
     <div class="card">
       <p class="muted" style="margin:0 0 12px;font-size:13px">Encrypted collections shared with people you approve via short verification code.</p>
       <div id="brainsList" style="margin-bottom:12px"></div>
@@ -1431,39 +1456,27 @@
         <p id="brainSasLine" class="brain-sas-box" role="status" aria-live="polite"></p>
       </details>
     </div>
-    <p class="muted" style="font-size:13px">To link a phone, use <strong>Link mobile device</strong> above. To add another computer, copy
-      <code>vault.nkv</code> and <code>device.secret</code> from <code>~/.northkeep</code> to the same folder there
-      before you set up NorthKeep on it. Then unlock with the same passphrase, save the same sync server, and sync.</p>
-    <h3 class="sect">Hosted data</h3>
-    <div class="card" id="hostedCard">
-      <p id="hostedLine" style="margin:0 0 10px">Erase what NorthKeep's servers hold for this vault: the synced copy, what you share, and your AI apps' sign-ins. The vault on <span data-place>this computer</span> stays.</p>
-      <div id="hostedList" aria-live="polite"></div>
-      <div class="row">
-        <button class="btn danger" id="hostedDeleteBtn" type="button" style="min-height:44px">Delete my hosted data</button>
-        <button class="btn" id="hostedBillingBtn" type="button" style="min-height:44px" hidden>Manage billing</button>
-      </div>
-      <div class="err" id="hostedErr" role="alert"></div>
-      <div id="hostedOthers"></div>
-    </div>
+    <p id="brainResult" class="muted" role="status" aria-live="polite"></p>
   </section>
   <section id="view-settings" hidden>
     <div class="page-head simple"><h2>Settings</h2></div>
     <nav id="settingsNav" class="row-list" aria-label="Settings">
       <button data-sub="sync">Your devices<span class="row-note" id="settingsSyncNote"></span></button>
-      <button data-sub="import">Import</button>
+      <button data-sub="import">Bring in memories</button>
       <button data-sub="tidy">Tidy up</button>
-      <button type="button" id="exportBtn">Export</button>
-      <button data-sub="keepwatch" id="keepWatchNav" hidden>Keep Mac awake</button>
-      <button data-sub="models">AI models</button>
-      <button data-sub="activity">Activity log</button>
-      <button data-sub="about">About</button>
+      <button type="button" id="exportBtn">Save a copy</button>
+      <button data-sub="keepwatch" id="keepWatchNav" hidden>Keep Mac awake<span class="row-note" id="settingsAwakeNote"></span></button>
+      <button data-sub="subscription">Subscription</button>
+      <button data-sub="advanced">Advanced</button>
+      <button type="button" id="lockBtn" hidden>Lock</button>
     </nav>
   </section>
   <section id="view-connect" hidden>
     <div class="page-head simple"><h2 id="connectHeading" tabindex="-1">Apps</h2></div>
     <div class="row-list">
       <button data-sub="sharing">Web and phone apps<span class="tag warn" id="appsSharedTag" hidden></span></button>
-      <button type="button" id="appsActivityRow">Recent activity</button>
+      <button data-sub="people">Shared with people</button>
+      <button data-sub="activity">Recent activity</button>
     </div>
     <h3 class="sect">On <span data-place>this computer</span></h3>
     <div class="banner" style="margin:16px 0 22px">
@@ -1474,15 +1487,6 @@
         add a privacy firewall to your messages.</div>
     </div>
     <div id="connectCards"></div>
-    <h3 class="sect">Milestone approvals</h3>
-    <div class="card" id="mcpMilestoneConfirmCard">
-      <label class="switch-row" for="mcpMilestoneConfirmSwitch">
-        <span><strong>Let connected AI apps confirm milestones</strong><small id="mcpMilestoneConfirmLine" role="status" aria-live="polite">Off. AI apps can report a milestone passed, and you confirm it in Projects.</small></span>
-        <input type="checkbox" role="switch" id="mcpMilestoneConfirmSwitch">
-      </label>
-      <p class="muted" style="margin:6px 0 0;font-size:13px">A milestone confirmed this way counts as confirmed by you, the same as clicking Confirm in Projects. Activity shows which app did it. Apps connected through Cloud Connect can only report a pass. If you use NorthKeep on more than one computer, check this switch on each.</p>
-      <div class="err" id="mcpMilestoneConfirmErr" role="alert"></div>
-    </div>
     <section id="contractOffer" class="contract-offer" hidden></section>
     <h3 class="sect">Session contract</h3>
     <p class="muted" style="font-size:13px;margin:0 0 12px">Installs a short standing instruction so a cold agent reads a named project at session start and writes status plus a log entry at session end. Advisory, not enforced. Does not reach Claude Desktop plain chat or ChatGPT chat.</p>
@@ -1500,15 +1504,6 @@
         <summary style="cursor:pointer;padding:12px 0;font-weight:600">What our server can see</summary>
         <div>Shared memories are stored encrypted, and the database holds no key that can read them. The key is rebuilt for each request from your app's own credential plus a secret on our server, so this is not end-to-end encryption. The server can always see each shared scope's name, how many memories it holds, and when they change.</div>
       </details>
-    </div>
-    <h3 class="sect">Connector server</h3>
-    <div class="card">
-      <div class="row" style="margin-bottom:8px">
-        <input type="text" id="shareServerUrl" placeholder="https://your-connector.vercel.app" value="https://northkeep-connector-server.vercel.app">
-        <button class="btn primary" id="shareServerBtn">Save server</button>
-      </div>
-      <div class="err" id="shareServerErr"></div>
-      <p class="muted" id="shareServerLine" hidden style="margin:0;font-size:13px"></p>
     </div>
     <h3 class="sect">Scopes</h3>
     <div class="card">
@@ -1584,41 +1579,39 @@
     </div>
   </section>
   <section id="view-keepwatch" hidden>
-    <div class="page-head settings-intro"><div><h2>Keep Mac awake</h2><p class="muted">Keep <span data-place>this computer</span> running with the lid closed, so agent sessions keep working while you carry it or step away.</p></div></div>
+    <div class="page-head simple"><h2>Keep Mac awake</h2></div>
     <div class="banner" id="kwProblem" role="alert" hidden><span id="kwProblemText"></span> <button class="btn" id="kwForceOff">Turn off now</button></div>
-    <div class="card">
-      <label class="switch-row" for="kwSwitch"><span><strong>Run with the lid closed</strong><small id="kwHint" role="status" aria-live="polite">macOS asks for your login password each time you turn this on.</small></span><input type="checkbox" role="switch" id="kwSwitch"></label>
-      <div class="kw-pills" id="kwPills" hidden></div>
-      <div class="row" id="kwOnButtons" hidden><button class="btn" id="kwExtend">Add 1 hour</button><button class="btn primary" id="kwOff">Turn off now</button></div>
-      <div class="err" id="kwErr"></div>
+    <p class="plain-lead">Your AI apps keep working with the lid shut.</p>
+    <div class="big-box good" id="kwOnButtons" hidden>
+      <span class="box-title" id="kwLeft"></span>
+      <span class="muted" id="kwPower"></span>
+      <div class="two-btns"><button class="btn" id="kwExtend">Add an hour</button><button class="btn" id="kwOff">Turn off</button></div>
     </div>
-    <div class="card">
-      <div><h3>Turn off after</h3><p class="muted" style="margin:4px 0 0;font-size:13px">You can add time while it is on, up to 12 hours in all.</p></div>
-      <div class="kw-seg" role="group" aria-label="Turn off after" id="kwHours">
-        <button data-hours="1" aria-pressed="false">1 hour</button><button data-hours="2" aria-pressed="true">2 hours</button><button data-hours="4" aria-pressed="false">4 hours</button><button data-hours="8" aria-pressed="false">8 hours</button>
-      </div>
-      <label class="kw-check" for="kwBattery"><input type="checkbox" id="kwBattery"><span><strong>Allow on battery</strong><br><span class="muted" style="font-size:13px">Off by default. When on, it still turns off at 25% battery.</span></span></label>
+    <div class="kw-seg" role="group" aria-label="Keep it awake for" id="kwHours">
+      <button data-hours="1">1 hour</button><button data-hours="2">2 hours</button><button data-hours="4">4 hours</button><button data-hours="8">8 hours</button>
     </div>
-    <div class="card">
-      <h3>NorthKeep turns this off when</h3>
-      <ul class="kw-rules">
-        <li>The timer runs out.</li>
-        <li>You unplug the charger, unless you allowed battery above.</li>
-        <li>The battery reaches 25%, or the Mac starts running hot.</li>
-        <li>You quit NorthKeep, or NorthKeep closes unexpectedly. A small helper NorthKeep installs the first time turns it off within two minutes even then.</li>
+    <p class="muted" id="kwHint" role="status" aria-live="polite">Asks for your login password.</p>
+    <div class="err" id="kwErr" role="alert"></div>
+    <div class="say-box"><strong>Don’t put it in a bag.</strong> It can overheat.</div>
+    <label class="switch-row" for="kwBattery"><span><strong>Allow on battery</strong><small>Stops at 25%</small></span><input type="checkbox" role="switch" id="kwBattery"></label>
+    <details class="drow"><summary>When it stops by itself</summary>
+      <ul class="plain-list">
+        <li>Time runs out.</li>
+        <li>You unplug it, unless you allowed battery.</li>
+        <li>The battery reaches 25%, or it runs hot.</li>
+        <li>You quit NorthKeep. If NorthKeep crashes, a small helper turns this off within two minutes.</li>
       </ul>
-      <div class="banner">Don't put the laptop in a bag while this is on. With the lid shut it cools less well, and it won't sleep to protect itself.</div>
-      <div class="row" id="kwUpdateRow" hidden><button class="btn" id="kwUpdateHelper">Update the helper</button><span class="muted" style="font-size:13px">An older version of the helper is installed, which Login Items lists as "sh". Updating asks for your login password, and Login Items then lists it as NorthKeep.</span></div>
-      <div class="row" id="kwHelperRow" hidden><button class="btn" id="kwRemoveHelper">Remove the helper</button><span class="muted" style="font-size:13px">Asks for your login password. Keep Watch installs it again the next time you turn it on.</span></div>
-    </div>
+    </details>
+    <div class="row" id="kwUpdateRow" hidden><button class="btn" id="kwUpdateHelper">Update the helper</button><span class="muted">Asks for your login password.</span></div>
+    <div class="row" id="kwHelperRow" hidden><button class="btn link" id="kwRemoveHelper">Remove the helper</button><span class="muted">It comes back the next time you turn this on.</span></div>
   </section>
   <section id="view-about" hidden>
-    <div class="page-head settings-intro"><div><h2>About</h2><p class="muted">Version and update information for this installation.</p></div></div>
-    <div class="card">
-      <p class="muted" style="margin:0 0 12px">You're running NorthKeep <strong>v<span id="aboutVersion">…</span></strong>.</p>
+    <div class="page-head simple"><h2>About</h2></div>
+    <div>
+      <p class="plain-lead">Version <span id="aboutVersion">…</span></p>
       <div class="row"><button class="btn primary" id="checkUpdateBtn">Check for updates</button></div>
       <p id="updateResult" style="margin:12px 0 0;font-size:14px"></p>
-      <p class="muted" style="font-size:12px;margin:12px 0 0">This checks the public release page only when you click the button. Nothing about you or your vault is sent, and updates are never downloaded or installed automatically.</p>
+      <p class="muted" style="font-size:14px;margin:12px 0 24px">It looks at our public release page. Nothing about you is sent, and nothing installs by itself.</p>
     </div>
     <div class="support-row"><p><strong>Support NorthKeep</strong><span class="muted">Everything on <span data-place="your">your computer</span> is free. If NorthKeep helps you, you can leave a tip.</span></p><a class="btn-link" href="https://northkeep.ai/support" target="_blank" rel="noopener noreferrer">Open support page<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M17 14v5H5V7h5"/></svg><span class="sr-only"> (opens in your browser)</span></a></div>
   </section>
@@ -1859,7 +1852,7 @@
         <button class="btn" id="setupSyncBtn">Set up sync</button>
       </div>
       <button class="btn primary full" id="setupDone">Start using NorthKeep</button>
-      <p class="small after">Both live under Settings later: Models and Sync.</p>
+      <p class="small after">You can change both later in Settings.</p>
     </div>
   </div>
 </div>
@@ -1989,13 +1982,16 @@
   });
 
   // --- views: top-level tabs, plus a Settings group.
-  const sections = ['memories', 'pages', 'projects', 'curation', 'connect', 'settings', 'tidy', 'sharing', 'models', 'import', 'activity', 'sync', 'keepwatch', 'about'];
+  const sections = ['memories', 'pages', 'projects', 'curation', 'connect', 'settings', 'tidy', 'sharing', 'models', 'import', 'activity', 'sync', 'keepwatch', 'about', 'subscription', 'advanced', 'servers', 'hosted', 'people'];
   // A page opened from another page: where Back goes, and which menu item stays lit.
   const PARENTS = {
     pages: { menu: 'memories', label: 'Summaries', back: () => openSummaries() },
     sharing: { menu: 'connect', label: 'Apps', back: () => showTop('connect') },
-    ...Object.fromEntries(['tidy', 'models', 'import', 'activity', 'sync', 'keepwatch', 'about'].map((v) =>
+    ...Object.fromEntries(['activity', 'people'].map((v) => [v, { menu: 'connect', label: 'Apps', back: () => showTop('connect') }])),
+    ...Object.fromEntries(['tidy', 'import', 'sync', 'keepwatch', 'subscription', 'advanced'].map((v) =>
       [v, { menu: 'settings', label: 'Settings', back: () => showTop('settings') }])),
+    ...Object.fromEntries(['models', 'servers', 'hosted', 'about'].map((v) =>
+      [v, { menu: 'settings', label: 'Advanced', back: () => showTop('advanced') }])),
   };
   function runLoader(v) {
     if (v === 'memories') { loadMemories(); loadScopes(); if (memTab === 's') loadLivingPages(); }
@@ -2003,17 +1999,23 @@
     else if (v === 'projects') { loadProjects(); renderContractOffer(); }
     else if (v === 'curation') { loadReviewNow(); $('tidyStatus').textContent = ''; loadTidy(); }
     else if (v === 'tidy') { loadReviewPanel(); loadReviewCollections(); loadCurationCollections(); }
-    else if (v === 'activity') loadLog();
+    else if (v === 'activity') { $('activityDetail').open = false; loadActivity(); }
+    else if (v === 'import') showImportStep('pick');
+    else if (v === 'settings') showAwakeNote();
+    else if (v === 'advanced') syncMcpMilestoneConfirmToggle();
+    else if (v === 'subscription') loadSyncBilling();
+    else if (v === 'servers') { loadSyncStatus(); loadSharing(); }
+    else if (v === 'hosted') loadHosted();
+    else if (v === 'people') loadV2AndBrainsStatus();
     else if (v === 'models') loadProviders();
     else if (v === 'sync') loadSyncStatus();
-    else if (v === 'connect') { connectLoad = loadConnect(); showAppsShared(); }
+    else if (v === 'connect') { loadConnect(); showAppsShared(); }
     else if (v === 'sharing') loadSharing();
     else if (v === 'about') loadAbout();
     else if (v === 'keepwatch') loadKeepWatch();
   }
   // --- Keep Watch (ADR 0080). The server owns every rule; this page shows its state.
   let kwTimer = null;
-  let kwHours = 2;
   function kwLeft(iso) {
     const ms = Math.max(0, Date.parse(iso) - Date.now());
     const h = Math.floor(ms / 3600000), m = Math.round((ms % 3600000) / 60000);
@@ -2021,26 +2023,19 @@
   }
   function renderKeepWatch(k) {
     const on = k.state === 'on', stopping = k.state === 'turning_off';
-    $('kwSwitch').checked = on || stopping;
-    $('kwSwitch').disabled = stopping;
-    $('kwHint').textContent = on ? 'On. Close the lid whenever you like.'
+    $('kwHint').textContent = on ? 'Shut the lid whenever you like.'
       : stopping ? 'Turning off…'
-      : (k.last_off_reason ? 'Off. ' + k.last_off_reason + ' ' : '') + 'macOS asks for your login password each time you turn this on.';
-    const pills = [];
+      : (k.last_off_reason ? 'It turned off. ' + k.last_off_reason + ' ' : '') + 'Asks for your login password.';
     if (on) {
-      pills.push('<span class="pill ok">Awake</span>', '<span class="pill">' + esc(kwLeft(k.ends_at)) + '</span>');
-      pills.push('<span class="pill">' + (k.power.source === 'ac' ? 'Plugged in' : 'On battery') + (k.power.percent !== null ? ' · ' + k.power.percent + '%' : '') + '</span>');
-      pills.push('<span class="pill">' + (k.thermal === 0 || k.thermal === 1 ? 'Temperature normal' : 'Running hot') + '</span>');
+      $('kwLeft').textContent = 'On, ' + kwLeft(k.ends_at);
+      $('kwPower').textContent = (k.power.source === 'ac' ? 'Plugged in' : 'On battery') + (k.power.percent !== null ? ', ' + k.power.percent + '%' : '')
+        + (k.thermal === 0 || k.thermal === 1 ? '' : '. Running hot');
     }
-    $('kwPills').innerHTML = pills.join('');
-    $('kwPills').hidden = !on;
     $('kwOnButtons').hidden = !on;
     $('kwExtend').disabled = !on || Date.parse(k.ends_at) >= Date.parse(k.ceiling_at) - 61000;
-    if (!on && !stopping) { kwHours = k.hours || kwHours; $('kwBattery').checked = !!k.allow_battery; }
-    document.querySelectorAll('#kwHours button').forEach((b) => {
-      b.setAttribute('aria-pressed', String(Number(b.dataset.hours) === kwHours));
-      b.disabled = on || stopping;
-    });
+    if (!on && !stopping) $('kwBattery').checked = !!k.allow_battery;
+    $('kwHours').hidden = on;
+    document.querySelectorAll('#kwHours button').forEach((b) => { b.disabled = on || stopping; });
     $('kwBattery').disabled = on || stopping;
     $('kwProblem').hidden = !k.problem;
     $('kwProblemText').textContent = k.problem || '';
@@ -2060,16 +2055,14 @@
     try { renderKeepWatch(await api('/api/keep-watch', { method: 'POST', json })); }
     catch (e) { if (!(e.data && e.data.canceled)) $('kwErr').textContent = e.message; loadKeepWatch(); }
   }
-  $('kwSwitch').addEventListener('change', () => {
-    if ($('kwSwitch').checked) kwAction({ action: 'on', hours: kwHours, allow_battery: $('kwBattery').checked }, 'Waiting for your login password…');
-    else kwAction({ action: 'off' });
-  });
   $('kwHours').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-hours]');
-    if (!b || b.disabled) return;
-    kwHours = Number(b.dataset.hours);
-    document.querySelectorAll('#kwHours button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    if (b && !b.disabled) kwAction({ action: 'on', hours: Number(b.dataset.hours), allow_battery: $('kwBattery').checked }, 'Waiting for your login password…');
   });
+  async function showAwakeNote() {
+    if ($('keepWatchNav').hidden) return;
+    try { $('settingsAwakeNote').textContent = (await api('/api/keep-watch')).state === 'on' ? 'On' : 'Off'; } catch { $('settingsAwakeNote').textContent = ''; }
+  }
   $('kwExtend').addEventListener('click', () => kwAction({ action: 'extend' }));
   $('kwOff').addEventListener('click', () => kwAction({ action: 'off' }));
   $('kwForceOff').addEventListener('click', () => kwAction({ action: 'force_off' }, 'Waiting for your login password…'));
@@ -2670,14 +2663,22 @@
     }
     location.reload();
   });
-  $('exportBtn').addEventListener('click', async () => {
-    const doc = await api('/api/export');
-    const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'northkeep-export.json';
-    a.click();
-    URL.revokeObjectURL(a.href);
+  $('exportBtn').addEventListener('click', () => {
+    openGuardDialog('Save a copy', 'memory-dialog', (body) => {
+      const save = el('button', 'btn primary', 'Save'), cancel = el('button', 'btn', 'Cancel');
+      for (const b of [save, cancel]) b.type = 'button';
+      cancel.setAttribute('data-autofocus', ''); cancel.addEventListener('click', closeGuardDialog);
+      save.addEventListener('click', async () => {
+        closeGuardDialog();
+        if (status.desktop) { await saveToDownloads('memories', $('exportBtn')); return; }
+        try {
+          const doc = await api('/api/export');
+          downloadBlob(new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' }), 'northkeep-memories.json');
+        } catch (e) { if (e.message !== 'locked') showLiveToast(e.message); }
+      });
+      const foot = el('div', 'stack-btns'); foot.append(save, cancel);
+      body.replaceChildren(el('p', 'plain-lead', 'Anyone who opens this file can read all of it.'), foot);
+    }, $('exportBtn'));
   });
 
   // --- memories
@@ -3230,8 +3231,7 @@
   }
 
   async function openMilestoneSwitch() {
-    showTop('connect');
-    await connectLoad; // the app cards above it change its position
+    showTop('advanced');
     $('mcpMilestoneConfirmCard').scrollIntoView({ block:'center' });
     $('mcpMilestoneConfirmSwitch').focus();
   }
@@ -4465,7 +4465,6 @@
   // --- import
   const drop = $('drop');
   const CONV_RE = /^conversations(-\d+)?\.json$/i;
-  drop.addEventListener('click', () => $('file').click());
   $('pickFile').addEventListener('click', (e) => { e.stopPropagation(); $('file').click(); });
   $('pickFolder').addEventListener('click', (e) => { e.stopPropagation(); $('folder').click(); });
   drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('hover'); });
@@ -4487,15 +4486,43 @@
   });
   $('file').addEventListener('change', () => handleFiles([...$('file').files]));
   $('folder').addEventListener('change', () => handleFiles([...$('folder').files]));
+  const IMPORT_APPS = { chatgpt: 'In ChatGPT, open Settings, then Data Controls', claude: 'In Claude, open Settings, then Privacy' };
+  let importBusy = false;
+  function showImportStep(step) {
+    // Coming back mid-import keeps the work on screen.
+    if (step === 'pick' && (importBusy || !$('importReview').hidden)) return;
+    const app = IMPORT_APPS[step];
+    $('importPick').hidden = step !== 'pick';
+    $('importExport').hidden = !app;
+    if (app) $('importWhere').textContent = app;
+    $('importPaste').hidden = step !== 'other';
+    $('importProgress').hidden = true; $('importReview').hidden = true;
+    $('importAgain').hidden = step === 'pick';
+    $('importAnswerErr').textContent = '';
+  }
+  function importWorking(text) {
+    importBusy = true;
+    for (const id of ['importPick', 'importExport', 'importPaste', 'importReview', 'importAgain']) $(id).hidden = true;
+    $('importProgress').hidden = false; $('importBar').hidden = false; $('importStatus').textContent = text;
+  }
+  function importStopped(text) {
+    importBusy = false;
+    $('importProgress').hidden = false; $('importBar').hidden = true; $('importStatus').textContent = text;
+    $('importAgain').hidden = false;
+  }
+  document.querySelectorAll('[data-import]').forEach((b) => b.addEventListener('click', () => showImportStep(b.dataset.import)));
+  $('importAgain').addEventListener('click', () => { $('importReview').hidden = true; showImportStep('pick'); });
+  $('importAnswerNext').addEventListener('click', () => {
+    const text = $('importAnswer').value.trim();
+    if (!text) { $('importAnswerErr').textContent = 'Paste the answer first.'; $('importAnswer').focus(); return; }
+    upload(new Blob([text], { type: 'text/plain' }), 'answer.txt', 'paste');
+  });
   $('copyPastePrompt').addEventListener('click', async (e) => {
     e.preventDefault();
     try {
       const { prompt } = await api('/api/paste-prompt');
-      await navigator.clipboard.writeText(prompt);
-      const b = e.target; const was = b.textContent;
-      b.textContent = 'Copied ✓';
-      setTimeout(() => { b.textContent = was; }, 1500);
-    } catch { /* clipboard or fetch unavailable; no-op */ }
+      await copyToClipboard(prompt, e.target);
+    } catch (ex) { if (ex.message !== 'locked') $('importAnswerErr').textContent = ex.message; }
   });
 
   // Recursively gather File objects from a dropped FileSystemEntry.
@@ -4525,7 +4552,7 @@
 
     try {
       if (convFiles.length) {
-        $('importStatus').textContent = `Reading ${convFiles.length} conversation file${convFiles.length > 1 ? 's' : ''}…`;
+        importWorking('Reading your file…');
         const texts = await Promise.all(convFiles.map(readText));
         let merged = [];
         for (const t of texts) {
@@ -4543,13 +4570,10 @@
       } else if (pasteFile) {
         await upload(pasteFile, pasteFile.name, 'paste');
       } else {
-        $('importStatus').textContent =
-          'Nothing importable found. Drop a ChatGPT/Claude export folder or .zip, or a paste-prompt .md file.';
-        $('importProgress').hidden = false;
+        importStopped('That isn’t the right file. Look for the one the app emailed you.');
       }
     } catch (err) {
-      $('importProgress').hidden = false;
-      $('importStatus').textContent = 'Import failed: ' + err.message;
+      importStopped('That didn’t work. ' + err.message);
     }
   }
 
@@ -4571,9 +4595,7 @@
 
   let job = null, poller = null, candidates = [];
   async function upload(body, filename, source) {
-    $('importProgress').hidden = false;
-    $('importReview').hidden = true;
-    $('importStatus').textContent = 'Uploading ' + filename + '…';
+    importWorking('Reading your file…');
     $('importBar').removeAttribute('value');
     try {
       const qs = new URLSearchParams({ source, filename });
@@ -4582,53 +4604,52 @@
       job = data.job_id;
       poller = setInterval(poll, 800);
     } catch (e) {
-      $('importStatus').textContent = 'Import failed: ' + e.message;
-      $('importBar').value = 0;
+      if (filename === 'answer.txt') {
+        importBusy = false; showImportStep('other'); // keeps what they pasted
+        $('importAnswerErr').textContent = e.message; $('importAnswer').focus();
+      } else importStopped('That didn’t work. ' + e.message);
     }
   }
   async function poll() {
     const p = await api('/api/import/' + job + '/progress');
     if (p.status === 'extracting') {
       $('importStatus').textContent =
-        `Extracting memories on ${devicePlace()}… ${p.done}/${p.total} conversations` +
-        (p.degraded ? ' (rough mode: local AI off)' : '');
+        `Looking for memories, ${p.done} of ${p.total} chats.` +
+        (p.degraded ? ' The AI on ' + devicePlace() + ' is off, so these will be rough.' : '');
       $('importBar').max = p.total || 1;
       $('importBar').value = p.done;
       return;
     }
     clearInterval(poller);
     if (p.status === 'failed') {
-      $('importStatus').textContent = 'Import failed: ' + p.error;
+      importStopped('That didn’t work. ' + p.error);
       return;
     }
     $('importProgress').hidden = true;
     const c = await api('/api/import/' + job + '/candidates');
     candidates = c.candidates;
+    importBusy = false;
+    if (!candidates.length) { importStopped('Nothing new to add.'); return; }
     $('importSummary').innerHTML =
-      `<strong>${c.candidates.length}</strong> memory candidates` +
-      (c.duplicates_dropped ? ` · ${c.duplicates_dropped} duplicates dropped` : '') +
-      (c.degraded ? ' · <strong>rough extraction (local AI was off)</strong>' : '') +
-      '<br>Review below. Nothing is saved until you import.';
+      `<strong>${esc(c.candidates.length)} found.</strong> Pick what to keep.` +
+      (c.degraded ? ' <strong>The AI on ' + esc(devicePlace()) + ' was off, so these are rough.</strong>' : '');
     $('conflictBox').hidden = c.conflicts.length === 0;
     $('conflictBox').innerHTML = c.conflicts.length === 0 ? '' :
-      '<h3 class="sect">Possible conflicts with what the vault already knows</h3>' +
+      '<h3 class="sect">These may not match what you already have</h3>' +
       c.conflicts.map((x) =>
-        `<div class="conflict"><div>new: ${esc(x.candidate)}</div><div class="muted">existing: ${esc(x.existing)}</div></div>`).join('');
-    $('candList').innerHTML = candidates.map((c2) => `
-      <div class="card cand">
-        <input type="checkbox" checked data-i="${esc(c2.index)}">
-        <div>
-          <div class="content">${esc(c2.content)}</div>
-          <div class="prov"><span class="tag">${esc(c2.type)}</span><span>conf ${esc(c2.confidence.toFixed(1))}</span>
-          ${c2.conversation_title ? `<span>from “${esc(c2.conversation_title)}”</span>` : ''}</div>
-        </div>
-      </div>`).join('');
-    $('importReview').hidden = false;
+        `<div class="conflict"><div>New: ${esc(x.candidate)}</div><div class="muted">You have: ${esc(x.existing)}</div></div>`).join('');
+    $('candList').innerHTML = candidates.map((c2) =>
+      `<label class="pick-row"><span>${esc(c2.content)}</span><input type="checkbox" checked data-i="${esc(c2.index)}"></label>`).join('');
+    $('importReview').hidden = false; $('importAgain').hidden = false;
+    showImportCount(); $('importSummary').focus();
   }
-  $('checkAll').addEventListener('click', () =>
-    document.querySelectorAll('#candList input').forEach((c) => { c.checked = true; }));
-  $('checkNone').addEventListener('click', () =>
-    document.querySelectorAll('#candList input').forEach((c) => { c.checked = false; }));
+  function showImportCount() {
+    const n = document.querySelectorAll('#candList input:checked').length;
+    $('commitBtn').textContent = 'Add ' + n; $('commitBtn').disabled = n === 0;
+  }
+  $('candList').addEventListener('change', showImportCount);
+  $('checkAll').addEventListener('click', () => { document.querySelectorAll('#candList input').forEach((c) => { c.checked = true; }); showImportCount(); });
+  $('checkNone').addEventListener('click', () => { document.querySelectorAll('#candList input').forEach((c) => { c.checked = false; }); showImportCount(); });
   $('commitBtn').addEventListener('click', async () => {
     const approved = [...document.querySelectorAll('#candList input:checked')].map((c) => Number(c.dataset.i));
     const importScope = $('importScope').value;
@@ -4640,13 +4661,11 @@
     try {
       const r = await api('/api/import/' + job + '/commit', {
         method: 'POST', json: { approved, scope: importScope } });
-      $('importReview').hidden = true;
-      $('importProgress').hidden = false;
-      $('importStatus').textContent = '✓ Imported ' + r.imported + ' memories.';
-      $('importBar').max = 1; $('importBar').value = 1;
+      $('importReview').hidden = true; $('importAnswer').value = '';
+      importStopped('Added ' + r.imported + (r.imported === 1 ? ' memory.' : ' memories.'));
       await refreshStatus();
     } catch (e) {
-      alert('Import failed: ' + e.message);
+      if (e.message !== 'locked') alert('That didn’t work. ' + e.message);
     } finally { $('commitBtn').disabled = false; }
   });
 
@@ -4672,14 +4691,22 @@
         </div>`).join('');
   }
   $('auditCsv').addEventListener('click', async () => {
+    if (status.desktop) { saveToDownloads('activity-csv', $('auditCsv')); return; }
     const res = await fetch('/api/audit.csv', { headers: { 'X-NorthKeep-Token': TOKEN } });
-    const blob = await res.blob();
-    downloadBlob(blob, 'northkeep-audit.csv');
+    downloadBlob(await res.blob(), 'northkeep-activity.csv');
   });
   $('auditJson').addEventListener('click', async () => {
+    if (status.desktop) { saveToDownloads('activity-json', $('auditJson')); return; }
     const { calls } = await api('/api/log');
-    downloadBlob(new Blob([JSON.stringify(calls, null, 2)], { type: 'application/json' }), 'northkeep-audit.json');
+    downloadBlob(new Blob([JSON.stringify(calls, null, 2)], { type: 'application/json' }), 'northkeep-activity.json');
   });
+  // The desktop window drops page downloads, so its own server writes the file.
+  async function saveToDownloads(what, button) {
+    button.disabled = true;
+    try { showLiveToast('Saved to Downloads: ' + (await api('/api/save-file', { method: 'POST', json: { what } })).name); }
+    catch (e) { if (e.message !== 'locked') showLiveToast(e.message); }
+    finally { button.disabled = false; }
+  }
   function downloadBlob(blob, name) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -4725,13 +4752,13 @@
       const collections = data.collections || [];
       select.replaceChildren();
       for (const collection of collections) {
-        const option = el('option', undefined, collection.scope + ' · ' + collection.count + ' memories');
+        const option = el('option', undefined, folderName(collection.scope) + ', ' + collection.count + (collection.count === 1 ? ' memory' : ' memories'));
         option.value = collection.scope;
         select.appendChild(option);
       }
       if (collections.some((collection) => collection.scope === previousScope)) select.value = previousScope;
       const unavailable = (data.excluded_shared || 0) + (data.excluded_projects || 0);
-      $('curationStatus').textContent = unavailable ? unavailable + ' shared or project memories are excluded. Consolidation is private-only.' : '';
+      $('curationStatus').textContent = unavailable ? 'Shared folders and projects are left out.' : '';
       $('curationStartBtn').disabled = !select.value;
       return collections;
     } catch (ex) {
@@ -4742,16 +4769,16 @@
     }
   }
   $('curationScope').addEventListener('change',()=>{$('curationStartBtn').disabled=!$('curationScope').value;});
-  $('curationNewBtn').addEventListener('click',()=>{curationRequestSequence+=1;curationSession=null;curationSelectedId=null;curationPreview=null;$('curationStage').classList.remove('detail-open');$('curationStage').hidden=true;$('curationSetup').hidden=false;$('curationErr').textContent='';$('curationInstruction').focus();});
-  $('curationStartBtn').addEventListener('click',async()=>{const scope=$('curationScope').value;const instruction=$('curationInstruction').value.trim();if(!scope)return;const requestId=++curationRequestSequence;$('curationErr').textContent='';$('curationStatus').textContent='Comparing this collection on your device…';$('curationStartBtn').disabled=true;try{const data=await api('/api/curation/suggest',{method:'POST',json:{scope,instruction}});if(requestId!==curationRequestSequence||scope!==$('curationScope').value||instruction!==$('curationInstruction').value.trim())return;curationSession=data;curationSelectedId=data.groups&&data.groups[0]&&data.groups[0].id;$('curationSetup').hidden=true;$('curationStage').hidden=false;renderCurationSession();}catch(ex){if(requestId===curationRequestSequence&&ex.message!=='locked')$('curationErr').textContent=ex.message;}finally{if(requestId===curationRequestSequence){$('curationStartBtn').disabled=!$('curationScope').value;$('curationStatus').textContent='';}}});
-  function renderCurationSession(){const groups=curationSession.groups||[];$('curationTitle').textContent=curationSession.scope;const summary=typeof curationSession.summary==='string'?curationSession.summary:'';$('curationCoverage').textContent=summary;$('curationErr').textContent=summary.includes(';')?summary:'';$('curationCount').textContent=groups.length+' remaining';const queue=$('curationQueue');queue.replaceChildren();if(!groups.length){queue.appendChild(el('p','curation-empty','No consolidation suggestions remain.'));$('curationDetail').replaceChildren();return;}if(!groups.some((group)=>group.id===curationSelectedId))curationSelectedId=groups[0].id;groups.forEach((group,index)=>{const button=el('button');button.type='button';button.setAttribute('aria-current',String(group.id===curationSelectedId));const first=group.sources&&group.sources[0];button.append(el('small',undefined,(group.sources||[]).length+' source memories'),el('strong',undefined,group.question||'Consolidation '+(index+1)),el('span',undefined,first&&first.content?first.content.slice(0,88):'Review needed'));button.addEventListener('click',()=>{curationSelectedId=group.id;renderCurationSession();$('curationStage').classList.add('detail-open');});queue.appendChild(button);});renderCurationDetail(groups.find((group)=>group.id===curationSelectedId));}
-  function renderCurationDetail(group){const detail=$('curationDetail');detail.replaceChildren();if(!group)return;const back=el('button','btn curation-back','‹ Suggestions');back.addEventListener('click',()=>$('curationStage').classList.remove('detail-open'));detail.appendChild(back);detail.append(el('h3',undefined,group.question||'Review this consolidation'),el('p','curation-explanation',group.explanation||'Compare the full source memories with the proposed result.'));const comparison=el('div','curation-comparison');const sourceColumn=el('div');sourceColumn.appendChild(el('div','curation-label','Source memories'));const sources=el('div');(group.sources||[]).forEach((source)=>sources.appendChild(curationSourceNode(source,true,group)));sourceColumn.appendChild(sources);const proposed=el('div','curation-proposal');proposed.appendChild(el('div','curation-label','Proposed memory'));const editor=el('textarea');editor.setAttribute('aria-label','Exact proposed memory');editor.value=group.proposed_content||'';editor.placeholder='Write the exact consolidated memory you want saved.';editor.addEventListener('input',()=>{group.proposed_content=editor.value;group.draftInvalid=false;});proposed.appendChild(editor);if(group.draftInvalid)proposed.appendChild(el('p','err','Source selection changed. Review the remaining sources and write the exact result before previewing.'));const sourceCount=(group.sources||[]).length;proposed.appendChild(el('p','curation-explanation',sourceCount+' '+(sourceCount===1?'original':'originals')+' kept in history · 1 active memory'));const actions=el('div','curation-actions');const preview=el('button','btn primary','Preview consolidation');preview.addEventListener('click',()=>{if(!editor.value.trim()){editor.focus();return;}openCurationApplyPreview(group,editor.value);});const keep=el('button','btn','Keep separate');keep.addEventListener('click',()=>{curationSession.groups=curationSession.groups.filter((item)=>item.id!==group.id);renderCurationSession();});actions.append(preview,keep);proposed.appendChild(actions);comparison.append(sourceColumn,proposed);detail.appendChild(comparison);}
+  $('curationNewBtn').addEventListener('click',()=>{curationRequestSequence+=1;curationSession=null;curationSelectedId=null;curationPreview=null;$('curationStage').classList.remove('detail-open');$('curationStage').hidden=true;$('curationSetup').hidden=false;$('curationErr').textContent='';$('curationScope').focus();});
+  $('curationStartBtn').addEventListener('click',async()=>{const scope=$('curationScope').value;const instruction=$('curationInstruction').value.trim();if(!scope)return;const requestId=++curationRequestSequence;$('curationErr').textContent='';$('curationStatus').textContent='Looking…';$('curationStartBtn').disabled=true;try{const data=await api('/api/curation/suggest',{method:'POST',json:{scope,instruction}});if(requestId!==curationRequestSequence||scope!==$('curationScope').value||instruction!==$('curationInstruction').value.trim())return;curationSession=data;curationSelectedId=data.groups&&data.groups[0]&&data.groups[0].id;$('curationSetup').hidden=true;$('curationStage').hidden=false;renderCurationSession();}catch(ex){if(requestId===curationRequestSequence&&ex.message!=='locked')$('curationErr').textContent=ex.message;}finally{if(requestId===curationRequestSequence){$('curationStartBtn').disabled=!$('curationScope').value;$('curationStatus').textContent='';}}});
+  function renderCurationSession(){const groups=curationSession.groups||[];$('curationTitle').textContent=curationSession.scope;const summary=typeof curationSession.summary==='string'?curationSession.summary:'';$('curationCoverage').textContent=summary;$('curationErr').textContent=summary.includes(';')?summary:'';$('curationCount').textContent=groups.length+' left';const queue=$('curationQueue');queue.replaceChildren();if(!groups.length){queue.appendChild(el('p','curation-empty','All tidy.'));$('curationDetail').replaceChildren();return;}if(!groups.some((group)=>group.id===curationSelectedId))curationSelectedId=groups[0].id;groups.forEach((group,index)=>{const button=el('button');button.type='button';button.setAttribute('aria-current',String(group.id===curationSelectedId));const first=group.sources&&group.sources[0];button.append(el('small',undefined,(group.sources||[]).length+' memories'),el('strong',undefined,group.question||'These say the same thing'),el('span',undefined,first&&first.content?first.content.slice(0,88):'Review needed'));button.addEventListener('click',()=>{curationSelectedId=group.id;renderCurationSession();$('curationStage').classList.add('detail-open');});queue.appendChild(button);});renderCurationDetail(groups.find((group)=>group.id===curationSelectedId));}
+  function renderCurationDetail(group){const detail=$('curationDetail');detail.replaceChildren();if(!group)return;const back=el('button','btn curation-back','‹ Suggestions');back.addEventListener('click',()=>$('curationStage').classList.remove('detail-open'));detail.appendChild(back);detail.append(el('h3',undefined,group.question||'These say the same thing'),el('p','curation-explanation',group.explanation||'Compare the full source memories with the proposed result.'));const comparison=el('div','curation-comparison');const sourceColumn=el('div');sourceColumn.appendChild(el('div','curation-label','Source memories'));const sources=el('div');(group.sources||[]).forEach((source)=>sources.appendChild(curationSourceNode(source,true,group)));sourceColumn.appendChild(sources);const proposed=el('div','curation-proposal');proposed.appendChild(el('div','curation-label','Proposed memory'));const editor=el('textarea');editor.setAttribute('aria-label','Exact proposed memory');editor.value=group.proposed_content||'';editor.placeholder='Write the exact consolidated memory you want saved.';editor.addEventListener('input',()=>{group.proposed_content=editor.value;group.draftInvalid=false;});proposed.appendChild(editor);if(group.draftInvalid)proposed.appendChild(el('p','err','Source selection changed. Review the remaining sources and write the exact result before previewing.'));const sourceCount=(group.sources||[]).length;proposed.appendChild(el('p','curation-explanation',sourceCount+' '+(sourceCount===1?'original':'originals')+' kept in history · 1 active memory'));const actions=el('div','curation-actions');const preview=el('button','btn primary','Preview consolidation');preview.addEventListener('click',()=>{if(!editor.value.trim()){editor.focus();return;}openCurationApplyPreview(group,editor.value);});const keep=el('button','btn','Keep separate');keep.addEventListener('click',()=>{curationSession.groups=curationSession.groups.filter((item)=>item.id!==group.id);renderCurationSession();});actions.append(preview,keep);proposed.appendChild(actions);comparison.append(sourceColumn,proposed);detail.appendChild(comparison);}
   function openCurationDialog(title,buildBody,confirmLabel,onConfirm,danger){curationLastFocus=document.activeElement;$('curationDialogTitle').textContent=title;$('curationDialogBody').replaceChildren();$('curationDialogActions').replaceChildren();$('curationDialogErr').textContent='';buildBody($('curationDialogBody'));const cancel=el('button','btn','Cancel');cancel.addEventListener('click',closeCurationDialog);const confirm=el('button','btn '+(danger?'danger':'primary'),confirmLabel);confirm.addEventListener('click',async()=>{confirm.disabled=true;cancel.disabled=true;try{await onConfirm();}finally{if(confirm.isConnected){confirm.disabled=false;cancel.disabled=false;}}});$('curationDialogActions').append(cancel,confirm);document.querySelector('header').inert=true;document.querySelector('.shell').inert=true;$('curationDialogOverlay').hidden=false;cancel.focus();}
   function closeCurationDialog(){$('curationDialogOverlay').hidden=true;curationPreview=null;document.querySelector('header').inert=false;document.querySelector('.shell').inert=false;if(curationLastFocus&&curationLastFocus.isConnected)curationLastFocus.focus();}
   function addCurationPreview(body,sources,content){const sourceBlock=el('div','curation-preview-block');sourceBlock.appendChild(el('div','curation-label','Source memories · '+sources.length));sources.forEach((source)=>sourceBlock.appendChild(curationSourceNode(source,false)));const resultBlock=el('div','curation-preview-block');resultBlock.append(el('div','curation-label','Result · 1 memory'),el('div','content',content));body.append(sourceBlock,resultBlock);}
-  function openCurationApplyPreview(group,content){curationPreview={vault_id:curationSession.vault_id,sources:(group.sources||[]).map((source)=>({...source})),content};openCurationDialog('Confirm consolidation',(body)=>addCurationPreview(body,curationPreview.sources,curationPreview.content),'Confirm consolidation',applyCurationPreview,false);}
+  function openCurationApplyPreview(group,content){curationPreview={vault_id:curationSession.vault_id,sources:(group.sources||[]).map((source)=>({...source})),content};openCurationDialog('Join these?',(body)=>addCurationPreview(body,curationPreview.sources,curationPreview.content),'Join them',applyCurationPreview,false);}
   async function applyCurationPreview(){const snapshot=curationPreview;if(!snapshot)return;const payload={vault_id:snapshot.vault_id,sources:snapshot.sources.map((source)=>({...source})),content:snapshot.content};const key='apply:'+JSON.stringify(payload);const operationId=curationPendingOperations.get(key)||crypto.randomUUID();curationPendingOperations.set(key,operationId);try{await api('/api/curation/apply',{method:'POST',json:{...payload,operation_id:operationId}});curationPendingOperations.delete(key);closeCurationDialog();curationSession.groups=curationSession.groups.filter((group)=>group.id!==curationSelectedId);await loadMemories();renderCurationSession();}catch(ex){if(ex.status&&ex.status>=400&&ex.status<500)curationPendingOperations.delete(key);$('curationDialogErr').textContent=ex.status===409?'These memories changed after this preview. Close it, review the current sources, and preview again.':ex.message;}}
-  $('curationHistoryBtn').addEventListener('click',async()=>{$('curationErr').textContent='';let history;try{history=await api('/api/curation/history');}catch(ex){if(ex.message!=='locked')$('curationErr').textContent=ex.message;return;}openCurationDialog('Consolidation history',(body)=>{if(!(history.items||[]).length){body.appendChild(el('p','muted','No consolidations yet.'));return;}for(const item of history.items||[]){const receipt=el('div','review-receipt');receipt.appendChild(el('strong',undefined,'Consolidation change'));addCurationPreview(receipt,item.sources||[],item.result&&item.result.content||'');const inspect=el('button','btn','Inspect');inspect.addEventListener('click',()=>openCurationHistoryItem(history.vault_id,item));receipt.appendChild(inspect);body.appendChild(receipt);}},'Close',closeCurationDialog,false);});
+  $('curationHistoryBtn').addEventListener('click',async()=>{$('curationErr').textContent='';let history;try{history=await api('/api/curation/history');}catch(ex){if(ex.message!=='locked')$('curationErr').textContent=ex.message;return;}openCurationDialog('Past changes',(body)=>{if(!(history.items||[]).length){body.appendChild(el('p','muted','Nothing yet.'));return;}for(const item of history.items||[]){const receipt=el('div','review-receipt');receipt.appendChild(el('strong',undefined,'Joined'));addCurationPreview(receipt,item.sources||[],item.result&&item.result.content||'');const inspect=el('button','btn','Inspect');inspect.addEventListener('click',()=>openCurationHistoryItem(history.vault_id,item));receipt.appendChild(inspect);body.appendChild(receipt);}},'Close',closeCurationDialog,false);});
   function openCurationHistoryItem(vaultId,item){openCurationDialog(item.can_restore?'Preview exact restore':'Consolidation receipt',(body)=>{addCurationPreview(body,item.sources||[],item.result&&item.result.content||'');if(item.can_restore){const block=el('div','curation-preview-block');block.appendChild(el('div','curation-label','Restore as new copies · '+(item.sources||[]).length+' memories'));(item.sources||[]).forEach((entry)=>block.appendChild(curationSourceNode(entry,false)));body.appendChild(block);}},item.can_restore?'Restore as new copies':'Close',item.can_restore?()=>restoreCurationItem(vaultId,item):closeCurationDialog,false);}
   async function restoreCurationItem(vaultId,item){const expectedResult={...item.result};const payload={vault_id:vaultId,result_id:item.result.id,expected_result:expectedResult};const key='restore:'+JSON.stringify(payload);const operationId=curationPendingOperations.get(key)||crypto.randomUUID();curationPendingOperations.set(key,operationId);try{await api('/api/curation/restore',{method:'POST',json:{...payload,operation_id:operationId}});curationPendingOperations.delete(key);closeCurationDialog();await loadMemories();}catch(ex){if(ex.status&&ex.status>=400&&ex.status<500)curationPendingOperations.delete(key);$('curationDialogErr').textContent=ex.status===409?'This result changed after the receipt was loaded. Close this preview and reopen history.':ex.message;}}
   $('curationDialogOverlay').addEventListener('keydown',(event)=>{if(event.key==='Escape'){event.preventDefault();closeCurationDialog();return;}if(event.key!=='Tab')return;const focusable=Array.from($('curationDialogOverlay').querySelectorAll('button:not([disabled]),textarea,select,input')).filter((node)=>!node.hidden&&node.getClientRects().length>0);if(!focusable.length)return;const first=focusable[0],last=focusable[focusable.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}});
@@ -5695,39 +5722,41 @@
   // --- sync
   // Everything server-supplied here (URLs, account id, error text) is rendered with
   // textContent only — the sync server is untrusted.
+  function syncedSentence(got, sent) {
+    return got || sent ? 'Done. ' + (got || 0) + ' in, ' + (sent || 0) + ' out.' : 'Already up to date.';
+  }
   function syncBusy(on) {
     $('syncPushBtn').disabled = on;
     $('syncPullBtn').disabled = on;
     $('syncSaveBtn').disabled = on;
   }
   function syncSentence(s) {
-    if (s.protocol === 'v2') {
-      switch (s.state) {
-        case 'in-sync': return '✓ In sync (Delta Sync v2, cursor ' + s.localVersion + ').';
-        case 'behind': return '↓ New encrypted deltas on server (cursor ' + s.remoteVersion + '). Pull or Sync v2 Delta to update.';
-        case 'ahead': return '↑ You have local changes. Push or Sync v2 Delta to upload.';
-        case 'diverged': return '↕ Both this device and the server have new deltas. Pull or Sync v2 Delta to merge.';
-        default: break;
-      }
-    }
     switch (s.state) {
-      case 'in-sync': return '✓ In sync (version ' + s.localVersion + ').';
-      case 'behind': return '↓ The server has newer changes. Pull to update.';
-      case 'ahead': return '↑ You have local changes. Push to upload.';
-      // Both sides moved. Pull first: it keeps the current vault as vault.nkv.bak,
-      // so the local work is recoverable either way.
+      case 'in-sync': return 'Up to date.';
+      case 'behind': return 'Another device has newer changes.';
+      case 'ahead': return 'Some changes here are not on your other devices yet.';
       // Never assert that this Mac changed: a torn or unknown baseline looks
       // the same as an edit (seventh and eighth reviews). Say what is known.
-      case 'diverged': return "⚠ " + DevicePlace() + "'s" + " vault differs from the server's newer copy. Pull first (your current vault is kept as a .bak), then Push.";
-      case 'no-remote': return 'Nothing uploaded yet. Push to start.';
-      case 'no-local': return 'No local vault; Pull to download version ' + s.remoteVersion + '.';
-      case 'no-config': return 'Set a sync server above to start.';
-      default: return 'Sync status: ' + s.state;
+      case 'diverged': return s.protocol === 'v2' ? 'There are changes to bring together.'
+        : DevicePlace() + ' and your other devices don’t match. Get changes first. What’s here is kept as a backup file.';
+      case 'no-remote': return 'Nothing sent yet.';
+      case 'no-local': return 'Your memories are online. Get them here.';
+      case 'no-config': return 'Off.';
+      default: return 'Not sure yet: ' + s.state;
     }
+  }
+  // Only the button that helps shows; a state this page does not know shows both.
+  function syncButtonsFor(s, stuck) {
+    if (s.protocol === 'v2') return { get: false, send: false };
+    const known = ['in-sync', 'behind', 'ahead', 'diverged', 'no-remote', 'no-local'].includes(s.state);
+    return {
+      get: stuck || !known || ['behind', 'diverged', 'no-local'].includes(s.state),
+      send: !known || ['ahead', 'diverged', 'no-remote'].includes(s.state),
+    };
   }
   // ADR 0063 D6: the engine's refusal names the CLI; here the Pull button opens the review.
   function pullRefusalSentence(message) {
-    return String(message).replace(/Review what would change with: northkeep sync pull\.?$/, 'Use Pull to review what would change on ' + devicePlace() + '.');
+    return String(message).replace(/Review what would change with: northkeep sync pull\.?$/, 'Choose Get changes to see what would change on ' + devicePlace() + '.');
   }
 
   // ADR 0067 D4: same units as the CLI (binary MB, so a 4 MiB cap reads "4 MB").
@@ -5738,9 +5767,11 @@
   }
 
   function renderSyncSize(size) {
-    const card = $('syncSizeCard');
+    const card = $('syncSizeCard'), fold = $('syncSizeFold');
+    fold.hidden = !size;
     if (!size) { card.hidden = true; return; }
     card.hidden = false;
+    if (size.warning) fold.open = true;
     const pct = Math.min(100, size.percent);
     // ADR 0078 D2: the cap comes from the server, so every label reads it from the report.
     const cap = sizeText(size.cap_bytes);
@@ -5780,75 +5811,86 @@
     try {
       const s = await api('/api/sync/status');
       renderSyncSize(s.size);
+      $('syncOffBox').hidden = s.configured; $('syncOnBox').hidden = !s.configured;
+      $('settingsSyncNote').textContent = s.configured ? 'On' : 'Off';
       if (!s.configured) {
         serverLine.hidden = true;
-        line.textContent = hostedDeleted ? 'Sync is off, because you deleted your hosted data.' : 'Sync is off. Click Save server above to turn it on.';
-        $('syncPushBtn').disabled = true;
-        $('syncPullBtn').disabled = true;
+        // Closing an account is final on the hosted server, so do not offer it again.
+        $('syncOffNote').textContent = hostedDeleted ? 'Off for good, because you deleted your online copy.' : '$10 a month. We can’t read this copy.';
+        $('syncTurnOnBtn').hidden = hostedDeleted;
         return;
       }
       if (s.server_url && ['', DEFAULT_SYNC_SERVER].includes($('syncUrl').value)) $('syncUrl').value = s.server_url;
       serverLine.hidden = !s.server_url;
-      serverLine.textContent = s.server_url ? 'Server: ' + s.server_url : '';
-      let sentence = syncSentence(s);
+      serverLine.textContent = s.server_url ? 'Using ' + s.server_url : '';
+      let sentence = syncSentence(s), stuck = false;
       try {
         const a = await api('/api/sync/auto');
         updateSyncPill(a);
-        if (a.phase === 'error' && a.message) sentence = pullRefusalSentence(a.message);
-        else if (a.phase === 'paused' && a.message) sentence = sentence + ' Automatic sync is paused: ' + a.message;
+        if (a.phase === 'error' && a.message) { sentence = pullRefusalSentence(a.message); stuck = true; }
+        else if (a.phase === 'paused' && a.message) sentence = sentence + ' Paused: ' + a.message;
         if (a.age) sentence = 'Last synced ' + a.age + '. ' + sentence;
       } catch (e) { /* the manual status still shows */ }
       line.textContent = sentence;
+      const show = syncButtonsFor(s, stuck);
+      $('syncPullBtn').hidden = !show.get; $('syncPushBtn').hidden = !show.send;
       $('syncPushBtn').disabled = false;
       $('syncPullBtn').disabled = false;
       await loadSyncBilling();
     } catch (e) {
       if (e.message === 'locked') return;
+      // Only a turned-on sync can fail here, so its page stays reachable with both buttons.
+      $('syncOffBox').hidden = true; $('syncOnBox').hidden = false;
+      $('syncPullBtn').hidden = false; $('syncPushBtn').hidden = false;
       line.textContent = e.message;
       await loadSyncBilling();
     }
   }
-  $('syncSaveBtn').addEventListener('click', async () => {
+  async function saveSyncServer(button, errNode) {
     const url = $('syncUrl').value.trim();
-    $('syncConfigErr').textContent = '';
-    if (!url) { $('syncConfigErr').textContent = 'Enter a sync server URL.'; return; }
-    $('syncSaveBtn').disabled = true;
+    errNode.textContent = '';
+    if (!url) { errNode.textContent = 'Type an address first.'; return; }
+    button.disabled = true;
     try {
       const r = await api('/api/sync/config', { method: 'POST', json: { server_url: url } });
       if (r.server_url) $('syncUrl').value = r.server_url;
       const acc = $('syncAccountId');
       acc.hidden = false;
-      acc.textContent = 'Your sync id: ';
+      acc.textContent = 'Your account code: ';
       const code = el('span', 'tag', r.account_id);
       acc.append(code);
       await loadSyncStatus();
     } catch (e) {
-      if (e.message !== 'locked') $('syncConfigErr').textContent = e.message;
-    } finally { $('syncSaveBtn').disabled = false; }
-  });
+      if (e.message !== 'locked') errNode.textContent = e.message;
+    } finally { button.disabled = false; }
+  }
+  $('syncSaveBtn').addEventListener('click', () => saveSyncServer($('syncSaveBtn'), $('syncConfigErr')));
+  $('syncTurnOnBtn').addEventListener('click', () => saveSyncServer($('syncTurnOnBtn'), $('syncTurnOnErr')));
+  $('syncNeedsSub').addEventListener('click', () => openSettingsSub('subscription'));
+  $('syncSubStart').addEventListener('click', () => openSettingsSub('sync'));
   $('syncPushBtn').addEventListener('click', async () => {
     const out = $('syncResult');
-    out.hidden = false; out.textContent = 'Pushing…';
+    out.hidden = false; out.textContent = 'Sending…';
     syncBusy(true);
     try {
       const r = await api('/api/sync/push', { method: 'POST' });
       if (r.size) renderSyncSize(r.size);
       if (r.protocol === 'v2') {
-        out.textContent = 'Synced (Delta Sync v2, cursor ' + r.version + ': ' + (r.pulled || 0) + ' pulled, ' + (r.pushed || 0) + ' pushed).';
+        out.textContent = syncedSentence(r.pulled, r.pushed);
       } else if (!r.ok && r.conflict) {
-        out.textContent = 'The vault changed on another device. Pull first, then Push.';
+        out.textContent = 'Another device changed something first. Choose Get changes, then send again.';
       } else if (r.ok) {
-        out.textContent = 'Pushed: server now at version ' + r.version + '.';
+        out.textContent = 'Sent.';
       } else {
-        out.textContent = 'Push did not complete.';
+        out.textContent = 'That didn’t finish. Try again.';
       }
     } catch (e) {
       if (e.status === 402) {
-        out.textContent = 'A $10/month subscription is required. Subscribe below, then Push.';
+        out.textContent = 'This needs the $10 a month subscription.';
         await loadSyncBilling();
       } else {
         out.textContent = e.message === 'locked'
-          ? 'Your vault is locked. Unlock it, then Push again.' : e.message;
+          ? 'NorthKeep is locked. Unlock it, then try again.' : e.message;
       }
     } finally {
       syncBusy(false);
@@ -5907,7 +5949,7 @@
       try {
         const r = await api('/api/sync/pull', { method: 'POST', json: { confirm: true, version: data.version, sha256: data.sha256 } });
         closeGuardDialog();
-        $('syncResult').textContent = r.ok ? 'Pulled: ' + devicePlace() + ' now has version ' + r.version + '. The previous vault is kept as ' + (data.backup_file || 'a backup file') + '.' : 'Pull did not complete.';
+        $('syncResult').textContent = r.ok ? 'Pulled: ' + devicePlace() + ' now has version ' + r.version + '. The previous vault is kept as ' + (data.backup_file || 'a backup file') + '.' : 'That didn’t finish. Try again.';
         await loadSyncStatus();
       } catch (e) {
         if (e.message === 'locked') return;
@@ -5925,30 +5967,30 @@
 
   $('syncPullBtn').addEventListener('click', async () => {
     const out = $('syncResult');
-    out.hidden = false; out.textContent = 'Pulling…';
+    out.hidden = false; out.textContent = 'Getting changes…';
     syncBusy(true);
     try {
       const r = await api('/api/sync/pull', { method: 'POST' });
       if (r.ok && r.protocol === 'v2') {
-        out.textContent = 'Synced (Delta Sync v2, cursor ' + r.version + ': ' + (r.pulled || 0) + ' pulled, ' + (r.pushed || 0) + ' pushed).';
+        out.textContent = syncedSentence(r.pulled, r.pushed);
       } else if (r.ok) {
         out.textContent = r.wroteVault
-          ? 'Pulled: local vault replaced with version ' + r.version + '.'
-          : 'Already up to date (version ' + r.version + ').';
+          ? 'Done. ' + DevicePlace() + ' has the newest version.'
+          : 'Already up to date.';
       } else {
-        out.textContent = 'Pull did not complete.';
+        out.textContent = 'That didn’t finish. Try again.';
       }
     } catch (e) {
       // api() already called showUnlock() on a 423.
       if (e.status === 409 && e.data && e.data.report) {
-        out.textContent = 'Nothing was pulled yet. Review what the pull would change on ' + devicePlace() + '.';
+        out.textContent = 'Nothing changed yet. Look at what would change on ' + devicePlace() + ' first.';
         openPullReport(e.data, e.code === 'remote_changed' ? 'Your sync server changed while you were reviewing. Nothing was pulled. This is the new report.' : '');
       } else if (e.status === 402) {
-        out.textContent = 'A $10/month subscription is required. Subscribe below, then Pull.';
+        out.textContent = 'This needs the $10 a month subscription.';
         await loadSyncBilling();
       } else {
         out.textContent = e.message === 'locked'
-          ? 'Your vault is locked. Unlock it above, then Pull again.' : e.message;
+          ? 'NorthKeep is locked. Unlock it, then try again.' : e.message;
       }
     } finally {
       syncBusy(false);
@@ -6098,44 +6140,30 @@
   // --- subscription (M5b). The card shows only when the server bills; a free /
   // allowlisted or self-hosted account sees nothing here.
   async function loadSyncBilling() {
-    const card = $('syncBillingCard'), line = $('syncBillingLine');
-    const subBtn = $('syncSubscribeBtn'), mgBtn = $('syncManageBtn');
-    try {
-      const s = await api('/api/sync/subscription');
-      // The card shows only when THIS server bills. A self-hosted / allowlist-only
-      // server (billing off) shows nothing here. `billing` is the discriminator:
-      // a new user on a billing server has status null but billing true.
-      if (!s.configured || !s.billing) { card.hidden = true; return; }
-      card.hidden = false;
-      const ids = s.access_ids;
-      $('syncAccessHelp').hidden = s.active || !ids;
-      if (ids) { $('syncAccessSync').textContent = ids.sync; $('syncAccessCloud').textContent = ids.cloud; }
-      if (s.active) {
-        const until = s.currentPeriodEnd
-          ? ', renews ' + new Date(s.currentPeriodEnd * 1000).toISOString().slice(0, 10) : '';
-        line.textContent = '✓ Active (' + s.status + ')' + until + '.';
-        subBtn.hidden = true; mgBtn.hidden = false;
-      } else if (s.status && s.status !== 'none' && !['canceled', 'incomplete_expired', 'incomplete'].includes(s.status)) {
-        // Inactive but not ended (past_due, unpaid, paused): the server refuses a
-        // second checkout, so the fix is in the billing portal.
-        line.textContent = 'Your last payment did not go through. Update your card in Manage billing to keep syncing.';
-        subBtn.hidden = true; mgBtn.hidden = false;
-      } else if (s.status && s.status !== 'none') {
-        // Ended: start again.
-        line.textContent = 'Your subscription has ended. Subscribe to keep syncing.';
-        subBtn.hidden = false; mgBtn.hidden = false;
-      } else {
-        // Billing on, no subscription yet — prompt to subscribe.
-        line.textContent = 'This server requires a $10/month subscription to sync.';
-        subBtn.hidden = false; mgBtn.hidden = true;
-      }
-      if (s.twoSellers) line.textContent = 'Two subscriptions are billing you for this vault. Cancel this one in Manage billing, or the Apple one on your iPhone in Settings, under your name, then Subscriptions. You only need one. If you already cancelled one, it stops when its paid month ends.';
-      if (s.appleProblem) line.textContent = s.appleProblem === 'refunded'
-        ? 'Apple refunded your last payment, so this vault is not syncing. Check on your iPhone in Settings, under your name, then Subscriptions.'
-        : 'Apple could not collect your last payment. Update your payment method on your iPhone in Settings, under your name.';
-    } catch (e) {
-      if (e.message !== 'locked') card.hidden = true;
-    }
+    const line = $('syncBillingLine'), subBtn = $('syncSubscribeBtn'), mgBtn = $('syncManageBtn');
+    const show = (text, subscribe, manage, start) => { line.textContent = text; subBtn.hidden = !subscribe; mgBtn.hidden = !manage; $('syncSubStart').hidden = !start; };
+    $('syncNeedsSub').hidden = true;
+    let s;
+    try { s = await api('/api/sync/subscription'); } catch (e) { if (e.message !== 'locked') show(e.message, false, false, false); return; }
+    if (!s.configured) { show('Turn on Your devices first. Then subscribe here.', false, false, true); return; }
+    if (s.unreachable) { show('Can’t check right now. Try again later.', false, false, false); return; }
+    // `billing` says whether this server charges at all; a self-hosted one does not.
+    if (!s.billing) { show('Your server doesn’t charge.', false, false, false); return; }
+    $('syncNeedsSub').hidden = Boolean(s.active);
+    const ended = ['canceled', 'incomplete_expired', 'incomplete'].includes(s.status);
+    if (s.active) {
+      const until = s.currentPeriodEnd ? ' Renews ' + new Date(s.currentPeriodEnd * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }) + '.' : '';
+      show('You’re subscribed.' + until, false, true, false);
+    } else if (s.status && s.status !== 'none' && !ended) {
+      // Inactive but not ended (past_due, unpaid, paused): the server refuses a
+      // second checkout, so the fix is in the billing portal.
+      show('Your last payment didn’t go through. Update your card in Manage billing.', false, true, false);
+    } else if (ended) show('Your subscription ended.', true, true, false);
+    else show('', true, false, false);
+    if (s.twoSellers) line.textContent = 'You’re paying twice. Cancel this one in Manage billing, or the Apple one on your iPhone: Settings, your name, Subscriptions. If you already cancelled one, it stops when its paid month ends.';
+    if (s.appleProblem) line.textContent = s.appleProblem === 'refunded'
+      ? 'Apple refunded your last payment, so your devices have stopped matching. On your iPhone, open Settings, your name, Subscriptions.'
+      : 'Apple couldn’t take your last payment. On your iPhone, open Settings, your name, and update your card.';
   }
   // The Stripe URL comes from the (untrusted) sync server — open it only if it's
   // a real https URL, never a javascript:/data: scheme. noopener severs the tab.
@@ -6143,13 +6171,18 @@
     if (typeof url === 'string' && /^https:\/\//i.test(url)) openExternal(url);
     else $('syncBillingLine').textContent = 'The server returned an unexpected checkout link, so it was not opened.';
   }
-  $('syncAccessCopy').addEventListener('click', async () => {
-    const btn = $('syncAccessCopy');
-    try {
-      await navigator.clipboard.writeText('Sync id: ' + $('syncAccessSync').textContent + '\nCloud Connect id: ' + $('syncAccessCloud').textContent);
-      btn.textContent = 'Copied';
-    } catch { btn.textContent = 'Could not copy. Select the ids above.'; }
-    setTimeout(() => { btn.textContent = 'Copy both ids'; }, 2500);
+  $('helpCodeRow').addEventListener('click', async () => {
+    let ids;
+    try { ids = (await api('/api/sync/subscription')).access_ids; } catch (e) { if (e.message !== 'locked') showLiveToast(e.message); return; }
+    openGuardDialog('Help code', 'memory-dialog', (body) => {
+      const foot = el('div', 'stack-btns'), close = el('button', 'btn', 'Close'); close.type = 'button'; close.addEventListener('click', closeGuardDialog);
+      if (!ids) { body.replaceChildren(el('p', 'plain-lead', 'Turn on Your devices first. Then your code shows here.')); foot.append(close); body.appendChild(foot); return; }
+      const text = 'Sync id: ' + ids.sync + '\nCloud Connect id: ' + ids.cloud;
+      const code = el('p', 'memory-quote', text); code.style.cssText = 'white-space:pre-wrap;font:400 13px/1.6 var(--mono)';
+      const copy = el('button', 'btn primary', 'Copy'); copy.type = 'button'; copy.setAttribute('data-autofocus', ''); copy.addEventListener('click', () => copyToClipboard(text, copy));
+      foot.append(copy, close);
+      body.replaceChildren(el('p', 'plain-lead', 'Safe to send to support@northkeep.ai. It shows nothing from your memories.'), code, foot);
+    }, $('helpCodeRow'));
   });
   $('syncSubscribeBtn').addEventListener('click', async () => {
     $('syncSubscribeBtn').disabled = true;
@@ -6171,15 +6204,15 @@
   });
 
   // --- deleting hosted data (ADR 0107). The server supplies the sentences, so the Mac and the phone say the same thing.
-  let hostedDeleted = false, hostedLabel = 'Delete my hosted data';
+  let hostedDeleted = false, hostedLabel = 'Delete my online copy';
   async function loadHosted() {
     const list = $('hostedList'), others = $('hostedOthers');
     let p;
     try { p = await api('/api/hosted/progress'); } catch { return; }
     hostedDeleted = p.done;
-    if (p.done) $('hostedLine').textContent = 'You deleted your hosted data. Syncing and sharing are off. Your vault is still on ' + devicePlace() + '.';
+    if (p.done) $('hostedLine').textContent = 'Deleted. Your memories are still on ' + devicePlace() + '. They no longer match your other devices, and nothing is shared.';
     $('hostedDeleteBtn').hidden = p.done;
-    hostedLabel = p.closed.length ? 'Finish deleting' : 'Delete my hosted data';
+    hostedLabel = p.closed.length ? 'Finish deleting' : 'Delete my online copy';
     $('hostedDeleteBtn').textContent = hostedLabel;
     $('hostedBillingBtn').hidden = !p.may_bill;
     list.replaceChildren(...p.closed.map((c) => {
@@ -6241,9 +6274,9 @@
   });
   $('hostedDeleteBtn').addEventListener('click', () => hostedBusy($('hostedDeleteBtn'), 'Checking what would be deleted…', async () => {
     const { notice, waiting } = await api('/api/hosted/prepare', { method: 'POST' });
-    askHosted('Delete your hosted data?', [
+    askHosted('Delete your online copy?', [
       ['What goes', notice.goes], ['What stays', notice.stays], ['Before you go on', notice.warnings], ['Where it is deleted', notice.closes],
-    ], 'Delete my hosted data', $('hostedDeleteBtn'), () => hostedDelete(waiting));
+    ], 'Delete it', $('hostedDeleteBtn'), () => hostedDelete(waiting));
   }));
   $('hostedBillingBtn').addEventListener('click', () => hostedBusy($('hostedBillingBtn'), 'Opening…', async () => {
     const r = await api('/api/hosted/billing', { method: 'POST' });
@@ -6254,7 +6287,6 @@
   // --- Connect (M8, ADR 0013). Register the bundled MCP server with the Claude
   // apps. All server-supplied text is rendered via el()/textContent — never
   // innerHTML — so a config path or scope name can't inject markup.
-  let connectLoad = null;
   // Sharing stays visible from the front of Apps, not only inside the sharing page.
   async function showAppsShared() {
     const tag = $('appsSharedTag');
@@ -6279,7 +6311,6 @@
     for (const t of data.targets || []) {
       box.appendChild(connectCard(t, scopesInVault, notes[t.id]));
     }
-    syncMcpMilestoneConfirmToggle();
     loadContract();
   }
 
@@ -6293,10 +6324,10 @@
     sw.checked = on;
     sw.disabled = !(status && status.unlocked);
     line.textContent = !(status && status.unlocked)
-      ? 'Unlock your vault to change this setting.'
+      ? 'Unlock NorthKeep to change this.'
       : on
-        ? 'On. An AI app connected here can confirm a milestone for you, in the projects it can reach.'
-        : 'Off. AI apps can report a milestone passed, and you confirm it in Projects.';
+        ? 'On. An app can mark a step done for you.'
+        : 'Off. You confirm each one.';
   }
 
   if ($('mcpMilestoneConfirmSwitch')) {
@@ -6693,7 +6724,7 @@
     }
     const sl = $('shareServerLine');
     sl.hidden = !s.server;
-    sl.textContent = s.server ? 'Connector server: ' + s.server : '';
+    sl.textContent = s.server ? 'Using ' + s.server : '';
     const hasServer = Boolean(s.server);
     $('sharePairBtn').disabled = !hasServer;
     // Paired with nothing shared still syncs: that is how a project created in
@@ -6707,7 +6738,7 @@
     const auto = s.auto_push;
     $('shareAutoPush').checked = Boolean(auto && auto.enabled);
     $('shareAutoPush').disabled = !hasServer || !auto;
-    $('shareAutoPushLine').textContent = !hasServer ? 'Set a connector server first.' : auto ? autoPushSentence(auto) : '';
+    $('shareAutoPushLine').textContent = !hasServer ? 'Set up sharing first.' : auto ? autoPushSentence(auto) : '';
     renderShareScopes(s);
   }
 
@@ -6727,7 +6758,9 @@
     shareAllStatus = s;
     $('shareAllRow').hidden = !(s.configured && s.unlocked && s.shareable && s.shareable.scopes.some((x) => !x.blocked));
     if (!s.configured) {
-      list.appendChild(el('p', 'muted', 'Set a connector server above to start sharing.'));
+      const start = el('button', 'btn primary tall', 'Set up'); start.type = 'button';
+      start.addEventListener('click', () => $('shareServerBtn').click());
+      list.append(el('p', 'muted', 'Let web and phone apps read the folders you choose.'), start);
       return;
     }
     // Which scopes are shared now lives in the vault (ADR 0038), so while
@@ -6972,14 +7005,14 @@
   $('shareServerBtn').addEventListener('click', async () => {
     const url = $('shareServerUrl').value.trim();
     $('shareServerErr').textContent = '';
-    if (!url) { $('shareServerErr').textContent = 'Enter a connector server URL.'; return; }
+    if (!url) { $('shareServerErr').textContent = 'Type an address first.'; return; }
     $('shareServerBtn').disabled = true;
     try {
       const r = await api('/api/share/server', { method: 'POST', json: { server_url: url } });
       if (r.server) $('shareServerUrl').value = r.server;
       await loadSharing();
     } catch (e) {
-      if (e.message !== 'locked') $('shareServerErr').textContent = e.message;
+      if (e.message !== 'locked') { $('shareServerErr').textContent = e.message; $('shareScopeErr').textContent = e.message; }
     } finally { $('shareServerBtn').disabled = false; }
   });
 
@@ -8015,7 +8048,6 @@
   async function loadV2AndBrainsStatus() {
     const line = $('v2StatusLine');
     const protoBadge = $('syncProtocolBadge');
-    const autoHint = $('syncAutoHint');
     const brainsEl = $('brainsList');
     clearChildren(brainsEl);
     try {
@@ -8034,11 +8066,6 @@
           protoBadge.textContent = 'Snapshot sync (v1)';
           protoBadge.className = 'pill';
         }
-      }
-      if (autoHint) {
-        autoHint.textContent = st.migrated
-          ? 'Automatic delta sync is active: changes push a few seconds after you save and merge automatically across your devices.'
-          : 'NorthKeep syncs automatically: changes push a few seconds after you save and pull when you open or return to the app when ' + devicePlace() + ' has nothing unsynced.';
       }
       line.textContent = st.migrated
         ? 'Delta Sync v2 active (cursor ' + st.cursor + ', device ' + (st.device_id || 'default') + ').'
@@ -8082,11 +8109,11 @@
           syncBtn.className = 'btn';
           syncBtn.textContent = 'Sync';
           syncBtn.addEventListener('click', async () => {
-            $('v2ActionResult').textContent = 'Syncing shared brain…';
+            $('brainResult').textContent = 'Syncing shared brain…';
             try {
               const r = await api('/api/brains/sync', { method: 'POST', json: { brain_id: b.brain_id } });
-              $('v2ActionResult').textContent = 'Shared brain ' + b.local_scope + ': ' + r.status + ' (epoch ' + r.epoch + ').';
-            } catch (e) { $('v2ActionResult').textContent = e.message; }
+              $('brainResult').textContent = 'Shared brain ' + b.local_scope + ': ' + r.status + ' (epoch ' + r.epoch + ').';
+            } catch (e) { $('brainResult').textContent = e.message; }
           });
           btns.appendChild(syncBtn);
           if (b.role === 'owner' && !b.revoked) {
@@ -8126,15 +8153,15 @@
   });
 
   $('v2SyncBtn').addEventListener('click', async () => {
-    $('v2ActionResult').textContent = 'Running Delta Sync v2…';
+    $('syncResult').hidden = false; $('syncResult').textContent = 'Checking your other devices…';
     $('v2SyncBtn').disabled = true;
     try {
       const r = await api('/api/sync/v2/sync', { method: 'POST', json: {} });
-      $('v2ActionResult').textContent = 'v2 sync complete: cursor ' + r.latestSeq + ', pulled ' + r.pulledCount + ', pushed ' + r.pushedCount + '.';
+      $('syncResult').textContent = syncedSentence(r.pulledCount, r.pushedCount);
       await loadSyncStatus();
       refreshStatus().catch(() => {});
     } catch (e) {
-      $('v2ActionResult').textContent = e.message;
+      $('syncResult').textContent = e.message;
     } finally {
       $('v2SyncBtn').disabled = false;
     }
@@ -8142,13 +8169,13 @@
 
   $('brainCreateBtn').addEventListener('click', async () => {
     const scope = $('brainCreateScope').value.trim();
-    if (!scope) { $('v2ActionResult').textContent = 'Enter a local scope name.'; return; }
+    if (!scope) { $('brainResult').textContent = 'Enter a local scope name.'; return; }
     try {
       const r = await api('/api/brains/create', { method: 'POST', json: { local_scope: scope } });
-      $('v2ActionResult').textContent = 'Created Shared Brain ' + r.brain_id + ' (' + r.local_scope + ').';
+      $('brainResult').textContent = 'Created Shared Brain ' + r.brain_id + ' (' + r.local_scope + ').';
       $('brainCreateScope').value = '';
       await loadV2AndBrainsStatus();
-    } catch (e) { $('v2ActionResult').textContent = e.message; }
+    } catch (e) { $('brainResult').textContent = e.message; }
   });
 
   $('brainJoinBtn').addEventListener('click', async () => {
@@ -8355,23 +8382,19 @@
     const project = String(item.scope || '').startsWith('project:') ? ': ' + projectName(item.scope.slice(8)) : '';
     return (item.denied ? 'Blocked: ' : item.ok ? '' : 'Did not work: ') + words + project;
   }
-  async function openRecentActivity(returnTo) {
+  async function loadActivity() {
+    const list = $('activityList');
+    loadLog().catch(() => {});
     let feed;
-    try { feed = (await api('/api/pulse')).feed || []; } catch (ex) { if (ex.message !== 'locked') showLiveToast(ex.message); return; }
-    openGuardDialog('Recent activity', 'memory-dialog', (body) => {
-      body.replaceChildren();
-      if (!feed.length) body.appendChild(el('p', 'muted', 'Nothing yet.'));
-      for (const item of feed.slice(0, 8)) {
-        const row = el('div', 'line-row still'), text = el('span', 'grow-text');
-        text.append(el('strong', undefined, appName(item.host)), el('small', undefined, activityText(item) + ', ' + projectDate(item.ts)));
-        row.appendChild(text); body.appendChild(row);
-      }
-      const close = el('button', 'btn primary', 'Close'); close.type = 'button'; close.setAttribute('data-autofocus', ''); close.addEventListener('click', closeGuardDialog);
-      const all = el('button', 'btn link', 'See everything'); all.type = 'button'; all.addEventListener('click', () => { closeGuardDialog(); openSettingsSub('activity'); });
-      const foot = el('div', 'stack-btns'); foot.append(close, all); body.appendChild(foot);
-    }, returnTo);
+    try { feed = (await api('/api/pulse')).feed || []; } catch (ex) { if (ex.message !== 'locked') list.replaceChildren(el('p', 'err', ex.message)); return; }
+    list.replaceChildren();
+    if (!feed.length) list.appendChild(el('p', 'plain-lead', 'No app has used your memories yet.'));
+    for (const item of feed) {
+      const row = el('div', 'line-row still'), text = el('span', 'grow-text');
+      text.append(el('strong', undefined, appName(item.host)), el('small', undefined, activityText(item)));
+      row.append(text, el('span', 'row-note', projectDate(item.ts))); list.appendChild(row);
+    }
   }
-  $('appsActivityRow').addEventListener('click', () => openRecentActivity($('appsActivityRow')));
 
   // NorthKeep cannot start work in another app, so it hands over the words to paste there.
   function openCopyDialog(text, returnTo, other) {
@@ -8668,7 +8691,7 @@
       refreshWaiting();
       if (!$('view-projects').hidden) loadProjects(projectNavigation.mode === 'detail' ? projectNavigation.slug : '');
       else if (!$('view-memories').hidden) { loadMemories(); loadScopes(); if (memTab === 's') loadLivingPages(); }
-      else if (!$('view-activity').hidden) loadLog();
+      else if (!$('view-activity').hidden) loadActivity();
     }, 400);
   }
   async function connectLiveEvents() {

@@ -52,7 +52,12 @@ master_key   = BLAKE2b-256( password_key, key = device_secret )       # libsodiu
   init says so loudly.
 - Two independent secrets, combined with a keyed hash: a stolen vault file +
   weak passphrase is still not crackable without the device secret; a stolen
-  device secret without the passphrase yields nothing.
+  device secret without the passphrase cannot open the vault file.
+- The device secret is also the account credential. Whoever has it, with no
+  passphrase, can connect to Cloud Connect as the user, read and change every
+  Shared scope, and delete the online copies. If the user syncs, they can also
+  download the encrypted vault and guess at the passphrase offline with no limit
+  on tries, so a weak passphrase does not protect private scopes from them.
 
 ## Vault file format (`.nkv`)
 
