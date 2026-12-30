@@ -40,6 +40,7 @@ export const REDIRECT_REFUSED_MESSAGE =
  */
 
 export const SYNC_OFF_DELETED = 'Sync is off, because you deleted your hosted data.';
+export const SYNC_NO_SECRET = 'Saved on this phone, but not sent to your other devices: this phone could not read its recovery secret.';
 
 export const SYNC_LOCAL_SAFE_REASSURANCE =
   'Your vault is already safe on this phone. Sync is the one paid piece, and nothing you saved is lost.';

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, router } from 'expo-router';
 import type { GardenerTemporalItem, LivingPageProposalView } from '@northkeep/core';
@@ -59,6 +59,11 @@ export default function Review() {
   // Items put off for this visit go to the back of the line, never out of it.
   const [skipped, setSkipped] = useState<string[]>([]);
   useAnnounce(notice);
+  const scroll = useRef<ScrollView>(null);
+  // The message sits at the top; someone pressing Undo is further down.
+  useEffect(() => {
+    if (error || notice) scroll.current?.scrollTo({ y: 0 });
+  }, [error, notice]);
 
   const refresh = useCallback(async () => {
     setError(null);
@@ -236,6 +241,7 @@ export default function Review() {
 
   return (
     <ScrollView
+      ref={scroll}
       style={styles.screen}
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onPull()} tintColor={colors.muted} />}

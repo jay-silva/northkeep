@@ -134,7 +134,7 @@ import {
   syncVaultV2Mobile,
   upgradeVaultToV2OnPhoneMobile,
 } from './sync-v2';
-import { SYNC_OFF_DELETED, classifySyncError } from './sync-errors';
+import { SYNC_NO_SECRET, SYNC_OFF_DELETED, classifySyncError } from './sync-errors';
 import {
   NEEDS_PULL_MESSAGE,
   conflictDisplacedOwnUpload,
@@ -761,8 +761,12 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       await saveLocalDirty(true);
       const secretHex = await loadDeviceSecretHex();
       const serverUrl = await loadSyncServerUrl();
-      if (!secretHex || !serverUrl) {
+      if (!serverUrl) {
         setSyncState((s) => reduceSync(s, { type: 'off' }));
+        return;
+      }
+      if (!secretHex) {
+        setSyncState((s) => reduceSync(s, { type: 'error', message: SYNC_NO_SECRET }));
         return;
       }
       setSyncState((s) => reduceSync(s, { type: 'start' }));

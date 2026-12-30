@@ -30,9 +30,9 @@ export function SummaryChange({ proposal, onDone }: { proposal: LivingPagePropos
     <View style={styles.card}>
       <Text style={styles.small}>{tameOneLine(proposal.proposed_by.replace(/^mcp:/, ''), 80)} (as the app reported) wants to change a summary</Text>
       <Text style={styles.title} accessibilityRole="header">
-        {proposal.title || proposal.key}
+        {tameOneLine(proposal.title || proposal.key, 200)}
       </Text>
-      {proposal.summary ? <Text style={styles.small}>{proposal.summary}</Text> : null}
+      {proposal.summary ? <Text style={styles.small}>Its reason: “{tameOneLine(proposal.summary, 200)}”</Text> : null}
       <Text style={styles.label}>New text</Text>
       <View style={styles.box}>
         <Text style={styles.text} selectable>
