@@ -47,12 +47,12 @@ export default function Devices() {
       <ErrorNote message={error === session.syncState.detail ? null : error} />
       {savedUrl === undefined ? null : savedUrl === null ? (
         <>
-          <Text style={styles.lead}>{deleted ? SYNC_OFF_DELETED : 'Off'}</Text>
-          {deleted ? null : <Button title="Turn on" onPress={() => router.push('/sync-setup')} />}
+          <Text style={styles.lead}>{deleted ? SYNC_OFF_DELETED : 'Sync is off'}</Text>
+          {deleted ? null : <Button title="Turn on sync" onPress={() => router.push('/sync-setup')} />}
         </>
       ) : (
         <>
-          <Text style={styles.lead}>On</Text>
+          <Text style={styles.lead}>Sync is on</Text>
           <Text style={styles.small}>Last synced: {syncAgeLabel(session.lastSyncedAt) ?? 'never'}</Text>
           {session.status === 'unlocked' ? <Button title="Sync now" busy={syncingNow} onPress={() => void onSyncNow()} /> : null}
         </>

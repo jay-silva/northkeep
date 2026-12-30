@@ -762,12 +762,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       const secretHex = await loadDeviceSecretHex();
       const serverUrl = await loadSyncServerUrl();
       if (!secretHex || !serverUrl) {
-        setSyncState((s) =>
-          reduceSync(s, {
-            type: 'error',
-            message: 'Saved on this phone. Turn on sync in Settings to push it to your other devices.',
-          }),
-        );
+        setSyncState((s) => reduceSync(s, { type: 'off' }));
         return;
       }
       setSyncState((s) => reduceSync(s, { type: 'start' }));

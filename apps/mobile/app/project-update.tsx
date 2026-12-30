@@ -1,17 +1,15 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
-import { useHeaderHeight } from 'expo-router/react-navigation';
+import { StyleSheet, Text } from 'react-native';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { projectUpdateError } from '../src/lib/project-update';
 import { projectDetail } from '../src/lib/projects';
 import { showToast } from '../src/lib/toast';
 import { useVaultSession } from '../src/lib/vault-session';
-import { BigInput } from '../src/simple';
+import { BigInput, FormScreen } from '../src/simple';
 import { Button, ErrorNote, FieldLabel, colors, type } from '../src/ui';
 
 export default function ProjectUpdate() {
   const session = useVaultSession();
-  const headerHeight = useHeaderHeight();
   const { slug } = useLocalSearchParams<{ slug: string }>();
   // The version on screen when typing starts. Never swapped for a newer one, or a save could overwrite it.
   const [start] = useState(() => {
@@ -47,22 +45,23 @@ export default function ProjectUpdate() {
   }
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={headerHeight}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
-        <FieldLabel style={styles.label}>Where it stands</FieldLabel>
-        <BigInput value={status} onChangeText={setStatus} multiline accessibilityLabel="Where it stands" />
-        <FieldLabel style={styles.label}>Next</FieldLabel>
-        <BigInput value={nextActions} onChangeText={setNextActions} multiline accessibilityLabel="Next" />
-        <ErrorNote message={error} />
-        <Button title="Save" onPress={() => void onSave()} busy={busy} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+    <FormScreen
+      footer={
+        <>
+          <ErrorNote message={error} />
+          <Button title="Save" onPress={() => void onSave()} busy={busy} />
+        </>
+      }
+    >
+      <FieldLabel style={styles.label}>Where it stands</FieldLabel>
+      <BigInput value={status} onChangeText={setStatus} multiline accessibilityLabel="Where it stands" />
+      <FieldLabel style={styles.label}>Next</FieldLabel>
+      <BigInput value={nextActions} onChangeText={setNextActions} multiline accessibilityLabel="Next" />
+    </FormScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 16, paddingBottom: 48, gap: 12 },
   label: { marginTop: 0, marginBottom: -6 },
   missing: { ...type.body, color: colors.muted, textAlign: 'center', padding: 32 },
 });

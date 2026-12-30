@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { Ionicons } from '@expo/vector-icons';
 import { onToast } from './lib/toast';
 import { MAX_SCALE_DENSE } from './lib/type-scale';
@@ -38,6 +40,8 @@ export function LineRow({
   onPress: () => void;
   danger?: boolean;
 }) {
+  // At large text sizes one line shows only a word or two.
+  const large = useWindowDimensions().fontScale > 1.3;
   const spoken = [title, ...tags.map((t) => t.text), note, warning].filter(Boolean).join('. ');
   return (
     <Pressable
@@ -47,11 +51,11 @@ export function LineRow({
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
       <View style={styles.rowText}>
-        <Text style={[styles.rowTitle, danger && styles.danger]} numberOfLines={note ? 2 : 1}>
+        <Text style={[styles.rowTitle, danger && styles.danger]} numberOfLines={large ? 3 : note ? 2 : 1}>
           {title}
         </Text>
         {note ? (
-          <Text style={styles.rowNote} numberOfLines={1}>
+          <Text style={styles.rowNote} numberOfLines={large ? 3 : 1}>
             {note}
           </Text>
         ) : null}
@@ -221,6 +225,21 @@ export function CopyBox({ text }: { text: string }) {
   );
 }
 
+/** A form whose main button stays above the keyboard. */
+export function FormScreen({ footer, children }: { footer: React.ReactNode; children: React.ReactNode }) {
+  const headerHeight = useHeaderHeight();
+  // The home-bar gap tucks behind the keyboard, so the button sits close to it.
+  const { bottom } = useSafeAreaInsets();
+  return (
+    <KeyboardAvoidingView style={styles.form} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={headerHeight - bottom}>
+      <ScrollView style={styles.formScroll} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
+        {children}
+      </ScrollView>
+      <View style={[styles.formFooter, { paddingBottom: 10 + bottom }]}>{footer}</View>
+    </KeyboardAvoidingView>
+  );
+}
+
 export function BigInput(props: React.ComponentProps<typeof TextInput>) {
   return (
     <TextInput
@@ -237,6 +256,7 @@ export function Toast() {
   useEffect(() => {
     const stop = onToast((next) => {
       if (timer.current) clearTimeout(timer.current);
+      Keyboard.dismiss(); // it would cover the message
       setMessage(next);
       AccessibilityInfo.announceForAccessibility(next);
       timer.current = setTimeout(() => setMessage(null), 2200);
@@ -258,6 +278,10 @@ export function Toast() {
 }
 
 const styles = StyleSheet.create({
+  form: { flex: 1, backgroundColor: colors.bg },
+  formScroll: { flex: 1 },
+  formContent: { padding: 16, paddingBottom: 24, gap: 12 },
+  formFooter: { paddingHorizontal: 16, paddingVertical: 10, gap: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   pressed: { opacity: 0.7 },
   danger: { color: colors.removed },
   tag: { backgroundColor: colors.chip, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
@@ -274,7 +298,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   rowText: { flex: 1, gap: 2 },
-  rowTitle: { ...type.callout, color: colors.text },
+  rowTitle: { ...type.callout, fontWeight: weight.medium, color: colors.text },
   rowNote: { ...type.subhead, color: colors.muted },
   rowWarning: { ...type.footnote, color: colors.warnText },
   link: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start', paddingRight: 16 },

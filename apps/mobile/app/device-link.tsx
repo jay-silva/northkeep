@@ -1,9 +1,10 @@
 import React, { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
 import { LinkParseError, parseLinkUrl, parseManualSecret } from '../src/lib/link-url';
 import { useVaultSession } from '../src/lib/vault-session';
+import { FormScreen } from '../src/simple';
 import { Button, ErrorNote, FieldLabel, colors } from '../src/ui';
 
 export default function DeviceLink() {
@@ -50,11 +51,15 @@ export default function DeviceLink() {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <FormScreen
+      footer={
+        <>
+          <ErrorNote message={error} />
+          <Button title="Link this phone" onPress={onManualSubmit} busy={busy} disabled={manual.trim().length === 0} />
+        </>
+      }
     >
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View>
         <Text style={styles.body}>
           On your Mac, open NorthKeep and choose Link mobile device, then point this camera at the
           code.
@@ -88,8 +93,6 @@ export default function DeviceLink() {
           </View>
         )}
 
-        <ErrorNote message={error} />
-
         <FieldLabel>Or paste the code</FieldLabel>
         <Text style={styles.footnote}>
           Paste the full northkeep:// link, or the contents of the device.secret file from your
@@ -105,15 +108,12 @@ export default function DeviceLink() {
           placeholderTextColor={colors.muted}
           multiline
         />
-        <Button title="Link this phone" onPress={onManualSubmit} busy={busy} disabled={manual.trim().length === 0} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </View>
+    </FormScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 20 },
   body: { color: colors.text, fontSize: 15, lineHeight: 22, marginBottom: 16 },
   cameraBox: {
     borderRadius: 14,
