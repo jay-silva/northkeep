@@ -2418,6 +2418,7 @@
     }
     box.textContent = '';
     for (const t of data.targets || []) {
+      if (t.id === 'antigravity') continue; // Team messages only, so it cannot finish this step.
       const row = el('div', 'setup-app-row');
       const name = el('span', 'name', t.label);
       if (t.id === 'chatgpt') name.appendChild(el('span', 'sub', 'Desktop app'));
@@ -6766,6 +6767,8 @@
       ? 'Restart ChatGPT to load it (it reads MCP config at launch).'
       : id === 'cursor'
       ? 'Restart Cursor, or toggle the server in Cursor Settings → MCP.'
+      : id === 'antigravity'
+      ? 'Restart Antigravity to load it.'
       : 'Open a new Claude Code session to load it.';
   }
 
@@ -6781,13 +6784,19 @@
     // Claude Code with no CLI on PATH: disabled card, honest reason.
     if (!t.available) {
       card.style.opacity = '.6';
-      card.appendChild(el('p', 'muted', 'Claude Code CLI not found. Install it to connect.'));
+      card.appendChild(el('p', 'muted', t.id === 'antigravity'
+        ? 'Antigravity was not found on this Mac.'
+        : 'Claude Code CLI not found. Install it to connect.'));
       return card;
     }
 
     const status = el('p', t.connected ? '' : 'muted', '');
     status.style.margin = '12px 0';
-    if (t.connected) {
+    const messagesOnly = t.id === 'antigravity';
+    if (messagesOnly) {
+      status.textContent = (t.connected ? '✓ Connected. ' : '')
+        + 'Lets Antigravity chats join your teams and get messages. It gives no access to your memories.';
+    } else if (t.connected) {
       status.textContent = t.scopes && t.scopes.length
         ? '✓ Connected: sharing ' + t.scopes.join(', ')
         : '✓ Connected: full access';
@@ -6816,7 +6825,7 @@
     if (t.connected && t.scopes && t.scopes.length === 1) sel.value = t.scopes[0];
     presetLabel.appendChild(sel);
     presetRow.appendChild(presetLabel);
-    card.appendChild(presetRow);
+    if (!messagesOnly) card.appendChild(presetRow);
 
     const err = el('div', 'err');
     const btnRow = el('div', 'row');

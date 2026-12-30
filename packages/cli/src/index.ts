@@ -1317,6 +1317,11 @@ connectGroup
   .action((options: { scope: string[] }) => connectCmd('cursor', options, fail));
 
 connectGroup
+  .command('antigravity')
+  .description('Add team messages to Antigravity (one add-on folder; no access to memories)')
+  .action(() => connectCmd('antigravity', { scope: [] }, fail));
+
+connectGroup
   .command('status', { isDefault: true })
   .description('Show which AI apps are connected to your vault')
   .action(() => connectStatusCmd());
@@ -1344,6 +1349,11 @@ disconnectGroup
   .command('cursor')
   .description('Remove NorthKeep from Cursor (~/.cursor/mcp.json)')
   .action(() => disconnectCmd('cursor', fail));
+
+disconnectGroup
+  .command('antigravity')
+  .description('Remove the team messages add-on from Antigravity')
+  .action(() => disconnectCmd('antigravity', fail));
 
 const contractGroup = program
   .command('contract')

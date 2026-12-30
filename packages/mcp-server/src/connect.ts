@@ -5,8 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseToml } from 'smol-toml';
 import { atomicWrite, backupOnce } from './fs-safe.js';
+import { antigravityStatus, connectAntigravity, disconnectAntigravity } from './team-addon.js';
 
-export type ConnectTarget = 'claude-desktop' | 'claude-code' | 'chatgpt' | 'cursor';
+export type ConnectTarget = 'claude-desktop' | 'claude-code' | 'chatgpt' | 'cursor' | 'antigravity';
 
 /** The MCP server name key we own in every target's config. We touch no other. */
 export const SERVER_NAME = 'northkeep';
@@ -616,6 +617,11 @@ export function connect(
       return connectChatgpt(opts);
     case 'cursor':
       return connectCursor(opts);
+    case 'antigravity': {
+      const entry = resolveMcpCommand();
+      connectAntigravity(entry, normalizeScopes(opts.scopes));
+      return { restartNeeded: true, ...entry };
+    }
     default: {
       const _exhaustive: never = target;
       throw new Error(`Unhandled Connect target: ${String(_exhaustive)}`);
@@ -633,6 +639,8 @@ export function disconnect(target: ConnectTarget): { removed: boolean } {
       return disconnectChatgpt();
     case 'cursor':
       return disconnectCursor();
+    case 'antigravity':
+      return disconnectAntigravity();
     default: {
       const _exhaustive: never = target;
       throw new Error(`Unhandled Connect target: ${String(_exhaustive)}`);
@@ -655,6 +663,8 @@ export function connectStatus(target: ConnectTarget): ConnectStatus {
       return chatgptStatus();
     case 'cursor':
       return cursorStatus();
+    case 'antigravity':
+      return antigravityStatus();
     default: {
       const _exhaustive: never = target;
       throw new Error(`Unhandled Connect target: ${String(_exhaustive)}`);

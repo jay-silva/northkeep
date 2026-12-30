@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { startServer, startTeamServer } from './server.js';
+import { startTeamWake } from './team-addon.js';
 
 export { createServer, createTeamServer, startServer, startTeamServer, grantedScopes, inboxAllowed } from './server.js';
 export { openSessions, type OpenSession } from './open-sessions.js';
@@ -71,6 +72,7 @@ export {
   type ConnectTarget,
   type McpCommand,
 } from './connect.js';
+export { antigravityAvailable, antigravityStatus } from './team-addon.js';
 export {
   CONTRACT_GRACEFUL_DEGRADATION,
   CONTRACT_TEXT,
@@ -126,7 +128,9 @@ export {
 export { ExportRefusal, GitCommandError, INDEX_NOT_REFRESHED, readRemotes, type RemoteInfo } from './git-plumbing.js';
 
 if (process.argv[1]?.endsWith('mcp-server/dist/index.js')) {
-  (process.argv.includes('--team') ? startTeamServer() : startServer()).catch((err: unknown) => {
+  const run = process.argv.includes('--team-wake') ? async () => startTeamWake(process.argv[1]!)
+    : process.argv.includes('--team') ? startTeamServer : startServer;
+  run().catch((err: unknown) => {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
   });
