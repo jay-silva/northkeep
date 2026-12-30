@@ -1,0 +1,31 @@
+# ADR 0113: Team messages between chats on one Mac
+
+Status: Proposed · Review: 3 plus rechecks, CLEARED WITH WOUNDS; the last fix is tested, not rechecked
+
+## Context
+People who run several agents carry messages between them by hand, for example from Claude to Codex and back. ADR 0079 addresses apps, not chats, caps text at 1,000 characters and cannot wake an idle chat. Its reason, that hosts cannot show a push, no longer holds. The owner wants this without T3 Code.
+
+## Decision
+- D1: Each app's own way in over a go-between app: Claude Code's inbox, Codex's message queue, and a sidecar in Antigravity.
+- D2: Named chats over app names. A chat asks to join a project's team and the user lets it in from the Mac app. The chat id comes from the host app on each call, never from the agent's words.
+- D3: A separate encrypted message file and three tools over more fields on 0079 notes. Messages run to 32,000 characters, with delivery tracked for each member. Older builds never open the file.
+- D4: One fixed wake sentence for each chat, over a wake for each message. It carries no message text.
+- D5: Handoffs behind a switch, off by default. Off, every message is information (0072). On, a member may start work another member hands over, within that project and its own permissions. Letting a chat in and turning this on take the vault passphrase, and an old record of either cannot be put back. No message ever approves anything.
+- D6: 100 deliveries a day for each project, and a Pause that stops sending, waking and reading. Same Mac first; cloud agents follow in their own ADR.
+
+## Consequences
+- Easier: Claude hands Codex a day of work and hears back, with nothing pasted.
+- Harder: with handoffs on, a bad instruction one agent picked up can reach another.
+- Harder: three host features to watch, and Antigravity needs a local NorthKeep and a sidecar added.
+- Committed to: an unread message is reported to its sender, never shown as delivered.
+
+## Rejected
+- T3 Code as the carrier: the owner does not want it, and its send can answer a question meant for the user.
+- Message text in the wake: Codex delivers it as a typed prompt.
+- Building this in the control plane: two inboxes. It keeps tests, review and merges.
+
+## What leaves the machine
+A message goes to the AI provider of the chat that reads it, as pasting does today. NorthKeep sends nothing itself.
+
+## Links
+Design: docs/design/team-messages.md · Extends: 0079 (replaces its "a local daemon or bus" rejection) · Follows: 0072, 0034
