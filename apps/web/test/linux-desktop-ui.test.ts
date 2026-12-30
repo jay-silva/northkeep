@@ -77,11 +77,13 @@ describe('typed input on the desktop page', () => {
     const confirmField = { focus() { focused.push('confirm'); } };
     const context = vm.createContext({
       document: { activeElement: confirmField, body: {} },
-      $: (id: string) => (id === 'setupOverlay' ? setup : id === 'unlockOverlay' ? unlock : id === 'setupPass' ? first : id === 'passphrase' ? first : null),
+      $: (id: string) => (id === 'setupOverlay' ? setup : id === 'guardDialogOverlay' ? { hidden: true } : id === 'unlockOverlay' ? unlock : id === 'setupPass' ? first : id === 'passphrase' ? first : null),
       clearCurationSensitive() {},
       clearMemorySensitive() {},
       clearDetailedReviewSensitive() {},
       clearProjectsSensitive() {},
+      clearWaitingSensitive() {},
+      clearPagesSensitive() {},
       clearTidySensitive() {},
       clearLinkDeviceQr() {},
       hideUnlock() { unlock.hidden = true; },
@@ -110,8 +112,8 @@ describe('typed input on the desktop page', () => {
     vm.runInContext(`${functionSource('keepTypedValue')}\nkeepTypedValue(field, () => { field.value = 'M'; })`, context);
     expect(field.value).toBe('Mara Quill set the masthead');
     expect(field.selectionStart).toBe(4);
-    expect(functionSource('loadMemories')).toContain("keepTypedValue($('addMemContent')");
-    expect(functionSource('loadMemories')).toContain("keepTypedValue($('q')");
+    expect(functionSource('renderMemoryRows')).toContain("keepTypedValue($('addMemContent')");
+    expect(functionSource('renderMemoryRows')).toContain("keepTypedValue($('q')");
     expect(functionSource('renderProjectChoices')).toContain("keepTypedValue($('projectSearch')");
     expect(script).toContain('requestAnimationFrame(() => renderProjectChoices())');
   });

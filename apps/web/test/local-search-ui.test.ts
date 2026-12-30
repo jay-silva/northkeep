@@ -24,7 +24,7 @@ function functionSource(name: string) {
 
 const actionBinding = script.slice(
   script.indexOf("$('localSearchAction').addEventListener('click'"),
-  script.indexOf("$('memList').addEventListener('click'"),
+  script.indexOf('function openMemory('),
 );
 const queryBinding = script.slice(
   script.indexOf("$('q').addEventListener('input'"),
@@ -184,8 +184,8 @@ describe('local semantic search controls', () => {
   it('turns status failures into a safe retry without exposing raw errors', async () => {
     const view = harness({ api: async () => { throw new Error('<img src=x onerror=alert(1)>'); } });
     await expect(view.context.render({ search_mode: 'keyword' }, 'dog')).resolves.toBeUndefined();
-    expect(view.nodes.get('memorySearchTitle')?.textContent).toBe('Using keyword search');
-    expect(view.nodes.get('memorySearchDetail')?.textContent).toBe('Could not check local search. Try again.');
+    expect(view.nodes.get('memorySearchTitle')?.textContent).toBe('Showing exact words only');
+    expect(view.nodes.get('memorySearchDetail')?.textContent).toBe('');
     expect(view.nodes.get('memorySearchDetail')?.textContent).not.toContain('onerror');
     expect(view.nodes.get('localSearchAction')?.dataset.action).toBe('retry');
   });

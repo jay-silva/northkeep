@@ -45,8 +45,8 @@ describe('Projects through the actual gated HTTP server', () => {
   it('serves the Portfolio home and its next action without reading detail or changing the vault', async () => {
     const before = fs.readFileSync(vaultPath);
     const page = await (await fetch(origin)).text();
-    expect(page).toContain('<section id="view-projects">');
-    expect(page).toContain('<section id="view-memories" hidden>');
+    expect(page).toContain('<section id="view-projects" hidden>');
+    expect(page).toContain('<section id="view-memories">');
     expect(page).toContain('id="projectSearch"');
     const overview = await request('/api/projects');
     expect(overview.status).toBe(200);

@@ -9,6 +9,7 @@ import {
   deviceSecretPath,
   ensureDeviceSecret,
   extractLivingPageMeta,
+  isLivingPageProposal,
   isMemoryType,
   isShareableScopeName,
   isProjectScope,
@@ -651,13 +652,14 @@ async function dispatch(
             search_mode: r.mode,
             ...(r.mode === 'keyword' ? { semantic_reason: r.reason } : {}),
             ...(r.sidecarStatus !== undefined ? { sidecar_status: r.sidecarStatus } : {}),
-            memories: r.results.map((s) => ({
+            memories: r.results.filter((s) => !isLivingPageProposal(s.entry)).map((s) => ({
               ...publicEntry(s.entry),
               relevance: Number(s.score.toFixed(3)),
             })),
           };
         }
-        return { memories: vault.list({ type, scope, allowedScopes }).map(publicEntry).reverse() };
+        // A suggested summary change waits in Review. It is not a memory.
+        return { memories: vault.list({ type, scope, allowedScopes }).filter((m) => !isLivingPageProposal(m)).map(publicEntry).reverse() };
       }),
     );
   }
@@ -727,14 +729,20 @@ async function dispatch(
   }
 
   if (method === 'POST' && route === '/api/memories/edit') {
-    const { id, content, scope, type } = parseJson<{
+    const { id, content, scope, type, due_at: dueAt } = parseJson<{
       id?: string;
       content?: string;
       scope?: string;
       type?: string;
+      due_at?: null;
     }>(body);
     if (!id || !/^[0-9a-f-]{8,36}$/i.test(id)) return bad(400, 'A memory id is required.');
-    const patch: { content?: string; scope?: string; type?: MemoryType } = {};
+    const patch: { content?: string; scope?: string; type?: MemoryType; dueAt?: null } = {};
+    // Review's Done clears a reminder. Setting a date has its own route.
+    if (dueAt !== undefined) {
+      if (dueAt !== null) return bad(400, 'due_at can only be cleared here.');
+      patch.dueAt = null;
+    }
     if (content !== undefined) {
       const trimmed = typeof content === 'string' ? content.trim() : '';
       if (trimmed.length === 0) return bad(400, 'Memory content must not be empty.');
@@ -752,8 +760,8 @@ async function dispatch(
       }
       patch.type = type;
     }
-    if (patch.content === undefined && patch.scope === undefined && patch.type === undefined) {
-      return bad(400, 'Provide at least one of content, scope, or type to edit.');
+    if (Object.keys(patch).length === 0) {
+      return bad(400, 'Provide at least one of content, scope, type, or due_at to edit.');
     }
     return ok(
       await session.withVault((vault) => {

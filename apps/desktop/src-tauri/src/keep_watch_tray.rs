@@ -92,8 +92,8 @@ fn render(items: &Items, s: &serde_json::Value) {
             Some(m) => format!("Awake with the lid closed · {m} m left"),
             None => "Awake with the lid closed".to_string(),
         },
-        "turning_off" => "Keep Watch is turning off…".to_string(),
-        _ => "Keep Watch is off".to_string(),
+        "turning_off" => "Letting this Mac sleep again…".to_string(),
+        _ => "This Mac sleeps as usual".to_string(),
     };
     let _ = items.status.set_text(line);
     let _ = items.toggle.set_checked(on || state == "turning_off");
@@ -110,14 +110,6 @@ fn open_settings(app: &AppHandle) {
         let _ = w.eval(
             "document.querySelector('#mainNav button[data-view=settings]')?.click();document.querySelector('#keepWatchNav')?.click();",
         );
-    }
-}
-
-fn open_today(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
-        let _ = w.set_focus();
-        let _ = w.eval("document.querySelector('#mainNav button[data-view=today]')?.click();");
     }
 }
 
@@ -153,19 +145,17 @@ pub fn install(app: &AppHandle, url: &str) -> tauri::Result<()> {
     let kw_supported = matches!(local.status(), Some(s) if s["supported"].as_bool() == Some(true));
 
     let quick_capture = MenuItem::with_id(app, "nk-capture", "Quick Capture…", true, None::<&str>)?;
-    let today = MenuItem::with_id(app, "nk-today", "Today / Agent Pulse", true, None::<&str>)?;
     let open = MenuItem::with_id(app, "kw-open", "Open NorthKeep", true, None::<&str>)?;
-    let status = MenuItem::with_id(app, "kw-status", "Keep Watch is off", false, None::<&str>)?;
+    let status = MenuItem::with_id(app, "kw-status", "This Mac sleeps as usual", false, None::<&str>)?;
     let toggle = CheckMenuItem::with_id(app, "kw-toggle", "Run with the lid closed", true, false, None::<&str>)?;
     let extend = MenuItem::with_id(app, "kw-extend", "Add 1 hour", false, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "kw-settings", "Keep Watch settings…", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "kw-settings", "Keep Mac awake settings…", true, None::<&str>)?;
 
     let menu = if kw_supported {
         Menu::with_items(
             app,
             &[
                 &quick_capture,
-                &today,
                 &open,
                 &PredefinedMenuItem::separator(app)?,
                 &status,
@@ -177,7 +167,7 @@ pub fn install(app: &AppHandle, url: &str) -> tauri::Result<()> {
             ],
         )?
     } else {
-        Menu::with_items(app, &[&quick_capture, &today, &open])?
+        Menu::with_items(app, &[&quick_capture, &open])?
     };
 
     let action_local = local.clone();
@@ -192,7 +182,6 @@ pub fn install(app: &AppHandle, url: &str) -> tauri::Result<()> {
             let local = action_local.clone();
             match event.id().as_ref() {
                 "nk-capture" => open_quick_capture(app, &action_url),
-                "nk-today" => open_today(app),
                 "kw-toggle" => {
                     let app = app.clone();
                     std::thread::spawn(move || {
