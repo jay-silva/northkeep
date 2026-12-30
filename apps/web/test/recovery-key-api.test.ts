@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { KDF_INTERACTIVE, Vault, defaultVaultPath, ensureDeviceSecret } from '@northkeep/core';
+import { KDF_INTERACTIVE, Vault, defaultVaultPath, ensureDeviceSecret, withFileLock } from '@northkeep/core';
 import { decodeDeviceSecret } from '../../mobile/src/lib/link-url.js';
 import { handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
@@ -85,6 +85,54 @@ describe('saving or printing the recovery key (ADR 0114 D5)', () => {
     expect(decodeDeviceSecret(key.match(/.{1,4}/g)!.join(' '))).toBe(decodeDeviceSecret(key));
     expect(fs.existsSync(downloads())).toBe(false);
   });
+
+  it('opens the memories on a second computer when a printed key is typed back in as printed', async () => {
+    const s = open();
+    await call(s, '/api/unlock', { passphrase: PASS });
+    const { key } = (await call(s, '/api/recovery-key', { passphrase: PASS, what: 'print' })).body as { key: string };
+    const other = path.join(home, 'other-computer');
+    fs.mkdirSync(other);
+    fs.copyFileSync(defaultVaultPath(), path.join(other, 'vault.nkv'));
+    fs.writeFileSync(path.join(other, 'device.secret'), key.match(/.{1,4}/g)!.join(' ').replace(/^(.{40})/, '$1\n') + '\n');
+    process.env.NORTHKEEP_HOME = other;
+    expect((await call(open(), '/api/unlock', { passphrase: PASS })).status).toBe(200);
+  }, 60_000);
+
+  it('gives nothing when the vault locks while the password is being checked', async () => {
+    for (const what of ['save', 'print']) {
+      const s = open();
+      await call(s, '/api/unlock', { passphrase: PASS });
+      const check = s.verifyPassphrase.bind(s);
+      s.verifyPassphrase = async (p) => { const right = await check(p); s.lock(); return right; };
+      const res = await call(s, '/api/recovery-key', { passphrase: PASS, what });
+      expect(res).toMatchObject({ status: 423, body: { error: 'Vault is locked.' } });
+    }
+    expect(fs.existsSync(downloads())).toBe(false);
+  }, 60_000);
+
+  it('does not call the right password wrong when another app is using the vault file', async () => {
+    const s = open();
+    await call(s, '/api/unlock', { passphrase: PASS });
+    let release = () => {};
+    let held = () => {};
+    const holding = new Promise<void>((r) => { held = r; });
+    const lock = withFileLock(defaultVaultPath(), () => { held(); return new Promise<void>((r) => { release = r; }); });
+    await holding;
+    const res = await call(s, '/api/recovery-key', { passphrase: PASS, what: 'save' });
+    release();
+    await lock;
+    expect(res).toMatchObject({ status: 503, body: { error: 'Another app is using your memories right now. Try again in a moment.' } });
+    expect(fs.existsSync(downloads())).toBe(false);
+  }, 60_000);
+
+  it('says plainly when the key file is damaged or Downloads cannot be written', async () => {
+    const s = open();
+    await call(s, '/api/unlock', { passphrase: PASS });
+    fs.writeFileSync(downloads(), 'not a folder');
+    expect((await call(s, '/api/recovery-key', { passphrase: PASS, what: 'save' })).body).toEqual({ error: 'We couldn\u2019t save to your Downloads folder. Try again, or print the key.' });
+    fs.writeFileSync(path.join(process.env.NORTHKEEP_HOME!, 'device.secret'), 'damaged');
+    expect((await call(s, '/api/recovery-key', { passphrase: PASS, what: 'print' })).body).toEqual({ error: 'Your recovery key file is missing or damaged. Put your saved device.secret back in the .northkeep folder.' });
+  }, 60_000);
 
   it('refuses while locked, with a wrong or missing password, or for anything else, and writes nothing', async () => {
     const s = open();

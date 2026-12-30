@@ -53,7 +53,7 @@ describe('the recovery key step stays mandatory (ADR 0114 D2, D5)', () => {
       'We don’t have a copy.',
       'Anyone who finds this key can read and change the folders you share, and delete your online copy.',
       'With your password, they can read everything.',
-      'It opens your memories but doesn’t hold them. Another computer also needs the file vault.nkv.',
+      'It opens your memories but doesn’t hold them. Another computer also needs a copy of this file:',
     ]) expect(panel).toContain(line);
     expect(panel).not.toMatch(/details|summary/);
     expect(setupJs).toContain("renderKeyPanel($('setupKeyPanel'))");

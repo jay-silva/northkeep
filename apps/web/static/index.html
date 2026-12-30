@@ -2385,7 +2385,8 @@
     print.addEventListener('click', () => askKeyPassword('print', print, done));
     const row = el('div', 'row'); row.append(save, print);
     box.replaceChildren(el('p', 'plain-lead', 'Lose ' + devicePlace() + ' and you’ll need it.'), say,
-      el('p', undefined, 'It opens your memories but doesn’t hold them. Another computer also needs the file vault.nkv. Settings, Your devices shows where it is.'), row, done);
+      el('p', undefined, 'It opens your memories but doesn’t hold them. Another computer also needs a copy of this file:'),
+      el('p', 'copy-box', status.vault_path || '~/.northkeep/vault.nkv'), row, done);
   }
   let keyAsk = null;
   let printKeyTimer = null;
@@ -2393,10 +2394,12 @@
     keyAsk = { what, button, done };
     $('keyAskPass').value = ''; $('keyAskErr').textContent = '';
     $('keyAskGo').textContent = what === 'save' ? 'Save' : 'Print';
-    $('keyAskGo').disabled = false;
+    keyAskBusy(false);
     $('keyAskOverlay').hidden = false;
     focusDialogField($('keyAskOverlay'), $('keyAskPass'));
   }
+  // Once sent it can't be called back, so Cancel waits for the answer.
+  function keyAskBusy(busy) { $('keyAskGo').disabled = busy; $('keyAskCancel').disabled = busy; }
   function closeKeyAsk() {
     const from = keyAsk && keyAsk.button;
     keyAsk = null;
@@ -2414,11 +2417,11 @@
     const passphrase = $('keyAskPass').value;
     $('keyAskErr').textContent = '';
     if (!passphrase) { $('keyAskErr').textContent = 'Type your password first.'; $('keyAskPass').focus(); return; }
-    $('keyAskGo').disabled = true;
+    keyAskBusy(true);
     try {
       const r = await api('/api/recovery-key', { method: 'POST', json: { passphrase, what: ask.what } });
-      if (keyAsk !== ask) return; // cancelled or locked while it was checked
-      closeKeyAsk();
+      if (keyAsk !== ask && ask.what !== 'save') return; // locked while it was checked
+      if (keyAsk === ask) closeKeyAsk();
       if (ask.what === 'save') ask.done.textContent = 'Saved in Downloads, in the folder “' + r.folder + '”. Now move it off ' + devicePlace() + '.';
       else { printKey(r.key); ask.done.textContent = 'Keep the printed page somewhere safe, away from ' + devicePlace() + '.'; }
       ask.done.hidden = false;
@@ -2426,11 +2429,13 @@
       if (keyAsk !== ask) return;
       $('keyAskPass').value = '';
       if (e.message !== 'locked') { $('keyAskErr').textContent = e.message; $('keyAskPass').focus(); }
-    } finally { if (keyAsk === ask) $('keyAskGo').disabled = false; }
+    } finally { if (keyAsk === ask) keyAskBusy(false); }
   }
   function printKey(key) {
+    clearPrintedKey();
     $('printKey').replaceChildren(el('h1', undefined, 'NorthKeep recovery key'), el('p', 'print-key', key.match(/.{1,4}/g).join(' ')),
-      el('p', undefined, 'Keep this page private. With your password it opens your memories. NorthKeep has no copy of it.'));
+      el('p', undefined, 'Keep this page private. Alone it opens the folders you share. With your password it opens everything. NorthKeep has no copy of it.'),
+      el('p', undefined, 'On a new computer: type it into a plain text file named device.secret. Put that file and your copy of vault.nkv in a folder named .northkeep in your home folder, before you open NorthKeep. Your phone can take it too.'));
     printKeyTimer = setTimeout(clearPrintedKey, 300000);
     // The desktop window has no page printing; its shell watches for this address and opens the print window.
     if (status.desktop) location.href = 'northkeep-print:open'; else window.print();
@@ -2439,8 +2444,8 @@
   $('keyAskGo').addEventListener('click', () => { void submitKeyAsk(); });
   $('keyAskCancel').addEventListener('click', closeKeyAsk);
   $('keyAskOverlay').addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); closeKeyAsk(); return; }
-    if (e.key === 'Enter' && e.target === $('keyAskPass') && !e.isComposing) { e.preventDefault(); void submitKeyAsk(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); if (!$('keyAskCancel').disabled) closeKeyAsk(); return; }
+    if (e.key === 'Enter' && !$('keyAskGo').disabled && e.target === $('keyAskPass') && !e.isComposing) { e.preventDefault(); void submitKeyAsk(); return; }
     if (e.key !== 'Tab') return;
     e.stopPropagation();
     const focusable = Array.from($('keyAskOverlay').querySelectorAll('button:not([disabled]),input'));
@@ -2467,8 +2472,7 @@
       showTop('memories');
       syncWake('unlock');
     } catch (e) {
-      $('unlockErr').textContent = e.message === 'locked' ? '' :
-        'That password didn’t work.';
+      $('unlockErr').textContent = e.message === 'locked' ? '' : e.status === 503 ? e.message : 'That password didn’t work.';
     } finally { $('unlockBtn').disabled = false; }
   }
   function applyDevicePhrase(phrase) {

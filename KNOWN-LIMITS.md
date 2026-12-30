@@ -1303,8 +1303,9 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   read." If you never share a scope, nothing changes.
 - **Sharing is per-scope and opt-in; private is the default.** A scope you do not
   turn on is never sent. Turning one on requires an explicit, loud confirmation,
-  and a shared scope shows a SHARED badge everywhere it appears. "Share all"
-  (ADR 0111, from Mac and phone 0.35.0) lists the private scopes with their
+  and a shared scope shows a Shared badge everywhere it appears. "Share all"
+  (ADR 0111, from Mac and phone 0.35.0; the Mac app now calls it "Share
+  several") lists the private scopes with their
   counts, all unticked, and shares only the ones you tick. "Select all" skips a
   scope whose sharing was turned off before, but an older vault did not record
   that, so read the list. Scopes you make later start private. One exception

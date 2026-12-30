@@ -45,3 +45,12 @@ Run against the code by a fresh reviewer; saved with its scripts.
 The kill shot is closed. The recheck ran the key alone against the connector code and could add to and delete a shared folder; by reading, it can also close the online account. Taken in: the wider warning (D2), look-alike characters are named, not only shown (D7), the second Mac's memory file (D2, D5), no "your devices keep a copy" with one device (D2), and this record now matches the ADR (D1, D2, D5, D7).
 Second recheck, same day: CLEARED WITH WOUNDS. Every earlier point closed. Its two new points are taken in: the security docs say someone with the key can download a synced vault and guess at the password without limit, and the memory file is named on screen, since the readable copy from Save a copy will not do.
 Left for its own design: a Mac setup step for opening an existing vault, and requiring the password before a new app can connect.
+
+## Built key code, 2026-12-30: CLEARED WITH WOUNDS, fixed
+A fresh reviewer attacked the built recovery key page and setup. The gate held: no token, wrong password, locked vault, planted links and swapped files all gave nothing. Five wounds, each now fixed with a test or a click-through:
+- The page sent people to Your devices for `vault.nkv`, which did not always show it. The key page now shows the file's full location itself.
+- Cancel during Save did not stop the save. Cancel now waits for the answer, and a finished save always says so.
+- Save and Print could finish just after the vault locked. The lock is checked again after the password.
+- A printed key typed back in with its spaces was refused on a computer. Spaces and line breaks are now ignored, and the printed page says which file to make and where.
+- A busy vault file was reported as a wrong password. It now says another app is using it.
+Mac printing was run once in the real window by the builder: the system print sheet showed only the key page.
