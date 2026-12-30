@@ -190,20 +190,14 @@ describe('editorial brain engine, API enrichment, and Mac UI checks', () => {
     expect(pBody.proposals[0]?.diff?.length).toBeGreaterThan(0);
   });
 
-  it('includes valid M3 editorial controls, map, diff viewer, and brain switcher in index.html', () => {
-    expect(indexHtml).toContain('id="brainSwitcher"');
-    expect(indexHtml).toContain('id="brainConstellationCard"');
+  it('keeps source notes, links between summaries, and suggested changes on a summary', () => {
     expect(indexHtml).toContain('id="citePopover"');
     expect(indexHtml).toContain('id="pageBacklinksSection"');
     expect(indexHtml).toContain('id="pageProposalBanner"');
-    expect(indexHtml).toContain('id="inboxFocusToggle"');
     expect(indexHtml).not.toContain('var(--border)');
-    const m3CssStart = indexHtml.indexOf('/* M3 Editorial Brain');
+    const m3CssStart = indexHtml.indexOf('/* Summaries: suggested changes');
     const m3CssEnd = indexHtml.indexOf('</style>', m3CssStart);
     expect(indexHtml.slice(m3CssStart, m3CssEnd)).not.toMatch(/[—–]/);
-    const constStart = indexHtml.indexOf('id="brainConstellationCard"');
-    const constEnd = indexHtml.indexOf('</section>', constStart);
-    expect(indexHtml.slice(constStart, constEnd)).not.toMatch(/[—–]/);
 
     const scriptMatch = indexHtml.match(/<script>([\s\S]*?)<\/script>/);
     expect(scriptMatch).toBeTruthy();

@@ -8,7 +8,7 @@ import { summarizeMirror } from '@northkeep/core';
 const html = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'static', 'index.html'), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? '';
 const projectStart = script.indexOf('// --- Projects:');
-const projectEnd = script.indexOf("$('addMemoryToggle').addEventListener", projectStart);
+const projectEnd = script.indexOf('const AI_NOTES_SCOPE', projectStart);
 const projects = script.slice(projectStart, projectEnd);
 
 function functionSource(name: string) {
@@ -30,25 +30,19 @@ describe('Projects handoff UI', () => {
   });
 
   it('adds Projects to the established task navigation and responsive workspace', () => {
-    expect(html).toMatch(/<button data-view="projects" class="active">[\s\S]*?<svg[\s\S]*?Projects<\/button>/);
-    expect(html).toContain('<section id="view-projects">');
-    expect(html).toContain('<section id="view-memories" hidden>');
-    expect(html.indexOf('data-view="projects"')).toBeLessThan(html.indexOf('data-view="memories"'));
+    expect(html).toMatch(/<button data-view="projects">[\s\S]*?<svg[\s\S]*?Projects<\/button>/);
     expect(html).toContain('id="projectSearch"');
     expect(html).toContain('id="projectsBack"');
-    expect(html).toContain("'memories', 'projects', 'curation'");
     expect(html).toContain("else if (v === 'projects') { loadProjects(); renderContractOffer(); }");
     expect(html).toContain('.projects-workspace { display:block; min-height:0; }');
     expect(html).toContain('#view-projects [hidden] { display:none !important; }');
-    expect(html).toContain('#view-projects .project-detail-head h2');
-    expect(html).toContain('font:500 27px/1.15 var(--serif)');
   });
 
   it('uses the exact list, detail, checkpoint and wrap routes', () => {
     expect(projects).toContain("api('/api/projects')");
     expect(projects).toContain("api('/api/projects/' + encodeURIComponent(slug))");
     expect(projects).toContain("api('/api/projects/' + encodeURIComponent(draft.slug) + '/' + draft.mode");
-    for (const action of ["['resume', 'Resume',", "['checkpoint', 'Checkpoint',", "['wrap', 'Wrap up',", "['edit', 'Edit',", "['delete', 'Delete',"]) expect(projects).toContain(action);
+    for (const action of ["['resume',", "['checkpoint',", "['wrap', 'Wrap up'", "['edit',", "['delete', 'Delete'"]) expect(projects).toContain(action);
   });
 
   it('binds writes to the vault and exact revision with an idempotency key', () => {
@@ -121,10 +115,8 @@ describe('Projects handoff UI', () => {
   it('uses readable names and truthful project state', () => {
     expect(projects).toContain('function projectName(slug)');
     expect(projects).toContain("projectName(item.project)");
-    expect(projects).toContain("decide ? 'Needs your decision' : 'Needs attention'");
     expect(projects).not.toContain("'In progress'");
-    expect(projects).toContain("project.files.some((file) => file.access === 'unavailable')");
-    expect(projects).toContain("unavailable ? 'File missing' : 'Ready to resume'");
+    expect(projects).toContain("files.some((file) => file.access === 'unavailable') ? 'One is missing'");
     expect(projects).toContain("'Updated ' + projectDate(project.updated_at)");
     expect(projects).not.toContain("' · revision ' + String(project.revision");
   });
@@ -136,7 +128,6 @@ describe('Projects handoff UI', () => {
   });
 
   it('uses truthful local-only receipt language', () => {
-    expect(html).toContain('id="projectsLocalPill">Local vault</span>');
     expect(projects).toContain('Saving updates this project on this device.');
     expect(projects).toContain("'Save on this device'");
     expect(projects).toContain("'Checkpoint saved on this device'");
@@ -158,12 +149,11 @@ describe('Projects handoff UI', () => {
     expect(projects).toContain('projectReturnFocus.focus()');
     expect(projects).toContain("if (event.key === 'Escape')");
     expect(projects).toContain("heading.tabIndex = -1; heading.focus()");
-    expect(html).toContain('.project-choice[aria-current=true]');
-    expect(projects).toContain("setAttribute('aria-current', String(item.project === currentProjectSlug))");
   });
 
   it('shows a connected-assistant empty state without creating projects', () => {
-    expect(projects).toContain('Start a project through a connected assistant.');
+    expect(projects).toContain("'No projects yet.'");
+    expect(script).toContain("'Start a NorthKeep project called “' + name");
     expect(projects).not.toMatch(/method:\s*'POST'[\s\S]{0,120}\/api\/projects['"]/);
   });
 });
@@ -216,12 +206,12 @@ describe('Projects provenance and draft state (ADR 0052)', () => {
     expect(banner.text).toBe('Draft. This document was bootstrapped automatically and has not been wrapped up by a person yet.');
   });
 
-  it('badges draft rows only, and shows the last writer host when one is recorded', () => {
+  it('badges draft rows only, and one that needs a choice', () => {
     const setup = `
       const lists = { projectList: el('div'), projectSelect: el('select'), projectsSummaryMeta: { textContent: '' } };
       const $ = (id) => lists[id] || (lists[id] = Object.assign(el('div'), { querySelectorAll: () => [] }));
       const document = { createElementNS: () => el('svg') };
-      const projectQuery = '', projectFilter = 'all', projectSort = 'recent';
+      const projectQuery = '', PROJECT_SEARCH_FROM = 8;
       ${functionSource('projectDate')}
       ${functionSource('projectLines')}
       ${functionSource('projectNeedsAttention')}
@@ -244,12 +234,10 @@ describe('Projects provenance and draft state (ADR 0052)', () => {
     const [plainRow, draftRow] = rows.map(row => textOf(row));
     expect(plainRow).toContain('Trail Journal');
     expect(draftRow).toContain('Draft');
-    expect(draftRow).toContain('last: claude-code');
     expect(plainRow).not.toContain('Draft');
-    expect(plainRow).not.toContain('last:');
-    expect(draftRow).not.toContain('Needs your decision');
-    expect(plainRow).toContain('Needs your decision');
-    expect(meta).toBe('2 projects');
+    expect(draftRow).not.toContain('Needs you');
+    expect(plainRow).toContain('Needs you');
+    expect(meta).toBe('');
   });
 
   it('badges only shared rows and shows a version conflict as a choice, not a missing value', () => {
@@ -257,7 +245,7 @@ describe('Projects provenance and draft state (ADR 0052)', () => {
       const lists = { projectList: el('div'), projectSelect: el('select'), projectsSummaryMeta: { textContent: '' } };
       const $ = (id) => lists[id] || (lists[id] = Object.assign(el('div'), { querySelectorAll: () => [] }));
       const document = { createElementNS: () => el('svg') };
-      const projectQuery = '', projectFilter = 'all', projectSort = 'recent';
+      const projectQuery = '', PROJECT_SEARCH_FROM = 8;
       ${functionSource('projectDate')}
       ${functionSource('projectLines')}
       ${functionSource('projectNeedsAttention')}
@@ -275,17 +263,15 @@ describe('Projects provenance and draft state (ADR 0052)', () => {
       ];
       const renderWaitingProjects = () => {};
       ${functionSource('renderProjectChoices')}`;
-    const { rows, notice } = run(setup, 'renderProjectChoices(); return { rows: lists.projectList.children, notice: lists.projectsAttention };') as { rows: { children: unknown[] }[]; notice: { children: unknown[] } };
+    const { rows } = run(setup, 'renderProjectChoices(); return { rows: lists.projectList.children };') as { rows: { children: unknown[] }[] };
     const [conflict, privateRow, sharedRow] = rows.map(row => textOf(row));
     expect(conflict).toContain('Paper Atlas');
-    expect(conflict).toContain('More than one version is saved. Open it to choose one.');
-    expect(conflict).toContain('Choose a version first');
+    expect(conflict).toContain('Next: Choose which version to keep');
     expect(conflict).not.toMatch(/unavailable/i);
     expect(privateRow).toContain('Private One');
     expect(privateRow.split('\n')).not.toContain('Private');
-    expect(privateRow).not.toContain('Shared with connected apps');
-    expect(sharedRow).toContain('Shared with connected apps');
-    expect(textOf(notice)).toBe('1 project needs you to choose a version\nMore than one version of it is saved. Open it to pick the one to keep.\nShow it');
+    expect(privateRow.split('\n')).not.toContain('Shared');
+    expect(sharedRow.split('\n')).toContain('Shared');
   });
 
   const historySetup = `
@@ -312,7 +298,7 @@ describe('Projects provenance and draft state (ADR 0052)', () => {
     expect(text).toContain('Written by claude-code');
     expect(text).not.toContain('SECRET REVISION BODY');
     expect(text).toContain('Current entry');
-    expect(text).toContain('Session history · 2 saved versions · 1 log entry');
+    expect(text).toContain('History · 2 saved versions · 1 log entry');
   });
 
   it('splits Saved versions from the Log, offers Restore only where the text survives, and marks the current one', () => {
@@ -338,7 +324,7 @@ describe('Projects provenance and draft state (ADR 0052)', () => {
     const log = textOf(body.children.find((n) => n.cls === 'project-event')!);
     expect(log).toContain('Removed the old import script.');
     expect(log).not.toContain('2026-09-30');
-    expect(textOf(section)).toContain('Session history · 3 saved versions · 1 log entry');
+    expect(textOf(section)).toContain('History · 3 saved versions · 1 log entry');
   });
 
   it('falls back to the older payload shape, listing its versions without their text', () => {
@@ -352,7 +338,7 @@ describe('Projects provenance and draft state (ADR 0052)', () => {
     expect(text).toContain('Restore this version');
     expect(text).not.toContain('Older revision body');
     expect(text).toContain('Archived log entry');
-    expect(text).toContain('Session history · 1 saved version · 0 log entries · 1 archived');
+    expect(text).toContain('History · 1 saved version · 0 log entries · 1 archived');
   });
 });
 
@@ -371,9 +357,8 @@ describe('Projects backup mirror line (ADR 0053 Decision 7)', () => {
     return node;
   }
 
-  it('sits in the summary row as one small line with no new control', () => {
-    expect(html).toContain('<span class="pill" id="projectsLocalPill">Local vault</span><span class="muted projects-mirror" id="projectsMirrorMeta" hidden></span></div>');
-    expect(html).toContain('.projects-mirror { flex-basis:100%; font-size:12px; line-height:1.4; }');
+  it('sits under the list as one small line with no new control', () => {
+    expect(html).toContain('<p class="muted projects-mirror" id="projectsMirrorMeta" hidden></p>');
     expect(projects).toContain('showProjectsMirror(data.mirror);');
   });
 

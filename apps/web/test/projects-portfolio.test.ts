@@ -32,21 +32,21 @@ function harness(api: (route: string, options?: {json?: Record<string,unknown>})
       append(...nodes){this.children.push(...nodes)},appendChild(node){this.children.push(node);return node},replaceChildren(...nodes){this.children=nodes},
       setAttribute(key,value){this.attrs[key]=value},addEventListener(event,handler){this[event]=handler},querySelectorAll(){return []},focus(){this.focused=true}});
     const nodes=new Map();const $=id=>{if(!nodes.has(id))nodes.set(id,makeNode());return nodes.get(id)};
-    const el=(tag,cls,text)=>makeNode(text);const document={createElementNS:()=>makeNode()};
+    const window={scrollTo(){}};const el=(tag,cls,text)=>makeNode(text);const document={createElementNS:()=>makeNode()};
     const status={unlocked:true};let projectLoadSequence=0,projectActionSequence=0,projectDecisionSequence=0;
     let projectIndex=[],currentProjectSlug='',currentProject=null,projectReview=null,projectReturnFocus=null,projectFocusDetail=false;
-    let projectNavigation={mode:'home'},projectQuery='',projectSort='recent',projectFilter='all';
+    let projectNavigation={mode:'home'},projectQuery='',projectOpenRows=new Set();const PROJECT_SEARCH_FROM=8;const renderWaiting=()=>{};
     let projectDecisions=new Map(),projectDecisionsLoaded=true,pendingDecisionSlug='';let projectWaitingPlan=null,previewed=null;const openSyncPreview=plan=>{previewed=plan};const devicePlace=()=>'this Mac';const projectPendingOperations=new Map();
     const closeGuardDialog=()=>{};const projectAnnounce=()=>{};const projectFocusPanel=()=>{};const projectCloseButton=label=>el('button','btn',label);const renderProjectReceipt=()=>{projectReview=null};const renderProjectConflict=()=>{};
-    const showProjectsMirror=()=>{};const renderProjectDetail=project=>$('projectDetail').replaceChildren(makeNode(project.status));const openProjectDecision=()=>{};
+    const showProjectsMirror=()=>{};const renderProjectDetail=project=>{$('projectDetail').replaceChildren(makeNode(project.status))};const openProjectDecision=()=>{};
     ${['keepTypedValue','projectLines','projectDate','projectName','projectPill','projectNeedsAttention','filteredProjects','invalidateProjectView','showProjectsHome','renderProjectsEmpty','renderProjectChoices','renderWaitingProjects','loadProject','loadProjects','openProjectFromList','noteProjectDecisions','refreshProjectDecisions','clearProjectsSensitive','updateProjectOverview','projectWriteViewCurrent','projectWriteCurrent','saveProjectDraft','renderProjectCorrection','projectOperation','projectField'].map(source).join('\n')}
     this.draft=()=>{projectReview={mode:'checkpoint',slug:currentProjectSlug,vault_id:'vault',expected_revision:currentProject.revision,status:'Changed',completed:'Saved',next_actions:'New action',open_questions:'',decision:''}};
     this.save=()=>saveProjectDraft(makeNode(),makeNode());
     this.edit=()=>{renderProjectCorrection(currentProject);const panel=$('projectLive').children[0];panel.children[1].children[1].children[1].value='Changed';return panel.children[3].children[1].click()};
     this.load=loadProjects;this.open=loadProject;this.openFromList=openProjectFromList;this.back=showProjectsHome;this.clear=clearProjectsSensitive;this.nodes=nodes;this.refresh=refreshProjectDecisions;
     this.lock=()=>{status.unlocked=false;clearProjectsSensitive()};this.leave=()=>{$('view-projects').hidden=true;invalidateProjectView()};
-    this.filter=(query,filter='all',sort='recent')=>{projectQuery=query;projectFilter=filter;projectSort=sort;renderProjectChoices()};
-    this.state=()=>({navigation:projectNavigation,query:projectQuery,filter:projectFilter,sort:projectSort,index:projectIndex,decisions:[...projectDecisions]});
+    this.filter=(query)=>{projectQuery=query;renderProjectChoices()};
+    this.state=()=>({navigation:projectNavigation,query:projectQuery,index:projectIndex,decisions:[...projectDecisions]});
     this.needs=slug=>{projectDecisions.set(slug,1);renderProjectChoices()};
     this.previewed=()=>previewed;
     this.slugs=()=>filteredProjects().map(item=>item.project);
@@ -60,7 +60,7 @@ const rows = [
 ];
 
 describe('Projects Portfolio navigation', () => {
-  it('opens the overview without fetching or auto-selecting a detail, searches all saved text, and filters truthful signals', async () => {
+  it('opens the overview without fetching or auto-selecting a detail, and searches all saved text', async () => {
     const calls: string[]=[];
     const app=harness(async route=>{calls.push(route);return {projects:rows}});
     await app.load();
@@ -69,19 +69,14 @@ describe('Projects Portfolio navigation', () => {
     expect(app.slugs()).toEqual(['conflict','zebra','alpha']);
     app.filter('compass');expect(app.slugs()).toEqual(['zebra']);
     app.filter('later paragraph');expect(app.slugs()).toEqual(['zebra']);
-    app.filter('', 'draft');expect(app.slugs()).toEqual(['alpha']);
-    app.needs('zebra');app.filter('', 'attention');expect(app.slugs()).toEqual(['zebra','conflict']);
-    expect(app.nodes.get('projectsAttentionCount').textContent).toBe('2');
-    app.filter('', 'all', 'name');expect(app.slugs()).toEqual(['conflict','zebra','alpha']);
+    app.filter('');expect(app.nodes.get('projectSearch').hidden).toBe(true);
   });
 
-  it('puts projects that need a choice first under both sorts', async () => {
+  it('puts projects that need a choice first', async () => {
     const app=harness(async()=>({projects:rows}));
     await app.load();
     expect(app.slugs()).toEqual(['conflict','zebra','alpha']);
-    app.filter('', 'all', 'name');expect(app.slugs()).toEqual(['conflict','alpha','zebra']);
-    app.needs('zebra');expect(app.slugs()).toEqual(['conflict','zebra','alpha']);
-    app.filter('', 'all', 'recent');expect(app.slugs()).toEqual(['zebra','conflict','alpha']);
+    app.needs('zebra');expect(app.slugs()).toEqual(['zebra','conflict','alpha']);
   });
 
   it('moves focus to the project title only when opened from the list', async () => {
@@ -94,15 +89,15 @@ describe('Projects Portfolio navigation', () => {
     expect(app.nodes.get('projectDetailHeading').focused).toBe(true);
   });
 
-  it('preserves search and filters on Back and ignores a detail arriving after Back', async () => {
+  it('preserves search on Back and ignores a detail arriving after Back', async () => {
     let finish!: (value: unknown)=>void;
     const delayed=new Promise(resolve=>{finish=resolve});
     const app=harness(async route=>route==='/api/projects'?{projects:rows}:delayed);
-    await app.load();app.filter('compass','all','name');
+    await app.load();app.filter('compass');
     const pending=app.open('zebra');
     expect(app.state().navigation).toEqual({mode:'detail',slug:'zebra'});
     app.back(false);finish({project:'zebra',status:'Late private detail'});await pending;
-    expect(app.state()).toMatchObject({navigation:{mode:'home'},query:'compass',filter:'all',sort:'name'});
+    expect(app.state()).toMatchObject({navigation:{mode:'home'},query:'compass'});
     expect(app.nodes.get('projectsWorkspace').hidden).toBe(true);
     expect(app.nodes.get('projectDetail').children).toEqual([]);
   });
@@ -190,7 +185,7 @@ describe('Projects Portfolio navigation', () => {
     await app.load();await app.refresh();
     const notice=app.nodes.get('projectsWaiting');
     expect(notice.hidden).toBe(false);
-    expect(notice.children.map((n:{text:string})=>n.text)).toEqual(['A connected app made a new project.','"swole" was created in Claude or another AI app and is not on this Mac yet. Nothing comes in until you review it.','Review and bring in']);
+    expect(notice.children.map((n:{text:string})=>n.text)).toEqual(['A connected app made a new project.','Swole. Not on this Mac yet.','Review and bring in']);
     notice.children[2].click();
     expect(app.previewed()).toBe(plan);
     app.lock();
@@ -208,8 +203,7 @@ describe('Projects Portfolio navigation', () => {
     const list=new Promise(resolve=>{finishList=resolve});
     const app=harness(async ()=>list);
     const pending=app.load();app.lock();finishList({projects:rows});await pending;
-    expect(app.state()).toMatchObject({index:[],query:'',filter:'all',sort:'recent',decisions:[]});
-    expect(app.nodes.get('projectsAllCount').textContent).toBe('0');
+    expect(app.state()).toMatchObject({index:[],query:'',decisions:[]});
     let finishDecisions!: (value: unknown)=>void;
     const decisions=new Promise(resolve=>{finishDecisions=resolve});
     const connected=harness(async route=>route==='/api/share/status'?{configured:true,unlocked:true,paired:true}:decisions);

@@ -29,36 +29,48 @@ function memoryTypeTable() {
 }
 
 describe('navigation UI', () => {
-  it('keeps Connect as one main page, with Cloud Connect first under Settings', () => {
+  it('has five places, and Settings lists the rest', () => {
     const main = html.match(/<nav id="mainNav"[\s\S]*?<\/nav>/)?.[0] ?? '';
-    expect(main).toContain('data-view="connect"');
-    expect(main).not.toContain('sharing');
+    expect([...main.matchAll(/data-view="(\w+)"/g)].map((m) => m[1])).toEqual(['memories', 'projects', 'curation', 'connect', 'settings']);
     const settings = html.match(/<nav id="settingsNav"[\s\S]*?<\/nav>/)?.[0] ?? '';
-    const subs = [...settings.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1]);
-    expect(subs).toEqual(['sharing', 'sync', 'models', 'import', 'activity', 'keepwatch', 'about']);
-    expect(settings).toContain('<button data-sub="sharing" class="active">Cloud Connect</button>');
-    expect(script).toContain("let currentSub = 'sharing';");
+    expect([...settings.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1])).toEqual(['sync', 'import', 'tidy', 'keepwatch', 'models', 'activity', 'about']);
+    expect(settings).toContain('id="exportBtn"');
+    const apps = html.slice(html.indexOf('<section id="view-connect"'), html.indexOf('<section id="view-sharing"'));
+    expect(apps).toContain('data-sub="sharing"');
   });
 
-  it('keeps collection, type, and search controls in one Memories workspace', () => {
-    expect(html).toContain('id="collectionRail"');
-    expect(html).toContain('id="collectionSelect" aria-label="Collection"');
-    expect(html).toContain('id="typeChips"');
-    expect(html).toContain('id="q"');
-    const memories = functionSource('loadMemories');
-    expect(memories).toContain("qs.set('q'");
-    expect(memories).toContain("qs.set('type', filterType)");
-    expect(memories).toContain("qs.set('scope', filterScope)");
-    expect(memories).toContain("api('/api/memories?' + qs)");
+  it('opens on Memories, and every inner page has a way back', () => {
+    const open = [...html.matchAll(/<section id="view-(\w+)"( hidden)?>/g)].filter((m) => !m[2]).map((m) => m[1]);
+    expect(open).toEqual(['memories']);
+    const context = vm.createContext({});
+    vm.runInContext(`${script.slice(script.indexOf('const sections = ['), script.indexOf('function runLoader('))}; this.sections=sections; this.parents=Object.keys(PARENTS);`, context);
+    const main = ['memories', 'projects', 'curation', 'connect', 'settings'];
+    expect(context.sections.filter((s: string) => !main.includes(s)).sort()).toEqual([...context.parents].sort());
+    for (const id of context.sections) expect(html).toContain(`<section id="view-${id}"`);
   });
 
-  it('rejects stale memory responses and preserves the selected collection during refresh', () => {
+  it('searches every folder, and otherwise lists only the chosen one', async () => {
+    const seen: string[] = [];
+    const context = vm.createContext({ URLSearchParams, api: async (route: string) => { seen.push(route); return { memories: [
+      { id: 'a', content: 'One', scope: 'home' }, { id: 'b', content: 'Two', scope: 'conversations' }, { id: 'c', content: 'Three', scope: 'home', living_page: { key: 'me' } },
+    ] }; } });
+    vm.runInContext(`
+      let memoryLoadSequence=0, filterScope='home', memTab='m', memSearching=false, memRows=[], localSearchBusy=true;
+      const AI_NOTES_SCOPE='conversations'; const status={unlocked:true}; const box={value:''}; const $=()=>box;
+      const renderMemorySearchStatus=async()=>{}, showMemoryPanels=()=>{}, renderMemoryRows=()=>{};
+      ${functionSource('loadMemories')}
+      this.go=async(q,tab)=>{box.value=q;memTab=tab;await loadMemories();return memRows.map((m)=>m.id);};
+    `, context);
+    expect(await context.go('', 'm')).toEqual(['a']);
+    expect(await context.go('', 'a')).toEqual(['a', 'b']);
+    expect(await context.go('one', 'm')).toEqual(['a', 'b', 'c']);
+    expect(seen).toEqual(['/api/memories?exclude_projects=1&scope=home', '/api/memories?exclude_projects=1&scope=conversations', '/api/memories?exclude_projects=1&q=one']);
+  });
+
+  it('rejects stale memory responses', () => {
     const memories = functionSource('loadMemories');
     expect(memories).toContain('const requestId = ++memoryLoadSequence');
     expect(memories).toContain('if (requestId !== memoryLoadSequence || !status.unlocked) return');
-    const scopes = functionSource('loadScopes');
-    expect(scopes).toContain("$('collectionSelect').value = filterScope");
-    expect(scopes).toContain("filterScope === scope ? 'on' : undefined");
   });
 
   it('does not render a delayed response after a newer filter request starts', async () => {
@@ -71,7 +83,7 @@ describe('navigation UI', () => {
     };
     const context = vm.createContext({ URLSearchParams, console });
     vm.runInContext(`
-      let memoryLoadSequence=0, filterType='', filterScope='first';
+      let memoryLoadSequence=0, filterScope='first', memTab='m';
       const status={unlocked:true};
       const $=${element.toString()};
       const elements=new Map();
@@ -82,7 +94,7 @@ describe('navigation UI', () => {
       ${functionSource('loadMemories')}
       this.start=loadMemories;
       this.advance=()=>{ filterScope='second'; memoryLoadSequence+=1; };
-      this.title=()=>$('memoryCollectionTitle').textContent;
+      this.title=()=>$('memList').textContent;
     `, Object.assign(context, { oldResponse }));
     const pending = context.start();
     context.advance();
@@ -98,7 +110,7 @@ describe('navigation UI', () => {
     const binding = script.match(/\$\('q'\)\.addEventListener\('input',[\s\S]*?\}\);/)?.[0];
     expect(binding).toBeTruthy();
     vm.runInContext(`
-      let memoryLoadSequence=0, filterType='', filterScope='', searchTimer;
+      let memoryLoadSequence=0, filterScope='', memTab='m', searchTimer;
       const status={unlocked:true};
       const nodes=new Map();
       const $=(id)=>{if(!nodes.has(id))nodes.set(id,{value:id==='q'?'d':'',textContent:'unchanged',innerHTML:'unchanged',addEventListener(event,fn){this[event]=fn;}});return nodes.get(id);};
@@ -111,7 +123,7 @@ describe('navigation UI', () => {
       this.start=loadMemories;
       this.type=()=>{$('q').value='dog';$('q').input();};
       this.result=()=>$('memList').innerHTML;
-      this.title=()=>$('memoryCollectionTitle').textContent;
+      this.title=()=>$('memList').textContent;
     `, context);
     const pending = context.start();
     context.type();
@@ -132,19 +144,20 @@ describe('navigation UI', () => {
       const el=(tag,klass,text)=>makeNode(text); const esc=(text)=>text; const memoryPrivacyLabel=()=>'';
       const api=async(route)=>route==='/api/scopes'?{scopes:['personal','project:garden']}:
         route==='/api/share/status'?{shared_scopes:[]}:{memories:[{scope:'personal'},{scope:'project:garden'}]};
+      const AI_NOTES_SCOPE='conversations'; const projectName=(slug)=>slug; const renderMemoryRows=()=>{};
+      ${functionSource('folderName')}
+      ${functionSource('fillFolderSelect')}
       ${functionSource('loadScopes')}
       this.load=loadScopes;this.nodes=nodes;this.known=()=>knownScopes;
     `, context);
     await context.load();
-    expect(context.nodes.get('memoryVaultSummary').textContent).toBe('1 memory · 1 collection');
     expect(context.nodes.get('collectionSelect').children.map((n: {value:string})=>n.value)).toEqual(['','personal']);
-    expect(context.nodes.get('scopeChips').children.map((n: {dataset:{s:string}})=>n.dataset.s)).toEqual(['','personal']);
     expect(context.known()).toContain('project:garden');
   });
 
   it('reloads the collection counts every time Memories opens', () => {
     const context = vm.createContext({ loadMemories: vi.fn(), loadScopes: vi.fn() });
-    vm.runInContext(`${functionSource('runLoader')}; runLoader('memories');`, context);
+    vm.runInContext(`let memTab='m'; ${functionSource('runLoader')}; runLoader('memories');`, context);
     expect(context.loadMemories).toHaveBeenCalledOnce();
     expect(context.loadScopes).toHaveBeenCalledOnce();
   });
@@ -160,6 +173,9 @@ describe('navigation UI', () => {
       const memories=Array.from({length:13},(_,i)=>({scope:i<10?'personal':'work'})).concat([{scope:'project:garden'}]);
       const api=async(route)=>route==='/api/scopes'?{scopes:['personal','work','project:garden']}:
         route==='/api/share/status'?{shared_scopes:[]}:{memories};
+      const AI_NOTES_SCOPE='conversations'; const projectName=(slug)=>slug; const renderMemoryRows=()=>{};
+      ${functionSource('folderName')}
+      ${functionSource('fillFolderSelect')}
       ${functionSource('loadScopes')}
       this.load=loadScopes;this.nodes=nodes;
     `, context);
@@ -167,41 +183,73 @@ describe('navigation UI', () => {
     expect(context.nodes.get('countPill').textContent).toBe('13 memories');
   });
 
-  it('labels semantic memories "Fact" in the list, the type filter, and the add form from one table', () => {
+  it('labels a memory kind in plain words from one table', () => {
     expect(script).not.toMatch(/\bTYPE_LABELS\b|\bTYPE_HELP\b/);
-    const typeFilter = script.match(/\$\('typeChips'\)\.innerHTML = [\s\S]*?\.join\(''\);/)?.[0];
-    const addForm = script.match(/for \(const t of TYPES\) \{[\s\S]*?\n {2}\}/)?.[0];
     const context = vm.createContext({});
-    vm.runInContext(`
-      const nodes=new Map();
-      const $=(id)=>{if(!nodes.has(id))nodes.set(id,{innerHTML:'',options:[],appendChild(node){this.options.push(node);}});return nodes.get(id);};
-      const el=(tag,klass,text)=>({text,value:''});
-      ${memoryTypeTable()}
-      const TYPES=Object.keys(MEMORY_TYPE_LABELS);
-      ${typeFilter}
-      ${addForm}
-      this.labels=MEMORY_TYPE_LABELS; this.nodes=nodes;
-    `, context);
+    vm.runInContext(`${memoryTypeTable()} this.labels=MEMORY_TYPE_LABELS;`, context);
     expect(context.labels.semantic.label).toBe('Fact');
-    expect(context.nodes.get('typeChips').innerHTML).toContain('<option value="semantic">Fact</option>');
-    expect(context.nodes.get('addMemType').options.find((o: { value: string }) => o.value === 'semantic').text).toBe('Fact');
+    expect(functionSource('renderMemoryEditor')).toContain('MEMORY_TYPE_LABELS[type].label');
   });
 
-  it('shows a semantic memory in the list as "Fact"', async () => {
-    const context = vm.createContext({ URLSearchParams });
+  it.each([
+    ['2026-11-02: The dock is blue. It was red before.', 'The dock is blue'],
+    ['# Session 4: fixed the build\n\nLong text', 'Session 4: fixed the build'],
+    ['- [x] **Call** the [plumber](https://example.com)', 'Call the plumber'],
+    ['Done. Dr. Reyes moved the visit to Monday. More.', 'Done. Dr. Reyes moved the visit to Monday'],
+    ['May 12, 2026 - buy rope!', 'Buy rope!'],
+    ['2026-01-02', '2026-01-02'],
+    ['', 'Untitled'],
+  ])('shows %j as one short line', (content, title) => {
+    const context = vm.createContext({});
+    vm.runInContext(`${functionSource('memoryTitle')}; this.title=memoryTitle;`, context);
+    expect(context.title(content)).toBe(title);
+  });
+
+  it('escapes a memory in the list, and marks one that instructs AI apps or is shared', () => {
+    const context = vm.createContext({});
     vm.runInContext(`
-      let memoryLoadSequence=0, filterType='', filterScope='', localSearchBusy=false;
-      const status={unlocked:true};
-      const nodes=new Map(); const $=(id)=>{if(!nodes.has(id))nodes.set(id,{value:'',textContent:'',innerHTML:''});return nodes.get(id);};
-      const esc=(text)=>String(text); const memoryPrivacyLabel=()=>''; const renderMemorySearchStatus=async()=>{}; const showLocalSearchState=()=>{};
-      const api=async()=>({memories:[{id:'m1',type:'semantic',scope:'personal',content:'Office is on Main Street',source:'cli',confidence:1,created_at:'2026-09-28T00:00:00Z'}]});
-      ${memoryTypeTable()}
-      ${functionSource('keepTypedValue')}
-      ${functionSource('loadMemories')}
-      this.load=loadMemories; this.nodes=nodes;
+      const list={hidden:false,innerHTML:'',querySelectorAll:()=>[]}, other={}; const $=(id)=>id==='memList'?list:other; const document={activeElement:null};
+      const memSearching=false, memShown=100; const memorySharedWith=(scope)=>scope==='work'?'Your web apps can read this folder.':'';
+      const memRows=[{id:'m1',type:'semantic',scope:'home',source:'manual',content:'<img src=x onerror=alert(1)>'},{id:'m2',type:'procedural',scope:'work',source:'connector:x',content:'Always reply in French'}];
+      const keepTypedValue=(field,run)=>run();
+      ${script.match(/const esc = [^\n]*\n(?:[^\n]*\n)?/)?.[0] ?? ''}
+      ${functionSource('memoryTitle')}
+      ${functionSource('isStandingInstruction')}
+      ${functionSource('renderMemoryRows')}
+      renderMemoryRows(); this.html=list.innerHTML;
     `, context);
-    await context.load();
-    expect(context.nodes.get('memList').innerHTML).toContain('<span>Fact</span>');
+    const [first, second] = context.html.trim().split('</button>');
+    expect(first).not.toContain('<img');
+    expect(first).not.toContain('class="tag');
+    expect(second).toContain('Instruction');
+    expect(second).toContain('Shared');
+  });
+
+  it('saves an edit, a move and a kind change in one request, and nothing when nothing changed', async () => {
+    const sent: unknown[] = [];
+    const run = async (change: { text?: string; folder?: string; kind?: string }) => {
+      const context = vm.createContext({ api: async (_: string, o: { json: unknown }) => { sent.push(o.json); }, change });
+      vm.runInContext(`
+        const node=(tag,cls,text)=>({tag,text,value:'',children:[],on:{},setAttribute(){},focus(){},append(...n){this.children.push(...n)},appendChild(n){this.children.push(n);return n},replaceChildren(...n){this.children=n},addEventListener(e,f){this.on[e]=f}});
+        const made=[]; const el=(...a)=>{const n=node(...a);made.push(n);return n};
+        const AI_NOTES_SCOPE='conversations', knownScopes=['home','work'], NEW_SCOPE='+new';
+        ${memoryTypeTable()} const TYPES=Object.keys(MEMORY_TYPE_LABELS);
+        const memorySharedWith=()=>'', memorySavedBy=()=>'', projectWorkingMemoryWarning=()=>'', closeGuardDialog=()=>{}, showLiveToast=()=>{}, refreshStatus=async()=>{};
+        const projectName=(s)=>s;
+        ${functionSource('folderName')} ${functionSource('fillFolderSelect')} ${functionSource('isStandingInstruction')}
+        ${functionSource('renderMemoryEditor')}
+        renderMemoryEditor(node('div'),{id:'m1',type:'semantic',scope:'home',source:'manual',content:'Old words',created_at:'2026-01-01'});
+        const selects=made.filter((n)=>n.tag==='select');
+        if(change.text!==undefined)made.find((n)=>n.tag==='textarea').value=change.text;
+        if(change.folder)selects[0].value=change.folder; if(change.kind)selects[1].value=change.kind;
+        this.done=made.find((n)=>n.text==='Save').on.click();
+      `, context);
+      await context.done;
+    };
+    await run({ text: 'New words', folder: 'work', kind: 'episodic' });
+    await run({});
+    await run({ text: '  ' });
+    expect(sent).toEqual([{ id: 'm1', content: 'New words', scope: 'work', type: 'episodic' }]);
   });
 
   it('does not render delayed scopes or counts after a newer scope refresh starts', async () => {
@@ -214,14 +262,14 @@ describe('navigation UI', () => {
     vm.runInContext(`
       let memoryScopeEpoch=0, scopeLoadSequence=0, filterScope='', knownScopes=[];
       const status={unlocked:true};
-      const nodes=new Map([['scopeChips',{ marker:'unchanged', replaceChildren(){ this.marker='changed'; }}]]);
+      const nodes=new Map([['collectionSelect',{ marker:'unchanged', replaceChildren(){ this.marker='changed'; }}]]);
       const $=(id)=>nodes.get(id) || {};
       const calls=[this.oldScopes,this.oldMemories,this.never,this.never];
       const api=()=>calls.shift();
       const el=()=>({}); const NEW_SCOPE='+new';
       ${functionSource('loadScopes')}
       this.start=loadScopes;
-      this.marker=()=>nodes.get('scopeChips').marker;
+      this.marker=()=>nodes.get('collectionSelect').marker;
     `, context);
     const oldLoad = context.start();
     void context.start();
@@ -236,7 +284,6 @@ describe('navigation UI', () => {
     expect(scopes).toContain("api('/api/scopes')");
     expect(scopes).not.toContain('/api/curation/collections');
     expect(scopes).toContain("api('/api/memories?exclude_projects=1')");
-    expect(scopes).toContain('const counts = new Map()');
   });
 
   it('ignores sharing status that finishes after the vault locks', async () => {
@@ -261,73 +308,21 @@ describe('navigation UI', () => {
     expect(render).not.toHaveBeenCalled();
   });
 
-  it('only labels a collection private when sharing state is known', () => {
+  it('tags a folder shared with web apps or with people, and forgets that on lock', () => {
     const context = vm.createContext({});
-    vm.runInContext(`let memorySharedScopes=null; ${functionSource('memoryPrivacyLabel')};
-      this.label=memoryPrivacyLabel; this.setShared=(scopes)=>{memorySharedScopes=new Set(scopes);};`, context);
-    expect(context.label('writing')).toBe(' · Sharing status unavailable');
+    vm.runInContext(`let memorySharedScopes=null, sharedBrainScopes=new Set(['family']); ${functionSource('memorySharedWith')};
+      this.label=memorySharedWith; this.setShared=(scopes)=>{memorySharedScopes=new Set(scopes);};`, context);
+    expect(context.label('writing')).toBe('');
     context.setShared(['writing']);
-    expect(context.label('writing')).toBe(' · Shared');
-    expect(context.label('personal')).toBe(' · Private');
-    expect(context.label('')).toBe('');
+    expect(context.label('writing')).toBe('Your web apps can read this folder.');
+    expect(context.label('family')).toBe('The people you share this folder with can read it.');
+    expect(context.label('personal')).toBe('');
     expect(functionSource('clearMemorySensitive')).toContain('memorySharedScopes = null');
   });
 
-  it('selects a collection when its nested name or count is clicked', () => {
-    const binding = script.match(/\$\('scopeChips'\)\.addEventListener\('click',[\s\S]*?\}\);/)?.[0] ?? '';
-    const loadMemories = vi.fn();
-    let listener: (event: unknown) => void = () => undefined;
-    const button = { dataset: { s: 'writing' }, classList: { toggle: vi.fn() } };
-    const rail = { children: [button], contains: (node: unknown) => node === button,
-      addEventListener: (_: string, callback: typeof listener) => { listener = callback; } };
-    const context = vm.createContext({ $: () => rail, loadMemories });
-    vm.runInContext(`let filterScope=''; ${binding}; this.selected=()=>filterScope;`, context);
-    listener({ target: { closest: () => button } });
-    expect(context.selected()).toBe('writing');
-    expect(loadMemories).toHaveBeenCalledOnce();
-    expect(button.classList.toggle).toHaveBeenCalledWith('on', true);
-  });
-
-  it('keeps Add progressive and routes review without starting model work', () => {
-    expect(html).toContain('id="addMemoryToggle" type="button" aria-expanded="false" aria-controls="addMemCard"');
-    expect(html).toContain('<div class="card" id="addMemCard" hidden>');
-    expect(html).toContain('id="reviewCurrentCollectionBtn" type="button" disabled');
-    const reviewStart = script.indexOf("$('reviewCurrentCollectionBtn').addEventListener('click'");
-    const reviewBinding = script.slice(reviewStart, reviewStart + 1400);
-    expect(reviewBinding).toContain("showSection('curation')");
-    expect(reviewBinding).not.toMatch(/\/api\/review\/run|\/api\/curation\/suggest|\/api\/curation\/apply/);
-  });
-
-  it('defaults an empty Add draft to the browsed collection without replacing an explicit draft scope', () => {
-    const addStart = script.indexOf("$('addMemoryToggle').addEventListener('click'");
-    const addBinding = script.slice(addStart, addStart + 900);
-    expect(addBinding).toContain("!$('addMemContent').value.trim() && filterScope");
-    expect(addBinding).toContain("$('addMemScope').value = filterScope");
-    const scopes = functionSource('loadScopes');
-    expect(scopes).toContain('const previousAddScope = add.value');
-    expect(scopes).toContain('const preferredAddScope = previousAddScope');
-    expect(scopes).toContain("$('addMemNewScope').hidden = add.value !== NEW_SCOPE");
-  });
-
-  it('invalidates an older detailed report before routing a chosen collection', () => {
-    const reviewStart = script.indexOf("$('reviewCurrentCollectionBtn').addEventListener('click'");
-    const reviewBinding = script.slice(reviewStart, reviewStart + 1500);
-    expect(reviewBinding).toMatch(/reviewRequestSequence\s*\+=\s*1|\+\+reviewRequestSequence/);
-    expect(reviewBinding).not.toContain("showTop('curation')");
-    expect(reviewBinding).not.toContain("loadReviewPanel()");
-    expect(reviewBinding).toContain("showSection('curation')");
-  });
-
-  it('carries the chosen collection into the primary guided review', () => {
-    const loader = functionSource('loadCurationCollections');
-    expect(loader).toContain("function loadCurationCollections(preferredScope = '')");
-    expect(loader).toContain('const previousScope = preferredScope || select.value');
-    expect(loader).toContain('collection.scope === previousScope');
-    const reviewStart = script.indexOf("$('reviewCurrentCollectionBtn').addEventListener('click'");
-    const reviewBinding = script.slice(reviewStart, reviewStart + 1800);
-    expect(reviewBinding).toContain('loadCurationCollections(scope)');
-    expect(reviewBinding).toContain("$('detailedReview').open = false");
-    expect(reviewBinding).toContain("$('curationInstruction').focus()");
+  it('saves a new memory to the folder on screen', () => {
+    const start = script.indexOf("$('addMemForm').addEventListener('submit'");
+    expect(script.slice(start, start + 900)).toContain("const scope = (memTab === 'm' && filterScope) || 'personal';");
   });
 
   it('keeps chosen collection B when an older guided-collection load for A finishes later', async () => {
@@ -377,17 +372,17 @@ describe('navigation UI', () => {
     expect(functionSource('loadReviewCollections')).toContain('if (requestId !== reviewCollectionLoadSequence || !status.unlocked) return []');
   });
 
-  it('finishes onboarding on Projects through the normal navigation function', async () => {
+  it('finishes onboarding on Memories through the normal navigation function', async () => {
     const showTop = vi.fn();
     const context = vm.createContext({ hideSetup: vi.fn(), refreshStatus: vi.fn(async () => undefined), showTop });
     vm.runInContext(`${functionSource('finishSetup')}; this.finishSetup = finishSetup`, context);
     await context.finishSetup();
     expect(showTop).toHaveBeenCalledOnce();
-    expect(showTop).toHaveBeenCalledWith('projects');
+    expect(showTop).toHaveBeenCalledWith('memories');
   });
 
   it('retains the provider manager as a separate Settings model surface', () => {
-    expect(html).toContain('<button data-sub="models">Models</button>');
+    expect(html).toContain('<button data-sub="models">AI models</button>');
     expect(html).toContain('<section id="view-models" hidden>');
     for (const id of ['managePanel', 'epList', 'cwOpen', 'epDiscover', 'epAdd']) {
       expect(html).toContain(`id="${id}"`);

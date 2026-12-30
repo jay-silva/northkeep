@@ -14,19 +14,29 @@ describe('Command Center UI (M2)', () => {
     expect(() => new Function(script)).not.toThrow();
   });
 
-  it('renders Today / Agent Pulse, Privacy Shield, Omnibar, and Quick Capture HUD surfaces', () => {
-    expect(html).toContain('data-view="today"');
-    expect(html).toContain('id="view-today"');
-    expect(html).toContain('id="privacyShieldCard"');
-    expect(html).toContain('id="pulseProposalsCard"');
-    expect(html).toContain('id="pulseFeedList"');
-    expect(html).toContain('id="omnibarTrigger"');
+  it('keeps the search box, quick capture and the capture window', () => {
     expect(html).toContain('id="omnibarOverlay"');
-    expect(html).toContain('id="quickCaptureBtn"');
     expect(html).toContain('id="quickCaptureOverlay"');
     expect(html).toContain('body.hud-capture');
-    expect(html).toContain('id="liveDot"');
     expect(html).toContain('id="liveToast"');
+  });
+
+  it('counts exactly what Review shows, and leaves out dates it only noticed', async () => {
+    const start = script.indexOf('let waiting = {');
+    const source = script.slice(start, script.indexOf('function renderWaitingItem(', start));
+    const due = [{ field: 'due_at', id: 'a' }, { field: 'board_dated', id: 'b' }, { field: 'expires_at', id: 'c' }];
+    const nodes: Record<string, any> = {};
+    const $ = (id: string) => (nodes[id] ??= { hidden: false, children: [], setAttribute() {}, replaceChildren(...n: unknown[]) { this.children = n; } });
+    const api = async (route: string) => route === '/api/pulse'
+      ? { proposals: [{ id: 'p1' }, { id: 'p2' }], gardener: { temporal_due: due } }
+      : { projects: [{ project: 'one', conflict: true }, { project: 'two' }] };
+    const run = new Function('$', 'api', 'el', `const status = { unlocked: true }, HUD_MODE = '', projectDecisions = new Map([['one', 1], ['three', 1]]), projectWaitingPlan = { new_projects: ['four'] };
+      const renderWaitingItem = (item, at, count) => ({ item, count }), renderReminder = (item) => item;\n${source}\nreturn refreshWaiting();`);
+    await run($, api, () => ({}));
+    expect($('reviewNow').children[0].count).toBe(5);
+    expect($('reviewRows').children).toEqual([due[0]]);
+    expect($('reviewBadge').textContent).toBe('6');
+    expect($('reviewBadge').hidden).toBe(false);
   });
 
   it('wires /api/events SSE stream, /api/pulse, /api/omnibar, and proposal accept/dismiss endpoints', () => {

@@ -19,22 +19,21 @@ function functionSource(name: string) {
   throw new Error(`Unclosed function ${name}`);
 }
 
-describe('Add memory warns before saving a working note into a project', () => {
+describe('Editing a memory warns before saving a working note into a project', () => {
   it('uses the same refusal as the server and does not call the API', () => {
     expect(script).toContain(PROJECT_WORKING_MEMORY_MESSAGE);
-    const remember = script.slice(script.indexOf("$('addMemBtn').addEventListener"));
-    const guard = remember.indexOf("const warning = projectWorkingMemoryWarning(type, scope);");
-    const post = remember.indexOf("api('/api/memories'");
+    const editor = functionSource('renderMemoryEditor');
+    const guard = editor.indexOf('const warning = projectWorkingMemoryWarning(kind.value, scope);');
+    const post = editor.indexOf("api('/api/memories/edit'");
     expect(guard).toBeGreaterThan(-1);
     expect(post).toBeGreaterThan(guard);
-    expect(remember.slice(guard, post)).toContain("$('addMemErr').textContent = warning; return;");
-    expect(functionSource('openRescope')).toContain('projectWorkingMemoryWarning(type, scope)');
+    expect(editor.slice(guard, post)).toContain('err.textContent = warning; return;');
   });
 
   it('warns only for a working memory in a valid project scope', () => {
     const context = vm.createContext({});
     vm.runInContext(
-      `${script.slice(script.indexOf('const PROJECT_WORKING_MEMORY_MESSAGE'), script.indexOf('function refreshProjectWorkingWarning'))}`,
+      `${script.slice(script.indexOf('const PROJECT_WORKING_MEMORY_MESSAGE'), script.indexOf("$('addMemContent').addEventListener"))}`,
       context,
     );
     const warn = (type: string, scope: string) =>

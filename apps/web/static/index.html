@@ -897,7 +897,7 @@
   .brain-fields { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px 12px; margin-bottom:10px; }
   .brain-sas-box { margin:10px 0 0; padding:10px 12px; border-radius:10px; border:1px solid var(--warn-line); background:var(--warn-bg); color:var(--warn-ink); font-size:13px; overflow-wrap:anywhere; }
   .brain-sas-box:empty { display:none; }
-  /* M2 Command Center: Today / Agent Pulse, Privacy Shield, Omnibar, Live Toast, Quick Capture HUD */
+  /* Search box, live notice, quick capture */
   .nav-count { margin-left:auto; font:600 11px/1.2 var(--mono); padding:2px 7px; border-radius:999px; background:var(--accent-soft); color:var(--accent); font-variant-numeric:tabular-nums; }
   .proposal-preview { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:400 12px/1.5 var(--mono); white-space:pre-wrap; max-height:220px; overflow:auto; margin-top:6px; }
   .share-all-list { max-height:38vh; overflow-y:auto; margin:12px 0; border:1px solid var(--line); border-radius:10px; }
@@ -925,7 +925,7 @@
   body.hud-capture #quickCaptureOverlay { display:flex !important; position:fixed; inset:0; background:var(--bg); padding:10px; }
   body.hud-capture #quickCaptureOverlay .qc-dialog { width:100%; max-width:none; height:100%; box-shadow:none; border:1px solid var(--line); display:flex; flex-direction:column; justify-content:space-between; }
   .live-toast { position:fixed; right:18px; bottom:18px; z-index:45; max-width:340px; padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:var(--panel); color:var(--ink); box-shadow:0 12px 28px rgba(0,0,0,.22); font-size:13px; display:flex; align-items:center; gap:8px; }
-  /* M3 Editorial Brain, Diff Viewer, Citation Popover, Backlinks, Constellation Map, Brain Switcher */
+  /* Summaries: suggested changes, source notes, links */
   .diff-box { border:1px solid var(--line); border-radius:10px; background:var(--bg); overflow:hidden; margin-top:8px; }
   .diff-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 11px; border-bottom:1px solid var(--line); background:var(--panel); font:600 11px/1.2 var(--mono); color:var(--muted); }
   .diff-stat-add { color:var(--ok); }
@@ -1003,7 +1003,7 @@
   .drow > summary { list-style:none; }
   .drow > summary::-webkit-details-marker { display:none; }
   .drow > summary::before { content:'+'; order:9; width:16px; text-align:center; color:var(--muted); font-weight:400; font-size:20px; }
-  .drow[open] > summary::before { content:'–'; }
+  .drow[open] > summary::before { content:'\2212'; }
   .drow > summary > .row-note { margin-left:auto; }
   .drow > summary:not(:has(.row-note))::before { margin-left:auto; }
   .drow > :not(summary) { margin-block:14px; }
@@ -2005,7 +2005,7 @@
     else if (v === 'activity') loadLog();
     else if (v === 'models') loadProviders();
     else if (v === 'sync') loadSyncStatus();
-    else if (v === 'connect') connectLoad = loadConnect();
+    else if (v === 'connect') { connectLoad = loadConnect(); showAppsShared(); }
     else if (v === 'sharing') loadSharing();
     else if (v === 'about') loadAbout();
     else if (v === 'keepwatch') loadKeepWatch();
@@ -6243,6 +6243,13 @@
   // apps. All server-supplied text is rendered via el()/textContent — never
   // innerHTML — so a config path or scope name can't inject markup.
   let connectLoad = null;
+  // Sharing stays visible from the front of Apps, not only inside the sharing page.
+  async function showAppsShared() {
+    const tag = $('appsSharedTag');
+    const share = await api('/api/share/status').catch(() => null);
+    const count = status.unlocked && share && Array.isArray(share.shared_scopes) ? share.shared_scopes.length : 0;
+    tag.textContent = count + ' shared'; tag.hidden = !count;
+  }
   async function loadConnect(notes) {
     notes = notes || {};
     const box = $('connectCards');
@@ -8172,7 +8179,7 @@
     } catch (e) { $('brainSasLine').textContent = e.message; }
   });
 
-  // --- M2 Command Center: Today / Agent Pulse, Privacy Shield, Omnibar, Quick Capture HUD, Live SSE ---
+  // --- Search box, quick capture, live updates ---
   let liveToastTimer = null;
   function showLiveToast(text) {
     const toast = $('liveToast');
