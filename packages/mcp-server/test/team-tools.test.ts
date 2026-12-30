@@ -12,6 +12,7 @@ import { KDF_INTERACTIVE, TEAM_HANDOFF_NOTICE, TEAM_INFO_NOTICE, Vault, callLogP
 import { createServer, createTeamServer, type TeamOptions } from '../src/server.js';
 import { TeamFile, teamFilePath } from '../src/team-store.js';
 import { ownClaudeChat, teamCaller } from '../src/team-identity.js';
+import { claudeCodeRegistrations } from '../src/connect.js';
 import { TeamWaker, claudeInboxSender, type WakeSenders } from '../src/team-waker.js';
 import { FakeStamps, P } from './team-fixture.js';
 
@@ -323,4 +324,13 @@ describe('several processes at once', () => {
     expect(wins.reduce((a, b) => a + b, 0)).toBe(1);
     t.close();
   }, 30_000);
+});
+
+describe('connecting Claude Code', () => {
+  it('registers the per-chat team server beside the main one, with the same projects', () => {
+    expect(claudeCodeRegistrations({ command: '/node', args: ['/server.js'] }, ['project:garden']).map(({ add }) => add.join(' '))).toEqual([
+      'mcp add northkeep --scope user --env NORTHKEEP_SCOPES=project:garden -- /node /server.js',
+      'mcp add northkeep-team --scope user --env NORTHKEEP_SCOPES=project:garden -- /node /server.js --team',
+    ]);
+  });
 });

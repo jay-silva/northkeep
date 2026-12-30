@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import { activeClaims, getProjectView, listProjectOverview, loadDeviceSecret, memzero, MilestoneError, northkeepHome, NOTES_NOTICE, threadsOf, type NoteView, type ThreadView, PROJECT_REVISION_SUMMARY_LIMIT, ProjectHandoffError, projectScope, readProjectProvenance, type ProjectCheckpointRequest, type ProjectUpdateRequest, type ProjectView, type Vault } from '@northkeep/core';
 import { confirmPassInDocument } from '@northkeep/core/project-milestones-owner';
 import { loadConnectorConfig, unshareScope } from '@northkeep/sync';
-import { NotesFile, NotesKeyMismatchError, notesFilePath, readMirrorSummary } from '@northkeep/mcp-server';
+import { NotesFile, NotesKeyMismatchError, forgetTeam, notesFilePath, readMirrorSummary } from '@northkeep/mcp-server';
 import type { UiSession } from './session.js';
+import { handleTeamApi } from './teamApi.js';
 import { milestoneRepairText, previewMilestoneRepair, restoreMilestoneChanges, type RestoreMilestoneChanges } from './project-milestones-view.js';
 
 const appWriter = (session: UiSession) => ({ host: 'northkeep-app', host_version: null, session_id: session.sessionId });
@@ -176,6 +177,8 @@ export async function handleProjectsApi(session: UiSession, method: string, rout
         return reply(500, { error: 'The messages between your AI apps could not be read.', code: 'notes_failed' });
       }
     }
+    const team = await handleTeamApi(session, method, route, body);
+    if (team !== null) return team;
     const milestoneRoute = /^\/api\/projects\/([a-z0-9-]{1,40})\/milestones\/(confirm|repair)$/.exec(route);
     if (milestoneRoute) return await handleMilestoneWrite(session, method, milestoneRoute[1]!, milestoneRoute[2] as 'confirm' | 'repair', body);
     const match = /^\/api\/projects\/([a-z0-9-]{1,40})(?:\/(checkpoint|wrap|update|restore))?$/.exec(route);
@@ -199,6 +202,7 @@ export async function handleProjectsApi(session: UiSession, method: string, rout
         }
       }
       return reply(200, await session.withVault(vault => {
+        forgetTeam(session.vaultPath, project, session.teamStamps);
         const forgotten = vault.deleteProject(project);
         if (vault.sharedScopes().includes(scope)) vault.setScopeShared(scope, false);
         vault.save();

@@ -680,6 +680,22 @@
   .conv-replies { margin:14px 0 0 2px; padding:0 0 0 16px; list-style:none; border-left:2px solid var(--line); }
   .conv-replies > li + li { margin-top:14px; }
   .conv-empty { margin:0; }
+  .team { display:grid; gap:14px; margin-bottom:22px; }
+  .team > .btn { justify-self:start; }
+  .team p { margin:0; }
+  .team-start, .team-asking { display:grid; gap:12px; justify-items:start; }
+  .team-list { display:grid; }
+  .team-row { display:flex; align-items:center; gap:12px; width:100%; padding:10px 0; border-top:1px solid var(--line); }
+  .team-row:first-child, .box-top + .team-row { border-top:0; }
+  .team-row .grow-text, .team-switch .grow-text { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .team-row strong, .team-switch strong { display:block; font-weight:600; }
+  .team-row small, .team-switch small { display:block; color:var(--muted); font-size:13px; line-height:1.4; }
+  .team-row .btn { flex:none; }
+  .team-switch { display:flex; align-items:center; gap:12px; min-height:44px; cursor:pointer; }
+  .team-switch input { flex:none; width:24px; height:24px; accent-color:var(--accent); }
+  .team-pass { display:grid; gap:6px; margin:14px 0; font-weight:600; }
+  .team-pass input { min-height:44px; }
+  .team-message { margin:0; }
   @media (max-width:600px) {
     .conv-thread { padding:14px; }
     .conv-replies { padding-left:12px; }
@@ -3112,7 +3128,10 @@
     root.appendChild(projectRow('steps', 'Steps', plan.kind === 'plan' ? items.filter((item) => item.state === 'passed').length + ' of ' + items.length : plan.kind === 'malformed' ? 'Needs repair' : '', renderProjectMilestones(project)));
 
     const conversation = el('section', 'project-section'); conversation.appendChild(el('p', 'muted', 'Loading…'));
-    root.appendChild(projectRow('messages', 'Messages', '', conversation));
+    const team = el('section', 'project-section team');
+    const messages = projectRow('messages', 'Messages', ' ', team, conversation);
+    root.appendChild(messages);
+    watchTeam(project.project, team, messages.querySelector('.row-note'));
     loadProjectConversation(project.project, conversation);
 
     const decisions = projectLines(project.decisions), questions = projectLines(project.open_questions), files = Array.isArray(project.files) ? project.files : [];
@@ -3241,7 +3260,10 @@
   async function loadProjectConversation(slug, placeholder) {
     try {
       const data = await api('/api/projects/' + encodeURIComponent(slug) + '/notes');
-      if (placeholder.isConnected && currentProjectSlug === slug) placeholder.replaceWith(renderProjectConversation(data, new Date(), devicePlace()));
+      if (!placeholder.isConnected || currentProjectSlug !== slug) return;
+      // With no notes, the team above already says what this row is for.
+      if (data.unreadable !== true && !(data.threads || []).length && !(data.active_claims || []).length) placeholder.remove();
+      else placeholder.replaceWith(renderProjectConversation(data, new Date(), devicePlace()));
     } catch { placeholder.remove(); }
   }
 
@@ -3329,6 +3351,180 @@
       section.appendChild(card);
     }
     return section;
+  }
+
+  // --- ADR 0113: the team of chats. Names and messages come from other programs
+  // on this Mac, so they only ever enter text nodes.
+  const TEAM_APPS = { 'claude-code':'Claude', codex:'Codex', antigravity:'Antigravity' };
+  const TEAM_STATES = { read:'read it', unread:'not read yet', closed:'chat is closed', unreachable:'could not be reached', withheld:'held back by your privacy setting', expired:'never read' };
+  const TEAM_POLL_MS = 4000, TEAM_LONG = 400;
+  let teamOpenMessages = new Set();
+
+  async function watchTeam(slug, block, note) {
+    let shown = '';
+    const show = (data) => {
+      const text = JSON.stringify(data);
+      if (text === shown) return;
+      shown = text;
+      const focused = block.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+      block.replaceChildren(...renderTeam(data, new Date(), { slug, show }));
+      note.textContent = teamNote(data);
+      const target = focused && Array.from(block.querySelectorAll('[data-key]')).find((node) => node.dataset.key === focused);
+      if (target) target.focus();
+    };
+    let first = true;
+    while (first || (block.isConnected && currentProjectSlug === slug)) {
+      if (first || document.visibilityState === 'visible') {
+        try { show(await api('/api/projects/' + encodeURIComponent(slug) + '/team')); }
+        catch (ex) {
+          if (ex.message === 'locked') return;
+          if (first) block.replaceChildren(el('p', 'muted', ex.message));
+        }
+      }
+      first = false;
+      await new Promise((done) => setTimeout(done, TEAM_POLL_MS));
+    }
+  }
+
+  function teamNote(data) {
+    const asking = data.requests || [];
+    if (asking.length === 1) return asking[0].name + ' wants to join';
+    if (asking.length) return asking.length + ' chats want to join';
+    if (!data.team) return '';
+    if (data.team.paused) return 'Paused';
+    const unread = data.team.members.reduce((sum, member) => sum + member.unread, 0);
+    return unread ? unread + ' unread' : '';
+  }
+
+  function teamButton(label, className, key, onClick) {
+    const button = el('button', 'btn' + (className ? ' ' + className : ''), label); button.type = 'button'; button.dataset.key = key;
+    button.addEventListener('click', () => onClick(button)); return button;
+  }
+
+  function teamWho(name, app, detail) {
+    const who = el('span', 'grow-text'); who.append(el('strong', undefined, name), el('small', undefined, (TEAM_APPS[app] || app) + detail));
+    return who;
+  }
+
+  function renderTeam(data, now, page) {
+    const out = [], team = data.team, asking = data.requests || [], messages = data.messages || [];
+    const save = (action, json) => api('/api/projects/' + encodeURIComponent(page.slug) + '/team/' + action, { method:'POST', json });
+    const quick = (action, json) => async (button) => {
+      button.disabled = true;
+      try { page.show(await save(action, json)); } catch (ex) { if (ex.message !== 'locked') { button.disabled = false; projectAnnounce(ex.message, true); } }
+    };
+    if (data.set_up_again) out.push(el('p', 'project-notice', 'This team has to be set up again. Ask each chat to join, then let them in here.'));
+    if (asking.length) {
+      const box = el('div', 'big-box team-asking'); box.appendChild(el('span', 'box-top', asking.length === 1 ? 'A chat wants to join' : 'Chats want to join'));
+      for (const request of asking) {
+        const row = el('div', 'team-row');
+        row.append(teamWho(request.name, request.app, ' chat ending ' + request.chat + (request.takes_over ? ', taking over from the last ' + request.name : '') + ', ' + conversationWhen(request.asked_at, now).text),
+          teamButton('Not now', '', 'decline-' + request.id, quick('decline', { request:request.id })));
+        box.appendChild(row);
+      }
+      const names = asking.map((request) => request.name).join(' and ');
+      box.appendChild(teamButton('Let ' + (asking.length > 2 ? 'them all' : names) + ' in', 'primary', 'let-in', (button) => teamPassphrase('Let ' + names + ' in?',
+        'They can send each other messages about this project. A message never counts as your approval.', !(team && team.handoffs), 'Let in',
+        (passphrase, handoffs) => save('let-in', { requests:asking.map((request) => request.id), passphrase, ...(handoffs ? { handoffs:true } : {}) }), page.show, button)));
+      out.push(box);
+    }
+    if (!team || !team.members.length) {
+      if (!asking.length) {
+        const say = 'Join the team on my NorthKeep project ' + page.slug + ' as Astra.';
+        const box = el('div', 'team-start');
+        box.append(el('p', undefined, 'Let your AI chats message each other. Say this in each chat, with a name you pick:'), el('p', 'copy-request', say), teamButton('Copy', '', 'copy', (button) => openCopyDialog(say, button)));
+        out.push(box);
+      }
+    } else {
+      const list = el('div', 'team-list');
+      for (const member of team.members) {
+        const row = el('div', 'team-row');
+        const state = team.paused ? '' : { closed:', closed now', unreachable:', could not be reached' }[member.state] || '';
+        row.append(teamWho(member.name, member.app, state + (member.unread ? ', ' + member.unread + ' unread' : '')),
+          teamButton('Remove', '', 'remove-' + member.id, (button) => teamRemove(member, () => save('remove', { member:member.id }), page.show, button)));
+        list.appendChild(row);
+      }
+      out.push(list);
+      const label = el('label', 'team-switch'), box = el('input'); box.type = 'checkbox'; box.checked = team.handoffs; box.dataset.key = 'handoffs';
+      box.setAttribute('role', 'switch');
+      box.addEventListener('change', async () => {
+        if (!box.checked) { try { page.show(await save('handoffs', { on:false })); } catch (ex) { box.checked = true; if (ex.message !== 'locked') projectAnnounce(ex.message, true); } return; }
+        box.checked = false;
+        teamPassphrase('Let them hand each other work?', 'A chat can start work on this project when another chat on this team asks. It still has to ask you for anything it would normally ask you for.', false, 'Turn on',
+          (passphrase) => save('handoffs', { on:true, passphrase }), page.show, box);
+      });
+      const copy = el('span', 'grow-text'); copy.append(el('strong', undefined, 'Let them hand each other work'), el('small', undefined, team.handoffs ? 'On. A chat can start work another one sends it.' : 'Off. They can talk, but only you start work.'));
+      label.append(copy, box); out.push(label);
+      out.push(team.paused
+        ? teamButton('Resume messages', 'primary', 'pause', (button) => teamPassphrase('Resume messages?', 'Messages that were held back are delivered, and the chats are woken.', false, 'Resume', (passphrase) => save('pause', { paused:false, passphrase }), page.show, button))
+        : teamButton('Pause all messages', '', 'pause', quick('pause', { paused:true })));
+    }
+    for (const message of messages) out.push(renderTeamMessage(message, now));
+    return out;
+  }
+
+  function renderTeamMessage(message, now) {
+    const card = el('article', 'card conv-thread team-message'), meta = el('div', 'conv-meta'), when = conversationWhen(message.created_at, now);
+    const time = el('time', undefined, when.text); time.setAttribute('datetime', String(message.created_at));
+    meta.append(el('strong', undefined, message.from || 'NorthKeep'), el('span', 'to', 'to ' + message.to.map((to) => to.name).join(', ')), time);
+    if (message.handoff) meta.appendChild(el('span', 'tag', 'Work'));
+    const whole = String(message.text), long = whole.length > TEAM_LONG, body = el('p', 'conv-text');
+    const fill = () => { body.textContent = !long || teamOpenMessages.has(message.id) ? whole : Array.from(whole).slice(0, TEAM_LONG).join('').trimEnd() + '…'; };
+    fill(); card.append(meta, body);
+    if (long) {
+      const more = teamButton('', 'link', 'more-' + message.id, () => { if (!teamOpenMessages.delete(message.id)) teamOpenMessages.add(message.id); fill(); name(); });
+      const name = () => { const open = teamOpenMessages.has(message.id); more.textContent = open ? 'Show less' : 'Read all'; more.setAttribute('aria-expanded', String(open)); };
+      name(); card.appendChild(more);
+    }
+    const read = message.to.length > 0 && message.to.every((to) => to.state === 'read');
+    card.appendChild(el('p', 'conv-seen' + (read ? '' : ' unseen'), message.to.map((to) => to.name + ': ' + (TEAM_STATES[to.state] || to.state)).join('. ')));
+    return card;
+  }
+
+  // The button that opened a dialog is often gone once its change is on screen.
+  function teamDone(show, data) {
+    show(data);
+    const row = $('projectDetail').querySelector('[data-row="messages"] > summary');
+    if (row && document.activeElement === document.body) row.focus();
+  }
+
+  function teamPassphrase(title, lead, offerHandoffs, action, save, show, returnTo) {
+    openGuardDialog(title, 'memory-dialog', (body) => {
+      const form = el('form'); form.appendChild(el('p', 'lead', lead));
+      let work = null;
+      if (offerHandoffs) {
+        const pick = el('label', 'team-switch'), copy = el('span', 'grow-text'); work = el('input'); work.type = 'checkbox';
+        copy.append(el('strong', undefined, 'Let them hand each other work too'), el('small', undefined, 'Off unless you tick it. You can change it later.'));
+        pick.append(copy, work); form.appendChild(pick);
+      }
+      const label = el('label', 'team-pass', 'Your vault passphrase'), input = el('input'); input.type = 'password'; input.autocomplete = 'off'; input.dataset.autofocus = ''; label.appendChild(input);
+      const err = el('div', 'err'); err.setAttribute('role', 'alert');
+      const actions = el('div', 'row'); actions.style.justifyContent = 'flex-end';
+      const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', closeGuardDialog);
+      const yes = el('button', 'btn primary', action); yes.type = 'submit';
+      actions.append(cancel, yes); form.append(label, err, actions);
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault(); yes.disabled = true; err.textContent = '';
+        try { const data = await save(input.value, Boolean(work && work.checked)); if (form.isConnected) closeGuardDialog(); teamDone(show, data); }
+        catch (ex) { if (ex.message === 'locked') return; err.textContent = ex.message; yes.disabled = false; input.select(); }
+      });
+      body.replaceChildren(form);
+    }, returnTo);
+  }
+
+  function teamRemove(member, save, show, returnTo) {
+    openGuardDialog('Remove ' + member.name + '?', 'memory-dialog', (body) => {
+      const err = el('div', 'err'); err.setAttribute('role', 'alert');
+      const actions = el('div', 'row'); actions.style.justifyContent = 'flex-end';
+      const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.dataset.autofocus = ''; cancel.addEventListener('click', closeGuardDialog);
+      const yes = el('button', 'btn danger', 'Remove'); yes.type = 'button';
+      yes.addEventListener('click', async () => {
+        yes.disabled = true;
+        try { const data = await save(); closeGuardDialog(); teamDone(show, data); } catch (ex) { if (ex.message === 'locked') return; err.textContent = ex.message; yes.disabled = false; }
+      });
+      actions.append(cancel, yes);
+      body.replaceChildren(el('p', 'lead', 'It can no longer read or send messages here. To come back it has to ask you again.'), err, actions);
+    }, returnTo);
   }
 
   function confirmMilestone(project, item, returnTo) {

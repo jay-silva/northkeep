@@ -229,6 +229,26 @@ export async function claudeCodeStatusAsync(): Promise<ConnectStatus> {
   return { connected: await exitsCleanly('claude', ['mcp', 'get', SERVER_NAME]) };
 }
 
+/** ADR 0113: the per-chat team server. The desktop app shares one `northkeep` process between all its chats. */
+const TEAM_SERVER_NAME = 'northkeep-team';
+
+/** The `claude` arguments that register each server, by name. */
+export function claudeCodeRegistrations({ command, args }: McpCommand, scopes: readonly string[]): Array<{ name: string; add: string[] }> {
+  const env = scopes.length ? ['--env', `NORTHKEEP_SCOPES=${scopes.join(',')}`] : [];
+  return [{ name: SERVER_NAME, extra: [] as string[] }, { name: TEAM_SERVER_NAME, extra: ['--team'] }].map(({ name, extra }) => ({
+    name, add: ['mcp', 'add', name, '--scope', 'user', ...env, '--', command, ...args, ...extra],
+  }));
+}
+
+function removeFromClaudeCode(name: string): boolean {
+  try {
+    claude(['mcp', 'remove', name, '--scope', 'user']);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Register the bundled server via `claude mcp add northkeep --scope user
  * [--env NORTHKEEP_SCOPES=…] -- <command> <args…>`. Removes any prior
@@ -244,29 +264,19 @@ export function connectClaudeCode(opts: { scopes?: string[] } = {}): ConnectResu
   const { command, args } = resolveMcpCommand();
   const scopes = normalizeScopes(opts.scopes);
 
-  try {
-    claude(['mcp', 'remove', SERVER_NAME, '--scope', 'user']);
-  } catch {
-    /* not previously registered — fine */
+  for (const { name, add } of claudeCodeRegistrations({ command, args }, scopes)) {
+    removeFromClaudeCode(name);
+    claude(add);
   }
-
-  const addArgs = ['mcp', 'add', SERVER_NAME, '--scope', 'user'];
-  if (scopes.length) addArgs.push('--env', `NORTHKEEP_SCOPES=${scopes.join(',')}`);
-  addArgs.push('--', command, ...args);
-  claude(addArgs);
 
   return { restartNeeded: true, command, args };
 }
 
-/** Remove the user-scope `northkeep` registration from Claude Code. */
+/** Remove both user-scope registrations from Claude Code. */
 export function disconnectClaudeCode(): { removed: boolean } {
   if (!claudeCodeAvailable()) return { removed: false };
-  try {
-    claude(['mcp', 'remove', SERVER_NAME, '--scope', 'user']);
-    return { removed: true };
-  } catch {
-    return { removed: false };
-  }
+  removeFromClaudeCode(TEAM_SERVER_NAME);
+  return { removed: removeFromClaudeCode(SERVER_NAME) };
 }
 
 // ChatGPT desktop (ADR 0021) — the consumer ChatGPT app reads local stdio MCP
