@@ -1077,6 +1077,12 @@ export class Vault {
     return this.supersedeEntry(old, { scope });
   }
 
+  /** Every write in `work` is kept, or none is when it throws. The caller still saves. */
+  allOrNothing<T>(work: () => T): T {
+    this.assertOpen();
+    return this.db.transaction(work)();
+  }
+
   /**
    * Edits a memory's content, scope, and/or type by supersession — the same
    * append-only mechanism as rescope. Nothing is mutated in place: the original

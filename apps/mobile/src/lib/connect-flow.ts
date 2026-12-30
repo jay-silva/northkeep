@@ -54,7 +54,7 @@ export const CONNECTOR_SUBSCRIPTION_HINT =
   'See Subscription in Settings. Already subscribed? Cloud Connect turns on by itself once your subscription is active.';
 
 export const CONNECTOR_NETWORK_MESSAGE =
-  'Could not reach the connector server. Check your connection and try again.';
+  'Could not reach NorthKeep’s server. Check your connection and try again.';
 
 export const NOTHING_SHARED_MESSAGE = 'No scopes are shared yet. Share a scope first.';
 

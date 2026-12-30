@@ -2,10 +2,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { KDF_INTERACTIVE, Vault, ensureDeviceSecret } from '@northkeep/core';
+import { KDF_INTERACTIVE, Vault, ensureDeviceSecret, plainSummaryText, restoreSummaryText } from '@northkeep/core';
 import { handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
-import { plainSummaryText, restoreSummaryText } from '../src/summaryEdit.js';
 
 const STORED = '## Summary\nSam lives by the lake [m:aaaa1111].\n\n## Key Facts\n- Drinks strong tea [m:bbbb2222] [m:cccc3333]';
 

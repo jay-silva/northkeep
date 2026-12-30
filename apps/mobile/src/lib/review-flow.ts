@@ -18,7 +18,7 @@ export const REVIEW_CHANGED = 'This changed since you looked, so nothing changed
 export const REVIEW_SETTLED = 'Already decided on another device.';
 export const REVIEW_SHOW_ALL_FIRST = 'Open "Show all" to read the whole text first.';
 export const REVIEW_OLDER_CONNECTOR = "NorthKeep's server could not record that yet. Nothing changed; try again later.";
-export const REVIEW_SAVED_NOT_LISTED = 'Saved on this phone, but this phone could not list it under Accepted lately, so it cannot be undone here.';
+export const REVIEW_SAVED_NOT_LISTED = 'Saved on this phone, but this phone could not list it under Past changes, so it cannot be undone here.';
 export const REVIEW_SAVED_NOT_SENT = 'Saved on this phone. Your AI apps will see it after your devices next sync.';
 export const reviewUndoRefused = (reason: string): string => `This can't be undone here: ${reason}.`;
 export const reviewAnswerRefused = (reason: string): string => `Nothing changed: ${reason}.`;

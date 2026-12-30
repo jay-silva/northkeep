@@ -194,6 +194,7 @@ export {
   type ProposeLivingPageRefreshInput,
   type UpdateLivingPageInput,
 } from './living-pages.js';
+export * from './summary-edit.js';
 export * from './search-index.js';
 export * from './gardener.js';
 export * from './brain-context.js';

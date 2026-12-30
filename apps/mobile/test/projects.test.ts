@@ -69,7 +69,7 @@ describe('projects data mapping', () => {
     expect(rows.map((r) => r.slug)).toEqual(['beta', 'alpha']);
     expect(rows[1]).toMatchObject({
       slug: 'alpha',
-      name: 'alpha',
+      name: 'Alpha',
       statusLine: 'Alpha is going fine.',
       updatedAt: rows[1]!.updatedAt,
       appName: 'Claude',
@@ -107,20 +107,17 @@ describe('projects data mapping', () => {
     expect(listProjectViews(entriesReader(entries()))).toEqual(listProjectViews(vault));
   });
 
-  it('searches full saved status and actions, filters verified local states, and sorts by name', () => {
+  it('searches full saved status and actions, and puts a project with two versions first', () => {
     writeProject('zebra', 'First line.\nHidden search phrase.');
     const content = applyProjectUpdate('', { project: 'alpha', expected_revision: null, title: 'Alpine', status: 'Ready', next_actions: '- First action\n- Find the chart', draft: true }).content;
     plantWorkingRow(vault, { type: 'working', scope: 'project:alpha', content });
     writeProject('conflict', 'One'); writeProject('conflict', 'Two');
     const rows = projectRows(entries());
-    expect(filterProjectRows(rows, 'hidden search', 'all', 'recent').map(r => r.slug)).toEqual(['zebra']);
-    expect(filterProjectRows(rows, 'chart', 'all', 'recent').map(r => r.slug)).toEqual(['alpha']);
-    expect(filterProjectRows(rows, '', 'draft', 'recent').map(r => r.slug)).toEqual(['alpha']);
-    expect(filterProjectRows(rows, '', 'attention', 'recent').map(r => r.slug)).toEqual(['conflict']);
-    expect(filterProjectRows(rows, '', 'all', 'name').map(r => r.slug)).toEqual(['conflict', 'alpha', 'zebra']);
-    expect(filterProjectRows(rows, '', 'all', 'recent')[0]!.slug).toBe('conflict');
+    expect(filterProjectRows(rows, 'hidden search').map(r => r.slug)).toEqual(['zebra']);
+    expect(filterProjectRows(rows, 'chart').map(r => r.slug)).toEqual(['alpha']);
+    expect(filterProjectRows(rows, '')[0]!.slug).toBe('conflict');
     expect(rows.find(r => r.slug === 'alpha')?.nextAction).toBe('First action');
-    expect(rows.find(r => r.slug === 'conflict')?.nextAction).toBe('Choose a version first');
+    expect(rows.find(r => r.slug === 'conflict')?.nextAction).toBe('');
   });
 
   it('refuses a list filter it does not understand', () => {
@@ -159,6 +156,8 @@ describe('projects data mapping', () => {
     expect(rest).toEqual({
       slug: 'alpha',
       name: 'Alpha Project',
+      edit: { revision: expect.any(String), status: 'Working on it.', nextActions: '- First\n- Second' },
+      lead: 'Working on it.',
       appName: 'Claude',
       draft: false,
       whatWhy: [{ kind: 'paragraph', text: 'Because.' }],
@@ -177,7 +176,7 @@ describe('projects data mapping', () => {
   });
 
   it('says a missing or malformed slug is not on this phone', () => {
-    const expected = { ok: false, message: 'That project is not on this phone. Pull down on Memories to sync.' };
+    const expected = { ok: false, message: 'That project is not on this phone. Go to Memories and pull down.' };
     expect(projectDetail(entries(), 'nope')).toEqual(expected);
     expect(projectDetail(entries(), '../etc')).toEqual(expected);
   });

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  REVIEW_EMPTY_ACCEPTED,
   acceptedLead,
   answerAppLine,
   answerYesLine,
@@ -12,6 +11,7 @@ import {
   retiredLabel,
   clockTime,
   dayLabel,
+  dueLine,
   hiddenLine,
   reviewHeading,
   shortDate,
@@ -65,7 +65,7 @@ describe('the Review tab copy', () => {
 
   it('shows the tab count only above zero, caps it, and reads it aloud', () => {
     expect([tabBadge(0), tabBadge(-2), tabBadge(3), tabBadge(120), tabBadge(Number.NaN)]).toEqual([null, null, '3', '99+', null]);
-    expect([tabLabel(0), tabLabel(1), tabLabel(3)]).toEqual(['Review', 'Review, 1 needs your yes', 'Review, 3 need your yes']);
+    expect([tabLabel(0), tabLabel(1), tabLabel(3)]).toEqual(['Review', 'Review, 1 waiting', 'Review, 3 waiting']);
     expect([badgeNumber(0), badgeNumber(-1), badgeNumber(4.9), badgeNumber(5000), badgeNumber(Number.NaN)]).toEqual([0, 0, 4, 999, 0]);
   });
 
@@ -83,8 +83,8 @@ describe('the Review tab copy', () => {
     expect([chatSinceLine(0), chatSinceLine(Number.NaN), chatSinceLine(1), chatSinceLine(3)]).toEqual([
       null,
       null,
-      '1 answer was accepted in chat since you last looked. It is under Accepted lately, with an Undo.',
-      '3 answers were accepted in chat since you last looked. They are under Accepted lately, each with an Undo.',
+      '1 answer was accepted in chat since you last looked. It is under Past changes, with an Undo.',
+      '3 answers were accepted in chat since you last looked. They are under Past changes, each with an Undo.',
     ]);
     expect([
       acceptedLead({ kind: 'answer', by: 'chat', state: 'applied' }),
@@ -94,7 +94,11 @@ describe('the Review tab copy', () => {
       acceptedLead({ kind: 'answer', state: 'void' }),
     ]).toEqual(['Accepted in chat', 'Both kept in chat', 'You said yes on this phone', 'Declined', 'Not used']);
     expect([answerAppLine('Cloud Two'), answerAppLine(undefined)]).toEqual(['App: Cloud Two (as the app reported)', 'App: a connected app (as the app reported)']);
-    expect(REVIEW_EMPTY_ACCEPTED).toContain('Answers your AI apps settle in chat');
+  });
+
+  it('says when a reminder is due, on the day it was given', () => {
+    expect(dueLine('2027-01-05T00:00:00.000Z', false)).toBe('Reminder. Due Jan 5.');
+    expect(dueLine('2026-12-28', true)).toBe('Reminder. Was due Dec 28.');
   });
 
   it('labels the old text of an undone yes as brought back, not retired', () => {

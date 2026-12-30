@@ -1,7 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -39,7 +37,7 @@ export default function Unlock() {
     setBusy(true);
     try {
       const result = await session.unlockWithBiometrics();
-      if (result === 'unlocked') router.replace('/projects');
+      if (result === 'unlocked') router.replace('/memories');
       if (result === 'gone') {
         // They had already chosen Face ID, so the next unlock sets it up again.
         setEnableBiometrics(true);
@@ -66,7 +64,7 @@ export default function Unlock() {
     try {
       await session.unlockWithPassphrase(passphrase, { enableBiometricCache: enableBiometrics });
       setPassphrase('');
-      router.replace('/projects');
+      router.replace('/memories');
     } catch (err) {
       setError(describe(err));
     } finally {
@@ -75,63 +73,63 @@ export default function Unlock() {
   }
 
   return (
-    <KeyboardAvoidingView
+    <ScrollView
       style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
     >
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>Unlock your vault</Text>
-        <Text style={styles.body}>
-          Decryption happens on this phone. Your passphrase never leaves it.
-        </Text>
+      <Text style={styles.title}>Unlock your vault</Text>
+      <Text style={styles.body}>
+        Decryption happens on this phone. Your passphrase never leaves it.
+      </Text>
 
-        <FieldLabel>Passphrase</FieldLabel>
-        <TextInput
-          style={styles.input}
-          value={passphrase}
-          onChangeText={setPassphrase}
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoFocus
-          onSubmitEditing={() => void onUnlock()}
-          placeholder="Your vault passphrase"
-          placeholderTextColor={colors.muted}
+      <FieldLabel>Passphrase</FieldLabel>
+      <TextInput
+        style={styles.input}
+        value={passphrase}
+        onChangeText={setPassphrase}
+        secureTextEntry
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoFocus
+        onSubmitEditing={() => void onUnlock()}
+        placeholder="Your vault passphrase"
+        placeholderTextColor={colors.muted}
+      />
+
+      <View style={styles.switchRow}>
+        <Text style={styles.switchLabel}>Allow Face ID or fingerprint unlock on this phone</Text>
+        <Switch
+          value={enableBiometrics}
+          onValueChange={setEnableBiometrics}
+          accessibilityLabel="Allow Face ID or fingerprint unlock on this phone"
+          accessibilityHint="Caches your key so future unlocks can use Face ID or your fingerprint"
         />
+      </View>
 
-        <View style={styles.switchRow}>
-          <Text style={styles.switchLabel}>Allow Face ID or fingerprint unlock on this phone</Text>
-          <Switch
-            value={enableBiometrics}
-            onValueChange={setEnableBiometrics}
-            accessibilityLabel="Allow Face ID or fingerprint unlock on this phone"
-            accessibilityHint="Caches your key so future unlocks can use Face ID or your fingerprint"
-          />
-        </View>
-
-        <ErrorNote message={error} />
+      <ErrorNote message={error} />
+      <Button
+        title="Unlock"
+        onPress={() => void onUnlock()}
+        busy={busy}
+        disabled={passphrase.length === 0}
+      />
+      {session.biometricCacheEnabled ? (
         <Button
-          title="Unlock"
-          onPress={() => void onUnlock()}
-          busy={busy}
-          disabled={passphrase.length === 0}
-        />
-        {session.biometricCacheEnabled ? (
-          <Button
-            title="Unlock with Face ID or fingerprint"
-            kind="secondary"
-            onPress={() => void tryBiometrics()}
-            style={styles.secondaryButton}
-          />
-        ) : null}
-        <Button
-          title="Settings"
+          title="Unlock with Face ID or fingerprint"
           kind="secondary"
-          onPress={() => router.push('/settings')}
+          onPress={() => void tryBiometrics()}
           style={styles.secondaryButton}
         />
-      </ScrollView>
-    </KeyboardAvoidingView>
+      ) : null}
+      <Button
+        title="Settings"
+        kind="secondary"
+        onPress={() => router.push('/settings')}
+        style={styles.secondaryButton}
+      />
+    </ScrollView>
   );
 }
 
@@ -150,7 +148,7 @@ function describe(err: unknown): string {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 20, paddingTop: 40 },
+  content: { padding: 20, paddingBottom: 24 },
   title: { ...type.title, color: colors.text, marginBottom: 8 },
   body: { ...type.subhead, color: colors.muted, marginBottom: 8 },
   input: {
