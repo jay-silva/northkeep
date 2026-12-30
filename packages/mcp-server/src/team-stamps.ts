@@ -50,7 +50,7 @@ export function keychainTeamStamps(vaultFingerprint: string, security: Security 
       return STAMPS.test(out) ? out.split('.') : [];
     } catch (error) {
       if ((error as { status?: unknown }).status === NOT_FOUND) return [];
-      throw new TeamError('team_unreadable', 'The Keychain could not be read just now, so nothing was changed. Try again.');
+      throw new TeamError('team_unreadable', 'The Keychain could not be read just now. Try again.');
     }
   };
   return {

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { antigravityStatus, connectAntigravity, disconnectAntigravity } from '../src/team-addon.js';
+import { antigravityStatus, connectAntigravity, disconnectAntigravity, wakeAntigravity } from '../src/team-addon.js';
 
 const ENTRY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist/index.js');
 const entry = { command: '/app/node', args: ['/app/mcp-server/dist/index.js'] };
@@ -28,7 +28,7 @@ describe('the Antigravity add-on', () => {
     const before = everything();
     connectAntigravity(entry, [], dir);
     expect(read('mcp_config.json').mcpServers).toEqual({
-      'northkeep-team': { command: '/app/node', args: ['/app/mcp-server/dist/index.js', '--team'], tools: { team_join: { eager: true }, team_send: { eager: true }, team_inbox: { eager: true } } },
+      'northkeep-team': { command: '/app/node', args: ['/app/mcp-server/dist/index.js', '--team'] },
     });
     const sidecar = read('sidecars/messages/sidecar.json');
     expect([sidecar.command, sidecar.args]).toEqual(['/app/node', ['/app/mcp-server/dist/index.js', '--team-wake']]);
@@ -71,6 +71,28 @@ describe('the Antigravity add-on', () => {
 
   it('says so when Antigravity is not here', () => {
     expect(() => connectAntigravity(entry, [], path.join(dir, 'missing'))).toThrow(/not found on this Mac/);
+  });
+});
+
+describe('waking an Antigravity chat', () => {
+  const env = { ...process.env };
+  afterEach(() => { process.env = { ...env }; });
+
+  it('sends only to a chat that exists, and passes on no NorthKeep secret', async () => {
+    const log = path.join(dir, 'calls');
+    // As the real one does: details of a missing chat fail, sending to it does not.
+    fs.writeFileSync(path.join(dir, 'agentapi'), `#!/bin/sh\necho "$@ key=$NORTHKEEP_MASTER_KEY token=$ANTIGRAVITY_CSRF_TOKEN" >> ${log}\n[ "$1 $2" = "get-conversation-metadata gone-0000-0001" ] && exit 1\nexit 0\n`, { mode: 0o755 });
+    process.env.PATH = `${dir}:/usr/bin:/bin`;
+    process.env.NORTHKEEP_MASTER_KEY = 'secret';
+    process.env.ANTIGRAVITY_CSRF_TOKEN = 't';
+    expect(await wakeAntigravity('gone-0000-0001', 'wake up')).toBe(false);
+    expect(await wakeAntigravity('here-0000-0001', 'wake up')).toBe(true);
+    expect(await wakeAntigravity('--help', 'wake up')).toBe(false);
+    expect(fs.readFileSync(log, 'utf8').trim().split('\n')).toEqual([
+      'get-conversation-metadata gone-0000-0001 key= token=t',
+      'get-conversation-metadata here-0000-0001 key= token=t',
+      'send-message here-0000-0001 wake up key= token=t',
+    ]);
   });
 });
 

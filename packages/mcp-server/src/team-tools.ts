@@ -9,7 +9,6 @@ import {
   TEAM_SHORT_CHARS,
   TeamError,
   isValidProjectSlug,
-  parseProjectSlug,
   projectScope,
   teamParts,
   teamPreview,
@@ -52,10 +51,11 @@ export function registerTeamTools(server: McpServer, deps: TeamToolDeps): Regist
 
   function inProject<T>(vault: Vault, project: string, granted: string[] | undefined, fn: (team: TeamFile) => T): T {
     if (!isValidProjectSlug(project)) throw new TeamError('invalid_request', 'That is not a project name.');
-    deps.assertProject(vault, project, granted);
     const team = deps.openProven(vaultPath, stamps);
     try {
-      team.keepOnly(new Set(vault.scopes().map(parseProjectSlug).filter((slug): slug is string => slug !== null)));
+      // First, so a chat woken for a deleted project ends that wake by looking.
+      team.keepOnly((slug) => vault.projectLineage(slug).length > 0);
+      deps.assertProject(vault, project, granted);
       team.forProject(project, vault.projectLineage(project));
       return fn(team);
     } finally {

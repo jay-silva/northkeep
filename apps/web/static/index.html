@@ -6768,7 +6768,7 @@
       : id === 'cursor'
       ? 'Restart Cursor, or toggle the server in Cursor Settings → MCP.'
       : id === 'antigravity'
-      ? 'Restart Antigravity to load it.'
+      ? 'Ready to use. When Antigravity first asks about sending a message, choose “Yes, and always allow” so its chats can answer while you are away.'
       : 'Open a new Claude Code session to load it.';
   }
 
@@ -6785,7 +6785,7 @@
     if (!t.available) {
       card.style.opacity = '.6';
       card.appendChild(el('p', 'muted', t.id === 'antigravity'
-        ? 'Antigravity was not found on this Mac.'
+        ? 'Antigravity was not found. Install it to connect.'
         : 'Claude Code CLI not found. Install it to connect.'));
       return card;
     }

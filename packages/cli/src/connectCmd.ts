@@ -31,7 +31,7 @@ function connectRestartHint(target: ConnectTarget): string {
     case 'cursor':
       return '⚠  Restart Cursor, or toggle the server in Cursor Settings → MCP.';
     case 'antigravity':
-      return '⚠  Restart Antigravity to load it.';
+      return '  Antigravity loads it by itself. When it first asks about sending a message, choose "Yes, and always allow" so its chats can answer while you are away.';
     default: {
       const _exhaustive: never = target;
       throw new Error(`Unhandled Connect target: ${String(_exhaustive)}`);
@@ -50,7 +50,7 @@ function disconnectRestartHint(target: ConnectTarget): string | null {
     case 'cursor':
       return '  Restart Cursor, or toggle the server in Cursor Settings → MCP.';
     case 'antigravity':
-      return '  Restart Antigravity for the change to take effect.';
+      return null;
     default: {
       const _exhaustive: never = target;
       throw new Error(`Unhandled Connect target: ${String(_exhaustive)}`);

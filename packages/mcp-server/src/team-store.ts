@@ -120,6 +120,7 @@ interface DeliveryRow {
   expired_at: number | null;
   told_at: number | null;
   parts: number;
+  expires_at: number;
 }
 
 interface MessageRow {
@@ -151,6 +152,8 @@ export class TeamKeyMismatchError extends Error {
 }
 
 const CLOCK_SLACK_MS = 5 * 60_000;
+const LOOK_NOTE_MS = 10 * 60_000;
+const LOOK_GAP_MS = 60 * 60_000;
 const OPEN_DELIVERY = 'read_at IS NULL AND expired_at IS NULL';
 /** A long message someone began and did not finish still counts. */
 const UNOPENED = `${OPEN_DELIVERY} AND withheld_at IS NULL`;
@@ -171,7 +174,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS deliveries (
     message_id TEXT NOT NULL, member_id TEXT NOT NULL, project TEXT NOT NULL, notice INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL, listed_at INTEGER, opened_at INTEGER, read_at INTEGER, withheld_at INTEGER,
-    expired_at INTEGER, told_at INTEGER, parts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (message_id, member_id)
+    expired_at INTEGER, told_at INTEGER, parts INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL, PRIMARY KEY (message_id, member_id)
   );
   CREATE INDEX IF NOT EXISTS deliveries_member ON deliveries (member_id, read_at);
   CREATE TABLE IF NOT EXISTS usage (project TEXT NOT NULL, at INTEGER NOT NULL);
@@ -232,7 +235,23 @@ class TeamPlain {
     });
   }
 
+  /**
+   * Time nobody was looking does not count toward a message's 7 days: the Mac
+   * was off, or its clock was wrong and has been put right.
+   */
+  private holdExpiry(now: number): void {
+    const lastLook = () => (this.db.prepare("SELECT v FROM meta WHERE k = 'looked_at'").get() as { v: number } | undefined)?.v;
+    const last = lastLook();
+    if (last !== undefined && Math.abs(now - last) < LOOK_NOTE_MS) return;
+    this.tx(() => {
+      const gap = now - (lastLook() ?? now);
+      if (gap > LOOK_GAP_MS) this.db.prepare(`UPDATE deliveries SET expires_at = expires_at + ? WHERE ${OPEN_DELIVERY}`).run(gap);
+      this.db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('looked_at', ?)").run(now);
+    });
+  }
+
   due(now: number, apps: ReadonlySet<TeamApp>): DueMember[] {
+    this.holdExpiry(now);
     this.healClock(now);
     const rows = this.db.prepare(`SELECT * FROM wakes w WHERE EXISTS (SELECT 1 FROM deliveries d WHERE d.member_id = w.member_id AND ${UNOPENED.replace(/(\w+_at)/g, 'd.$1')})`).all() as WakeTableRow[];
     return rows
@@ -248,7 +267,7 @@ class TeamPlain {
     for (const row of rows) {
       if (!out.has(row.project) && tellSenderDue(row.app, row.created_at, this.wake(row.member_id), this.lastBeat(row.member_id), now)) out.add(row.project);
     }
-    const old = this.db.prepare(`SELECT DISTINCT project FROM deliveries WHERE ${OPEN_DELIVERY} AND created_at <= ?`).all(now - TEAM_MESSAGE_MS) as Array<{ project: string }>;
+    const old = this.db.prepare(`SELECT DISTINCT project FROM deliveries WHERE ${OPEN_DELIVERY} AND expires_at <= ?`).all(now) as Array<{ project: string }>;
     for (const { project } of old) out.add(project);
     return [...out];
   }
@@ -360,6 +379,11 @@ export class TeamFile extends TeamPlain {
 
   private unsettled = false;
 
+  /** False while the record before the last change would still be accepted. */
+  get settled(): boolean {
+    return !this.unsettled;
+  }
+
   /** Ends a change: only the stored record's stamp stays current. Needs the lock, or it could undo a newer change. */
   private settle(project: string): void {
     try {
@@ -367,6 +391,7 @@ export class TeamFile extends TeamPlain {
         const policy = this.readPolicy(project);
         if (policy !== null && this.unsettled) this.stamps.set(project, [policy.stamp]);
       });
+      this.unsettled = false;
     } catch {
       // Both stamps still match their own record; the next read tries again.
     }
@@ -418,9 +443,25 @@ export class TeamFile extends TeamPlain {
     const oldest = lineage.at(-1);
     if (oldest === undefined) throw new TeamError('no_team', 'This project has no document, so it has no team.');
     this.anchors.set(project, oldest);
-    const rows = (table: 'policy' | 'requests', id: string) => (this.db.prepare(`SELECT ${id} AS id, blob FROM ${table} WHERE project = ?`).all(project) as Array<{ id: string; blob: Buffer }>)
-      .map((row) => openTeamRow<TeamPolicy | TeamRequest>(row.blob, table, row.id, project, this.key));
-    if ([...rows('policy', 'project'), ...rows('requests', 'id')].some((row) => row !== null && !lineage.includes(row.anchor))) this.forget(project);
+    const stale = (table: 'policy' | 'requests', id: string): string[] => (this.db.prepare(`SELECT ${id} AS id, blob FROM ${table} WHERE project = ?`).all(project) as Array<{ id: string; blob: Buffer }>)
+      .filter((row) => {
+        const opened = openTeamRow<TeamPolicy | TeamRequest>(row.blob, table, row.id, project, this.key);
+        return opened !== null && !lineage.includes(opened.anchor);
+      }).map((row) => row.id);
+    if (stale('policy', 'project').length > 0) this.forget(project);
+    else for (const id of stale('requests', 'id')) this.decline(project, id);
+  }
+
+  /** The Keychain drops the old stamp next, so a power cut must not lose the new record. Too slow for every write. */
+  private onDisk<T>(fn: () => T): T {
+    this.db.pragma('synchronous = FULL');
+    this.db.pragma('fullfsync = ON');
+    try {
+      return fn();
+    } finally {
+      this.db.pragma('fullfsync = OFF');
+      this.db.pragma('synchronous = NORMAL');
+    }
   }
 
   /**
@@ -431,7 +472,7 @@ export class TeamFile extends TeamPlain {
    */
   private change<T>(project: string, now: number, create: boolean, fn: (policy: TeamPolicy) => T): T {
     if (!this.stamps.available) throw new TeamError('no_team', 'Teams need the macOS Keychain, which is not available here.');
-    const done = this.tx(() => {
+    const done = this.onDisk(() => this.tx(() => {
       let policy = this.readPolicy(project);
       const before = policy === null ? [] : [policy.stamp];
       if (policy === null) {
@@ -447,7 +488,7 @@ export class TeamFile extends TeamPlain {
       this.db.prepare('INSERT OR REPLACE INTO policy (project, changed_at, blob) VALUES (?, ?, ?)')
         .run(project, Math.max(now, changedAt + 1), sealTeamRow(policy, 'policy', project, project, this.key));
       return out;
-    });
+    }));
     this.settle(project);
     return done;
   }
@@ -551,6 +592,7 @@ export class TeamFile extends TeamPlain {
   remove(project: string, memberId: string, now: number): TeamPolicy {
     return this.change(project, now, false, (policy) => {
       const gone = policy.members.find((m) => m.id === memberId);
+      if (gone === undefined) return policy;
       policy.members = policy.members.filter((m) => m.id !== memberId);
       // A team made up later must not start with a switch nobody can see.
       if (policy.members.length === 0) policy.handoffs = false;
@@ -560,7 +602,7 @@ export class TeamFile extends TeamPlain {
         const from = this.message(project, message_id)?.from ?? null;
         if (from !== null) lines.set(from, [...(lines.get(from) ?? []), `- Message ${message_id}`]);
       }
-      this.notify(project, policy, lines, `${gone?.name ?? 'A chat'} is no longer on this team and did not finish reading:`,
+      this.notify(project, policy, lines, `${gone.name} is no longer on this team and did not finish reading:`,
         'It will not see them. Nobody is doing that work unless you send it to someone else. Tell the user if it matters.', now);
       this.db.prepare(`UPDATE deliveries SET expired_at = ? WHERE member_id = ? AND ${OPEN_DELIVERY}`).run(now, memberId);
       this.db.prepare('DELETE FROM wakes WHERE member_id = ?').run(memberId);
@@ -600,8 +642,8 @@ export class TeamFile extends TeamPlain {
     for (const memberId of message.to) {
       // Later than any wake already sent, so this message can never look covered by it.
       const at = Math.max(now, this.wake(memberId).sent_at + 1);
-      this.db.prepare('INSERT INTO deliveries (message_id, member_id, project, notice, created_at, told_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(id, memberId, project, notice ? 1 : 0, at, notice ? now : null);
+      this.db.prepare('INSERT INTO deliveries (message_id, member_id, project, notice, created_at, told_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(id, memberId, project, notice ? 1 : 0, at, notice ? now : null, now + TEAM_MESSAGE_MS);
     }
     return { ...stored, id, created_at: now };
   }
@@ -793,7 +835,7 @@ export class TeamFile extends TeamPlain {
       const rows = this.db.prepare(`SELECT * FROM deliveries WHERE project = ? AND ${OPEN_DELIVERY} ORDER BY created_at`).all(project) as DeliveryRow[];
       for (const d of rows) {
         const app = policy.members.find((m) => m.id === d.member_id)?.app;
-        const expired = d.created_at <= now - TEAM_MESSAGE_MS;
+        const expired = d.expires_at <= now;
         if (expired) this.db.prepare('UPDATE deliveries SET expired_at = ? WHERE message_id = ? AND member_id = ?').run(now, d.message_id, d.member_id);
         const wake = this.wake(d.member_id);
         const late = app !== undefined && d.told_at === null && tellSenderDue(app, d.created_at, wake, this.lastBeat(d.member_id), now);
@@ -837,7 +879,8 @@ export class TeamFile extends TeamPlain {
   /** Only messages nobody still has to read are cleared for space. */
   private prune(project: string, now: number): void {
     const open = `EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id = m.id AND d.read_at IS NULL AND d.expired_at IS NULL)`;
-    const old = this.db.prepare(`SELECT id FROM messages m WHERE project = ? AND NOT ${open} AND created_at <= ?`).all(project, now - TEAM_MESSAGE_MS - TEAM_EXPIRED_KEEP_MS) as Array<{ id: string }>;
+    const old = this.db.prepare(`SELECT id FROM messages m WHERE project = ? AND NOT ${open} AND created_at <= ?
+      AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id = m.id AND d.expired_at > ?)`).all(project, now - TEAM_MESSAGE_MS - TEAM_EXPIRED_KEEP_MS, now - TEAM_EXPIRED_KEEP_MS) as Array<{ id: string }>;
     const extra = this.db.prepare(`SELECT id FROM messages m WHERE project = ? AND NOT ${open} ORDER BY seq DESC LIMIT -1 OFFSET ?`).all(project, TEAM_KEEP_READ) as Array<{ id: string }>;
     for (const { id } of [...old, ...extra]) this.dropMessage(id);
     this.db.prepare('DELETE FROM presence WHERE beat_at < ?').run(now - TEAM_BEAT_STALE_MS * 1000);
@@ -847,9 +890,10 @@ export class TeamFile extends TeamPlain {
     this.forgetWith(project, this.stamps);
   }
 
-  keepOnly(live: ReadonlySet<string>): void {
+  /** Clears teams of projects deleted by another Mac, whose chats would go on being woken. */
+  keepOnly(live: (project: string) => boolean): void {
     const rows = this.db.prepare('SELECT project FROM policy UNION SELECT project FROM requests UNION SELECT project FROM messages').all() as Array<{ project: string }>;
-    for (const { project } of rows) if (!live.has(project)) this.forget(project);
+    for (const { project } of rows) if (!live(project)) this.forget(project);
   }
 }
 

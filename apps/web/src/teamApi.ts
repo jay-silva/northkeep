@@ -103,7 +103,11 @@ async function change(session: UiSession, project: string, action: string, input
     if (lineage.length === 0) return reply(404, { error: 'Project not found.', code: 'not_found' });
     return withTeam(session, true, project, lineage, (team) => {
       apply(team, Date.now());
-      return reply(200, view(team, project, Date.now()));
+      try {
+        const body = view(team, project, Date.now());
+        if (team.settled) return reply(200, body);
+      } catch { /* The change itself is saved. */ }
+      return reply(500, { error: 'Your change was saved, but NorthKeep could not finish checking it. Close this and look at the project page to see where it stands.', code: 'team_unconfirmed' });
     });
   });
 }

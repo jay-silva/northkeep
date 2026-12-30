@@ -1,6 +1,6 @@
 # Design record: team messages between chats (ADR 0113)
 
-Builds on the rules of ADR 0072 and ADR 0079 and leaves their notes, claims and tools as they are. Same Mac only. T3 Code is not used. Built: the store, the tools, waking for Claude Code and Codex, and the Mac app's screen. Not built: the Antigravity sidecar, which waits for check 4.
+Builds on the rules of ADR 0072 and ADR 0079 and leaves their notes, claims and tools as they are. Same Mac only. T3 Code is not used. Built: the store, the tools, waking for Claude Code, Codex and Antigravity, and the Mac app's screen.
 
 ## What the user does
 
@@ -26,6 +26,11 @@ Builds on the rules of ADR 0072 and ADR 0079 and leaves their notes, claims and 
 | Sent to a busy Antigravity chat, it arrives during the work and interrupts nothing | live, one test |
 | It wakes a chat that has not been opened since the app restarted | live, one test |
 | Antigravity labels it a system message "not actually sent by the user" | transcript of that chat |
+| Antigravity's client name is `antigravity-client` | live |
+| `send-message` to a chat that does not exist reports success; `get-conversation-metadata` for it fails | live |
+| A plugin folder added while Antigravity runs is loaded at once, with no review, and both its programs stop when it is removed | live, 2026-12-30 |
+| A plugin server with a `tools` setting in `mcp_config.json` has its tools turned off | live: refused with it, worked without it, same chat |
+| Antigravity runs `team_inbox` without asking the user, and asks before `team_join` and `team_send` | live, default permissions |
 | In a desktop Code tab chat, calls to a server named `northkeep` go to the one shared process the Claude app starts from its own config, which has no chat id; the chat's own process of the same name is hidden behind it | live: one process answered every chat's calls that day |
 | A server under another name in Claude Code's user config runs once for each chat, as a child of that chat's `claude`, and its tools reach a desktop chat | live, two other servers |
 | Antigravity on this Mac uses the cloud NorthKeep connection, not the local one | its config |
@@ -35,7 +40,7 @@ Builds on the rules of ADR 0072 and ADR 0079 and leaves their notes, claims and 
 1. The NorthKeep server, not a script, can post to its own Claude inbox. *Passed for a background chat: an MCP server woke its own idle chat, with and without the auth line. Not yet seen in a desktop Code tab chat.*
 2. A Codex chat with a question open for the user keeps the question when a message is queued. *Passed in part: the message ran and was not taken as the answer. Whether the question can still be answered afterwards was not seen.*
 3. A Codex chat left idle for hours in the ChatGPT app still wakes, or shows as closed.
-4. A sidecar can wake an Antigravity chat the user started by hand (the tests used chats the sidecar started), and one with a question open keeps the question. In the test, Antigravity cancelled the question before the message was sent. *Part done: a sidecar can read the details of a chat started by hand. Waking one is not yet tried.*
+4. A sidecar can wake an Antigravity chat the user started by hand (the tests used chats the sidecar started), and one with a question open keeps the question. In the test, Antigravity cancelled the question before the message was sent. *Passed: a chat started by hand answered within 1 s of the wake. With a question card open, a message whose text named one of the choices changed nothing for 25 s; the card was then answered with the other choice, the answer counted, and the message arrived after it.*
 5. A Claude chat left idle for hours stays running. Today ordinary chats do; the app has a setting that could change that.
 
 ## Data
@@ -50,11 +55,11 @@ A new SQLite file beside the notes file, named for its vault by the same rule as
 - `usage(project, at)`: one row for each delivery, kept for 24 hours, never removed by leaving or pruning
 - `presence(member_id, server_id, beat_at)`: Claude members, and Antigravity members through the sidecar: a heartbeat every 15 s, stale after 45 s
 
-**Old records cannot be put back.** Every change to a `policy` record gives it a new random 128-bit `stamp`, and the current stamp for each project is kept in the Mac's Keychain beside the vault key. A record with any other stamp, or no Keychain entry, counts as no team: no members, handoffs off, and the Mac app says the team must be set up again. Stamps never repeat. A Keychain that could not be read is not the same as one with no entry: the call fails and nothing changes. Where the Keychain is not used, there are no teams.
+**Old records are refused.** Every change to a `policy` record gives it a new random 128-bit `stamp`, and the current stamp for each project is kept in the Mac's Keychain beside the vault key. A record with any other stamp, or no Keychain entry, counts as no team: no members, handoffs off, and the Mac app says the team must be set up again. Stamps never repeat. A Keychain that could not be read is not the same as one with no entry: the call fails and nothing changes. Where the Keychain is not used, there are no teams.
 
 **A team belongs to one project, not to its name.** The record and each request to join also hold an *anchor*: the id of the oldest version of the project's document when they were made. The vault keeps the chain of versions through saves and history clearing. A project deleted, or whose document was moved away, and then made again starts a new chain, here or through sync. Every team call from a tool or the Mac app checks that the anchor is in the current document's chain, and clears a team or request that belongs to an earlier project of the same name, even one whose file was moved away and put back. A sync conflict that left two current documents can lose the anchor when one is deleted; the team is then cleared.
 
-A change is made in three steps under the file's write lock, so two changes cannot lose one another: the Keychain entry is set to both the old stamp and the new one, the record is saved with the new one, then the entry is set to the new one alone. Whichever step fails, or the program dies between them, the saved record still matches, and the team is as it was before the change or after it. If the last step fails, the old record would still be accepted until the next read finishes it. A reader that finds a mismatch looks once more under that lock before it says there is no team, so it never sees a change half made. Only the Mac app, a leaving member and project delete change the record. Delete clears the team when it can and never fails because of this file. A file that is no longer a database is renamed aside by the next team call that holds the vault, and the team is set up again.
+A change is made in three steps under the file's write lock, so two changes cannot lose one another: the Keychain entry is set to both the old stamp and the new one, the record is saved with the new one, then the entry is set to the new one alone. Whichever step fails, or the program dies between them, the saved record still matches, and the team is as it was before the change or after it. If the last step fails, both stamps stay valid until the next read finishes it, and that read keeps whichever record is in the file. A program that holds the file locked for that long could put the old record back. The Mac app therefore does not report a change as done until the last step has succeeded: it says it could not finish checking. The save in the middle is forced to disk first, so a power cut cannot leave the Keychain ahead of the file. A reader that finds a mismatch looks once more under that lock before it says there is no team, so it never sees a change half made. Only the Mac app, a leaving member and project delete change the record. Delete clears the team when it can and never fails because of this file. A file that is no longer a database is renamed aside by the next team call that holds the vault, and the team is set up again.
 
 Plain columns hold only ids, times, counts and wake state. Editing them can delay, repeat or hide a wake or a notice, lift the daily limit, or offer a read message again. It cannot let a chat in, turn on handoffs, end a Pause or show a message.
 
@@ -67,9 +72,9 @@ Plain columns hold only ids, times, counts and wake state. Editing them can dela
 
 Environment variables are never used for Codex or Antigravity, because they are inherited from whatever started the app. An agent started from a member's shell has its own id and is a different chat. One server may serve many chats, so nothing about membership is kept in the server between calls. Subagents inside one Claude chat act as that member. The Claude inbox path and token are never stored, logged or passed on.
 
-**Retention.** Messages are kept for 7 days, and read ones up to the newest 500 for each project. Unread messages are never pruned for space: a member with 50 unread refuses more with `inbox_full`. An unread message that reaches 7 days is marked `expired`, which its sender sees in `team_inbox`, and is removed a day later.
+**Retention.** Messages are kept for 7 days, and an unread one does not use up its 7 days while nothing is looking: every server notes the time it last looked, every 10 minutes at most, and a gap of over an hour is added to each unread message's time. That covers a Mac that was off, and a clock that was wrong and is put right. Beyond that, NorthKeep keeps read ones up to the newest 500 for each project. Unread messages are never pruned for space: a member with 50 unread refuses more with `inbox_full`. An unread message that reaches 7 days is marked `expired`, which its sender sees in `team_inbox`, and is removed a day later.
 
-**Deleting a project** clears its rows in every table, except `usage`, and its Keychain stamp in the same operation. Without that stamp, any row left behind by a crash is not a team. Creating a project clears any rows left under that name first, so a reused name starts with handoffs off and no members. The sweep that trims notes for missing projects also trims this file. If the key check fails, the file is reset like the notes file, which also turns handoffs off.
+**Deleting a project** clears its rows in every table, except `usage`, and its Keychain stamp in the same operation. Without that stamp, any row left behind by a crash is not a team. Creating a project clears any rows left under that name first, so a reused name starts with handoffs off and no members. Every team call first clears the teams of projects that no longer have a document, so one deleted on another Mac or moved away costs a waiting chat one wake, not many. If the key check fails, the file is reset like the notes file, which also turns handoffs off.
 
 ## Tools
 
@@ -107,7 +112,7 @@ Wake text: `NorthKeep team messages are waiting for this chat. Read them with te
 |---|---|---|---|
 | Codex | the sender's server, right after `team_send` | `execFile` on the `codex` program inside ChatGPT.app: `queue --thread <id> --message <text>`, no shell, 10 s timeout | Codex holds it and runs it when the chat is opened |
 | Claude Code | the member's own server, which checks every 2 s | its own inbox: the auth line, then one user line | nobody else can wake it; `closed` when its heartbeat is stale |
-| Antigravity | the NorthKeep sidecar, which checks every 2 s | `agentapi send-message <id> <text>` | woken anyway; if the app is not running, when it next opens |
+| Antigravity | the NorthKeep sidecar, which checks every 2 s | `agentapi get-conversation-metadata <id>`, because sending to a deleted chat reports success, then `agentapi send-message <id> <text>` | woken anyway; if the app is not running, when it next opens |
 
 Steps, in this order:
 
@@ -145,15 +150,16 @@ The project page has a one-line Messages row (from the simpler-screens work). It
 
 - Codex: nothing new. It already runs the local NorthKeep.
 - Claude Code: a second entry, `northkeep-team`, the same program with `--team`. It has only the three team tools, does no sync, and wakes its own chat. Connecting Claude Code in the Mac app adds both entries; a person already connected connects again.
-- Antigravity: add the local NorthKeep beside the cloud one, and a NorthKeep plugin holding the sidecar. The user approves both in Antigravity.
+- Antigravity: Connect in the Mac app adds one plugin folder, `~/.gemini/config/plugins/northkeep`, holding a `northkeep-team` server with only the three team tools, and the sidecar. It gives no access to memories and changes no other Antigravity file. Antigravity loads it at once and shows no review, so NorthKeep's Connect button is the user's approval. A folder of that name that NorthKeep did not make is left alone. Disconnect removes only NorthKeep's files. The sidecar stops with Antigravity, and restarts itself after a NorthKeep update.
+- Antigravity asks the user before its chats join or send. Until the user picks "Yes, and always allow" for sending, a woken chat can read a message but waits at that prompt to answer. NorthKeep never changes that permission itself.
 
 ## Threats
 
 - **A program running as the user can act as a member**, or read and change this file with the vault key, by starting its own NorthKeep server and sending any chat id. This is 0072's limit. The checks stop an agent joining, or taking another name, through the tools without the user's passphrase. They do not stop a determined program, which could already type into the same agents.
 - **Prompt injection that spreads.** An agent that read a hostile page could hand it on. The switch is off by default, the notice denies approval, the receiver keeps its own permission prompts, and the daily limit bounds it. An agent running with no permission prompts has only its own rules to stop it. The switch's text in the Mac app says so.
-- **The wake looks like the user typed it** in Codex, and perhaps in Antigravity. That is why it is one fixed sentence. The message itself arrives as a tool result with its notice.
+- **The wake looks like the user typed it** in Codex. Antigravity marks it as a system message. That is why it is one fixed sentence. The message itself arrives as a tool result with its notice.
 - **Loops at the user's cost.** The daily limit and Pause, both checked when sending.
-- **A program that saves and restores this file** cannot undo a removal, Pause or the switch, because the Keychain holds the current stamp. One that can also change that Keychain entry is the determined program above.
+- **A program that saves and restores this file** cannot undo a removal, Pause or the switch once the change is confirmed, because the Keychain holds the current stamp. One that also locks the file during the change can, and the Mac app then does not confirm the change. One that can also change that Keychain entry is the determined program above.
 - **A host changes its interface.** A missing id refuses the call; a failed wake is `unreachable`. Neither is silent.
 
 Accepted limits, for KNOWN-LIMITS: a turn that dies right after reading a message looks read; a Codex chat that is closed or busy for hours while new messages arrive can collect about one wake an hour, each a short empty turn, because NorthKeep cannot tell a lost wake from a queued one; after two lost wakes a lone message waits up to 6 hours for the next, though its sender is told at 60 minutes and any newer message wakes the chat at once; chats inside T3 Code and chats on another Mac cannot join.
@@ -269,3 +275,21 @@ Five of seven closed. Two were answered by a changed approach, so the code gets 
 - The first fix told projects apart by their deleted documents, so moving a document away and making a new project brought the old team back. The team is now tied to the document's own chain of versions.
 
 Also fixed: a clock that had been days ahead woke a chat over and over.
+
+### Fresh review of the redesign (new reviewer): CLEARED WITH WOUNDS
+
+Killed at every step, failed at every Keychain read, and raced by seven processes, no team was lost and none reached another project. Four flesh wounds and one scar, all answered in this version:
+
+| Finding | Answer |
+|---|---|
+| "Nothing was changed" was shown when a change had been saved and only the page's own reading failed | It says the change was saved and could not be checked |
+| A project deleted on another Mac, or moved, went on waking its chats, up to about 20 times | The first team call clears it |
+| Putting a wrong clock right could expire an unread message, and left a running server silent | Time with nobody looking does not count, and a server starts its timers again when the clock goes back |
+| A program that locks the file during a change could put the old record back | Such a change is no longer reported as done; the claim now says so |
+| Scar: a power cut could lose the team | The record is forced to disk before the old stamp is dropped |
+
+Also fixed: a request left from an earlier project of the same name cleared the whole team, and now only itself.
+
+### Live test of the Antigravity add-on, 2026-12-30
+
+Installed from this code into the running app, with a throwaway vault: a chat asked to join, was let in, went idle, woke within 1 s of a message, read it and replied, and the reply was stored for the other member. Removing the add-on stopped both its programs. The test found two defects, both fixed: a `tools` setting that turned the tools off, and a send to a deleted chat that looked successful.

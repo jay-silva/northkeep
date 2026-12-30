@@ -17,7 +17,6 @@ import { TeamWaker, wakeCodex, type WakeSender } from './team-waker.js';
 const FOLDER = 'northkeep';
 const MARKER = 'made-by-northkeep.txt';
 const MARKER_TEXT = 'NorthKeep made this folder and removes it when you disconnect Antigravity.\n';
-const TEAM_TOOLS = ['team_join', 'team_send', 'team_inbox'];
 const CHECK_MS = 5000;
 
 export function antigravityConfigDir(override?: string): string {
@@ -53,13 +52,13 @@ export function antigravityAddonFiles({ command, args }: { command: string; args
   const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
   return [
     [MARKER, MARKER_TEXT],
+    // No `tools` setting here: with one, Antigravity (2026-12-30) turned the tools off.
     ['mcp_config.json', json({
       mcpServers: {
         'northkeep-team': {
           command,
           args: [...args, '--team'],
           ...(scopes.length ? { env: { NORTHKEEP_SCOPES: scopes.join(',') } } : {}),
-          tools: Object.fromEntries(TEAM_TOOLS.map((name) => [name, { eager: true }])),
         },
       },
     })],
@@ -109,12 +108,17 @@ export function disconnectAntigravity(configDir?: string): { removed: boolean } 
 }
 
 /** Antigravity puts `agentapi` on this program's path, with what it needs to reach the app. */
-export const wakeAntigravity: WakeSender = (chatId, text) => new Promise((resolve) => {
-  if (!isTeamChatId(chatId)) return resolve(false);
+function agentapi(args: string[]): Promise<boolean> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
     /^(?:ANTIGRAVITY_|AGY_)/.test(name) || ['HOME', 'USER', 'LOGNAME', 'PATH', 'TMPDIR', 'LANG'].includes(name)));
-  execFile('agentapi', ['send-message', chatId, text], { env, timeout: 10_000 }, (error) => resolve(error === null));
-});
+  return new Promise((resolve) => {
+    execFile('agentapi', args, { env, timeout: 5000 }, (error) => resolve(error === null));
+  });
+}
+
+/** Sending to a deleted chat reports success, so ask whether the chat exists first. */
+export const wakeAntigravity: WakeSender = async (chatId, text) =>
+  isTeamChatId(chatId) && await agentapi(['get-conversation-metadata', chatId]) && agentapi(['send-message', chatId, text]);
 
 function modified(file: string): number | null {
   try {

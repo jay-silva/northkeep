@@ -225,6 +225,26 @@ describe('team tools end to end', () => {
     expect(store((t) => [t.policy(P), t.requests(P, Date.now())])).toEqual([null, []]);
   });
 
+  it('a chat woken for a project another Mac deleted or moved is woken once, and nothing is left', async () => {
+    for (const away of ['deleted', 'moved']) {
+      const { opus, astra } = await team();
+      await call(opus, 'team_send', { project: P, to: 'Astra', body: 'x'.repeat(300) });
+      const vault = Vault.openWithKey(vaultPath, Buffer.from(process.env.NORTHKEEP_MASTER_KEY!, 'hex'));
+      if (away === 'deleted') vault.deleteProject(P);
+      else {
+        vault.rescope(vault.list({ scope: `project:${P}`, type: 'working' })[0]!.id, 'personal');
+        vault.remember({ content: 'A loose fact', type: 'semantic', scope: `project:${P}` });
+      }
+      vault.save(); vault.close();
+      await call(astra, 'team_inbox', { project: P }, codex());
+      expect(stamps.held.size, away).toBe(0);
+      const file = TeamFile.open(teamFilePath(vaultPath)!, deriveTeamKey(Buffer.from(process.env.NORTHKEEP_MASTER_KEY!, 'hex')), stamps, { proven: true });
+      expect([file.due(Date.now() + 7_200_000, new Set(['codex', 'claude-code'])), file.untold(Date.now() + 7_200_000), file.history(P, Date.now(), 9)], away).toEqual([[], [], []]);
+      file.close();
+      await makeProject();
+    }
+  });
+
   it('moving the project\'s document away does not hand its team to a new project', async () => {
     const { astra } = await team(true);
     const vault = Vault.openWithKey(vaultPath, Buffer.from(process.env.NORTHKEEP_MASTER_KEY!, 'hex'));
@@ -354,6 +374,24 @@ describe('the wake loop', () => {
     expect(notices()).toBe(0);
     for (let i = 0; i < 31; i += 1) { now += 2000; await waker.tick(); }
     expect(notices()).toBe(1);
+  });
+
+  it('works again at once when a clock that was ahead is put right', async () => {
+    const { astra } = await team();
+    let now = Date.now() + 86_400_000;
+    const waker = new TeamWaker({ vaultPath, stamps, serverId: 's', ownChat: OPUS, now: () => now, senders: { 'claude-code': async () => { woken.push('Opus'); return true; } } });
+    const key = process.env.NORTHKEEP_MASTER_KEY;
+    delete process.env.NORTHKEEP_MASTER_KEY;
+    await waker.tick();
+    process.env.NORTHKEEP_MASTER_KEY = key;
+    now -= 86_400_000;
+    await call(astra, 'team_send', { project: P, to: 'Opus', body: 'one' }, codex());
+    now += 2000;
+    await waker.tick();
+    now += 2000;
+    await waker.tick();
+    expect(woken).toEqual(['Opus']);
+    expect(store((t) => t.reach({ id: t.policy(P)!.members.find((m) => m.name === 'Opus')!.id, name: 'Opus', app: 'claude-code' }, now))).toBe('waking');
   });
 
   it('does nothing, and makes no file, where there are no teams', async () => {

@@ -144,6 +144,21 @@ describe('the team routes (ADR 0113)', () => {
     expect(deleted!.status).toBe(200);
   });
 
+  it('never says nothing changed when the change was saved', async () => {
+    ask();
+    await letIn();
+    const { get, set } = stamps;
+    let saves = 0;
+    stamps.set = (p, v) => { set(p, v); saves += 1; };
+    stamps.get = (p) => { if (saves >= 1) throw new Error('Keychain busy'); return get(p); };
+    const answer = await call('POST', '/pause', { paused: true });
+    expect([answer.status, answer.body.code]).toEqual([500, 'team_unconfirmed']);
+    expect(answer.body.error).toContain('was saved');
+    Object.assign(stamps, { get, set });
+    expect((await call('GET')).body.team.paused).toBe(true);
+    expect((await call('POST', '/remove', { member: 'nobody' })).body.team.members).toHaveLength(2);
+  });
+
   it('deleting the project clears its team', async () => {
     ask();
     await letIn({ handoffs: true });

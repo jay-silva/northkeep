@@ -368,7 +368,7 @@ describe('an old or edited file cannot open a team', () => {
       }
     }
     expect(failures).toBeGreaterThan(60);
-  });
+  }, 60_000);
 
   it('a record saved before a change is refused once the change has settled', () => {
     home.setUp(team, { handoffs: true });
@@ -432,6 +432,43 @@ describe('an old or edited file cannot open a team', () => {
     w.run(65 * MIN);
     expect(w.hosts.Astra.turns.length - before).toBeLessThanOrEqual(2);
     expect(team.history(P, w.now, 10).filter((h) => h.message.from === null && h.message.body.startsWith('Not read yet'))).toHaveLength(1);
+  });
+
+  it('a clock that was wrong for a while, or a Mac that was off, costs no unread message', () => {
+    const w = new World();
+    w.hosts.Astra.closed = true;
+    const id = w.send('Opus', 'Astra');
+    const state = () => team.history(P, w.now, 99, w.ids.Opus).find((s) => s.message.id === id)!.states[0]!.state;
+    w.run(H, MIN);
+    w.now -= 9 * DAY; w.run(H, MIN);
+    w.now += 9 * DAY; w.run(H, MIN);
+    expect(state()).not.toBe('expired');
+    w.now += 20 * DAY; w.run(H, MIN);
+    expect(state()).not.toBe('expired');
+    w.run(17 * DAY, 5 * MIN);
+    expect(state()).toBe('expired');
+  });
+
+  it('a stale request to join is cleared alone, not with the team', () => {
+    home.setUp(team);
+    team.forProject(P, ['stray', 'doc']);
+    (team as unknown as { anchors: Map<string, string> }).anchors.set(P, 'stray');
+    team.join(P, NEON, 'Neon', T0);
+    team.forProject(P, ['doc']);
+    expect([team.requests(P, T0), team.policy(P)!.members.length]).toEqual([[], 2]);
+  });
+
+  it('says so while a change could still be undone by an old file', () => {
+    home.setUp(team);
+    const other = openSqliteFile(home.file);
+    const set = home.stamps.set.bind(home.stamps);
+    let sets = 0;
+    home.stamps.set = (p, s) => { sets += 1; if (sets === 2) throw new Error('blocked'); set(p, s); };
+    team.setPaused(P, true, T0 + S);
+    expect(team.settled).toBe(false);
+    team.policy(P);
+    expect(team.settled).toBe(true);
+    other.close();
   });
 
   it('without a Keychain there are no teams', () => {

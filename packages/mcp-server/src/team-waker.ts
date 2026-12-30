@@ -137,6 +137,11 @@ export class TeamWaker {
 
   private async look(): Promise<void> {
     const now = this.now();
+    if (now < this.lastTick) {
+      // The clock was put back: these were set by the wrong one.
+      this.lastBeat = this.quietUntil = this.lockedUntil = 0;
+      this.skip.clear();
+    }
     if (this.lastTick !== 0 && now - this.lastTick > SLEEP_GAP_MS) this.quietUntil = now + AFTER_SLEEP_MS;
     this.lastTick = now;
     this.filePath ??= teamFilePath(this.options.vaultPath);
