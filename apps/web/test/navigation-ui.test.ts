@@ -33,10 +33,13 @@ describe('navigation UI', () => {
     const main = html.match(/<nav id="mainNav"[\s\S]*?<\/nav>/)?.[0] ?? '';
     expect([...main.matchAll(/data-view="(\w+)"/g)].map((m) => m[1])).toEqual(['memories', 'projects', 'curation', 'connect', 'settings']);
     const settings = html.match(/<nav id="settingsNav"[\s\S]*?<\/nav>/)?.[0] ?? '';
-    expect([...settings.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1])).toEqual(['sync', 'import', 'tidy', 'keepwatch', 'models', 'activity', 'about']);
+    expect([...settings.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1])).toEqual(['sync', 'import', 'tidy', 'keepwatch', 'subscription', 'advanced']);
     expect(settings).toContain('id="exportBtn"');
+    expect(settings).toContain('id="lockBtn"');
+    const advanced = html.slice(html.indexOf('<section id="view-advanced"'), html.indexOf('<section id="view-servers"'));
+    expect([...advanced.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1])).toEqual(['models', 'servers', 'about', 'hosted']);
     const apps = html.slice(html.indexOf('<section id="view-connect"'), html.indexOf('<section id="view-sharing"'));
-    expect(apps).toContain('data-sub="sharing"');
+    expect([...apps.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1])).toEqual(['sharing', 'people', 'activity']);
   });
 
   it('opens on Memories, and every inner page has a way back', () => {
@@ -368,7 +371,7 @@ describe('navigation UI', () => {
       const $=(id)=>nodes.get(id);
       const calls=[this.responseA,this.responseB];
       const api=()=>calls.shift();
-      const el=(tag,klass,text)=>({tag,klass,text,value:''});
+      const el=(tag,klass,text)=>({tag,klass,text,value:''}); const folderName=(scope)=>scope;
       ${functionSource('loadCurationCollections')}
       this.load=loadCurationCollections;
       this.selected=()=>select.value;

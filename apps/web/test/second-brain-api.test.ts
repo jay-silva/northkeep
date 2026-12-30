@@ -215,7 +215,7 @@ describe('second-brain web API & Meridian UI', () => {
     expect(indexHtml).toContain('id="v2MigrateBtn"');
     expect(indexHtml).toContain('id="brainsList"');
     expect(indexHtml).toContain('id="syncProtocolBadge"');
-    expect(indexHtml).toContain('<h3 class="sect">Shared Brains</h3>');
+    expect(indexHtml).toContain('<h2>Shared with people</h2>');
     expect(indexHtml).toContain('input[type=date]');
     expect(indexHtml).toContain('color-scheme: dark;');
     expect(indexHtml).not.toContain('var(--border)');

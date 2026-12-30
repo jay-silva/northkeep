@@ -339,6 +339,23 @@ function bad(status: number, message: string): ApiResponse {
   return { status, body: { error: message } };
 }
 
+/** Writes a new owner-only file in Downloads. Never replaces one that exists. */
+function saveToDownloads(stem: string, ext: string, text: string): string {
+  const dir = path.join(os.homedir(), 'Downloads');
+  fs.mkdirSync(dir, { recursive: true });
+  const day = new Date().toLocaleDateString('en-CA');
+  for (let n = 1; n < 1000; n += 1) {
+    const name = `${stem}-${day}${n === 1 ? '' : `-${n}`}.${ext}`;
+    try {
+      fs.writeFileSync(path.join(dir, name), text, { flag: 'wx', mode: 0o600 });
+      return name;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+  }
+  throw new Error('Could not find a free file name in Downloads.');
+}
+
 export const SYNC_NEEDS_BACKUP_MESSAGE =
   'Back up your device key before turning on sync. Finish the backup step in setup, then try again.';
 
@@ -789,6 +806,28 @@ async function dispatch(
     return ok(doc);
   }
 
+  // The desktop window drops page downloads. Same session-token
+  // gate as the download routes above; the file goes to this user's Downloads.
+  if (method === 'POST' && route === '/api/save-file') {
+    const { what } = parseJson<{ what?: unknown }>(body);
+    let file: { stem: string; ext: string; text: string };
+    if (what === 'memories') {
+      const doc = await session.withVault((vault) => {
+        const chain = vault.verifyChain();
+        if (!chain.ok) throw new Error(`Refusing to export a broken chain: ${chain.error}`);
+        return vault.export();
+      });
+      file = { stem: 'northkeep-memories', ext: 'json', text: JSON.stringify(doc, null, 2) };
+    } else if (what === 'activity-csv') {
+      file = { stem: 'northkeep-activity', ext: 'csv', text: auditAsCsv() };
+    } else if (what === 'activity-json') {
+      file = { stem: 'northkeep-activity', ext: 'json', text: JSON.stringify(readCallLog(), null, 2) };
+    } else {
+      return bad(400, 'Unknown file.');
+    }
+    return ok({ name: saveToDownloads(file.stem, file.ext, file.text) });
+  }
+
   if (method === 'GET' && route === '/api/sync/status') {
     const deviceSecret = deviceSecretOrError();
     const config = loadSyncConfig();
@@ -992,7 +1031,7 @@ async function dispatch(
       const sub = await subscriptionStatus({ deviceSecret });
       return ok({ configured: true, ...sub, access_ids });
     } catch {
-      return ok({ configured: true, billing: false, active: false, status: 'none', currentPeriodEnd: null });
+      return ok({ configured: true, unreachable: true, billing: false, active: false, status: 'none', currentPeriodEnd: null, access_ids });
     }
   }
 
@@ -1804,7 +1843,7 @@ async function startImport(
     if (source === 'paste') {
       const parsed = parsePasteFile(tempPath);
       if (parsed.length === 0) {
-        throw new Error('No "- [type] fact" lines found. Is this the chatbot\'s answer to the NorthKeep prompt?');
+        throw new Error('That doesn\'t look like the app\'s answer. Send it the text from step 1, then copy its whole reply.');
       }
       const deduped = dedupeCandidates(parsed, existing);
       job.candidates = deduped.unique;
