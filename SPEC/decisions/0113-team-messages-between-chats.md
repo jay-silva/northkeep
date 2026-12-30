@@ -1,6 +1,6 @@
 # ADR 0113: Team messages between chats on one Mac
 
-Status: Proposed · Review: 3 plus rechecks, CLEARED WITH WOUNDS; the last fix is tested, not rechecked
+Status: Accepted by the owner 2026-12-30 ("Yes to all.") · Design review: 3 plus rechecks, CLEARED WITH WOUNDS · Code review: pending
 
 ## Context
 People who run several agents carry messages between them by hand, for example from Claude to Codex and back. ADR 0079 addresses apps, not chats, caps text at 1,000 characters and cannot wake an idle chat. Its reason, that hosts cannot show a push, no longer holds. The owner wants this without T3 Code.
@@ -16,7 +16,7 @@ People who run several agents carry messages between them by hand, for example f
 ## Consequences
 - Easier: Claude hands Codex a day of work and hears back, with nothing pasted.
 - Harder: with handoffs on, a bad instruction one agent picked up can reach another.
-- Harder: three host features to watch, and Antigravity needs a local NorthKeep and a sidecar added.
+- Harder: three host features to watch. Antigravity needs a local NorthKeep and a sidecar added, and Claude Code a second NorthKeep entry, one more small process for each open chat.
 - Committed to: an unread message is reported to its sender, never shown as delivered.
 
 ## Rejected

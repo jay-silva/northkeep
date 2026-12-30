@@ -169,6 +169,22 @@ An AI app can list memories a page at a time, ask you about them, and set aside,
 - Notes are not redacted. With a redaction tier set the hook prints nothing; tool results mask messages like other project text, but separately from it. Under Tier 2, if the local model cannot mask the project text (for example, it is not running), the call fails, as any project read does. With Tier 2 on, a message or claim the local model cannot read is left out of that read, and the rest arrive, with a line and a count saying some were withheld. Reads show the five newest unread messages, so five or more unreadable messages newer than a readable one keep it out of project reads until they age out; the count still shows it is there. A left-out message stays unread and is shown once the model can read it, or ages out after its 24 hours. A left-out claim is shown once the model can read it, until it expires, and still blocks a second claim on its subject. With `llama3.2:3b`, Tier 2 can also mask a shown claim's app, file, kind, addressee and times, so an app may learn that a claim exists without learning which file it covers. `project_wait` skips messages it left out and keeps waiting, until the redaction tier changes. With the local model unreachable, a wait times out instead of failing.
 - A new vault starts a new notes file, and the old file stays on disk unread. If the key ever changes for the same vault file, the next project call clears the notes file and says so; the hook prints nothing until then.
 
+## Team messages between chats (ADR 0113), in progress, not in a release
+
+- Only chats on the same Mac, in Claude Code (terminal or the desktop Code tab) and Codex (in the ChatGPT app). Not chats inside T3 Code, not cloud agents, not another Mac. Antigravity chats can join, but nothing wakes them yet: they see a message when they next look.
+- Claude Code needs a second NorthKeep entry, `northkeep-team`, which runs one more small process for each open chat. Someone who connected Claude Code before this version connects it again to get it.
+- "Waking" means NorthKeep asked the app to start the chat. It does not mean read; the read mark comes only when the chat has been given every part. A chat that stops right after being given a message still counts as having read it.
+- A closed Claude chat cannot be woken. Its sender is told after 10 minutes. Any message still unopened after an hour is reported to its sender too.
+- Nothing is woken while the vault is locked, while the team is paused, or when no app that runs NorthKeep on this Mac is open.
+- In Codex the wake looks like something you typed. It is always the same sentence and never holds the message.
+- A Codex chat that is busy or closed for hours while messages arrive can collect about one wake an hour, each a short empty turn. After two lost wakes, one lone message can wait up to 6 hours for the next, though its sender is told after an hour.
+- With "Let them hand each other work" on, one agent can start work because another asked. A bad instruction one agent picked up, from a web page for example, can reach the others. Each keeps its own permission prompts; an agent running without prompts has only its own rules to stop it. The switch is off until you turn it on with your passphrase.
+- The passphrase stops an agent from letting itself in through NorthKeep's tools or app. It does not stop a determined program running as you, which could use the vault key in the Keychain or type into the same agents itself.
+- Limits: 100 deliveries a day for each project, 50 unread for each chat, 32,000 characters a message, kept for 7 days. Messages are in their own encrypted file on this Mac (`team-<hash>.db`), never synced, exported or backed up with the vault. Project names, app names, times, counts and random ids in it are readable; chat names, chat ids and text are not.
+- Teams need the Mac Keychain. Without it there are none.
+- A project deleted and made again on another device, both arriving here in one sync, keeps this Mac's team and switch.
+- With any redaction tier set, sending is refused, and a message that cannot be masked is held back until it can be.
+
 ## Connector directory hosts (ADR 0071), current
 
 - The connector answers for `https://mcp.northkeep.ai` and for `https://northkeep-connector-server.vercel.app`. Discovery names the host you connected to when that host is one of those, or the configured public URL. A different Host header does not choose the issuer.

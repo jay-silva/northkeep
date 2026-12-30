@@ -1,6 +1,6 @@
 # Design record: team messages between chats (ADR 0113)
 
-Builds on the rules of ADR 0072 and ADR 0079 and leaves their notes, claims and tools as they are. Same Mac only. T3 Code is not used. Nothing here is built.
+Builds on the rules of ADR 0072 and ADR 0079 and leaves their notes, claims and tools as they are. Same Mac only. T3 Code is not used. Built: the store, the tools, waking for Claude Code and Codex, and the Mac app's screen. Not built: the Antigravity sidecar, which waits for check 4.
 
 ## What the user does
 
@@ -26,27 +26,29 @@ Builds on the rules of ADR 0072 and ADR 0079 and leaves their notes, claims and 
 | Sent to a busy Antigravity chat, it arrives during the work and interrupts nothing | live, one test |
 | It wakes a chat that has not been opened since the app restarted | live, one test |
 | Antigravity labels it a system message "not actually sent by the user" | transcript of that chat |
+| In a desktop Code tab chat, calls to a server named `northkeep` go to the one shared process the Claude app starts from its own config, which has no chat id; the chat's own process of the same name is hidden behind it | live: one process answered every chat's calls that day |
+| A server under another name in Claude Code's user config runs once for each chat, as a child of that chat's `claude`, and its tools reach a desktop chat | live, two other servers |
 | Antigravity on this Mac uses the cloud NorthKeep connection, not the local one | its config |
 
-**To prove before building the rest**, stopping if one fails:
+**To prove**, stopping if one fails:
 
-1. The NorthKeep server, not a script, can post to its own Claude inbox. The docs name hooks and Bash, and do not give the message line's format.
-2. A Codex chat with a question open for the user keeps the question when a message is queued.
+1. The NorthKeep server, not a script, can post to its own Claude inbox. *Passed for a background chat: an MCP server woke its own idle chat, with and without the auth line. Not yet seen in a desktop Code tab chat.*
+2. A Codex chat with a question open for the user keeps the question when a message is queued. *Passed in part: the message ran and was not taken as the answer. Whether the question can still be answered afterwards was not seen.*
 3. A Codex chat left idle for hours in the ChatGPT app still wakes, or shows as closed.
-4. A sidecar can wake an Antigravity chat the user started by hand (the tests used chats the sidecar started), and one with a question open keeps the question. In the test, Antigravity cancelled the question before the message was sent.
+4. A sidecar can wake an Antigravity chat the user started by hand (the tests used chats the sidecar started), and one with a question open keeps the question. In the test, Antigravity cancelled the question before the message was sent. *Part done: a sidecar can read the details of a chat started by hand. Waking one is not yet tried.*
 5. A Claude chat left idle for hours stays running. Today ordinary chats do; the app has a setting that could change that.
 
 ## Data
 
 A new SQLite file beside the notes file, named for its vault by the same rule as the notes file, so two vaults never share one. Message rows are sealed the way notes are, with a key derived under its own label and with the table, row id and project as associated data. It has its own key-check row. Older builds do not know the file.
 
-- `policy(project, blob)`: one sealed record for each project: `{ stamp, handoffs, paused, members: [{ id, app, chat_id, name, state }] }`. `state` is `in` or `out`. This is the only place membership, the switch and Pause live. There is no plain copy.
+- `policy(project, changed_at, blob)`: one sealed record for each project: `{ stamp, handoffs, paused, members: [{ id, app, chat_id, name }] }`. This is the only place membership, the switch and Pause live. There is no plain copy. A chat that leaves is dropped from it, and its unread messages are marked expired. `changed_at` tells a server when to look again.
 - `requests(id, project, asked_at, blob)`: chats asking to join, sealed: `{ app, chat_id, name }`. Asking never touches the policy record. The user can decline one; it lapses after 24 hours, and a project holds at most 10.
-- `wakes(member_id, state, sent_at, answered_at, tries)`: `state` is `none`, `sending` or `out`
-- `messages(id, project, seq, created_at, blob)`: `{ from, to, body, reply_to?, thread, handoff, notice? }`
-- `deliveries(message_id, member_id, created_at, listed_at, opened_at, read_at, withheld_at, told_at)`: one row for each recipient, written in the same transaction as the message. The sealed `to` lists the recipients' member ids, and `team_inbox` shows a message only to a member in it, so an edited row cannot send a message to someone else
+- `wakes(member_id, project, app, state, sent_at, answered_at, tries, fails, failed_since)`: `state` is `none`, `sending`, `out` or `failed`
+- `messages(seq, id, project, created_at, client_id, blob)`: `{ from, from_name, to, to_names, body, reply_to?, thread, handoff }`. Names are kept so history still reads after someone leaves. A notice from NorthKeep has no `from`
+- `deliveries(message_id, member_id, project, notice, created_at, listed_at, opened_at, read_at, withheld_at, told_at, expired_at, parts)`: `parts` marks which parts were returned; `created_at` is always later than the last wake; one row for each recipient, written in the same transaction as the message. The sealed `to` lists the recipients' member ids, and `team_inbox` shows a message only to a member in it, so an edited row cannot send a message to someone else
 - `usage(project, at)`: one row for each delivery, kept for 24 hours, never removed by leaving or pruning
-- `presence(member_id, server_id, beat_at)`: Claude members only, a heartbeat every 15 s, stale after 45 s
+- `presence(member_id, server_id, beat_at)`: Claude members, and Antigravity members through the sidecar: a heartbeat every 15 s, stale after 45 s
 
 **Old records cannot be put back.** Every change to a `policy` record gives it a new random 128-bit `stamp`, and the current stamp for each project is kept in the Mac's Keychain beside the vault key. A record with any other stamp, or no Keychain entry, counts as no team: no members, handoffs off, and the Mac app says the team must be set up again. Stamps never repeat, so a record saved before a project was deleted stays dead after the name is used again. Where the Keychain is not used, there are no teams.
 
@@ -58,12 +60,12 @@ Plain columns hold only ids, times, counts and wake state. Editing them can dela
 
 - Codex: `_meta.threadId`.
 - Antigravity: `_meta["antigravity.google/conversation_id"]`.
-- Claude Code: the server's own `CLAUDE_CODE_SESSION_ID`, only when its parent process is `claude` and no other agent program is above it.
+- Claude Code: the server's own `CLAUDE_CODE_SESSION_ID`, only when its parent process is `claude` and no other agent program is above it. The tools are offered only by the `northkeep-team` server (see Setup). The main server hides them from Claude, and from every app it cannot identify a chat in.
 - Anything else, or a missing id, cannot join. The error says why.
 
 Environment variables are never used for Codex or Antigravity, because they are inherited from whatever started the app. An agent started from a member's shell has its own id and is a different chat. One server may serve many chats, so nothing about membership is kept in the server between calls. Subagents inside one Claude chat act as that member. The Claude inbox path and token are never stored, logged or passed on.
 
-**Retention.** Messages are kept for 7 days, and read ones up to the newest 500 for each project. Unread messages are never pruned for space: a member with 50 unread refuses more with `inbox_full`. An unread message that reaches 7 days is marked `expired` and its sender is told.
+**Retention.** Messages are kept for 7 days, and read ones up to the newest 500 for each project. Unread messages are never pruned for space: a member with 50 unread refuses more with `inbox_full`. An unread message that reaches 7 days is marked `expired`, which its sender sees in `team_inbox`, and is removed a day later.
 
 **Deleting a project** clears its rows in every table, except `usage`, and its Keychain stamp in the same operation. Without that stamp, any row left behind by a crash is not a team. Creating a project clears any rows left under that name first, so a reused name starts with handoffs off and no members. The sweep that trims notes for missing projects also trims this file. If the key check fails, the file is reset like the notes file, which also turns handoffs off.
 
@@ -114,7 +116,7 @@ Steps, in this order:
 
 Any open member's server, or the sidecar, runs these steps for Codex members. A wake left at `sending` for 60 s, because a server crashed, is sent again. That can wake a chat twice, which is harmless.
 
-**Telling the sender.** One notice for each delivery that is still unopened when either is true: its member has been `closed` or `unreachable` for 10 minutes since the message was sent, or the message itself is 60 minutes old, whether or not a wake was sent. The second says the chat may be busy, paused, locked or not open, and asks the sender not to send the work again. Notices that fall due together are one notice. The Mac app shows the same with an Open button that opens the chat. Whichever server or sidecar is running and finds one due writes it. A notice is an ordinary delivery to the sender, with a fixed body, on the same path. It does not count toward the daily limit or a full inbox, and never causes another. After the Mac sleeps, every server and the sidecar notice the gap in their own 2 s timer and judge no one for 60 s.
+**Telling the sender.** One notice for each delivery that is still unopened when either is true: its member has been `closed` or `unreachable` for 10 minutes since the message was sent, or the message itself is 60 minutes old, whether or not a wake was sent. The second says the chat may be busy, paused, locked or not open, and asks the sender not to send the work again. Notices that fall due together are one notice. The Mac app shows the same. Whichever server or sidecar is running and finds one due writes it. A notice is an ordinary delivery to the sender, with a fixed body, on the same path. It does not count toward the daily limit or a full inbox, and never causes another. After the Mac sleeps, every server and the sidecar notice the gap in their own 2 s timer and judge no one for 60 s.
 
 ## Handoffs
 
@@ -135,11 +137,12 @@ Notice on a handoff while the switch is on:
 
 ## Mac app
 
-The project page has a one-line Messages row (from the simpler-screens work). It says what needs the user, such as "Astra is asking to join", or how many messages are unread. It opens the Messages screen, which is built in its own functions and markup. That screen shows the team (name, app, state, Open, Remove), chats asking to join, the handoff switch, Pause, and the conversation with read state. The user cannot type a message there in this version. Every route needs the session token and an unlocked vault.
+The project page has a one-line Messages row (from the simpler-screens work). It says what needs the user, such as "Astra is asking to join", or how many messages are unread. It opens in place and refreshes every 4 seconds. It shows the team (name, app, state, Remove), chats asking to join, the handoff switch, Pause, and the conversation with read state. The user cannot type a message there in this version. Every route needs the session token and an unlocked vault.
 
 ## Setup
 
-- Claude Code and Codex: nothing new. Both already run the local NorthKeep.
+- Codex: nothing new. It already runs the local NorthKeep.
+- Claude Code: a second entry, `northkeep-team`, the same program with `--team`. It has only the three team tools, does no sync, and wakes its own chat. Connecting Claude Code in the Mac app adds both entries; a person already connected connects again.
 - Antigravity: add the local NorthKeep beside the cloud one, and a NorthKeep plugin holding the sidecar. The user approves both in Antigravity.
 
 ## Threats
