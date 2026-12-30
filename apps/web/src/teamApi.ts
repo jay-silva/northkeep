@@ -5,7 +5,7 @@
  */
 import fs from 'node:fs';
 import { TeamError, memzero, projectScope } from '@northkeep/core';
-import { TeamFile, TeamKeyMismatchError, teamFilePath } from '@northkeep/mcp-server';
+import { TeamFile, TeamKeyMismatchError, isDamaged, teamFilePath } from '@northkeep/mcp-server';
 import type { UiSession } from './session.js';
 
 interface Response { status: number; body: unknown }
@@ -24,11 +24,12 @@ const FIELDS: Record<string, readonly string[]> = {
 const EMPTY = { team: null, requests: [], messages: [], set_up_again: false };
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 1024;
 
-function withTeam<T>(session: UiSession, proven: boolean, fn: (team: TeamFile) => T): T {
+function withTeam<T>(session: UiSession, proven: boolean, project: string, generation: string, fn: (team: TeamFile) => T): T {
   const key = session.teamKey();
   let team: TeamFile | null = null;
   try {
     team = TeamFile.open(teamFilePath(session.vaultPath)!, key, session.teamStamps, { proven });
+    team.forProject(project, generation);
     return fn(team);
   } finally {
     team?.close();
@@ -44,7 +45,9 @@ function view(team: TeamFile, project: string, now: number) {
       paused: policy.paused,
       members: policy.members.map((m) => ({ id: m.id, name: m.name, app: m.app, chat: m.chat_id.slice(-4), state: team.reach(m, now), unread: team.unreadCount(m.id) })),
     },
-    requests: team.requests(project, now).map((r) => ({ id: r.id, name: r.name, app: r.app, chat: r.chat_id.slice(-4), asked_at: new Date(r.asked_at).toISOString(), takes_over: r.takes_over !== null })),
+    requests: team.requests(project, now).map((r) => ({ id: r.id, name: r.name, app: r.app, chat: r.chat_id.slice(-4), asked_at: new Date(r.asked_at).toISOString(), takes_over: r.takes_over !== null,
+      still_open: r.takes_over !== null && team.reach({ id: r.takes_over, name: r.name, app: r.app }, now) !== 'closed',
+    })),
     messages: team.history(project, now, SHOWN_MESSAGES).map(({ message, states }) => ({
       id: message.id, from: message.from === null ? null : message.from_name, to: states, text: message.body,
       handoff: message.handoff, created_at: new Date(message.created_at).toISOString(),
@@ -97,7 +100,7 @@ async function change(session: UiSession, project: string, action: string, input
   // Inside the vault lock, so a project being deleted cannot gain a team on its way out.
   return session.withVault((vault) => {
     if (!vault.scopes().includes(projectScope(project))) return reply(404, { error: 'Project not found.', code: 'not_found' });
-    return withTeam(session, true, (team) => {
+    return withTeam(session, true, project, vault.projectGeneration(project), (team) => {
       apply(team, Date.now());
       return reply(200, view(team, project, Date.now()));
     });
@@ -115,14 +118,15 @@ export async function handleTeamApi(session: UiSession, method: string, route: s
     const file = teamFilePath(session.vaultPath);
     if (file === null) return reply(500, { error: 'The team\'s messages could not be read.', code: 'team_failed' });
     if (action === undefined) {
-      return reply(200, fs.existsSync(file) ? withTeam(session, false, (team) => view(team, project, Date.now())) : EMPTY);
+      const generation = fs.existsSync(file) ? await session.projectGeneration(project) : null;
+      return reply(200, generation === null ? EMPTY : withTeam(session, false, project, generation, (team) => view(team, project, Date.now())));
     }
     const input = parse(body, action);
     return input === null ? invalid('That request was not understood.') : await change(session, project, action, input);
   } catch (error) {
     if (error instanceof Error && error.name === 'LockedError') return reply(423, { error: 'Vault is locked.', code: 'locked' });
     if (error instanceof TeamError) return reply(409, { error: error.message, code: error.code });
-    if (error instanceof TeamKeyMismatchError) return reply(200, EMPTY);
+    if (action === undefined && (error instanceof TeamKeyMismatchError || isDamaged(error))) return reply(200, { ...EMPTY, set_up_again: true });
     return reply(500, { error: action === undefined ? 'The team\'s messages could not be read.' : 'That could not be confirmed. Reload the project to see where it stands.', code: 'team_failed' });
   }
 }

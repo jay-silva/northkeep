@@ -140,7 +140,6 @@ export async function projectsUpdateCmd(
     const current = listProjectViews(vault).find((s) => s.project === slug);
     if (current?.conflict) return { error: `Project ${slug} has two live documents; resolve that before editing it.` };
     try {
-      if (current === undefined) forgetTeam(vault.path, slug);
       const view = vault.updateProject({
         project: slug,
         expected_revision: current?.revision ?? null,

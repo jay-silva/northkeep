@@ -71,6 +71,9 @@ async function makeProject(slug = P): Promise<void> {
 }
 function store<T>(fn: (team: TeamFile) => T): T {
   const team = TeamFile.open(teamFilePath(vaultPath)!, deriveTeamKey(Buffer.from(process.env.NORTHKEEP_MASTER_KEY!, 'hex')), stamps, { proven: true });
+  const vault = Vault.openWithKey(vaultPath, Buffer.from(process.env.NORTHKEEP_MASTER_KEY!, 'hex'));
+  team.forProject(P, vault.projectGeneration(P));
+  vault.close();
   try { return fn(team); } finally { team.close(); }
 }
 const letAllIn = (handoffs?: boolean) => store((t) => t.letIn(P, t.requests(P, Date.now()).map((r) => r.id), handoffs, Date.now()));
@@ -203,8 +206,43 @@ describe('team tools end to end', () => {
     const vault = Vault.openWithKey(vaultPath, Buffer.from(process.env.NORTHKEEP_MASTER_KEY!, 'hex'));
     vault.deleteProject(P); vault.save(); vault.close();
     await makeProject();
-    expect(store((t) => t.policy(P, 0))).toBeNull();
-    expect(stamps.held.size).toBe(0);
+    expect(store((t) => t.policy(P))).toBeNull();
+  });
+
+  it('an old team stays dead when its file was away during the delete, or a memory kept the scope alive', async () => {
+    await team(true);
+    const file = teamFilePath(vaultPath)!;
+    const asking = await connect('codex-mcp-client');
+    await call(asking, 'team_join', { project: P, name: 'Late' }, codex('late-thread-0001'));
+    fs.copyFileSync(file, `${file}.kept`);
+    const vault = Vault.openWithKey(vaultPath, Buffer.from(process.env.NORTHKEEP_MASTER_KEY!, 'hex'));
+    vault.deleteProject(P);
+    vault.remember({ content: 'A loose fact', type: 'semantic', scope: `project:${P}` });
+    vault.save(); vault.close();
+    await makeProject();
+    fs.copyFileSync(`${file}.kept`, file);
+    expect(JSON.stringify(await call(asking, 'team_inbox', { project: P }, codex()))).toContain('not on this project');
+    expect(store((t) => [t.policy(P), t.requests(P, Date.now())])).toEqual([null, []]);
+  });
+
+  it('saving and clearing the project keep the team', async () => {
+    const { opus } = await team();
+    const vault = Vault.openWithKey(vaultPath, Buffer.from(process.env.NORTHKEEP_MASTER_KEY!, 'hex'));
+    const head = vault.list({ scope: `project:${P}`, type: 'working' })[0]!;
+    vault.updateProject({ project: P, expected_revision: head.id, status: 'Moved on', writer: { host: 'test', session_id: '6f0f4b0e-0f0e-4a51-9d11-3c1f6e2a7b10' } }, { actor: 'owner' });
+    vault.compactProjectHistory({ keep: 1 });
+    vault.save(); vault.close();
+    expect((await call(opus, 'team_inbox', { project: P })).others).toEqual(['Astra']);
+  });
+
+  it('a damaged team file stops no project work, and is set aside by the next team call', async () => {
+    const { opus } = await team();
+    const file = teamFilePath(vaultPath)!;
+    for (const side of ['-wal', '-shm']) fs.rmSync(`${file}${side}`, { force: true });
+    fs.writeFileSync(file, 'not a database, '.repeat(400));
+    await makeProject('second');
+    expect((await call(opus, 'team_join', { project: P, name: 'Opus' })).state).toBe('asking');
+    expect(fs.readdirSync(path.dirname(file)).filter((f) => f.includes('.damaged-'))).toHaveLength(1);
   });
 
   it('writes no names, text or chat ids to the call log', async () => {
@@ -281,6 +319,19 @@ describe('the wake loop', () => {
     inbox.close();
   });
 
+  it('a Claude chat never uses up another Claude chat\'s wake', async () => {
+    await team();
+    store((t) => {
+      t.join(P, { app: 'claude-code', chat_id: 'sol-session-0001' }, 'Sol', Date.now());
+      t.letIn(P, t.requests(P, Date.now()).map((r) => r.id), undefined, Date.now());
+      const sol = t.policy(P)!.members.find((m) => m.name === 'Sol')!;
+      t.beat(sol.id, 'sol-server', Date.now());
+    });
+    const opus = await connect('claude-code', true, { senders: { 'claude-code': async () => false } });
+    expect((await call(opus, 'team_send', { project: P, to: 'Sol', body: 'hello' })).to).toEqual([{ name: 'Sol', state: 'waking' }]);
+    expect(store((t) => t.due(Date.now(), new Set(['claude-code'])))).toHaveLength(1);
+  });
+
   it('judges no one for a minute after the Mac sleeps', async () => {
     const { astra } = await team();
     await call(astra, 'team_send', { project: P, to: 'Opus', body: 'one' }, codex());
@@ -313,6 +364,7 @@ describe('several processes at once', () => {
     const shared = { available: true, get: (p: string) => JSON.parse(fs.readFileSync(stampFile, 'utf8'))[p] ?? null, set: (p: string, s: string) => fs.writeFileSync(stampFile, JSON.stringify({ [p]: s })), delete: () => undefined };
     fs.writeFileSync(stampFile, '{}');
     const t = TeamFile.open(file, key, shared, { proven: true });
+    t.forProject(P, '');
     t.join(P, OPUS, 'Opus', Date.now());
     t.letIn(P, t.requests(P, Date.now()).map((r) => r.id), undefined, Date.now());
     const hex = key.toString('hex');
@@ -329,8 +381,8 @@ describe('several processes at once', () => {
 describe('connecting Claude Code', () => {
   it('registers the per-chat team server beside the main one, with the same projects', () => {
     expect(claudeCodeRegistrations({ command: '/node', args: ['/server.js'] }, ['project:garden']).map(({ add }) => add.join(' '))).toEqual([
-      'mcp add northkeep --scope user --env NORTHKEEP_SCOPES=project:garden -- /node /server.js',
       'mcp add northkeep-team --scope user --env NORTHKEEP_SCOPES=project:garden -- /node /server.js --team',
+      'mcp add northkeep --scope user --env NORTHKEEP_SCOPES=project:garden -- /node /server.js',
     ]);
   });
 });

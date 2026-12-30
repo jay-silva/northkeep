@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { timingSafeEqual, randomBytes as nodeRandomBytes, randomUUID } from 'node:crypto';
 import {
   Vault,
@@ -7,6 +8,7 @@ import {
   deriveTeamKey,
   loadDeviceSecret,
   memzero,
+  projectScope,
   withFileLock,
 } from '@northkeep/core';
 import { defaultTeamStamps, resolveMasterKey, type TeamStamps } from '@northkeep/mcp-server';
@@ -128,6 +130,19 @@ export class UiSession {
   teamKey(): Buffer {
     if (!this.isUnlocked()) throw new LockedError();
     return deriveTeamKey(this.heldKey!);
+  }
+
+  private readonly generations = new Map<string, { file: string; value: string | null }>();
+
+  /** Read again only when the vault file has changed, because an open page asks every few seconds. Null when there is no such project. */
+  async projectGeneration(project: string): Promise<string | null> {
+    const { ino, size, mtimeNs } = fs.statSync(this.vaultPath, { bigint: true });
+    const file = `${ino}:${size}:${mtimeNs}`;
+    const held = this.generations.get(project);
+    if (held?.file === file) return held.value;
+    const value = await this.withVault((vault) => (vault.scopes().includes(projectScope(project)) ? vault.projectGeneration(project) : null));
+    this.generations.set(project, { file, value });
+    return value;
   }
 
   get teamStamps(): TeamStamps {

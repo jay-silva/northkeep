@@ -3418,13 +3418,13 @@
       const box = el('div', 'big-box team-asking'); box.appendChild(el('span', 'box-top', asking.length === 1 ? 'A chat wants to join' : 'Chats want to join'));
       for (const request of asking) {
         const row = el('div', 'team-row');
-        row.append(teamWho(request.name, request.app, ' chat ending ' + request.chat + (request.takes_over ? ', taking over from the last ' + request.name : '') + ', ' + conversationWhen(request.asked_at, now).text),
+        row.append(teamWho(request.name, request.app, ' chat ending ' + request.chat + (request.takes_over ? ', taking over from ' + (request.still_open ? 'a chat called ' + request.name + ' that is still open' : 'the last ' + request.name) : '') + ', ' + conversationWhen(request.asked_at, now).text),
           teamButton('Not now', '', 'decline-' + request.id, quick('decline', { request:request.id })));
         box.appendChild(row);
       }
       const names = asking.map((request) => request.name).join(' and ');
       box.appendChild(teamButton('Let ' + (asking.length > 2 ? 'them all' : names) + ' in', 'primary', 'let-in', (button) => teamPassphrase('Let ' + names + ' in?',
-        'They can send each other messages about this project. A message never counts as your approval.', !(team && team.handoffs), 'Let in',
+        'They can send each other messages about this project' + (team && team.handoffs ? ', and hand each other work, because you turned that on' : '') + '. A message never counts as your approval.', !(team && team.handoffs), 'Let in',
         (passphrase, handoffs) => save('let-in', { requests:asking.map((request) => request.id), passphrase, ...(handoffs ? { handoffs:true } : {}) }), page.show, button)));
       out.push(box);
     }

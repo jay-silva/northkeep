@@ -123,6 +123,8 @@ export class TeamWaker {
     this.running = true;
     try {
       await this.look();
+    } catch {
+      this.lockedUntil = this.now() + LOCKED_RETRY_MS;
     } finally {
       this.running = false;
     }
@@ -207,7 +209,8 @@ export class TeamWaker {
 export async function wakeNow(vaultPath: string, stamps: TeamStamps, senders: WakeSenders, project: string, members: ReadonlyArray<{ id: string; app: TeamApp }>, now: number): Promise<void> {
   await Promise.all(members.map(async ({ id, app }) => {
     const send = senders[app];
-    if (send === undefined) return;
+    // Only a Claude chat's own server can reach its inbox, and it looks every 2 s.
+    if (send === undefined || app === 'claude-code') return;
     const member = withTeamFile(vaultPath, stamps, (team) => team.claimWake({ member_id: id, project, app }, now));
     if (member === null) return;
     const ok = await send(member.chat_id, teamWakeText(project)).catch(() => false);

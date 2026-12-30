@@ -44,8 +44,6 @@ import {
 import { openSqliteFile, type SqliteFile } from '@northkeep/platform-node';
 import { keychainTeamStamps, type TeamStamps } from './team-stamps.js';
 
-const STAMP_SETTLE_MS = 2000;
-
 /** The vault's identity without its key, under a label of its own. Null when the header cannot be read. */
 export function teamFingerprint(vaultPath: string): string | null {
   try {
@@ -153,7 +151,8 @@ export class TeamKeyMismatchError extends Error {
 }
 
 const OPEN_DELIVERY = 'read_at IS NULL AND expired_at IS NULL';
-const UNOPENED = 'opened_at IS NULL AND expired_at IS NULL AND withheld_at IS NULL';
+/** A long message someone began and did not finish still counts. */
+const UNOPENED = `${OPEN_DELIVERY} AND withheld_at IS NULL`;
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v BLOB NOT NULL);
@@ -187,8 +186,11 @@ class TeamPlain {
     this.db.close();
   }
 
+  protected inTx = false;
+
   protected tx<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
+    this.inTx = true;
     try {
       const out = fn();
       this.db.exec('COMMIT');
@@ -196,6 +198,8 @@ class TeamPlain {
     } catch (err) {
       try { this.db.exec('ROLLBACK'); } catch { /* SQLite already rolled back. */ }
       throw err;
+    } finally {
+      this.inTx = false;
     }
   }
 
@@ -221,7 +225,7 @@ class TeamPlain {
   /** Projects where a sender should be told, or a message has expired. */
   untold(now: number): string[] {
     const rows = this.db.prepare(`SELECT d.member_id, d.project, d.created_at, w.app FROM deliveries d JOIN wakes w ON w.member_id = d.member_id
-      WHERE d.told_at IS NULL AND d.notice = 0 AND d.opened_at IS NULL AND d.expired_at IS NULL`).all() as Array<{ member_id: string; project: string; created_at: number; app: TeamApp }>;
+      WHERE d.told_at IS NULL AND d.notice = 0 AND d.read_at IS NULL AND d.expired_at IS NULL`).all() as Array<{ member_id: string; project: string; created_at: number; app: TeamApp }>;
     const out = new Set<string>();
     for (const row of rows) {
       if (!out.has(row.project) && tellSenderDue(row.app, row.created_at, this.wake(row.member_id), this.lastBeat(row.member_id), now)) out.add(row.project);
@@ -267,7 +271,12 @@ class TeamPlain {
 /** Null when there is no file yet or it has no team tables. Never creates one. */
 export function openTeamPlain(filePath: string): TeamPlain | null {
   if (!fs.existsSync(filePath)) return null;
-  const db = openSqliteFile(filePath);
+  let db: SqliteFile;
+  try {
+    db = openSqliteFile(filePath);
+  } catch {
+    return null;
+  }
   try {
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'presence'").get() !== undefined) return new TeamPlain(db);
   } catch {
@@ -277,6 +286,12 @@ export function openTeamPlain(filePath: string): TeamPlain | null {
   return null;
 }
 export type { TeamPlain };
+
+/** The file itself is not a database any more, as opposed to busy or locked. */
+export function isDamaged(err: unknown): boolean {
+  const code = String((err as { code?: unknown } | null)?.code ?? '');
+  return code === 'SQLITE_NOTADB' || code.startsWith('SQLITE_CORRUPT');
+}
 
 export class TeamFile extends TeamPlain {
   private constructor(db: SqliteFile, private readonly key: Buffer, private readonly stamps: TeamStamps, readonly reset: boolean) {
@@ -289,6 +304,17 @@ export class TeamFile extends TeamPlain {
    */
   static open(filePath: string, key: Buffer, stamps: TeamStamps, options: { proven: boolean }): TeamFile {
     fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+    try {
+      return TeamFile.openOnce(filePath, key, stamps, options);
+    } catch (err) {
+      if (!options.proven || !isDamaged(err)) throw err;
+      fs.renameSync(filePath, `${filePath}.damaged-${Date.now()}`);
+      for (const side of ['-wal', '-shm']) fs.rmSync(`${filePath}${side}`, { force: true });
+      return TeamFile.openOnce(filePath, key, stamps, options);
+    }
+  }
+
+  private static openOnce(filePath: string, key: Buffer, stamps: TeamStamps, options: { proven: boolean }): TeamFile {
     const db = openSqliteFile(filePath);
     try {
       db.exec(SCHEMA);
@@ -323,23 +349,39 @@ export class TeamFile extends TeamPlain {
     return stamp !== null && stamp === policy.stamp ? policy : null;
   }
 
+  private hasRecord(project: string): boolean {
+    return this.db.prepare('SELECT 1 FROM policy WHERE project = ?').get(project) !== undefined;
+  }
+
   /**
-   * The team, or null for none. A change writes the Keychain before the record,
-   * so a mismatch is looked at again before it counts.
+   * The team, or null for none. A change holds the write lock from the Keychain
+   * write to the record write, so a mismatch seen under that lock is real.
    */
-  policy(project: string, settleMs = STAMP_SETTLE_MS): TeamPolicy | null {
-    const until = Date.now() + settleMs;
-    for (;;) {
-      const policy = this.readPolicy(project);
-      if (policy !== null) return policy;
-      if (Date.now() >= until || this.db.prepare('SELECT 1 FROM policy WHERE project = ?').get(project) === undefined) return null;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-    }
+  policy(project: string): TeamPolicy | null {
+    const policy = this.readPolicy(project);
+    if (policy !== null || this.inTx || !this.hasRecord(project)) return policy;
+    return this.tx(() => this.readPolicy(project));
   }
 
   /** True when a record exists but is not the current one. */
   mustSetUpAgain(project: string): boolean {
-    return this.db.prepare('SELECT 1 FROM policy WHERE project = ?').get(project) !== undefined && this.policy(project) === null;
+    return this.hasRecord(project) && this.policy(project) === null;
+  }
+
+  private readonly generations = new Map<string, string>();
+
+  private generation(project: string): string {
+    const generation = this.generations.get(project);
+    if (generation === undefined) throw new Error('forProject was not called.');
+    return generation;
+  }
+
+  /** Call before using a team: clears one left by an earlier project of this name. */
+  forProject(project: string, generation: string): void {
+    this.generations.set(project, generation);
+    const rows = (table: 'policy' | 'requests', id: string) => (this.db.prepare(`SELECT ${id} AS id, blob FROM ${table} WHERE project = ?`).all(project) as Array<{ id: string; blob: Buffer }>)
+      .map((row) => openTeamRow<TeamPolicy | TeamRequest>(row.blob, table, row.id, project, this.key));
+    if ([...rows('policy', 'project'), ...rows('requests', 'id')].some((row) => row !== null && row.generation !== generation)) this.forget(project);
   }
 
   /**
@@ -353,8 +395,9 @@ export class TeamFile extends TeamPlain {
       let policy = this.readPolicy(project);
       if (policy === null) {
         if (!create) throw new TeamError('no_team', 'This project has no team yet. The user lets chats in from NorthKeep on this Mac.');
+        const generation = this.generation(project);
         this.clearRows(project, { requests: false });
-        policy = { v: 1, stamp: '', handoffs: false, paused: false, members: [] };
+        policy = { v: 1, stamp: '', generation, handoffs: false, paused: false, members: [] };
       }
       const out = fn(policy);
       policy.stamp = randomBytes(16).toString('hex');
@@ -381,9 +424,9 @@ export class TeamFile extends TeamPlain {
       : 'This chat is not on this project\'s team. If the user wants it to be, call team_join.');
   }
 
-  requests(project: string, now: number, settleMs = STAMP_SETTLE_MS): PendingRequest[] {
+  requests(project: string, now: number): PendingRequest[] {
     const rows = this.db.prepare('SELECT * FROM requests WHERE project = ? AND asked_at > ? ORDER BY asked_at, rowid').all(project, now - TEAM_REQUEST_MS) as Array<{ id: string; asked_at: number; blob: Buffer }>;
-    const members = rows.length === 0 ? [] : this.policy(project, settleMs)?.members ?? [];
+    const members = rows.length === 0 ? [] : this.policy(project)?.members ?? [];
     return rows.flatMap((row) => {
       const request = openTeamRow<TeamRequest>(row.blob, 'requests', row.id, project, this.key);
       if (request === null) return [];
@@ -404,7 +447,7 @@ export class TeamFile extends TeamPlain {
         throw new TeamError('invalid_request', `This chat is already on the team as ${mine.name}. To change its name, leave and ask again.`);
       }
       this.db.prepare('DELETE FROM requests WHERE asked_at <= ?').run(now - TEAM_REQUEST_MS);
-      const pending = this.requests(project, now, 0);
+      const pending = this.requests(project, now);
       const same = pending.find((r) => r.app === chat.app && r.chat_id === chat.chat_id);
       if (same !== undefined && same.name === name) return { state: 'asking', name };
       const holder = members.find((m) => teamNameKey(m.name) === teamNameKey(name));
@@ -415,7 +458,7 @@ export class TeamFile extends TeamPlain {
       if (same !== undefined) this.db.prepare('DELETE FROM requests WHERE id = ?').run(same.id);
       else if (pending.length >= TEAM_REQUEST_LIMIT) throw new TeamError('too_many_requests', 'Too many chats are already waiting for the user on this project.');
       const id = randomUUID();
-      const request: TeamRequest = { v: 1, app: chat.app, chat_id: chat.chat_id, name };
+      const request: TeamRequest = { v: 1, app: chat.app, chat_id: chat.chat_id, name, generation: this.generation(project) };
       this.db.prepare('INSERT INTO requests (id, project, asked_at, blob) VALUES (?, ?, ?, ?)').run(id, project, now, sealTeamRow(request, 'requests', id, project, this.key));
       return { state: 'asking', name };
     });
@@ -464,7 +507,18 @@ export class TeamFile extends TeamPlain {
 
   remove(project: string, memberId: string, now: number): TeamPolicy {
     return this.change(project, now, false, (policy) => {
+      const gone = policy.members.find((m) => m.id === memberId);
       policy.members = policy.members.filter((m) => m.id !== memberId);
+      // A team made up later must not start with a switch nobody can see.
+      if (policy.members.length === 0) policy.handoffs = false;
+      const lines = new Map<string, string[]>();
+      const unread = this.db.prepare(`SELECT message_id FROM deliveries WHERE member_id = ? AND notice = 0 AND ${OPEN_DELIVERY} ORDER BY created_at`).all(memberId) as Array<{ message_id: string }>;
+      for (const { message_id } of unread) {
+        const from = this.message(project, message_id)?.from ?? null;
+        if (from !== null) lines.set(from, [...(lines.get(from) ?? []), `- Message ${message_id}`]);
+      }
+      this.notify(project, policy, lines, `${gone?.name ?? 'A chat'} is no longer on this team and did not finish reading:`,
+        'It will not see them. Nobody is doing that work unless you send it to someone else. Tell the user if it matters.', now);
       this.db.prepare(`UPDATE deliveries SET expired_at = ? WHERE member_id = ? AND ${OPEN_DELIVERY}`).run(now, memberId);
       this.db.prepare('DELETE FROM wakes WHERE member_id = ?').run(memberId);
       this.db.prepare('DELETE FROM presence WHERE member_id = ?').run(memberId);
@@ -481,7 +535,7 @@ export class TeamFile extends TeamPlain {
   }
 
   private startOver(memberId: string): void {
-    this.db.prepare('UPDATE deliveries SET listed_at = NULL WHERE member_id = ? AND opened_at IS NULL').run(memberId);
+    this.db.prepare('UPDATE deliveries SET listed_at = NULL WHERE member_id = ? AND read_at IS NULL').run(memberId);
     this.db.prepare("UPDATE wakes SET state = 'none', sent_at = 0, answered_at = 0, tries = 0, fails = 0, failed_since = 0 WHERE member_id = ?").run(memberId);
   }
 
@@ -699,7 +753,7 @@ export class TeamFile extends TeamPlain {
         const expired = d.created_at <= now - TEAM_MESSAGE_MS;
         if (expired) this.db.prepare('UPDATE deliveries SET expired_at = ? WHERE message_id = ? AND member_id = ?').run(now, d.message_id, d.member_id);
         const wake = this.wake(d.member_id);
-        const late = app !== undefined && d.told_at === null && d.opened_at === null && tellSenderDue(app, d.created_at, wake, this.lastBeat(d.member_id), now);
+        const late = app !== undefined && d.told_at === null && tellSenderDue(app, d.created_at, wake, this.lastBeat(d.member_id), now);
         if (d.notice === 1 || (!expired && !late)) continue;
         this.db.prepare('UPDATE deliveries SET told_at = ? WHERE message_id = ? AND member_id = ?').run(now, d.message_id, d.member_id);
         const message = this.message(project, d.message_id);
@@ -713,17 +767,23 @@ export class TeamFile extends TeamPlain {
         }[state as string] ?? 'The chat may be busy, paused, locked or not open.';
         lines.set(message.from, [...(lines.get(message.from) ?? []), `- Message ${message.id} to ${name}. ${line}`]);
       }
-      for (const [memberId, items] of lines) {
-        const shown = items.slice(0, 20);
-        const more = items.length > shown.length ? `\n- And ${items.length - shown.length} more.` : '';
-        const body = `Not opened yet:\n${shown.join('\n')}${more}\nThe messages are still there. Do not send the work again. Tell the user if it matters.`;
-        this.store(project, {
-          v: 1, from: null, from_name: 'NorthKeep', to: [memberId], to_names: [policy.members.find((m) => m.id === memberId)!.name], body, thread: '', handoff: false,
-        }, randomUUID(), now, true);
-      }
+      this.notify(project, policy, lines, 'Not read yet:', 'Unless one says it has expired, the messages are still there. Do not send the work again. Tell the user if it matters.', now);
       this.prune(project, now);
       return lines.size;
     });
+  }
+
+  /** One message from NorthKeep to each member named, about their own messages. */
+  private notify(project: string, policy: TeamPolicy, lines: ReadonlyMap<string, string[]>, head: string, tail: string, now: number): void {
+    for (const [memberId, items] of lines) {
+      const to = policy.members.find((m) => m.id === memberId);
+      if (to === undefined) continue;
+      const shown = items.slice(0, 20);
+      const more = items.length > shown.length ? `\n- And ${items.length - shown.length} more.` : '';
+      this.store(project, {
+        v: 1, from: null, from_name: 'NorthKeep', to: [to.id], to_names: [to.name], body: `${head}\n${shown.join('\n')}${more}\n${tail}`, thread: '', handoff: false,
+      }, randomUUID(), now, true);
+    }
   }
 
   private dropMessage(id: string): void {
@@ -750,13 +810,19 @@ export class TeamFile extends TeamPlain {
   }
 }
 
-/** Clears the team of a project being deleted, or of an old one whose name a new project takes. Needs no key. */
+/**
+ * Clears the team of a project being deleted. Needs no key. Best effort: the
+ * project's generation already keeps an old team out of a new project, and a
+ * delete must not fail because of this file.
+ */
 export function forgetTeam(vaultPath: string, project: string, stamps: TeamStamps = defaultTeamStamps(vaultPath)): void {
   const file = teamFilePath(vaultPath);
   const plain = file === null ? null : openTeamPlain(file);
   if (plain === null) return;
   try {
     plain.forgetWith(project, stamps);
+  } catch {
+    // Left for the next team call, which finds the generation changed.
   } finally {
     plain.close();
   }

@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openSqliteFile } from '@northkeep/platform-node';
 import { TeamKeyMismatchError, type TeamFile } from '../src/team-store.js';
+import { keychainTeamStamps } from '../src/team-stamps.js';
 import { ASTRA, DAY, H, MIN, NEON, OPUS, P, S, T0, TeamHome } from './team-fixture.js';
 
 let home: TeamHome;
@@ -283,7 +284,7 @@ describe('who is on the team', () => {
     home.setUp(team);
     send(OPUS, 'Astra', 'hi', T0);
     expect(team.leave(P, ASTRA, T0)).toBe(true);
-    expect(team.history(P, T0, 1)[0]!.states).toEqual([{ name: 'Astra', state: 'expired' }]);
+    expect(team.history(P, T0, 2)[1]!.states).toEqual([{ name: 'Astra', state: 'expired' }]);
     expect(team.join(P, ASTRA, 'Astra', T0).state).toBe('asking');
   });
 });
@@ -331,6 +332,65 @@ describe('an old or edited file cannot open a team', () => {
     home.stamps.failNextSet = true;
     expect(() => team.setHandoffs(P, true, T0)).toThrow('Keychain refused');
     expect(team.policy(P)!.handoffs).toBe(false);
+  });
+
+  it('a Keychain that cannot be read for a moment erases nothing', () => {
+    home.setUp(team, { handoffs: true });
+    team.send(P, OPUS, { to: 'Astra', body: 'work' }, T0);
+    team.join(P, NEON, 'Neon', T0);
+    const ids = team.requests(P, T0).map((r) => r.id);
+    home.stamps.failReads = 1;
+    expect(() => team.letIn(P, ids, undefined, T0)).toThrow('Keychain busy');
+    const policy = team.letIn(P, ids, undefined, T0);
+    expect(policy.members.map((m) => m.name)).toEqual(['Opus', 'Astra', 'Neon']);
+    expect(policy.handoffs).toBe(true);
+    expect(team.history(P, T0, 10)).toHaveLength(1);
+  });
+
+  it('only "not found" counts as no Keychain entry', () => {
+    let status: number | null = 44;
+    const stamps = keychainTeamStamps('a'.repeat(32), () => { throw Object.assign(new Error('security'), { status }); }, true);
+    expect(stamps.get(P)).toBeNull();
+    for (status of [null, 36, 51]) expect(() => stamps.get(P)).toThrow('could not be read');
+  });
+
+  it('a team waiting to be set up again answers at once', () => {
+    home.setUp(team);
+    home.stamps.held.clear();
+    const start = Date.now();
+    expect(team.mustSetUpAgain(P)).toBe(true);
+    expect(team.untold(T0 + 2 * H)).toEqual([]);
+    expect(Date.now() - start).toBeLessThan(500);
+  });
+
+  it('a sender hears when its reader leaves, and an emptied team drops handoffs', () => {
+    const ids = home.setUp(team, { handoffs: true });
+    const { message } = team.send(P, OPUS, { to: 'Astra', body: 'a day of work', handoff: true }, T0);
+    team.leave(P, ASTRA, T0 + MIN);
+    const [notice] = team.list(P, ids.Opus!, T0 + MIN);
+    expect(notice!.message.body).toContain('Astra is no longer on this team');
+    expect(notice!.message.body).toContain(message.id);
+    expect(team.policy(P)!.handoffs).toBe(true);
+    expect(team.remove(P, ids.Opus!, T0 + MIN).handoffs).toBe(false);
+  });
+
+  it('a long message left half read wakes its reader again, and its sender is told', () => {
+    const ids = home.setUp(team);
+    const { message } = team.send(P, OPUS, { to: 'Astra', body: 'x'.repeat(30_000) }, T0);
+    team.claimWake({ member_id: ids.Astra!, project: P, app: 'codex' }, T0); team.wakeSent(ids.Astra!, true, T0);
+    team.answer(ids.Astra!, T0 + S, T0 + S);
+    team.list(P, ids.Astra!, T0 + S);
+    team.markGiven(ids.Astra!, message.id, 1, 2, T0 + S);
+    expect(team.due(T0 + 5 * MIN, new Set(['codex']))).toEqual([]);
+    expect(team.due(T0 + 12 * MIN, new Set(['codex']))).toHaveLength(1);
+    expect(team.tellSenders(P, T0 + 61 * MIN)).toBe(1);
+  });
+
+  it('a wake sent while the clock was days ahead does not leave the chat asleep', () => {
+    const ids = home.setUp(team);
+    team.send(P, OPUS, { to: 'Astra', body: 'one' }, T0 + 3 * DAY);
+    team.claimWake({ member_id: ids.Astra!, project: P, app: 'codex' }, T0 + 3 * DAY); team.wakeSent(ids.Astra!, true, T0 + 3 * DAY);
+    expect(team.due(T0 + MIN, new Set(['codex']))).toHaveLength(1);
   });
 
   it('without a Keychain there are no teams', () => {

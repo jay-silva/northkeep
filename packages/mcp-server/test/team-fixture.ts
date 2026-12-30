@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { TeamError } from '@northkeep/core';
 import type { TeamStamps } from '../src/team-stamps.js';
 import { TeamFile } from '../src/team-store.js';
 
@@ -9,7 +10,11 @@ export class FakeStamps implements TeamStamps {
   available = true;
   readonly held = new Map<string, string>();
   failNextSet = false;
-  get(project: string): string | null { return this.held.get(project) ?? null; }
+  failReads = 0;
+  get(project: string): string | null {
+    if (this.failReads > 0) { this.failReads -= 1; throw new TeamError('team_unreadable', 'Keychain busy'); }
+    return this.held.get(project) ?? null;
+  }
   set(project: string, stamp: string): void {
     if (this.failNextSet) { this.failNextSet = false; throw new Error('Keychain refused'); }
     this.held.set(project, stamp);
@@ -36,6 +41,7 @@ export class TeamHome {
   private readonly open_: TeamFile[] = [];
   open(options: { key?: Buffer; proven?: boolean; file?: string } = {}): TeamFile {
     const team = TeamFile.open(options.file ?? this.file, options.key ?? this.key, this.stamps, { proven: options.proven ?? true });
+    for (const project of [P, 'other']) team.forProject(project, '');
     this.open_.push(team);
     return team;
   }

@@ -42,6 +42,11 @@ export function openSqliteFile(filePath: string, options: { busyTimeoutMs?: numb
   fs.closeSync(fs.openSync(filePath, 'a', 0o600));
   fs.chmodSync(filePath, 0o600);
   const db = new Database(filePath, { timeout: busyTimeoutMs });
-  db.pragma('journal_mode = WAL');
+  try {
+    db.pragma('journal_mode = WAL');
+  } catch (err) {
+    db.close();
+    throw err;
+  }
   return db as unknown as SqliteFile;
 }

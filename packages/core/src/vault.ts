@@ -3308,6 +3308,17 @@ export class Vault {
   }
 
   /**
+   * Changes whenever this project's current document is deleted, here or on
+   * another device, and never on a save or a history cleanup. Lets data kept
+   * outside the vault tell a project from a later one with the same name.
+   */
+  projectGeneration(slug: string): string {
+    this.assertOpen();
+    const rows = this.db.prepare("SELECT id FROM memories WHERE scope = ? AND type = 'working' AND forgotten_at IS NOT NULL AND superseded_at IS NULL ORDER BY id").all(projectScope(slug)) as Array<{ id: string }>;
+    return rows.map((r) => r.id).join(' ');
+  }
+
+  /**
    * ADR 0053 Decision 10's write, one transaction. Never merges, so a slug
    * with any entries is refused. No provenance block: import is not a host
    * write. Archives go first so rowid order matches. Caller saves.

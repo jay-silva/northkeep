@@ -235,7 +235,8 @@ const TEAM_SERVER_NAME = 'northkeep-team';
 /** The `claude` arguments that register each server, by name. */
 export function claudeCodeRegistrations({ command, args }: McpCommand, scopes: readonly string[]): Array<{ name: string; add: string[] }> {
   const env = scopes.length ? ['--env', `NORTHKEEP_SCOPES=${scopes.join(',')}`] : [];
-  return [{ name: SERVER_NAME, extra: [] as string[] }, { name: TEAM_SERVER_NAME, extra: ['--team'] }].map(({ name, extra }) => ({
+  // The main server last: the app shows it as connected, so nothing may fail after it.
+  return [{ name: TEAM_SERVER_NAME, extra: ['--team'] }, { name: SERVER_NAME, extra: [] as string[] }].map(({ name, extra }) => ({
     name, add: ['mcp', 'add', name, '--scope', 'user', ...env, '--', command, ...args, ...extra],
   }));
 }

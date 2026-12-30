@@ -150,5 +150,5 @@ export {
   type HookUninstallResult,
   type OrientHookOptions,
 } from './hooks.js';
-export { TeamFile, TeamKeyMismatchError, defaultTeamStamps, forgetTeam, teamFilePath, type PendingRequest, type SentItem } from './team-store.js';
+export { TeamFile, TeamKeyMismatchError, isDamaged, defaultTeamStamps, forgetTeam, teamFilePath, type PendingRequest, type SentItem } from './team-store.js';
 export type { TeamStamps } from './team-stamps.js';

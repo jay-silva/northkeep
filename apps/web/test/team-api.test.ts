@@ -43,6 +43,7 @@ afterEach(() => {
 
 function store<T>(fn: (team: TeamFile) => T): T {
   const team = TeamFile.open(teamFilePath(session.vaultPath)!, session.teamKey(), stamps, { proven: true });
+  team.forProject('garden', '');
   try { return fn(team); } finally { team.close(); }
 }
 async function call(method: string, action = '', json?: unknown, slug = 'garden'): Promise<{ status: number; body: any }> {
@@ -111,7 +112,8 @@ describe('the team routes (ADR 0113)', () => {
     const astra = body.team.members.find((m: { name: string }) => m.name === 'Astra').id;
     const after = await call('POST', '/remove', { member: astra });
     expect(after.body.team.members.map((m: { name: string }) => m.name)).toEqual(['Opus']);
-    expect(after.body.messages[0].to[0].state).toBe('expired');
+    expect(after.body.messages[0]).toMatchObject({ from: null, text: expect.stringContaining('Astra is no longer on this team') });
+    expect(after.body.messages[1].to[0].state).toBe('expired');
   });
 
   it('never returns a whole chat id or a record stamp', async () => {
@@ -125,6 +127,19 @@ describe('the team routes (ADR 0113)', () => {
     expect((await call('GET', '/pause')).status).toBe(405);
     expect((await call('POST', '/pause', { paused: true, admin: true })).status).toBe(400);
     expect((await call('POST', '/pause', { paused: true }, 'nowhere')).status).toBe(404);
+  });
+
+  it('a damaged file asks to be set up again, stops no delete, and mends when a chat is let in', async () => {
+    ask();
+    const file = teamFilePath(session.vaultPath)!;
+    for (const side of ['-wal', '-shm']) fs.rmSync(`${file}${side}`, { force: true });
+    fs.writeFileSync(file, 'not a database, '.repeat(400));
+    expect((await call('GET')).body.set_up_again).toBe(true);
+    ask();
+    expect((await letIn()).body.team.members).toHaveLength(2);
+    fs.writeFileSync(file, 'not a database, '.repeat(400));
+    const deleted = await handleProjectsApi(session, 'DELETE', '/api/projects/garden', Buffer.alloc(0));
+    expect(deleted!.status).toBe(200);
   });
 
   it('deleting the project clears its team', async () => {

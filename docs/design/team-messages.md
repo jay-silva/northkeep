@@ -50,9 +50,11 @@ A new SQLite file beside the notes file, named for its vault by the same rule as
 - `usage(project, at)`: one row for each delivery, kept for 24 hours, never removed by leaving or pruning
 - `presence(member_id, server_id, beat_at)`: Claude members, and Antigravity members through the sidecar: a heartbeat every 15 s, stale after 45 s
 
-**Old records cannot be put back.** Every change to a `policy` record gives it a new random 128-bit `stamp`, and the current stamp for each project is kept in the Mac's Keychain beside the vault key. A record with any other stamp, or no Keychain entry, counts as no team: no members, handoffs off, and the Mac app says the team must be set up again. Stamps never repeat, so a record saved before a project was deleted stays dead after the name is used again. Where the Keychain is not used, there are no teams.
+**Old records cannot be put back.** Every change to a `policy` record gives it a new random 128-bit `stamp`, and the current stamp for each project is kept in the Mac's Keychain beside the vault key. A record with any other stamp, or no Keychain entry, counts as no team: no members, handoffs off, and the Mac app says the team must be set up again. Stamps never repeat. A Keychain that could not be read is not the same as one with no entry: the call fails and nothing changes. Where the Keychain is not used, there are no teams.
 
-A change holds the file's write lock while it reads the record, writes the Keychain and writes the record, so two changes cannot lose one another. A reader that finds a mismatch looks again for 2 s before it says there is no team. A crash between the two writes closes the team, never opens it. Only the Mac app, a leaving member and project delete or create change the record.
+**A team belongs to one project, not to its name.** The record and each request to join also hold the project's *generation*: the ids of its deleted documents in the vault. Deleting a project changes it, here or through sync; saving or clearing old history does not. Every team call from a tool or the Mac app compares it first and clears a team or request left by an earlier project of the same name, even one whose file was moved away and put back.
+
+A change holds the file's write lock while it reads the record, writes the Keychain and writes the record, so two changes cannot lose one another. A reader that finds a mismatch looks once more under that lock before it says there is no team, so it never sees a change half made. A crash between the two writes closes the team, never opens it. Only the Mac app, a leaving member and project delete change the record. Delete clears the team when it can and never fails because of this file. A file that is no longer a database is renamed aside by the next team call that holds the vault, and the team is set up again.
 
 Plain columns hold only ids, times, counts and wake state. Editing them can delay, repeat or hide a wake or a notice, lift the daily limit, or offer a read message again. It cannot let a chat in, turn on handoffs, end a Pause or show a message.
 
@@ -116,7 +118,7 @@ Steps, in this order:
 
 Any open member's server, or the sidecar, runs these steps for Codex members. A wake left at `sending` for 60 s, because a server crashed, is sent again. That can wake a chat twice, which is harmless.
 
-**Telling the sender.** One notice for each delivery that is still unopened when either is true: its member has been `closed` or `unreachable` for 10 minutes since the message was sent, or the message itself is 60 minutes old, whether or not a wake was sent. The second says the chat may be busy, paused, locked or not open, and asks the sender not to send the work again. Notices that fall due together are one notice. The Mac app shows the same. Whichever server or sidecar is running and finds one due writes it. A notice is an ordinary delivery to the sender, with a fixed body, on the same path. It does not count toward the daily limit or a full inbox, and never causes another. After the Mac sleeps, every server and the sidecar notice the gap in their own 2 s timer and judge no one for 60 s.
+**Telling the sender.** When a member leaves or is removed, each sender of a message it had not finished is told at once that nobody is doing that work. Otherwise, one notice for each delivery that is still not fully read when either is true: its member has been `closed` or `unreachable` for 10 minutes since the message was sent, or the message itself is 60 minutes old, whether or not a wake was sent. The second says the chat may be busy, paused, locked or not open, and asks the sender not to send the work again. Notices that fall due together are one notice. The Mac app shows the same. Whichever server or sidecar is running and finds one due writes it. A notice is an ordinary delivery to the sender, with a fixed body, on the same path. It does not count toward the daily limit or a full inbox, and never causes another. After the Mac sleeps, every server and the sidecar notice the gap in their own 2 s timer and judge no one for 60 s.
 
 ## Handoffs
 
@@ -154,7 +156,7 @@ The project page has a one-line Messages row (from the simpler-screens work). It
 - **A program that saves and restores this file** cannot undo a removal, Pause or the switch, because the Keychain holds the current stamp. One that can also change that Keychain entry is the determined program above.
 - **A host changes its interface.** A missing id refuses the call; a failed wake is `unreachable`. Neither is silent.
 
-Accepted limits, for KNOWN-LIMITS: a project deleted and recreated on another device, arriving here in one sync, keeps this Mac's team and switch; a turn that dies right after reading a message looks read; a Codex chat that is closed or busy for hours while new messages arrive can collect about one wake an hour, each a short empty turn, because NorthKeep cannot tell a lost wake from a queued one; after two lost wakes a lone message waits up to 6 hours for the next, though its sender is told at 60 minutes and any newer message wakes the chat at once; chats inside T3 Code and chats on another Mac cannot join.
+Accepted limits, for KNOWN-LIMITS: a turn that dies right after reading a message looks read; a Codex chat that is closed or busy for hours while new messages arrive can collect about one wake an hour, each a short empty turn, because NorthKeep cannot tell a lost wake from a queued one; after two lost wakes a lone message waits up to 6 hours for the next, though its sender is told at 60 minutes and any newer message wakes the chat at once; chats inside T3 Code and chats on another Mac cannot join.
 
 ## Later, each with its own ADR
 
@@ -191,7 +193,7 @@ Of the first draft, which added fields to 0079 notes. Nine flesh wounds, all ans
 |---|---|
 | A wake could answer a question the agent had asked the user | Waking, step 3; the remaining moment is recorded |
 | A failed, paused or crashed wake was never retried | Due rows with three tries, then the sender is told |
-| The handoff switch survived deleting a project | Cleared on delete and on create |
+| The handoff switch survived deleting a project | Cleared on delete, and tied to the project's generation |
 | 200 ordinary notes could push out an unread work order | Own file; unread is never pruned for space |
 | A reply went to the app, not the member | `team_send` defaults to the sender |
 | A program with a shell could turn handoffs on | Passphrase |
@@ -240,3 +242,21 @@ All five closed. Two new flesh wounds, fixed here: a short message read whole in
 ### Second recheck (same reviewer): CLEARED WITH WOUNDS
 
 Every earlier failure is closed, held or accepted. One narrow flesh wound: a wake answered by a call that never showed the list left its message with no next wake. Fixed here with a reminder 10 minutes after the answer. The reviewer's model was then patched and all its wake tests run again by the author: the failing case now wakes after 10 minutes, and the only other change is one test using 21 turns, not 22. The reviewer has not checked this last fix. The five proofs above are still open, and cap the verdict until they are run.
+
+### Code review (fresh eyes, 2026-12-30): NOT CLEARED
+
+Run against the built code with throwaway vaults and a stubbed Keychain. Forged ids, project limits, masking, the web routes and leaks held.
+
+| Finding | Answer |
+|---|---|
+| Kill shot: one failed Keychain read while letting a chat in erased the team and its messages | Only the Keychain's own "not found" (exit 44, checked on a real Mac) counts as no entry; anything else stops the call |
+| A Claude chat's server used up another Claude chat's wake, and called it unreachable | Only a chat's own server may take its wake |
+| An old team, handoffs on, could return in a new project of the same name | The project's generation, above |
+| A damaged team file stopped creating and deleting projects | Neither depends on it now; the next team call sets it aside |
+| "Set up again" froze NorthKeep for 2 to 6 s at a time | No waiting: one second look under the lock |
+| Letting a chat in did not say handoffs were already on | The dialog says so, and a team left empty turns them off |
+| A sender was not told when its reader left | Told at once |
+| Scar: a wake sent with the clock days ahead left the chat asleep | A wake dated in the future no longer counts |
+| Scar: a long message half read was not followed up | It is woken for and reported like an unread one |
+
+Also changed: connecting Claude Code adds the team entry first, so a half-finished connect is not shown as connected; variation selectors are stripped from messages; the join row says when the chat being replaced is still open. Accepted: a message held back by redaction does not wake its reader when redaction is turned off.

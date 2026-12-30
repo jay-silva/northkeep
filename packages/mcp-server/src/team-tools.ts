@@ -56,6 +56,7 @@ export function registerTeamTools(server: McpServer, deps: TeamToolDeps): Regist
     const team = deps.openProven(vaultPath, stamps);
     try {
       team.keepOnly(new Set(vault.scopes().map(parseProjectSlug).filter((slug): slug is string => slug !== null)));
+      team.forProject(project, vault.projectGeneration(project));
       return fn(team);
     } finally {
       team.close();
@@ -166,7 +167,7 @@ export function registerTeamTools(server: McpServer, deps: TeamToolDeps): Regist
     const shown: Array<{ item: InboxItem; from: string; text: string }> = [];
     let degraded = false;
     let withheld = 0;
-    if (tier > 0) withTeam((team) => { for (const [i, o] of outcomes.entries()) team.setWithheld(memberId, items[i]!.message.id, o.failed, Date.now()); });
+    if (items.length > 0) withTeam((team) => { for (const [i, o] of outcomes.entries()) team.setWithheld(memberId, items[i]!.message.id, o.failed, Date.now()); });
     for (const [i, outcome] of outcomes.entries()) {
       if (outcome.failed) { withheld += 1; continue; }
       degraded ||= outcome.degraded;

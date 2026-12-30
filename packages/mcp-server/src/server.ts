@@ -135,7 +135,7 @@ import {
 } from './return-mask.js';
 import { LOCKED_MESSAGE, resolveMasterKey } from './key.js';
 import { NotesFile, notesFilePath } from './notes-store.js';
-import { TeamFile, defaultTeamStamps, forgetTeam, teamFilePath, type TeamChat } from './team-store.js';
+import { TeamFile, defaultTeamStamps, teamFilePath, type TeamChat } from './team-store.js';
 import type { TeamStamps } from './team-stamps.js';
 import { registerTeamTools } from './team-tools.js';
 import { ownClaudeChat, teamAppOf } from './team-identity.js';
@@ -1851,7 +1851,6 @@ export function createServer(vaultPath: string = defaultVaultPath(), team: TeamO
             ...(draft !== undefined ? { draft } : {}),
             ...(milestones !== undefined ? { milestones: milestonesInput(milestones) } : {}),
           };
-          if (expected_revision === null && !vault.scopes().includes(projectScope(project))) forgetTeam(vaultPath, project, team.stamps);
           const current = vault.updateProject(request, { actor: 'agent' }, granted);
           vault.save();
           return {
@@ -1917,7 +1916,6 @@ export function createServer(vaultPath: string = defaultVaultPath(), team: TeamO
             writer: writerFor(ctx), ...(draft !== undefined ? { draft } : {}),
             ...(milestones !== undefined ? { milestones: milestonesInput(milestones) } : {}),
           };
-          if (!vault.scopes().includes(scope)) forgetTeam(vaultPath, project, team.stamps);
           let current;
           try {
             current = vault.updateProject(request, { actor: 'agent' }, granted);
