@@ -1,0 +1,335 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import { Ionicons } from '@expo/vector-icons';
+import { onToast } from './lib/toast';
+import { MAX_SCALE_DENSE } from './lib/type-scale';
+import type { VaultSession } from './lib/vault-session';
+import { Button, SyncPill, colors, type, weight } from './ui';
+
+/** Quiet while syncing works. A failure or a replaced copy always shows. */
+export function SyncNotice({ state }: { state: VaultSession['syncState'] }) {
+  if (state.status !== 'error' && state.status !== 'conflict-recovered') return null;
+  return <SyncPill status={state.status} detail={state.detail} errorKind={state.errorKind} />;
+}
+
+export function Tag({ text, warn }: { text: string; warn?: boolean }) {
+  return (
+    <View style={[styles.tag, warn && styles.tagWarn]}>
+      <Text style={[styles.tagText, warn && styles.tagTextWarn]} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+export function LineRow({
+  title,
+  note,
+  warning,
+  tags = [],
+  onPress,
+  danger,
+}: {
+  title: string;
+  note?: string | null;
+  warning?: string | null;
+  tags?: Array<{ text: string; warn?: boolean }>;
+  onPress: () => void;
+  danger?: boolean;
+}) {
+  const spoken = [title, ...tags.map((t) => t.text), note, warning].filter(Boolean).join('. ');
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={spoken}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+    >
+      <View style={styles.rowText}>
+        <Text style={[styles.rowTitle, danger && styles.danger]} numberOfLines={note ? 2 : 1}>
+          {title}
+        </Text>
+        {note ? (
+          <Text style={styles.rowNote} numberOfLines={1}>
+            {note}
+          </Text>
+        ) : null}
+        {warning ? <Text style={styles.rowWarning}>{warning}</Text> : null}
+      </View>
+      {tags.map((t) => (
+        <Tag key={t.text} {...t} />
+      ))}
+      <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+    </Pressable>
+  );
+}
+
+export function TextLink({ title, onPress, expanded }: { title: string; onPress: () => void; expanded?: boolean }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
+      style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+    >
+      <Text style={styles.linkText}>{title}</Text>
+    </Pressable>
+  );
+}
+
+/** A closed row that opens in place, so a page starts short. */
+export function Expand({
+  title,
+  count,
+  startOpen = false,
+  children,
+}: {
+  title: string;
+  count?: string | null;
+  startOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <View style={styles.expand}>
+      <Pressable
+        onPress={() => setOpen((was) => !was)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={count ? `${title}, ${count}` : title}
+        style={({ pressed }) => [styles.expandHead, pressed && styles.pressed]}
+      >
+        <Text style={styles.expandTitle}>{title}</Text>
+        {count ? (
+          <Text style={styles.expandCount} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
+            {count}
+          </Text>
+        ) : null}
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} />
+      </Pressable>
+      {open ? <View style={styles.expandBody}>{children}</View> : null}
+    </View>
+  );
+}
+
+export function Tabs<T extends string>({
+  tabs,
+  value,
+  onChange,
+}: {
+  tabs: ReadonlyArray<{ value: T; label: string }>;
+  value: T;
+  onChange: (next: T) => void;
+}) {
+  return (
+    <View style={styles.tabs}>
+      {tabs.map((tab) => {
+        const selected = tab.value === value;
+        return (
+          <Pressable
+            key={tab.value}
+            onPress={() => onChange(tab.value)}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            style={[styles.tab, selected && styles.tabOn]}
+          >
+            <Text style={[styles.tabText, selected && styles.tabTextOn]} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
+              {tab.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Opens in the page, not over it, so the app switcher's cover still hides it. */
+export function Dropdown({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: ReadonlyArray<{ value: string; label: string; shared?: boolean }>;
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const chosen = options.find((o) => o.value === value);
+  const chosenText = chosen ? `${chosen.label}${chosen.shared ? ' · Shared' : ''}` : '';
+  return (
+    <View style={styles.dropdown}>
+      <Pressable
+        onPress={() => setOpen((was) => !was)}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${chosenText}`}
+        accessibilityState={{ expanded: open }}
+        style={({ pressed }) => [styles.dropHead, pressed && styles.pressed]}
+      >
+        <Text style={styles.dropText} numberOfLines={1}>
+          {chosenText}
+        </Text>
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} />
+      </Pressable>
+      {open ? (
+        <ScrollView style={styles.dropList} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+          {options.map((o) => (
+            <Pressable
+              key={o.value}
+              onPress={() => {
+                setOpen(false);
+                onChange(o.value);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: o.value === value }}
+              style={({ pressed }) => [styles.dropOption, pressed && styles.pressed]}
+            >
+              <Text style={[styles.dropText, o.value === value && styles.dropChosen]} numberOfLines={1}>
+                {o.label}
+                {o.shared ? ' · Shared' : ''}
+              </Text>
+              {o.value === value ? <Ionicons name="checkmark" size={18} color={colors.accent} /> : null}
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
+    </View>
+  );
+}
+
+/** Words to paste into an AI app, for work this phone cannot do itself. */
+export function CopyBox({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <View style={styles.copyBox}>
+      <Text style={styles.copyLead}>Paste this in your AI app</Text>
+      <Text style={styles.copyText} selectable>
+        {text}
+      </Text>
+      <Button
+        title={copied ? 'Copied' : 'Copy'}
+        onPress={() => {
+          void Clipboard.setStringAsync(text).then(() => {
+            setCopied(true);
+            AccessibilityInfo.announceForAccessibility('Copied');
+          });
+        }}
+      />
+    </View>
+  );
+}
+
+export function BigInput(props: React.ComponentProps<typeof TextInput>) {
+  return (
+    <TextInput
+      placeholderTextColor={colors.muted}
+      {...props}
+      style={[styles.input, props.multiline && styles.inputTall, props.style]}
+    />
+  );
+}
+
+export function Toast() {
+  const [message, setMessage] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    const stop = onToast((next) => {
+      if (timer.current) clearTimeout(timer.current);
+      setMessage(next);
+      AccessibilityInfo.announceForAccessibility(next);
+      timer.current = setTimeout(() => setMessage(null), 2200);
+    });
+    return () => {
+      stop();
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, []);
+  if (message === null) return null;
+  return (
+    <View style={styles.toastWrap} pointerEvents="none">
+      <View style={styles.toast}>
+        <Ionicons name="checkmark-circle" size={18} color={colors.success} />
+        <Text style={styles.toastText}>{message}</Text>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  pressed: { opacity: 0.7 },
+  danger: { color: colors.removed },
+  tag: { backgroundColor: colors.chip, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
+  tagWarn: { backgroundColor: colors.warnBg },
+  tagText: { ...type.caption, color: colors.accent },
+  tagTextWarn: { color: colors.warnText },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 56,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  rowText: { flex: 1, gap: 2 },
+  rowTitle: { ...type.callout, color: colors.text },
+  rowNote: { ...type.subhead, color: colors.muted },
+  rowWarning: { ...type.footnote, color: colors.warnText },
+  link: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start', paddingRight: 16 },
+  linkText: { ...type.callout, color: colors.accent },
+  expand: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  expandHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, paddingVertical: 10 },
+  expandTitle: { ...type.callout, color: colors.text, flex: 1 },
+  expandCount: { ...type.subhead, color: colors.muted },
+  expandBody: { paddingBottom: 14 },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  tab: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  tabText: { ...type.subhead, color: colors.muted, fontWeight: weight.semibold },
+  tabTextOn: { color: colors.bg },
+  dropdown: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, backgroundColor: colors.card, overflow: 'hidden' },
+  dropHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingHorizontal: 14 },
+  dropText: { ...type.body, color: colors.text, flex: 1 },
+  dropChosen: { color: colors.accent, fontWeight: weight.semibold },
+  dropList: { maxHeight: 264, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  dropOption: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingHorizontal: 14 },
+  copyBox: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 14, padding: 16, gap: 12 },
+  copyLead: { ...type.callout, color: colors.text },
+  copyText: { ...type.body, color: colors.muted },
+  input: {
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 12,
+    color: colors.text,
+    padding: 14,
+    ...type.callout,
+    fontWeight: weight.regular,
+    minHeight: 50,
+  },
+  inputTall: { minHeight: 110, maxHeight: 320, textAlignVertical: 'top' },
+  toastWrap: { position: 'absolute', left: 0, right: 0, bottom: 96, alignItems: 'center' },
+  toast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.chip,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+  },
+  toastText: { ...type.callout, color: colors.text },
+});

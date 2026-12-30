@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
+import * as Crypto from 'expo-crypto';
 import * as LocalAuthentication from 'expo-local-authentication';
 import {
   KDF_INTERACTIVE,
@@ -19,9 +20,11 @@ import {
   type BrainIdentityRecord,
   type ListLivingPagesOptions,
   type ListLivingPagesResult,
+  type GardenerTemporalItem,
   type LivingPageProposalView,
   type LivingPageView,
   type MemoryEntry,
+  type ProjectView,
   type RememberInput,
   type RetrieveOptions,
   type ScoredEntry,
@@ -30,17 +33,16 @@ import {
 } from '@northkeep/core';
 import {
   acceptMobileLivingPageProposal,
-  buildMobileGardenerBrief,
   dismissMobileLivingPageProposal,
   getMobileLivingPage,
   listMobileLivingPageProposals,
   listMobileLivingPages,
+  listMobileReminders,
   listMobileSharedBrains,
-  promoteInboxItem,
   saveMobileLivingPage,
-  type MobileGardenerSummary,
   type MobileSavePageInput,
 } from './second-brain';
+import { updateMobileProject, type MobileProjectUpdate } from './project-update';
 import {
   ackPending,
   applyDownSync,
@@ -173,7 +175,9 @@ export interface VaultSession {
   pushNow(): Promise<SyncEvent>;
   syncState: SyncState;
   addMemory(input: RememberInput): Promise<MemoryEntry>;
-  editMemory(id: string, patch: { content?: string; scope?: string; type?: MemoryEntry['type'] }): Promise<MemoryEntry>;
+  editMemory(id: string, patch: { content?: string; scope?: string; type?: MemoryEntry['type']; dueAt?: null }): Promise<MemoryEntry>;
+  /** Refuses with `stale_project` when the project changed after `input.revision` was read. */
+  updateProject(input: MobileProjectUpdate): Promise<ProjectView>;
   forgetMemory(id: string): Promise<MemoryEntry>;
   reloadEntries(): void;
   retrieve(query: string, options?: RetrieveOptions): ScoredEntry[];
@@ -211,7 +215,6 @@ export interface VaultSession {
    */
   connectorDownSync(): Promise<DownSyncResult>;
   connectorStartPairing(): Promise<string>;
-  reviewCount: number;
   review: {
     refresh(opts?: { looked?: boolean }): Promise<ReviewView>;
     yes(item: NeedsYesItem, opened: boolean): Promise<ReviewResult>;
@@ -225,8 +228,9 @@ export interface VaultSession {
   listLivingPageProposals(): LivingPageProposalView[];
   acceptLivingPageProposal(id: string): Promise<LivingPageView>;
   dismissLivingPageProposal(id: string): Promise<{ id: string; dismissed: boolean }>;
-  promoteInbox(id: string, targetScope: string): Promise<MemoryEntry>;
-  getGardenerBrief(): MobileGardenerSummary | null;
+  listReminders(): GardenerTemporalItem[];
+  /** Everything the Review tab shows: changes, summary updates and reminders. */
+  waitingCount: number;
   listSharedBrains(): BrainIdentityRecord[];
   syncProtocol: 'v1' | 'v2';
   upgradeToV2Sync(): Promise<void>;
@@ -265,6 +269,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
   const [isDemo, setIsDemo] = useState(false);
   const [justCreatedVault, setJustCreatedVault] = useState(false);
   const vaultRef = useRef<Vault | null>(null);
+  const writerSessionRef = useRef(Crypto.randomUUID().toLowerCase());
   const masterKeyRef = useRef<Buffer | null>(null);
   const isDemoRef = useRef(false);
   const syncStateRef = useRef<SyncState>(syncState);
@@ -1069,7 +1074,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
   const editMemory = useCallback(
     async (
       id: string,
-      patch: { content?: string; scope?: string; type?: MemoryEntry['type'] },
+      patch: { content?: string; scope?: string; type?: MemoryEntry['type']; dueAt?: null },
     ): Promise<MemoryEntry> => {
       const entry = await vaultGate.run(async () => {
         const vault = vaultRef.current;
@@ -1316,7 +1321,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     return result;
   }, [connectorContext, maybeConnectorEntitlement, reloadEntries, pushAfterSave]);
 
-  const [reviewCount, setReviewCount] = useState(0);
+  const [reviewCount, setReviewCount] = useState<number | null>(null);
   const reviewRefreshedAtRef = useRef(0);
   const reviewPorts = useMemo((): ReviewPorts => {
     const withConnector = async <T,>(fn: (conn: { server: string; deviceSecret: Buffer; entitlement?: string }) => Promise<T>): Promise<T> => {
@@ -1432,10 +1437,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         const stamp = vaultVersion !== null && syncServerUrl ? { server: vaultServerHashForPhone(syncServerUrl), version: vaultVersion } : undefined;
         await connectorPushScopes(scopes, stamp);
       },
-      setBadge: async (count) => {
-        setReviewCount(count);
-        await setAppBadge(count);
-      },
+      setBadge: async (count) => setReviewCount(count),
     };
   }, [connectorContext, maybeConnectorEntitlement, reloadEntries, trackPush, runPushSequence, connectorPushScopes]);
 
@@ -1456,7 +1458,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     if (status !== 'unlocked' || isDemo) {
-      if (status !== 'unlocked') setReviewCount(0);
+      if (status !== 'unlocked') setReviewCount(null);
       return;
     }
     let active = true;
@@ -1548,7 +1550,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     closeSession();
     await wipeAllSecrets();
     await clearReviewState();
-    setReviewCount(0);
+    setReviewCount(null);
     await setAppBadge(0);
     deleteIfExists(vaultPath());
     for (const sidecar of vaultSidecarPaths(vaultPath())) deleteIfExists(sidecar);
@@ -1634,25 +1636,24 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     [reloadEntries, pushAfterSave],
   );
 
-  const promoteInbox = useCallback(
-    async (id: string, targetScope: string): Promise<MemoryEntry> => {
-      const moved = await vaultGate.run(async () => {
+  const updateProject = useCallback(
+    async (input: MobileProjectUpdate): Promise<ProjectView> => {
+      const saved = await vaultGate.run(async () => {
         const vault = vaultRef.current;
-        if (!vault) throw new Error('Unlock the vault before promoting inbox items.');
+        if (!vault) throw new Error('Unlock NorthKeep before changing a project.');
         await saveLocalDirty(true);
-        return promoteInboxItem(vault, id, targetScope);
+        return updateMobileProject(vault, input, writerSessionRef.current);
       });
       reloadEntries();
       await pushAfterSave();
-      return moved;
+      return saved;
     },
     [reloadEntries, pushAfterSave],
   );
 
-  const getGardenerBrief = useCallback((): MobileGardenerSummary | null => {
+  const listReminders = useCallback((): GardenerTemporalItem[] => {
     const vault = vaultRef.current;
-    if (!vault) return null;
-    return buildMobileGardenerBrief(vault);
+    return vault ? listMobileReminders(vault) : [];
   }, []);
 
   const listSharedBrains = useCallback((): BrainIdentityRecord[] => {
@@ -1660,6 +1661,23 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     if (!vault) return [];
     return listMobileSharedBrains(vault);
   }, []);
+
+  const otherWaiting = useMemo(() => {
+    const vault = vaultRef.current;
+    if (status !== 'unlocked' || !vault) return 0;
+    try {
+      return listMobileLivingPageProposals(vault).length + listMobileReminders(vault).length;
+    } catch {
+      return 0;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- entries changes whenever the vault does
+  }, [status, entries]);
+  const waitingCount = (reviewCount ?? 0) + otherWaiting;
+
+  useEffect(() => {
+    // Null until the kept count is read, so unlocking never blanks the icon.
+    if (status === 'unlocked' && !isDemo && reviewCount !== null) void setAppBadge(waitingCount);
+  }, [status, isDemo, reviewCount, waitingCount]);
 
   const value = useMemo<VaultSession>(
     () => ({
@@ -1685,6 +1703,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       lastSyncedAt,
       addMemory,
       editMemory,
+      updateProject,
       forgetMemory,
       reloadEntries,
       retrieve,
@@ -1702,7 +1721,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       connectorScopeStore,
       connectorDownSync,
       connectorStartPairing,
-      reviewCount,
+      waitingCount,
       review,
       listLivingPages,
       getLivingPage,
@@ -1710,8 +1729,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       listLivingPageProposals,
       acceptLivingPageProposal,
       dismissLivingPageProposal,
-      promoteInbox,
-      getGardenerBrief,
+      listReminders,
       listSharedBrains,
       syncProtocol,
       upgradeToV2Sync,
@@ -1739,6 +1757,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       lastSyncedAt,
       addMemory,
       editMemory,
+      updateProject,
       forgetMemory,
       reloadEntries,
       retrieve,
@@ -1756,7 +1775,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       connectorScopeStore,
       connectorDownSync,
       connectorStartPairing,
-      reviewCount,
+      waitingCount,
       review,
       listLivingPages,
       getLivingPage,
@@ -1764,8 +1783,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       listLivingPageProposals,
       acceptLivingPageProposal,
       dismissLivingPageProposal,
-      promoteInbox,
-      getGardenerBrief,
+      listReminders,
       listSharedBrains,
       syncProtocol,
       upgradeToV2Sync,

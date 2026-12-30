@@ -39,7 +39,7 @@ export default function Unlock() {
     setBusy(true);
     try {
       const result = await session.unlockWithBiometrics();
-      if (result === 'unlocked') router.replace('/projects');
+      if (result === 'unlocked') router.replace('/memories');
       if (result === 'gone') {
         // They had already chosen Face ID, so the next unlock sets it up again.
         setEnableBiometrics(true);
@@ -66,7 +66,7 @@ export default function Unlock() {
     try {
       await session.unlockWithPassphrase(passphrase, { enableBiometricCache: enableBiometrics });
       setPassphrase('');
-      router.replace('/projects');
+      router.replace('/memories');
     } catch (err) {
       setError(describe(err));
     } finally {

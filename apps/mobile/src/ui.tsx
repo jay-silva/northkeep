@@ -292,12 +292,14 @@ export function SearchField({
   onChangeText,
   placeholder,
   accessibilityLabel,
+  autoFocus,
   style,
 }: {
   value: string;
   onChangeText: (v: string) => void;
   placeholder: string;
   accessibilityLabel?: string;
+  autoFocus?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   return (
@@ -312,6 +314,7 @@ export function SearchField({
         accessibilityLabel={accessibilityLabel ?? placeholder}
         autoCapitalize="none"
         autoCorrect={false}
+        autoFocus={autoFocus}
         returnKeyType="search"
       />
       {value.length > 0 ? (

@@ -30,7 +30,7 @@ import {
 } from '@northkeep/sync';
 import { createSyncServer } from '../../sync-server/dist/server.js';
 import { InMemoryStorage } from '../../sync-server/dist/storage.js';
-import { captureToInbox, promoteInboxItem, saveMobileLivingPage } from '../src/lib/second-brain.js';
+import { saveMobileLivingPage } from '../src/lib/second-brain.js';
 import {
   adoptV2FromServerMobile,
   bootstrapFreshV2VaultMobile,
@@ -100,7 +100,7 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
 
     let phoneVault = Vault.openWithKey(phonePath, Buffer.from(masterKey));
     expect(isVaultOnV2(phoneVault)).toBe(false);
-    const offlinePhoneMem = captureToInbox(phoneVault, { content: 'Captured offline on iPhone before adopt' });
+    const offlinePhoneMem = phoneVault.remember({ type: 'semantic', scope: 'inbox', content: 'Captured offline on iPhone before adopt' });
 
     const adoptRes = await adoptV2FromServerMobile({
       vault: phoneVault,
@@ -166,15 +166,24 @@ describe('mobile Delta Sync (v2) end-to-end', () => {
     });
     phoneVault = adopted.vault;
 
-    const cap1 = captureToInbox(phoneVault, { content: 'Order 18g VST basket', dueAt: '2026-12-20T00:00:00Z' });
-    const cap2 = captureToInbox(phoneVault, { content: 'Review Q1 engineering roadmap' });
-    const promoted = promoteInboxItem(phoneVault, cap2.id, 'work');
+    const cap1 = phoneVault.remember({ type: 'semantic', scope: 'inbox', content: 'Order 18g VST basket', dueAt: '2026-12-20T00:00:00Z' });
+    const cap2 = phoneVault.remember({ type: 'semantic', scope: 'inbox', content: 'Review Q1 engineering roadmap' });
+    const promoted = phoneVault.editMemory(cap2.id, { scope: 'work' }, { actor: 'owner' });
+    const page = phoneVault.updateLivingPage({
+      key: 'topic:espresso',
+      scope: 'personal',
+      title: 'Espresso',
+      content: `## Setup\n- Primary machine [m:${seedMem.id}]\n`,
+      expectedRevision: null,
+      actor: 'owner',
+      source: 'mobile:owner',
+    });
     saveMobileLivingPage(phoneVault, {
       key: 'topic:espresso',
       scope: 'personal',
       title: 'Espresso Setup',
-      content: `## Setup\n- Primary machine [m:${seedMem.id}]\n`,
-      expectedRevision: null,
+      text: 'Setup\n- Primary machine',
+      expectedRevision: page.revision,
     });
     const customEntry = phoneVault.remember({
       content: 'Custom project scope entry from iPhone',

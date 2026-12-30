@@ -26,7 +26,7 @@ The Review tab lists what an AI app on Cloud Connect asked to change in a memory
 - **If your phone saves a change while it is behind your other devices, it keeps its own copy, so a memory you retired on another device can come back without a question.** The phone says it kept its copy and saves the other one as a backup. A Yes or an Undo on the phone is refused while the phone is not in sync, but any other save on a phone that is behind can still do this.
 - **A Yes or an Undo reaches your AI apps within seconds only when the phone's upload of the vault goes through cleanly.** If another device uploaded first, or Cloud Connect cannot be reached, the change is saved on the phone and reaches your AI apps when a Mac that has it next syncs, or at the phone's next clean upload after another Yes or Undo. The screen says "Saved on this phone" when that happens. With only a phone and no Mac, nothing retries it for you.
 - **With vault sync set up, the phone never tells Cloud Connect that a request is done.** A replacement's request clears itself at the next read by any device once an upload has left the old memory out. A deletion's request stays on Cloud Connect until a Mac syncs; it only hides a memory that is already gone.
-- **If the phone cannot write its own list after a Yes, the change is still saved and synced, but it is not listed under Accepted lately and cannot be undone on the phone.** The screen says so.
+- **If the phone cannot write its own list after a Yes, the change is still saved and synced, but it is not listed under Past changes and cannot be undone on the phone.** The screen says so.
 - **The phone reads Cloud Connect when you open the app, at most once every 15 minutes, and whenever you open or pull down the Review tab.** Cloud Connect can therefore tell when the phone app is open. Nothing is read while the app is closed, and a phone that shares no collection and never paired an AI app makes no call.
 - **The number on the app icon is what the phone knew when NorthKeep last ran.** It needs the notification permission, which iOS asks for the first time something needs your yes; NorthKeep never shows a notification. If you decline, only the tab's own red number shows. Answers hidden with Not now are not counted.
 - **A deletion request does not say which app asked or when.** NorthKeep never recorded it. "Arrived" on a replacement is when the new memory reached this phone, not when the app asked.
@@ -768,7 +768,9 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   Claude.ai via Cloud Connect can call `project_list`, `project_get`,
   `project_update`, and `project_create`; the first three need a shared
   project scope, and creation is covered in the M14 section below. After `northkeep share sync`, local agents see one
-  live working document via `project_get`. Mobile has no project tools yet.
+  live working document via `project_get`. The phone app can change where a
+  project stands and what is next; it cannot change the rest, and its steps are
+  read-only there.
   ChatGPT still sees a shared project through `search` / `fetch` and the
   generic memory tools; it does not have to use the project tools.
 - **The Log grows the vault, not the doc.** Every update stores a full

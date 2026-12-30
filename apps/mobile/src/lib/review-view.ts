@@ -1,12 +1,8 @@
 import type { AcceptedLine, AnswerReport, NeedsYesItem } from '@northkeep/sync';
 
 export const REVIEW_TITLE = 'Review';
-export const REVIEW_SECTION_NEEDS = 'Needs your yes';
-export const REVIEW_SECTION_ACCEPTED = 'Accepted lately';
-export const REVIEW_EMPTY_TITLE = 'Nothing needs your yes.';
-export const REVIEW_EMPTY_BODY =
-  'When an AI app asks to change or remove a memory, or a fact about money, ownership, accounts, legal matters or numbers needs you, it shows here.';
-export const REVIEW_EMPTY_ACCEPTED = 'Answers your AI apps settle in chat, and each Yes you give on this phone, are listed under Accepted lately.';
+export const REVIEW_SECTION_ACCEPTED = 'Past changes';
+export const REVIEW_ALL_DONE = 'All done.';
 export const REVIEW_REPORTED_WORDS = 'Reported words';
 export const REVIEW_REPORTED_FACT = 'Reported fact';
 export const REVIEW_VOID_LINE = "An app's answer could not be used, so nothing changed.";
@@ -51,8 +47,8 @@ export function answerYesLine(answer: AnswerReport['answer']): string {
 export function chatSinceLine(count: number): string | null {
   if (!Number.isFinite(count) || count <= 0) return null;
   return count === 1
-    ? '1 answer was accepted in chat since you last looked. It is under Accepted lately, with an Undo.'
-    : `${count} answers were accepted in chat since you last looked. They are under Accepted lately, each with an Undo.`;
+    ? '1 answer was accepted in chat since you last looked. It is under Past changes, with an Undo.'
+    : `${count} answers were accepted in chat since you last looked. They are under Past changes, each with an Undo.`;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -88,6 +84,13 @@ export function yesLine(kind: NeedsYesItem['kind']): string {
 export function buttonLabels(kind: NeedsYesItem['kind']): { yes: string; no: string; later: string } {
   if (kind === 'answer') return { yes: 'Yes, apply it', no: 'No', later: 'Not now' };
   return kind === 'replace' ? { yes: 'Replace', no: 'Keep both', later: 'Not now' } : { yes: 'Forget', no: 'Keep it', later: 'Not now' };
+}
+
+/** `date` is a calendar day, so it is read as written and not moved by the time zone. */
+export function dueLine(date: string, overdue: boolean): string {
+  const [, month, day] = date.slice(0, 10).split('-').map(Number);
+  const when = month && day && MONTHS[month - 1] ? `${MONTHS[month - 1]} ${day}` : date;
+  return overdue ? `Reminder. Was due ${when}.` : `Reminder. Due ${when}.`;
 }
 
 export function acceptedLead(line: Pick<AcceptedLine, 'state'> & Partial<Pick<AcceptedLine, 'kind' | 'by'>>): string {
@@ -128,5 +131,5 @@ export function tabBadge(count: number): string | null {
 
 export function tabLabel(count: number): string {
   const n = tabBadge(count);
-  return n === null ? 'Review' : `Review, ${n} need${count === 1 ? 's' : ''} your yes`;
+  return n === null ? 'Review' : `Review, ${n} waiting`;
 }

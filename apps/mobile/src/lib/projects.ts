@@ -53,9 +53,8 @@ export interface ProjectRow {
   progress: string | null;
 }
 
-function compareRows(a: ProjectRow, b: ProjectRow, sort: 'recent' | 'name'): number {
+function compareRows(a: ProjectRow, b: ProjectRow): number {
   if (a.conflict !== b.conflict) return a.conflict ? -1 : 1;
-  if (sort === 'name') return a.name.localeCompare(b.name) || a.slug.localeCompare(b.slug);
   if (a.updatedAt === b.updatedAt) return a.slug.localeCompare(b.slug);
   if (a.updatedAt === null) return 1;
   if (b.updatedAt === null) return -1;
@@ -70,17 +69,17 @@ export function projectRows(entries: readonly MemoryEntry[]): ProjectRow[] {
   const rows = listProjectOverview(entriesReader(entries)).map((p): ProjectRow => {
     const notes: string[] = [];
     if (p.conflict) notes.push('Open NorthKeep on your Mac to choose which version to keep.');
-    if (p.draft) notes.push('Draft, not yet confirmed');
+    if (p.draft) notes.push('Draft');
     if (p.imported) notes.push('Imported; the date is when it was imported');
     const line = p.status === null ? '' : boardStatusLine(p.status, STATUS_MAX_CHARS);
     return {
       slug: p.project,
-      name: p.title ?? p.project,
-      statusLine: line.length > 0 ? line : p.conflict ? 'More than one version is saved' : 'No status yet',
+      name: p.title ?? projectName(p.project),
+      statusLine: line.length > 0 ? line : p.conflict ? 'More than one version is saved' : 'Nothing written yet',
       updatedAt: p.updated_at,
       appName: p.last_writer_host,
       notes,
-      nextAction: p.conflict ? 'Choose a version first' : textBlocks(p.next_actions ?? '').find(block => block.text.trim())?.text ?? 'No next action recorded',
+      nextAction: p.conflict ? '' : textBlocks(p.next_actions ?? '').find(block => block.text.trim())?.text ?? '',
       searchText: [p.project, p.title, p.status, p.next_actions].filter(Boolean).join(' ').toLocaleLowerCase(),
       conflict: p.conflict,
       draft: p.draft,
@@ -88,12 +87,33 @@ export function projectRows(entries: readonly MemoryEntry[]): ProjectRow[] {
       progress: p.conflict ? null : progressLine(p.milestones),
     };
   });
-  return rows.sort((a, b) => compareRows(a, b, 'recent'));
+  return rows.sort(compareRows);
 }
 
-export function filterProjectRows(rows: readonly ProjectRow[], query: string, filter: 'all' | 'attention' | 'draft', sort: 'recent' | 'name'): ProjectRow[] {
-  return rows.filter(row => row.searchText.includes(query.trim().toLocaleLowerCase()) &&
-    (filter === 'all' || (filter === 'attention' ? row.conflict : row.draft))).sort((a, b) => compareRows(a, b, sort));
+export function filterProjectRows(rows: readonly ProjectRow[], query: string): ProjectRow[] {
+  const words = query.trim().toLocaleLowerCase();
+  return rows.filter((row) => row.searchText.includes(words));
+}
+
+/** A project with no title of its own, in words rather than its short code. */
+export function projectName(slug: string): string {
+  const words = slug.split('-').filter(Boolean).map((part) => part[0]!.toUpperCase() + part.slice(1)).join(' ');
+  return words || slug;
+}
+
+export function firstSentence(text: string): string {
+  const first = text.trim().split('\n')[0]!.replace(/^#{1,6}\s+/, '').replace(/\*\*|__|`/g, '');
+  const end = first.search(/[.!?](\s|$)/);
+  if (end >= 0 && end < 240) return first.slice(0, end + 1);
+  return first.length > 240 ? `${first.slice(0, 240).replace(/\s+\S*$/, '')}…` : first;
+}
+
+export function continueRequest(project: { slug: string; name: string }): string {
+  return `Let’s work on my NorthKeep project “${project.name}” (${project.slug}).`;
+}
+
+export function newProjectRequest(name: string): string {
+  return `Start a NorthKeep project called “${name.trim()}”. Suggest the steps first, and create it once I agree.`;
 }
 
 export type TextBlock = { kind: 'item'; text: string } | { kind: 'paragraph'; text: string };
@@ -184,6 +204,9 @@ export function milestonesView(plan: MilestonePlan, thisYear: number): Milestone
 export interface ProjectDetail {
   slug: string;
   name: string;
+  /** What Update edits, exactly as saved, and the version it edits. */
+  edit: { revision: string; status: string; nextActions: string };
+  lead: string;
   updatedAt: string;
   appName: string | null;
   draft: boolean;
@@ -211,7 +234,9 @@ export function projectDetail(entries: readonly MemoryEntry[], slug: string, tod
       ok: true,
       detail: {
         slug: view.project,
-        name: view.title ?? view.project,
+        name: view.title ?? projectName(view.project),
+        edit: { revision: view.revision, status: view.status, nextActions: view.next_actions },
+        lead: firstSentence(view.status) || 'Nothing written yet.',
         updatedAt: view.updated_at,
         appName: view.last_writer?.host ?? null,
         draft: view.draft,
@@ -233,7 +258,7 @@ export function projectDetail(entries: readonly MemoryEntry[], slug: string, tod
     if (err instanceof ProjectHandoffError && err.code === 'invalid_request') {
       return { ok: false, message: 'This project document cannot be read here. Open it on your Mac to fix it.' };
     }
-    return { ok: false, message: 'That project is not on this phone. Pull down on Memories to sync.' };
+    return { ok: false, message: 'That project is not on this phone. Go to Memories and pull down.' };
   }
 }
 

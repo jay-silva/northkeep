@@ -11,16 +11,15 @@ import { useVaultSession } from './lib/vault-session';
 type Tab = {
   route: string;
   label: string;
-  accessibilityLabel?: string;
   icon: keyof typeof Ionicons.glyphMap;
   activeIcon: keyof typeof Ionicons.glyphMap;
 };
 
 const TABS: Tab[] = [
-  { route: '/projects', label: 'Projects', icon: 'folder-open-outline', activeIcon: 'folder-open' },
   { route: '/memories', label: 'Memories', icon: 'albums-outline', activeIcon: 'albums' },
+  { route: '/projects', label: 'Projects', icon: 'folder-open-outline', activeIcon: 'folder-open' },
   { route: '/review', label: 'Review', icon: 'checkmark-circle-outline', activeIcon: 'checkmark-circle' },
-  { route: '/brain', label: 'Brain', accessibilityLabel: 'Second Brain', icon: 'bulb-outline', activeIcon: 'bulb' },
+  { route: '/apps', label: 'Apps', icon: 'apps-outline', activeIcon: 'apps' },
   { route: '/settings', label: 'Settings', icon: 'settings-outline', activeIcon: 'settings' },
 ];
 
@@ -32,7 +31,7 @@ export function BottomNav() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const sides = useReadableSides();
-  const { reviewCount } = useVaultSession();
+  const { waitingCount } = useVaultSession();
   const onMain = TABS.some((t) => isActive(pathname, t.route));
   if (!onMain) return null;
   return (
@@ -40,7 +39,7 @@ export function BottomNav() {
       {TABS.map((t) => {
         const active = isActive(pathname, t.route);
         const tint = active ? colors.accent : colors.muted;
-        const badge = t.route === '/review' ? tabBadge(reviewCount) : null;
+        const badge = t.route === '/review' ? tabBadge(waitingCount) : null;
         return (
           <Pressable
             key={t.route}
@@ -51,7 +50,7 @@ export function BottomNav() {
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
             accessibilityLabel={
-              t.route === '/review' ? tabLabel(reviewCount) : (t.accessibilityLabel ?? t.label)
+              t.route === '/review' ? tabLabel(waitingCount) : t.label
             }
           >
             <View style={[styles.activeBar, active && styles.activeBarOn]} />

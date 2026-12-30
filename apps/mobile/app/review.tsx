@@ -1,12 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, router } from 'expo-router';
+import type { GardenerTemporalItem, LivingPageProposalView } from '@northkeep/core';
 import { boxWindows, needsShowAll, type AcceptedLine, type NeedsYesItem } from '@northkeep/sync';
 import type { ReviewResult, ReviewView } from '../src/lib/review-flow';
 import {
-  REVIEW_EMPTY_ACCEPTED,
-  REVIEW_EMPTY_BODY,
-  REVIEW_EMPTY_TITLE,
+  REVIEW_ALL_DONE,
   REVIEW_FORGET_CONFIRM_BODY,
   REVIEW_FORGET_CONFIRM_TITLE,
   REVIEW_FORGOTTEN_LINE,
@@ -14,7 +13,6 @@ import {
   REVIEW_REPORTED_FACT,
   REVIEW_REPORTED_WORDS,
   REVIEW_SECTION_ACCEPTED,
-  REVIEW_SECTION_NEEDS,
   REVIEW_UNDO_BOTH_BODY,
   REVIEW_UNDO_CONFIRM_BODY,
   REVIEW_UNDO_CONFIRM_TITLE,
@@ -29,15 +27,25 @@ import {
   reportedLead,
   retiredLabel,
   dayLabel,
+  dueLine,
   hiddenLine,
   reviewHeading,
   sourceLines,
   waitingOnMacLine,
   yesLine,
 } from '../src/lib/review-view';
+import { memoryTitle } from '../src/lib/memory-view';
+import { showToast } from '../src/lib/toast';
 import { classifyConnectorError } from '../src/lib/connect-flow';
 import { useVaultSession } from '../src/lib/vault-session';
+import { SummaryChange } from '../src/SummaryChange';
+import { Expand, SyncNotice, TextLink } from '../src/simple';
 import { Button, ErrorNote, colors, type, useAnnounce } from '../src/ui';
+
+type Waiting =
+  | { kind: 'change'; id: string; item: NeedsYesItem }
+  | { kind: 'summary'; id: string; proposal: LivingPageProposalView }
+  | { kind: 'reminder'; id: string; reminder: GardenerTemporalItem };
 
 export default function Review() {
   const session = useVaultSession();
@@ -48,6 +56,8 @@ export default function Review() {
   const [notice, setNotice] = useState<string | null>(null);
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const [since, setSince] = useState(0);
+  // Items put off for this visit go to the back of the line, never out of it.
+  const [skipped, setSkipped] = useState<string[]>([]);
   useAnnounce(notice);
 
   const refresh = useCallback(async () => {
@@ -65,6 +75,16 @@ export default function Review() {
   useEffect(() => {
     if (session.status === 'unlocked') void refresh();
   }, [session.status, refresh]);
+
+  const queue = useMemo((): Waiting[] => {
+    if (session.status !== 'unlocked') return [];
+    const all: Waiting[] = [
+      ...(view?.items ?? []).map((item) => ({ kind: 'change' as const, id: item.id, item })),
+      ...session.listLivingPageProposals().map((proposal) => ({ kind: 'summary' as const, id: proposal.id, proposal })),
+      ...session.listReminders().flatMap((reminder) => (reminder.id ? [{ kind: 'reminder' as const, id: reminder.id, reminder }] : [])),
+    ];
+    return all.sort((a, b) => skipped.lastIndexOf(a.id) - skipped.lastIndexOf(b.id));
+  }, [session, view, skipped]);
 
   if (session.status === 'locked') return <Redirect href="/unlock" />;
   if (session.status === 'unlinked') return <Redirect href="/onboarding" />;
@@ -108,10 +128,111 @@ export default function Review() {
     ]);
   }
 
+  async function onReminderDone(id: string) {
+    setBusyId(id);
+    setError(null);
+    try {
+      await session.editMemory(id, { dueAt: null });
+      showToast('Done');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   const now = new Date();
+  const current = queue[0];
+  const nothingWaits = view !== null && queue.length === 0 && view.items.length === 0 && view.hidden === 0 && view.waiting_on_mac === 0;
   const macLine = waitingOnMacLine(view?.waiting_on_mac ?? 0);
   const laterLine = hiddenLine(view?.hidden ?? 0);
   const sinceLine = chatSinceLine(since);
+
+  function renderChange(item: NeedsYesItem) {
+    const isOpen = opened[item.id] === true;
+    const windows = boxWindows(item.boxes.map((b) => b.text));
+    const cut = needsShowAll(item);
+    const labels = buttonLabels(item.kind);
+    const busy = busyId === item.id;
+    return (
+      <View key={item.id} style={styles.card}>
+        <Text style={styles.cardTitle} accessibilityRole="header">{reviewHeading(item.kind)}</Text>
+        {sourceLines(item).map((line) => (
+          <Text key={line} style={styles.small}>{line}</Text>
+        ))}
+        {item.boxes.map((box, i) => {
+          const w = windows[i]!;
+          const shown = isOpen || !cut ? box.text : `${w.cut_start ? '… ' : ''}${w.text}${w.cut_end ? ' …' : ''}`;
+          return (
+            <View key={box.label} style={styles.boxWrap}>
+              <Text style={styles.boxLabel}>{box.label}</Text>
+              <View style={styles.box} accessible accessibilityLabel={`${box.label}: ${shown}`}>
+                <Text style={styles.boxText}>{shown}</Text>
+              </View>
+            </View>
+          );
+        })}
+        {cut && !isOpen ? (
+          <Pressable
+            style={styles.showAll}
+            onPress={() => setOpened((o) => ({ ...o, [item.id]: true }))}
+            accessibilityRole="button"
+            accessibilityLabel="Show all of the text"
+          >
+            <Text style={styles.showAllText}>Show all</Text>
+          </Pressable>
+        ) : null}
+        {item.report ? (
+          <>
+            <Text style={styles.small}>{reportedLead(item.app)}</Text>
+            <View style={styles.boxWrap}>
+              <Text style={styles.boxLabel}>{REVIEW_REPORTED_WORDS}</Text>
+              <View style={styles.box} accessible accessibilityLabel={`${REVIEW_REPORTED_WORDS}: ${item.report.said}`}>
+                <Text style={styles.boxText}>{item.report.said}</Text>
+              </View>
+            </View>
+            <Text style={styles.reportLine}>{reportedAnswer(item.report.answer)}</Text>
+            {item.report.fact ? (
+              <View style={styles.boxWrap}>
+                <Text style={styles.boxLabel}>{REVIEW_REPORTED_FACT}</Text>
+                <View style={styles.box} accessible accessibilityLabel={`${REVIEW_REPORTED_FACT}: ${item.report.fact.text}`}>
+                  <Text style={styles.boxText}>{item.report.fact.text}</Text>
+                </View>
+              </View>
+            ) : null}
+          </>
+        ) : null}
+        <Text style={item.kind === 'forget' ? styles.warnLine : styles.small}>{item.report ? answerYesLine(item.report.answer) : yesLine(item.kind)}</Text>
+        <View style={styles.buttons}>
+          <Button
+            title={labels.yes}
+            kind={item.kind === 'forget' ? 'danger' : 'primary'}
+            style={styles.buttonYes}
+            disabled={busyId !== null || (cut && !isOpen)}
+            busy={busy}
+            onPress={() => onYes(item)}
+          />
+          <View style={styles.buttonRow}>
+            <Button title={labels.no} kind="secondary" style={styles.button} disabled={busyId !== null} onPress={() => void act(item.id, () => session.review.no(item))} />
+            <Button title={labels.later} kind="secondary" style={styles.button} disabled={busyId !== null} onPress={() => void act(item.id, () => session.review.notNow(item))} />
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  function renderReminder(id: string, reminder: GardenerTemporalItem) {
+    const memory = session.getMemory(id);
+    return (
+      <View key={id} style={styles.card}>
+        <Text style={styles.small}>{dueLine(reminder.date, reminder.overdue)}</Text>
+        <Pressable onPress={() => router.push(`/memory/${id}`)} accessibilityRole="button" accessibilityHint="Opens the memory" style={styles.reminder}>
+          <Text style={styles.cardTitle}>{memory ? memoryTitle(memory.content) : reminder.preview}</Text>
+        </Pressable>
+        <Button title="Done" disabled={busyId !== null} busy={busyId === id} onPress={() => void onReminderDone(id)} />
+      </View>
+    );
+  }
 
   return (
     <ScrollView
@@ -119,9 +240,7 @@ export default function Review() {
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onPull()} tintColor={colors.muted} />}
     >
-      <View style={styles.header}>
-        <Text style={styles.small}>{checkedLine(view?.checked_at ?? null)}</Text>
-      </View>
+      <SyncNotice state={session.syncState} />
       <ErrorNote message={error} />
       {notice ? (
         <View style={styles.notice} accessibilityRole="alert">
@@ -131,94 +250,21 @@ export default function Review() {
       {sinceLine ? <Text style={styles.sinceLine}>{sinceLine}</Text> : null}
 
       <View style={styles.section}>
-        <Text style={styles.sectionLabel} accessibilityRole="header">
-          {view && view.items.length > 0 ? `${REVIEW_SECTION_NEEDS} · ${view.items.length}` : REVIEW_SECTION_NEEDS}
-        </Text>
-        {view && view.items.length === 0 ? (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>{REVIEW_EMPTY_TITLE}</Text>
-            <Text style={styles.small}>{REVIEW_EMPTY_BODY}</Text>
-            <Text style={styles.small}>{REVIEW_EMPTY_ACCEPTED}</Text>
-          </View>
+        {queue.length > 1 ? <Text style={styles.small}>{queue.length} left</Text> : null}
+        {view === null && error === null && !current ? <Text style={styles.small}>Checking…</Text> : null}
+        {nothingWaits && error === null ? <Text style={styles.done}>{REVIEW_ALL_DONE}</Text> : null}
+        {current?.kind === 'change' ? renderChange(current.item) : null}
+        {current?.kind === 'summary' ? <SummaryChange key={current.id} proposal={current.proposal} /> : null}
+        {current?.kind === 'reminder' ? renderReminder(current.id, current.reminder) : null}
+        {current && current.kind !== 'change' && queue.length > 1 ? (
+          <TextLink title="Skip for now" onPress={() => setSkipped((ids) => [...ids, current.id])} />
         ) : null}
-        {(view?.items ?? []).map((item) => {
-          const isOpen = opened[item.id] === true;
-          const windows = boxWindows(item.boxes.map((b) => b.text));
-          const cut = needsShowAll(item);
-          const labels = buttonLabels(item.kind);
-          const busy = busyId === item.id;
-          return (
-            <View key={item.id} style={styles.card}>
-              <Text style={styles.cardTitle} accessibilityRole="header">{reviewHeading(item.kind)}</Text>
-              {sourceLines(item).map((line) => (
-                <Text key={line} style={styles.small}>{line}</Text>
-              ))}
-              {item.boxes.map((box, i) => {
-                const w = windows[i]!;
-                const shown = isOpen || !cut ? box.text : `${w.cut_start ? '… ' : ''}${w.text}${w.cut_end ? ' …' : ''}`;
-                return (
-                  <View key={box.label} style={styles.boxWrap}>
-                    <Text style={styles.boxLabel}>{box.label}</Text>
-                    <View style={styles.box} accessible accessibilityLabel={`${box.label}: ${shown}`}>
-                      <Text style={styles.boxText}>{shown}</Text>
-                    </View>
-                  </View>
-                );
-              })}
-              {cut && !isOpen ? (
-                <Pressable
-                  style={styles.showAll}
-                  onPress={() => setOpened((o) => ({ ...o, [item.id]: true }))}
-                  accessibilityRole="button"
-                  accessibilityLabel="Show all of the text"
-                >
-                  <Text style={styles.showAllText}>Show all</Text>
-                </Pressable>
-              ) : null}
-              {item.report ? (
-                <>
-                  <Text style={styles.small}>{reportedLead(item.app)}</Text>
-                  <View style={styles.boxWrap}>
-                    <Text style={styles.boxLabel}>{REVIEW_REPORTED_WORDS}</Text>
-                    <View style={styles.box} accessible accessibilityLabel={`${REVIEW_REPORTED_WORDS}: ${item.report.said}`}>
-                      <Text style={styles.boxText}>{item.report.said}</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.reportLine}>{reportedAnswer(item.report.answer)}</Text>
-                  {item.report.fact ? (
-                    <View style={styles.boxWrap}>
-                      <Text style={styles.boxLabel}>{REVIEW_REPORTED_FACT}</Text>
-                      <View style={styles.box} accessible accessibilityLabel={`${REVIEW_REPORTED_FACT}: ${item.report.fact.text}`}>
-                        <Text style={styles.boxText}>{item.report.fact.text}</Text>
-                      </View>
-                    </View>
-                  ) : null}
-                </>
-              ) : null}
-              <Text style={item.kind === 'forget' ? styles.warnLine : styles.small}>{item.report ? answerYesLine(item.report.answer) : yesLine(item.kind)}</Text>
-              <View style={styles.buttons}>
-                <Button
-                  title={labels.yes}
-                  kind={item.kind === 'forget' ? 'danger' : 'primary'}
-                  style={styles.buttonYes}
-                  disabled={busyId !== null || (cut && !isOpen)}
-                  busy={busy}
-                  onPress={() => onYes(item)}
-                />
-                <View style={styles.buttonRow}>
-                  <Button title={labels.no} kind="secondary" style={styles.button} disabled={busyId !== null} onPress={() => void act(item.id, () => session.review.no(item))} />
-                  <Button title={labels.later} kind="secondary" style={styles.button} disabled={busyId !== null} onPress={() => void act(item.id, () => session.review.notNow(item))} />
-                </View>
-              </View>
-            </View>
-          );
-        })}
         {laterLine ? <Text style={styles.small}>{laterLine}</Text> : null}
         {macLine ? <Text style={styles.small}>{macLine}</Text> : null}
       </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionLabel} accessibilityRole="header">{REVIEW_SECTION_ACCEPTED}</Text>
+      <Expand key={since > 0 ? 'new' : 'none'} title={REVIEW_SECTION_ACCEPTED} startOpen={since > 0}>
+        <View style={styles.section}>
         {view && view.accepted.length === 0 ? <Text style={styles.small}>{REVIEW_NOTHING_ACCEPTED}</Text> : null}
         {(view?.accepted ?? []).map((line) => (
           <View key={`${line.id}:${line.at}`} style={styles.card}>
@@ -253,6 +299,8 @@ export default function Review() {
           </View>
         ))}
       </View>
+      </Expand>
+      <Text style={styles.small}>{checkedLine(view?.checked_at ?? null)}</Text>
     </ScrollView>
   );
 }
@@ -260,10 +308,10 @@ export default function Review() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, paddingBottom: 32, gap: 18 },
-  header: { gap: 4 },
+  done: { ...type.headline, color: colors.text, textAlign: 'center', paddingVertical: 40 },
+  reminder: { minHeight: 44, justifyContent: 'center' },
   small: { ...type.footnote, color: colors.muted },
   section: { gap: 12 },
-  sectionLabel: { ...type.caption, color: colors.muted, letterSpacing: 1, textTransform: 'uppercase' },
   card: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, padding: 16, gap: 10 },
   cardTitle: { ...type.headline, color: colors.text },
   boxWrap: { gap: 4 },
