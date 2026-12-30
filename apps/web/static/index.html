@@ -800,7 +800,7 @@
     .project-choice .project-writer { margin-top:0; }
     .project-choice strong { font-size:18px; }
   }
-  /* First-run setup (welcome → passphrase → connect → try → backup → extras). */
+  /* First-run setup (welcome → password → connect → try → recovery key). */
   .setup-dialog { width:min(460px, calc(100vw - 32px)); max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px); overflow-y:auto; }
   .setup-dialog [hidden] { display:none !important; } /* the flex rows below would otherwise ignore hidden */
   .setup-dialog h2[tabindex="-1"]:focus { outline:none; } /* focused only so screen readers announce the new step */
@@ -808,48 +808,42 @@
   .setup-progress i { flex:1; height:4px; border-radius:999px; background:var(--chip); }
   .setup-progress i.on { background:var(--accent); }
   .setup-dialog .full { width:100%; }
+  #setupOverlay { background:var(--bg); backdrop-filter:none; }
+  .setup-dialog { background:none; border:0; box-shadow:none; }
+  .setup-dialog h2 { margin:0 0 16px; font:500 30px/1.15 var(--serif); letter-spacing:-.01em; }
+  .setup-dialog p { color:var(--ink); font-size:16px; }
+  .setup-dialog label[for] { display:block; margin:0 0 6px; font-size:15px; }
+  .setup-dialog .btn { min-height:46px; font-size:16px; }
+  .setup-dialog .stack { margin-top:28px; }
+  .setup-dialog .err:empty { min-height:0; margin:0; }
+  #keyAskOverlay .full { width:100%; min-height:46px; margin-top:8px; }
   .setup-dialog input[type=password] { min-height:44px; }
   .setup-dialog .stack { display:grid; gap:8px; }
   .setup-dialog .small { font-size:13px; }
   .setup-dialog p.after { margin:10px 0 0; }
   .setup-dialog button.btn.link { border:0; background:none; color:var(--muted-strong, var(--muted)); text-decoration:underline; text-underline-offset:4px; min-width:44px; }
-  .setup-or { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:12px; margin:2px 0; }
-  .setup-or::before, .setup-or::after { content:''; flex:1; height:1px; background:var(--line); }
-  .setup-demo-banner { display:flex; gap:10px; align-items:center; background:var(--warn-bg); border:1px solid var(--warn-line); color:var(--warn-ink); border-radius:12px; padding:8px 12px; font-size:13px; margin-bottom:12px; }
-  .setup-demo-mem { padding:10px 0; border-bottom:1px solid var(--line); }
-  .setup-demo-mem:last-of-type { border-bottom:0; }
-  .setup-mem-text { font:500 16px/1.4 var(--serif); }
-  .setup-prov { font:500 12px/1.4 var(--sans); color:var(--muted); margin-top:6px; display:flex; flex-wrap:wrap; gap:6px 14px; }
+  .setup-dialog p.key-done, .key-done { margin:14px 0 0; font-weight:600; color:var(--accent); }
+  .setup-dialog p.setup-brand { margin:0 0 40px; font:500 24px/1 var(--serif); color:var(--accent); }
+  .setup-dialog p.setup-send { margin:14px 0; padding:16px; border:1px solid var(--line); border-radius:12px; background:var(--bg); color:var(--ink); font:500 20px/1.35 var(--serif); overflow-wrap:anywhere; }
+  .setup-sample > div { padding:14px 0; border-bottom:1px solid var(--line); font-size:16px; }
+  .setup-sample { margin:8px 0 18px; }
+  .say-box.plain { background:var(--bg); color:var(--ink); }
+  #printKey { display:none; }
+  #printKey .print-key { font:600 20px/1.8 var(--mono); }
+  @media print {
+    body:has(#printKey:not(:empty)) > :not(#printKey) { display:none !important; }
+    #printKey:not(:empty) { display:block; padding:24px; background:#fff; color:#000; }
+  }
   .setup-app-row { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line); min-height:44px; }
   .setup-app-row:first-child { border-top:0; }
   .setup-app-row .name { flex:1; font-weight:600; }
   .setup-app-row .sub { display:block; font-size:12px; color:var(--muted); font-weight:400; }
-  .setup-connected-note { background:var(--ok-bg); color:var(--ok); border-radius:10px; padding:8px 12px; font-size:13px; margin:2px 0 6px; }
-  .setup-prompt { display:flex; align-items:center; gap:10px; background:var(--chip); border-radius:12px; padding:8px 8px 8px 14px; margin:6px 0 10px; }
-  .setup-prompt q { flex:1; font:500 16px/1.35 var(--serif); quotes:'\201C' '\201D'; }
-  .setup-prompt .btn { flex:none; }
   .setup-waiting { display:flex; align-items:center; gap:10px; font-size:13px; color:var(--muted); padding:8px 0; }
   .setup-dot { width:8px; height:8px; border-radius:50%; background:var(--accent); flex:none; animation:setup-pulse 1.6s ease-in-out infinite; }
   @keyframes setup-pulse { 0%,100% { box-shadow:0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); } 50% { box-shadow:0 0 0 6px color-mix(in srgb, var(--accent) 10%, transparent); } }
   @media (prefers-reduced-motion: reduce) { .setup-dot { animation:none; box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); } }
-  .setup-memory { border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:10px; padding:12px 14px; margin:4px 0 12px; background:color-mix(in srgb, var(--accent) 6%, var(--panel)); }
-  .setup-memory .setup-mem-text { font-size:18px; }
-  .setup-new-pill { font:600 11px/1 var(--sans); letter-spacing:.06em; color:var(--accent); text-transform:uppercase; }
-  .setup-path { font-family:var(--mono); font-size:13px; margin-top:6px; color:var(--ink); overflow-wrap:anywhere; }
   .setup-dialog label.check { align-items:flex-start; color:var(--ink); min-height:44px; margin:4px 0 14px; }
   .setup-dialog label.check input { width:20px; height:20px; margin:2px 0 0; flex:none; accent-color:var(--accent); }
-  .setup-proj { border:1px solid var(--accent); border-radius:12px; padding:14px; margin-bottom:12px; }
-  .setup-proj .kicker { font:600 11px/1.2 var(--sans); text-transform:uppercase; letter-spacing:.1em; color:var(--accent); margin:0 0 6px; }
-  .setup-proj h3 { margin:0 0 6px; font:500 19px/1.25 var(--serif); }
-  .setup-proj p { margin:0 0 10px; font-size:14px; }
-  .setup-proj .small { font-size:12px; margin:8px 0 0; }
-  .setup-loop { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:0 0 12px; }
-  .setup-loop div { background:var(--chip); border-radius:10px; padding:8px 10px; font-size:13px; }
-  .setup-loop b { display:block; font-weight:600; }
-  @media (max-width:420px) { .setup-loop { grid-template-columns:1fr; } }
-  .setup-opt { border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:10px; }
-  .setup-opt strong { display:block; }
-  .setup-opt p { margin:4px 0 10px; font-size:13px; }
   @media (max-width:430px) { .setup-dialog { padding:20px 18px; } }
   /* Second Brain & Living Pages workspace */
   #pageReaderTitle { margin:0 0 6px; font:500 27px/1.15 var(--serif); letter-spacing:-.015em; }
@@ -1462,6 +1456,7 @@
     <div class="page-head simple"><h2>Settings</h2></div>
     <nav id="settingsNav" class="row-list" aria-label="Settings">
       <button data-sub="sync">Your devices<span class="row-note" id="settingsSyncNote"></span></button>
+      <button data-sub="key">Recovery key</button>
       <button data-sub="import">Bring in memories</button>
       <button data-sub="tidy">Tidy up</button>
       <button type="button" id="exportBtn">Save a copy</button>
@@ -1470,6 +1465,10 @@
       <button data-sub="advanced">Advanced</button>
       <button type="button" id="lockBtn" hidden>Lock</button>
     </nav>
+  </section>
+  <section id="view-key" hidden>
+    <div class="page-head simple"><h2>Recovery key</h2></div>
+    <div id="keyPanel"></div>
   </section>
   <section id="view-connect" hidden>
     <div class="page-head simple"><h2 id="connectHeading" tabindex="-1">Apps</h2></div>
@@ -1698,10 +1697,10 @@
 </div>
 <div class="overlay" id="unlockOverlay" hidden>
   <div class="dialog">
-    <h2>Unlock your vault</h2>
-    <p id="unlockLead">Your memories are encrypted on this computer. Enter your passphrase to open them.</p>
-    <div class="err" id="unlockErr"></div>
-    <input type="password" id="passphrase" placeholder="Passphrase">
+    <h2>Welcome back</h2>
+    <label for="passphrase">Password</label>
+    <input type="password" id="passphrase" autocomplete="current-password">
+    <div class="err" id="unlockErr" role="alert"></div>
     <label class="check" id="rememberRow"><input type="checkbox" id="remember"> <span id="rememberLabel">Keep unlocked on this computer</span></label>
     <p class="muted" id="rememberWarn" hidden style="margin:8px 0 0;font-size:13px"></p>
     <button class="btn primary" id="unlockBtn" style="width:100%">Unlock</button>
@@ -1712,11 +1711,11 @@
     <h2 id="linkDeviceTitle">Link mobile device</h2>
     <div id="linkDeviceAuthStep">
       <div class="banner" style="margin:0 0 12px">
-        <strong>Keep your screen private.</strong> Anyone who photographs this code gets your device secret. Never take a screenshot or show it during a screen share.
+        <strong>Keep your screen private.</strong> Anyone who photographs this code gets your recovery key. Don’t take a screenshot or share your screen.
       </div>
-      <p style="margin:0 0 10px">Enter your vault passphrase to display the offline link QR code for 90 seconds.</p>
-      <label class="sr-only" for="linkDevicePassphrase">Vault passphrase</label>
-      <input type="password" id="linkDevicePassphrase" placeholder="Vault passphrase" autocomplete="current-password">
+      <p style="margin:0 0 10px">Type your password. The code shows for 90 seconds.</p>
+      <label class="sr-only" for="linkDevicePassphrase">Password</label>
+      <input type="password" id="linkDevicePassphrase" placeholder="Password" autocomplete="current-password">
       <div class="err" id="linkDeviceErr" role="alert"></div>
       <div class="row" style="justify-content:flex-end">
         <button class="btn" id="linkDeviceCancelBtn" type="button">Cancel</button>
@@ -1725,137 +1724,97 @@
     </div>
     <div id="linkDeviceQrStep" hidden>
       <div class="banner" style="margin:0 0 12px">
-        <strong>Keep your screen private.</strong> Anyone who photographs this code gets your device secret.
+        <strong>Keep your screen private.</strong> Anyone who photographs this code gets your recovery key.
       </div>
       <div class="link-qr-wrap">
         <div class="link-qr-box" id="linkDeviceQrBox" aria-label="Device link QR code"></div>
         <p class="link-qr-countdown" id="linkDeviceCountdown" role="status" aria-live="polite"></p>
       </div>
-      <p style="margin:0 0 14px;font-size:13px">On your phone, open NorthKeep, choose Link to an existing vault, and scan this code. Then enter your passphrase on your phone to unlock.</p>
+      <p style="margin:0 0 14px;font-size:13px">On your phone, open NorthKeep, choose Link to an existing vault, and scan this. Then type the same password there.</p>
       <div class="row" style="justify-content:flex-end">
         <button class="btn primary" id="linkDeviceHideBtn" type="button">Hide code</button>
       </div>
     </div>
   </div>
 </div>
-<!-- First-run setup: welcome, passphrase, connect an AI app, try it, back up
-     the device key, then optional extras. Dynamic text via el()/textContent. -->
+<!-- First-run setup: welcome, password, connect an AI app, try it, save the
+     recovery key. Dynamic text via el()/textContent. -->
 <div class="overlay" id="setupOverlay" hidden>
   <div class="dialog setup-dialog" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
-    <div class="setup-progress" id="setupProgress" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="setup-progress" id="setupProgress" aria-hidden="true"><i></i><i></i><i></i></div>
     <p class="sr-only" id="setupProgressText" aria-live="polite"></p>
     <div id="setupStepWelcome">
-      <h2 id="setupTitle" tabindex="-1">Welcome to NorthKeep</h2>
-      <p>One memory for every AI app you use. NorthKeep keeps it in an encrypted vault on <span data-place>this computer</span>, and you choose which apps can read it.</p>
-      <p>Setup takes about five minutes. You will connect an AI app and watch it save its first memory.</p>
+      <p class="setup-brand" aria-hidden="true">NorthKeep</p>
+      <h2 id="setupTitle" tabindex="-1">One memory for all your AI apps</h2>
       <div class="stack">
-        <button class="btn primary full" id="setupStartBtn">Set up my vault</button>
-        <div class="setup-or">or</div>
-        <button class="btn full" id="setupDemoBtn">Try a demo vault</button>
+        <button class="btn primary full" id="setupStartBtn">Get started</button>
+        <button class="btn link full" id="setupDemoBtn">Try a sample</button>
       </div>
-      <p class="small after">The demo uses made-up sample memories. No passphrase, and nothing leaves <span data-place>this computer</span>.</p>
     </div>
-    <!-- The demo is a static preview built into this page: no demo vault is
+    <!-- The sample is a static preview built into this page: no vault is
          created, so nothing is written to disk and nothing leaves the machine. -->
     <div id="setupStepDemo" hidden>
-      <div class="setup-demo-banner"><span class="badge bounded">DEMO</span><span>Made-up sample memories. Nothing here is yours.</span></div>
-      <h2 tabindex="-1">A look at a full vault</h2>
-      <p style="margin-bottom:6px">This is what NorthKeep holds after a few weeks of use.</p>
-      <div class="setup-demo-mem"><div class="setup-mem-text">Prefers short, direct answers with the reasoning at the end.</div><div class="setup-prov"><span>personal</span><span>from Claude Desktop</span></div></div>
-      <div class="setup-demo-mem"><div class="setup-mem-text">Kitchen remodel: contractor starts March 3, budget capped at $40,000.</div><div class="setup-prov"><span>home</span><span>from ChatGPT</span></div></div>
-      <div class="setup-demo-mem"><div class="setup-mem-text">Project "Launch site": next step is the pricing page, waiting on copy.</div><div class="setup-prov"><span>project</span><span>from Claude Code</span></div></div>
-      <div class="stack" style="margin-top:14px">
-        <button class="btn primary full" id="setupDemoStart">Start my own vault</button>
-        <button class="btn full" id="setupDemoLeave">Leave the demo</button>
+      <span class="tag">Sample</span>
+      <h2 tabindex="-1">Memories</h2>
+      <div class="row-list setup-sample">
+        <div>Prefers short, direct answers</div>
+        <div>The contractor starts March 3</div>
+        <div>The lake house has a blue dock</div>
       </div>
-      <p class="small after">The demo cannot connect AI apps or sync. Nothing in it is saved.</p>
+      <button class="btn primary full" id="setupDemoStart">Start my own</button>
+      <button class="btn link full" id="setupDemoLeave">Back</button>
     </div>
     <div id="setupStepCreate" hidden>
-      <h2 tabindex="-1">Choose a passphrase</h2>
-      <p id="setupLead">Your AI memories will live in an encrypted vault on this computer.
-        Choose a passphrase to protect it.</p>
-      <p>Your vault opens with two secrets: your passphrase plus a device key
-        file NorthKeep creates; losing either loses the vault, by design. You will back up the key file in a few minutes.</p>
+      <h2 tabindex="-1">Choose a password</h2>
+      <label for="setupPass">Password</label>
+      <input type="password" id="setupPass" autocomplete="new-password">
+      <label for="setupPass2">Again</label>
+      <input type="password" id="setupPass2" autocomplete="new-password">
       <div class="err" id="setupErr" role="alert"></div>
-      <input type="password" id="setupPass" placeholder="Choose a passphrase (min 8 characters)" aria-label="Passphrase">
-      <input type="password" id="setupPass2" placeholder="Confirm passphrase" aria-label="Confirm passphrase">
-      <button class="btn primary full" id="setupCreateBtn">Create my vault</button>
+      <div class="say-box"><strong>Don’t lose it. We can’t reset it.</strong></div>
+      <button class="btn primary full" id="setupCreateBtn">Continue</button>
     </div>
     <div id="setupStepConnect" hidden>
-      <h2 tabindex="-1">Give an AI app your memory</h2>
-      <p>Give the AI apps you already use access to your NorthKeep memory, on your existing subscription. One click; no terminal, no config files.</p>
+      <h2 tabindex="-1">Connect an AI app</h2>
       <div id="setupApps"></div>
       <div class="err" id="setupConnectErr" role="alert"></div>
-      <div class="banner small"><strong>Connecting shares your memory. It does not redact your chat.</strong> The app still sends your whole chat to its provider.</div>
-      <button class="btn primary full" id="setupConnectNext" disabled>Continue</button>
-      <p class="small muted" id="setupConnectHint" style="margin:6px 0 0;text-align:center">Connect one app above to continue.</p>
-      <div class="row" style="justify-content:center"><button class="btn link" id="setupNoApp">I don't use any of these yet</button></div>
-    </div>
-    <div id="setupStepNoApp" hidden>
-      <h2 tabindex="-1">No AI app yet? That's fine.</h2>
-      <p>NorthKeep works with Claude Desktop, Claude Code, ChatGPT and Cursor. When you install one, open Connect and click Connect beside it.</p>
-      <p>You can also add a memory by hand to see how it works.</p>
-      <button class="btn primary full" id="setupNoAppNext">Continue to backup</button>
+      <button class="btn primary full" id="setupConnectNext" hidden>Continue</button>
+      <button class="btn link full" id="setupSee">What will it see?</button>
+      <p id="setupSeeText" class="say-box plain" hidden>It can read and save your memories. It sends your chats to the company that makes it, as it does now.</p>
+      <button class="btn link full" id="setupNoApp">Later</button>
     </div>
     <div id="setupStepTry" hidden>
-      <h2 id="setupTryTitle" tabindex="-1">Try it</h2>
-      <p id="setupTryLead" style="margin-bottom:6px">After it restarts, send these two messages:</p>
-      <div class="setup-prompt"><q id="setupPrompt1">Remember that I prefer short, direct answers.</q><button class="btn" id="setupCopy1" aria-label="Copy the first message">Copy</button></div>
-      <div class="setup-prompt"><q id="setupPrompt2">What do you know about me?</q><button class="btn" id="setupCopy2" aria-label="Copy the second message">Copy</button></div>
-      <div class="setup-waiting" id="setupWaiting" role="status"><span class="setup-dot" aria-hidden="true"></span><span id="setupWaitingText">Waiting for a memory…</span></div>
+      <h2 id="setupTryTitle" tabindex="-1">Send this</h2>
+      <div id="setupSend">
+        <p class="setup-send" id="setupPrompt1">Remember that I prefer short answers.</p>
+        <button class="btn primary full" id="setupCopy1">Copy</button>
+        <div class="setup-waiting" id="setupWaiting" role="status"><span class="setup-dot" aria-hidden="true"></span><span id="setupWaitingText">Waiting for it to arrive…</span></div>
+        <button class="btn link full" id="setupTrySkip">Skip</button>
+      </div>
       <div id="setupArrived" hidden></div>
       <button class="btn primary full" id="setupTryNext" hidden>Continue</button>
-      <div class="row" style="justify-content:center"><button class="btn link" id="setupTrySkip" hidden>Skip this</button></div>
     </div>
     <div id="setupStepBackup" hidden>
-      <h2 tabindex="-1">Back up your device key</h2>
-      <p id="setupBackupLead" style="margin-bottom:0">Before you add memories, keep a copy of the key that opens your vault.</p>
-      <div class="banner" style="margin:12px 0">
-        <strong>Back up this file now:</strong>
-        <div class="setup-path" id="setupSecretPath"></div>
-        <div style="margin-top:6px">Copy it somewhere safe: a password manager or a printed copy.
-          Opening this vault needs <strong>both</strong> your passphrase <strong>and</strong> that file.
-          Lose either one and the vault is unrecoverable, by design.</div>
-      </div>
-      <button class="btn full" id="setupCopyPath" style="margin-bottom:12px">Copy file path</button>
-      <label class="check"><input type="checkbox" id="setupBackupCheck"> <span>I saved a copy somewhere other than this computer.</span></label>
+      <h2 tabindex="-1">Save your recovery key</h2>
+      <div id="setupKeyPanel"></div>
+      <label class="check"><input type="checkbox" id="setupBackupCheck"> <span>I keep a copy somewhere else</span></label>
       <div class="err" id="setupBackupErr" role="alert"></div>
-      <button class="btn primary full" id="setupBackupBtn" disabled>I’ve backed it up, continue</button>
-      <p class="small after">Setup cannot finish, and the app will not set up sync, until you confirm this. There is no skip.</p>
-    </div>
-    <div id="setupStepExtras" hidden>
-      <h2 tabindex="-1">You're all set</h2>
-      <p>Your memory works now. One more idea worth knowing, then two extras that can wait.</p>
-      <div class="setup-proj">
-        <p class="kicker">Projects</p>
-        <h3>Carry a piece of work between your AI apps</h3>
-        <p id="setupProjLead"></p>
-        <div class="setup-loop">
-          <div><b>Resume</b>The app reads the latest save before it starts.</div>
-          <div><b>Checkpoint</b>It saves progress as it goes.</div>
-          <div><b>Wrap up</b>It records what changed and what's next.</div>
-        </div>
-        <div id="setupProjTry" hidden>
-          <p id="setupProjTryLine"></p>
-          <div class="setup-prompt"><q id="setupProjPrompt">Start a NorthKeep project for what I'm working on this week.</q><button class="btn" id="setupProjCopy" aria-label="Copy the project message">Copy</button></div>
-        </div>
-        <p class="small">An app can propose milestones and report on them. Only you can mark one passed.</p>
-      </div>
-      <div class="setup-opt">
-        <strong>Detailed memory review</strong>
-        <p class="muted">A model can tidy up and merge your memories. Use one on <span data-place>this computer</span>, or connect Claude, OpenAI, Gemini, Grok or OpenRouter with your own key.</p>
-        <button class="btn" id="setupModelBtn">Connect a model</button>
-      </div>
-      <div class="setup-opt">
-        <strong>Your other devices</strong>
-        <p class="muted">Sync your encrypted vault across machines and to your phone. The server only ever stores ciphertext, so it can't read your memories. $10/month.</p>
-        <button class="btn" id="setupSyncBtn">Set up sync</button>
-      </div>
-      <button class="btn primary full" id="setupDone">Start using NorthKeep</button>
-      <p class="small after">You can change both later in Settings.</p>
+      <button class="btn primary full" id="setupBackupBtn" disabled>Continue</button>
     </div>
   </div>
 </div>
+<!-- Asks for the password again before the recovery key is saved or printed. -->
+<div class="overlay" id="keyAskOverlay" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="keyAskTitle">
+    <h2 id="keyAskTitle">Type your password</h2>
+    <label class="sr-only" for="keyAskPass">Password</label>
+    <input type="password" id="keyAskPass" autocomplete="current-password">
+    <div class="err" id="keyAskErr" role="alert"></div>
+    <button class="btn primary full" id="keyAskGo" type="button">Save</button>
+    <button class="btn full" id="keyAskCancel" type="button">Cancel</button>
+  </div>
+</div>
+<div id="printKey" aria-hidden="true"></div>
 <!-- Connect-a-model wizard (M9b): pick a provider → how to get a key → secure
      paste + pick a model → added. All dynamic text via el()/textContent. -->
 <div class="overlay" id="connectWizard" hidden>
@@ -1982,13 +1941,13 @@
   });
 
   // --- views: top-level tabs, plus a Settings group.
-  const sections = ['memories', 'pages', 'projects', 'curation', 'connect', 'settings', 'tidy', 'sharing', 'models', 'import', 'activity', 'sync', 'keepwatch', 'about', 'subscription', 'advanced', 'servers', 'hosted', 'people'];
+  const sections = ['memories', 'pages', 'projects', 'curation', 'connect', 'settings', 'tidy', 'sharing', 'models', 'import', 'activity', 'sync', 'keepwatch', 'about', 'subscription', 'advanced', 'servers', 'hosted', 'people', 'key'];
   // A page opened from another page: where Back goes, and which menu item stays lit.
   const PARENTS = {
     pages: { menu: 'memories', label: 'Summaries', back: () => openSummaries() },
     sharing: { menu: 'connect', label: 'Apps', back: () => showTop('connect') },
     ...Object.fromEntries(['activity', 'people'].map((v) => [v, { menu: 'connect', label: 'Apps', back: () => showTop('connect') }])),
-    ...Object.fromEntries(['tidy', 'import', 'sync', 'keepwatch', 'subscription', 'advanced'].map((v) =>
+    ...Object.fromEntries(['tidy', 'import', 'key', 'sync', 'keepwatch', 'subscription', 'advanced'].map((v) =>
       [v, { menu: 'settings', label: 'Settings', back: () => showTop('settings') }])),
     ...Object.fromEntries(['models', 'servers', 'hosted', 'about'].map((v) =>
       [v, { menu: 'settings', label: 'Advanced', back: () => showTop('advanced') }])),
@@ -2009,6 +1968,7 @@
     else if (v === 'people') loadV2AndBrainsStatus();
     else if (v === 'models') loadProviders();
     else if (v === 'sync') loadSyncStatus();
+    else if (v === 'key') renderKeyPanel($('keyPanel'));
     else if (v === 'connect') { loadConnect(); showAppsShared(); }
     else if (v === 'sharing') loadSharing();
     else if (v === 'about') loadAbout();
@@ -2115,6 +2075,7 @@
   function showSection(v) {
     if (v !== 'memories') stopLocalSearchView();
     if (v !== 'sync') clearLinkDeviceQr(true);
+    if (v !== 'key') clearPrintedKey();
     sections.forEach((s) => { $('view-' + s).hidden = s !== v; });
     $('degradedBanner').hidden = status.ollama_available || !OLLAMA_BANNER_VIEWS.has(v);
     const parent = PARENTS[v];
@@ -2306,23 +2267,20 @@
   }
   function showUnlock() {
     if (!$('setupOverlay').hidden) return;
-    clearCurationSensitive(); clearTidySensitive(); clearMemorySensitive(); clearDetailedReviewSensitive(); clearProjectsSensitive(); clearWaitingSensitive(); clearPagesSensitive(); clearLinkDeviceQr(true);
+    clearCurationSensitive(); clearTidySensitive(); clearMemorySensitive(); clearDetailedReviewSensitive(); clearProjectsSensitive(); clearWaitingSensitive(); clearPagesSensitive(); clearLinkDeviceQr(true); closeKeyAsk(); clearPrintedKey();
     if (!$('guardDialogOverlay').hidden) closeGuardDialog(); // it may be showing a memory
     $('unlockOverlay').hidden = false;
     focusDialogField($('unlockOverlay'), $('passphrase'));
   }
   function hideUnlock() { $('unlockOverlay').hidden = true; }
 
-  // --- first-run setup: welcome → passphrase → connect an AI app → try it →
-  // back up the device key → optional model and sync. The backup step is
-  // mandatory: until the server records it, launch reopens setup there.
-  // Everything dynamic is rendered with el()/textContent only.
-  const SETUP_STEPS = ['setupStepWelcome', 'setupStepDemo', 'setupStepCreate', 'setupStepConnect', 'setupStepNoApp', 'setupStepTry', 'setupStepBackup', 'setupStepExtras'];
-  // Position on the six-step bar; side paths (demo, no app) show no bar.
-  const SETUP_PROGRESS = { setupStepWelcome: 1, setupStepCreate: 2, setupStepConnect: 3, setupStepTry: 4, setupStepBackup: 5, setupStepExtras: 6 };
+  // --- first-run setup: welcome, password, connect an AI app and try it, save
+  // the recovery key. The last step is mandatory: until the server records
+  // it, launch reopens setup there. Everything dynamic uses el()/textContent.
+  const SETUP_STEPS = ['setupStepWelcome', 'setupStepDemo', 'setupStepCreate', 'setupStepConnect', 'setupStepTry', 'setupStepBackup'];
+  const SETUP_PROGRESS = { setupStepCreate: 1, setupStepConnect: 2, setupStepTry: 2, setupStepBackup: 3 };
   let setupApps = [];          // labels connected during this setup, latest first
-  let setupMemoryArrived = false;
-  let setupTryPoll = null, setupSkipTimer = null;
+  let setupTryPoll = null;
   function setInert(on) {
     document.querySelector('header').inert = on;
     document.querySelector('.shell').inert = on;
@@ -2344,7 +2302,7 @@
     const n = SETUP_PROGRESS[id] || 0;
     $('setupProgress').hidden = !n;
     Array.from($('setupProgress').children).forEach((bar, i) => bar.classList.toggle('on', i < n));
-    $('setupProgressText').textContent = n ? 'Step ' + n + ' of 6' : '';
+    $('setupProgressText').textContent = n ? 'Step ' + n + ' of 3' : '';
     if (!quiet) setupFocusTarget(id).focus();
   }
   // The setup dialog cannot be dismissed, so Tab and Shift+Tab stay inside it.
@@ -2368,13 +2326,12 @@
   async function doSetupCreate() {
     const pass = $('setupPass').value;
     $('setupErr').textContent = '';
-    if (pass.length < 8) { $('setupErr').textContent = 'Passphrase must be at least 8 characters.'; return; }
-    if ($('setupPass2').value !== pass) { $('setupErr').textContent = 'Passphrases do not match.'; return; }
+    if (pass.length < 8) { $('setupErr').textContent = 'Use at least 8 characters.'; return; }
+    if ($('setupPass2').value !== pass) { $('setupErr').textContent = 'Those two don’t match.'; return; }
     $('setupCreateBtn').disabled = true;
     try {
-      const r = await api('/api/setup/create', { method: 'POST', json: { passphrase: pass } });
+      await api('/api/setup/create', { method: 'POST', json: { passphrase: pass } });
       $('setupPass').value = ''; $('setupPass2').value = '';
-      $('setupSecretPath').textContent = r.device_secret_path;
       status = { ...status, unlocked: true, vault_exists: true, backup_confirmed: false };
       setupStep('setupStepConnect');
       renderSetupApps();
@@ -2385,8 +2342,7 @@
 
   // Step 3 reuses Connect's routes. Full access is the default: a new
   // vault holds only "personal", so a scope picker would offer nothing else.
-  async function renderSetupApps(notes) {
-    notes = notes || {};
+  async function renderSetupApps() {
     const box = $('setupApps');
     let data;
     try { data = await api('/api/connect'); } catch (e) {
@@ -2394,26 +2350,24 @@
       return;
     }
     box.textContent = '';
+    setupApps = [];
     for (const t of data.targets || []) {
       const row = el('div', 'setup-app-row');
-      const name = el('span', 'name', t.label);
-      if (t.id === 'chatgpt') name.appendChild(el('span', 'sub', 'Desktop app'));
-      row.appendChild(name);
+      row.appendChild(el('span', 'name', t.label));
       if (t.connected) {
-        row.appendChild(el('span', 'badge private', 'CONNECTED'));
-        if (!setupApps.some((a) => a.id === t.id)) setupApps.push({ id: t.id, label: t.label });
+        row.appendChild(el('span', 'tag', 'Connected'));
+        setupApps.push({ id: t.id, label: t.label });
       } else if (!t.available) {
-        row.appendChild(el('span', 'small muted', 'Not installed'));
+        row.appendChild(el('span', 'muted', 'Not installed'));
       } else {
-        const btn = el('button', 'btn', 'Connect');
+        const btn = el('button', 'btn primary', 'Connect');
         btn.setAttribute('aria-label', 'Connect ' + t.label);
         btn.addEventListener('click', async () => {
           $('setupConnectErr').textContent = '';
           btn.disabled = true;
           try {
             await api('/api/connect/' + t.id, { method: 'POST', json: { scopes: [] } });
-            setupApps = [{ id: t.id, label: t.label }, ...setupApps.filter((a) => a.id !== t.id)];
-            await renderSetupApps({ ...notes, [t.id]: connectRestartLine(t.id) });
+            startSetupTry({ id: t.id, label: t.label });
           } catch (e) {
             if (e.message !== 'locked') $('setupConnectErr').textContent = e.message;
             btn.disabled = false;
@@ -2422,40 +2376,26 @@
         row.appendChild(btn);
       }
       box.appendChild(row);
-      if (t.connected) {
-        const access = t.scopes && t.scopes.length ? 'sharing ' + t.scopes.join(', ') : 'full access';
-        box.appendChild(el('div', 'setup-connected-note', '✓ Connected: ' + access + '.' + (notes[t.id] ? ' ' + notes[t.id] : '')));
-      }
     }
-    const any = setupApps.length > 0;
-    $('setupConnectNext').disabled = !any;
-    $('setupConnectHint').hidden = any;
+    $('setupConnectNext').hidden = !setupApps.length;
   }
-  $('setupConnectNext').addEventListener('click', () => { if (setupApps.length) startSetupTry(); });
-  $('setupNoApp').addEventListener('click', () => setupStep('setupStepNoApp'));
-  $('setupNoAppNext').addEventListener('click', () => showSetupBackup());
+  $('setupConnectNext').addEventListener('click', () => { if (setupApps.length) startSetupTry(setupApps[0]); });
+  $('setupNoApp').addEventListener('click', () => showSetupBackup());
+  $('setupSee').addEventListener('click', () => { $('setupSeeText').hidden = !$('setupSeeText').hidden; });
 
-  // Step 4: only entries new since the step opened, and written over MCP,
-  // count as the app's first memory, so a hand-added one is never mistaken for it.
-  async function startSetupTry() {
-    const app = setupApps[0];
-    setupMemoryArrived = false;
-    $('setupTryTitle').textContent = 'Try it in ' + app.label;
-    $('setupTryLead').textContent = app.id === 'claude-code'
-      ? 'In a new Claude Code session, send these two messages:'
-      : 'After it restarts, send these two messages:';
-    $('setupWaitingText').textContent = 'Waiting for ' + app.label + ' to save a memory…';
-    $('setupWaiting').hidden = false;
+  // Only entries new since the step opened, and written over MCP, count as the
+  // app's first memory, so a hand-added one is never mistaken for it.
+  async function startSetupTry(app) {
+    $('setupTryTitle').textContent = app.id === 'claude-code' ? 'Open a new Claude Code session and send this' : 'Restart ' + app.label + ', then send this';
+    $('setupSend').hidden = false;
     $('setupArrived').hidden = true;
     $('setupArrived').textContent = '';
     $('setupTryNext').hidden = true;
-    $('setupTrySkip').hidden = true;
     setupStep('setupStepTry');
     let seen;
     try { seen = new Set(((await api('/api/memories')).memories || []).map((m) => m.id)); }
     catch { seen = null; }
     if ($('setupStepTry').hidden) return;
-    setupSkipTimer = setTimeout(() => { $('setupTrySkip').hidden = false; }, 30 * 1000);
     const tick = async () => {
       if ($('setupStepTry').hidden) return;
       try {
@@ -2463,54 +2403,37 @@
         if (!seen) { seen = new Set(list.map((m) => m.id)); return; }
         const fresh = list.find((m) => !seen.has(m.id) && (m.source === 'mcp' || String(m.source).startsWith('mcp:')));
         if (fresh && !$('setupStepTry').hidden) showSetupArrival(fresh, app);
-      } catch { /* keep waiting; the Skip link is the way out */ }
+      } catch { /* keep waiting; Skip is the way out */ }
     };
     setupTryPoll = setInterval(tick, 3000);
   }
   function stopSetupTry() {
     if (setupTryPoll) { clearInterval(setupTryPoll); setupTryPoll = null; }
-    if (setupSkipTimer) { clearTimeout(setupSkipTimer); setupSkipTimer = null; }
   }
   function showSetupArrival(m, app) {
     stopSetupTry();
-    setupMemoryArrived = true;
     // The entry does not record which app wrote it, so name one only when one is connected.
-    const from = setupApps.length === 1 ? app.label : 'a connected app';
+    const from = setupApps.some((a) => a.id !== app.id) ? 'a connected app' : app.label;
+    $('setupTryTitle').textContent = 'It worked!';
     const box = $('setupArrived');
-    box.textContent = '';
-    const card = el('div', 'setup-memory');
-    const head = el('div', 'row');
-    head.appendChild(el('span', 'setup-new-pill', 'Just arrived'));
-    card.appendChild(head);
-    card.appendChild(el('div', 'setup-mem-text', m.content));
-    const prov = el('div', 'setup-prov');
-    prov.append(el('span', '', m.scope), el('span', '', 'from ' + from), el('span', '', 'just now'));
-    card.appendChild(prov);
-    box.appendChild(card);
-    box.appendChild(el('p', '', 'That memory is now in your vault, encrypted on ' + devicePlace() + '. Send the second message and ' + app.label + ' will read it back to you. Every app you connect will see it too.'));
-    $('setupWaiting').hidden = true;
-    $('setupTrySkip').hidden = true;
+    box.replaceChildren(el('p', 'setup-send', m.content), el('p', 'muted', 'Saved by ' + from));
+    $('setupSend').hidden = true;
     box.hidden = false;
     $('setupTryNext').hidden = false;
     $('setupTryNext').focus();
   }
   $('setupCopy1').addEventListener('click', (e) => copyToClipboard($('setupPrompt1').textContent, e.currentTarget));
-  $('setupCopy2').addEventListener('click', (e) => copyToClipboard($('setupPrompt2').textContent, e.currentTarget));
   $('setupTryNext').addEventListener('click', () => showSetupBackup());
   $('setupTrySkip').addEventListener('click', () => showSetupBackup());
 
-  // Step 5, also where setup reopens after a relaunch until it is confirmed.
+  // The last step, also where setup reopens after a relaunch until it is confirmed.
   function showSetupBackup() {
-    $('setupBackupLead').textContent = setupMemoryArrived
-      ? 'Your vault now holds its first memory. Before you add more, keep a copy of the key that opens it.'
-      : 'Before you add memories, keep a copy of the key that opens your vault.';
-    if (!$('setupSecretPath').textContent && status.device_secret_path) $('setupSecretPath').textContent = status.device_secret_path;
+    renderKeyPanel($('setupKeyPanel'));
     $('setupBackupCheck').checked = false;
     $('setupBackupBtn').disabled = true;
     $('setupBackupErr').textContent = '';
     setupStep('setupStepBackup');
   }
-  $('setupCopyPath').addEventListener('click', (e) => copyToClipboard($('setupSecretPath').textContent, e.currentTarget));
   $('setupBackupCheck').addEventListener('change', () => { $('setupBackupBtn').disabled = !$('setupBackupCheck').checked; });
   $('setupBackupBtn').addEventListener('click', async () => {
     if (!$('setupBackupCheck').checked) return;
@@ -2519,32 +2442,88 @@
     try {
       await api('/api/setup/backup-confirmed', { method: 'POST', json: { confirmed: true } });
       status = { ...status, backup_confirmed: true };
-      renderSetupProjects();
-      setupStep('setupStepExtras');
+      await finishSetup();
     } catch (e) {
       if (e.message !== 'locked') $('setupBackupErr').textContent = e.message;
       $('setupBackupBtn').disabled = !$('setupBackupCheck').checked;
     }
   });
 
-  // Step 6 projects card: the starter message only makes sense once an app is connected.
-  function renderSetupProjects() {
-    const connected = setupApps.length > 0;
-    $('setupProjLead').textContent = 'A project keeps one piece of work in your vault: where it stands, what\'s next, decisions made and open questions. ' +
-      (connected ? 'Start it in one AI app, and the next app you open picks up from the latest save.'
-        : 'Once you connect an AI app, ask it to start a project, and every app you connect picks up from the latest save.');
-    $('setupProjTry').hidden = !connected;
-    $('setupProjTryLine').textContent = 'Want to try one? Send this to ' + (setupApps.length === 1 ? setupApps[0].label : 'one of your connected apps') + ':';
+  // --- recovery key (ADR 0114 D2, D5). Setup and Settings show the same words.
+  function renderKeyPanel(box) {
+    const say = el('div', 'say-box');
+    say.append(el('strong', undefined, 'We don’t have a copy.'), document.createTextNode(' Anyone who finds this key can read and change the folders you share, and delete your online copy. With your password, they can read everything.'));
+    const save = el('button', 'btn primary tall', 'Save'); save.type = 'button';
+    const print = el('button', 'btn tall', 'Print'); print.type = 'button';
+    const done = el('p', 'key-done'); done.setAttribute('role', 'status'); done.hidden = true;
+    save.addEventListener('click', () => askKeyPassword('save', save, done));
+    print.addEventListener('click', () => askKeyPassword('print', print, done));
+    const row = el('div', 'row'); row.append(save, print);
+    box.replaceChildren(el('p', 'plain-lead', 'Lose ' + devicePlace() + ' and you’ll need it.'), say,
+      el('p', undefined, 'It opens your memories but doesn’t hold them. Another computer also needs the file vault.nkv. Settings, Your devices shows where it is.'), row, done);
   }
-  $('setupProjCopy').addEventListener('click', (e) => copyToClipboard($('setupProjPrompt').textContent, e.currentTarget));
-
-  // Step 6: both extras close setup first, so the page behind can take over.
-  $('setupModelBtn').addEventListener('click', async () => { await finishSetup(); openConnectWizard(); });
-  $('setupSyncBtn').addEventListener('click', async () => {
-    await finishSetup();
-    openSettingsSub('sync');
+  let keyAsk = null;
+  let printKeyTimer = null;
+  function askKeyPassword(what, button, done) {
+    keyAsk = { what, button, done };
+    $('keyAskPass').value = ''; $('keyAskErr').textContent = '';
+    $('keyAskGo').textContent = what === 'save' ? 'Save' : 'Print';
+    $('keyAskGo').disabled = false;
+    $('keyAskOverlay').hidden = false;
+    focusDialogField($('keyAskOverlay'), $('keyAskPass'));
+  }
+  function closeKeyAsk() {
+    const from = keyAsk && keyAsk.button;
+    keyAsk = null;
+    $('keyAskPass').value = ''; $('keyAskErr').textContent = '';
+    $('keyAskOverlay').hidden = true;
+    if (from && from.isConnected) from.focus();
+  }
+  function clearPrintedKey() {
+    if (printKeyTimer) { clearTimeout(printKeyTimer); printKeyTimer = null; }
+    $('printKey').replaceChildren();
+  }
+  async function submitKeyAsk() {
+    const ask = keyAsk;
+    if (!ask) return;
+    const passphrase = $('keyAskPass').value;
+    $('keyAskErr').textContent = '';
+    if (!passphrase) { $('keyAskErr').textContent = 'Type your password first.'; $('keyAskPass').focus(); return; }
+    $('keyAskGo').disabled = true;
+    try {
+      const r = await api('/api/recovery-key', { method: 'POST', json: { passphrase, what: ask.what } });
+      if (keyAsk !== ask) return; // cancelled or locked while it was checked
+      closeKeyAsk();
+      if (ask.what === 'save') ask.done.textContent = 'Saved in Downloads, in the folder “' + r.folder + '”. Now move it off ' + devicePlace() + '.';
+      else { printKey(r.key); ask.done.textContent = 'Keep the printed page somewhere safe, away from ' + devicePlace() + '.'; }
+      ask.done.hidden = false;
+    } catch (e) {
+      if (keyAsk !== ask) return;
+      $('keyAskPass').value = '';
+      if (e.message !== 'locked') { $('keyAskErr').textContent = e.message; $('keyAskPass').focus(); }
+    } finally { if (keyAsk === ask) $('keyAskGo').disabled = false; }
+  }
+  function printKey(key) {
+    $('printKey').replaceChildren(el('h1', undefined, 'NorthKeep recovery key'), el('p', 'print-key', key.match(/.{1,4}/g).join(' ')),
+      el('p', undefined, 'Keep this page private. With your password it opens your memories. NorthKeep has no copy of it.'));
+    printKeyTimer = setTimeout(clearPrintedKey, 300000);
+    // The desktop window has no page printing; its shell watches for this address and opens the print window.
+    if (status.desktop) location.href = 'northkeep-print:open'; else window.print();
+  }
+  window.addEventListener('afterprint', clearPrintedKey);
+  $('keyAskGo').addEventListener('click', () => { void submitKeyAsk(); });
+  $('keyAskCancel').addEventListener('click', closeKeyAsk);
+  $('keyAskOverlay').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); closeKeyAsk(); return; }
+    if (e.key === 'Enter' && e.target === $('keyAskPass') && !e.isComposing) { e.preventDefault(); void submitKeyAsk(); return; }
+    if (e.key !== 'Tab') return;
+    e.stopPropagation();
+    const focusable = Array.from($('keyAskOverlay').querySelectorAll('button:not([disabled]),input'));
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
-  $('setupDone').addEventListener('click', () => { finishSetup(); });
+
   async function finishSetup() {
     hideSetup();
     await refreshStatus().catch(() => {});
@@ -2564,13 +2543,11 @@
       syncWake('unlock');
     } catch (e) {
       $('unlockErr').textContent = e.message === 'locked' ? '' :
-        'Could not unlock. Check your passphrase.';
+        'That password didn’t work.';
     } finally { $('unlockBtn').disabled = false; }
   }
   function applyDevicePhrase(phrase) {
     const place = phrase || 'this computer';
-    $('unlockLead').textContent = 'Your memories are encrypted on ' + place + '. Enter your passphrase to open them.';
-    $('setupLead').textContent = 'Your AI memories will live in an encrypted vault on ' + place + '. Choose a passphrase to protect it.';
     const titled = place.charAt(0).toUpperCase() + place.slice(1);
     const yours = place.replace(/^this /, 'your ');
     const yoursTitled = yours.charAt(0).toUpperCase() + yours.slice(1);
@@ -2594,7 +2571,7 @@
       if (cmd && alt) cmd.textContent = alt;
     }
     const label = (status && status.ollama_label) || (titled + ': Ollama');
-    for (const id of ['epLabel', 'setupEpLabel']) {
+    for (const id of ['epLabel']) {
       const input = $(id);
       if (input) input.placeholder = 'Label (e.g. ' + label + ')';
     }
@@ -2646,10 +2623,10 @@
     clearLinkDeviceQr(true);
     const store = status.key_store;
     const backend = store && store.backend ? store.backend : (status.keychain_available ? 'macos-keychain' : 'none');
-    let prompt = 'Also remove the key from your Keychain?\nOK = full lock (passphrase needed everywhere)\nCancel = lock this window only';
-    if (backend === 'file') prompt = 'Also delete the private key file?\nOK = full lock (passphrase needed everywhere)\nCancel = lock this window only';
-    else if (backend === 'secret-service') prompt = 'Also remove the key from the Secret Service?\nOK = full lock (passphrase needed everywhere)\nCancel = lock this window only';
-    else if (store && store.file_opt_in) prompt = 'Also remove any saved vault key?\nOK = full lock (passphrase needed everywhere)\nCancel = lock this window only';
+    let prompt = 'Also remove the key from your Keychain?\nOK = full lock (password needed everywhere)\nCancel = lock this window only';
+    if (backend === 'file') prompt = 'Also delete the private key file?\nOK = full lock (password needed everywhere)\nCancel = lock this window only';
+    else if (backend === 'secret-service') prompt = 'Also remove the key from the Secret Service?\nOK = full lock (password needed everywhere)\nCancel = lock this window only';
+    else if (store && store.file_opt_in) prompt = 'Also remove any saved vault key?\nOK = full lock (password needed everywhere)\nCancel = lock this window only';
     const clear = (backend !== 'none' || Boolean(store && store.file_opt_in)) && confirm(prompt);
     const r = await api('/api/lock', { method: 'POST', json: { forgetKeychain: clear } });
     if (r.keyringUnreachable) {
@@ -6071,7 +6048,7 @@
     const passphrase = passInput.value;
     const err = $('linkDeviceErr');
     err.textContent = '';
-    if (!passphrase) { err.textContent = 'Enter your vault passphrase.'; passInput.focus(); return; }
+    if (!passphrase) { err.textContent = 'Type your password first.'; passInput.focus(); return; }
     $('linkDeviceShowBtn').disabled = true;
     const epoch = linkDeviceEpoch;
     const controller = new AbortController();
@@ -6091,7 +6068,7 @@
       const updateCountdown = () => {
         const leftSec = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
         if (leftSec <= 0) {
-          clearLinkDeviceQr(false, 'Code hidden after 90 seconds. Enter your passphrase again to generate a fresh code.');
+          clearLinkDeviceQr(false, 'The code is hidden after 90 seconds. Type your password for a new one.');
           focusDialogField($('linkDeviceOverlay'), $('linkDevicePassphrase'));
           return;
         }

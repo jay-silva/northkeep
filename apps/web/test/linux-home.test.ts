@@ -26,15 +26,15 @@ describe('device phrase for the welcome and unlock dialogs', () => {
     expect(devicePhrase('freebsd')).toBe('this computer');
   });
 
-  it('the dialogs take the phrase from status before they are shown', () => {
+  it('the setup and unlock dialogs never call the computer a Mac', () => {
     const html = fs.readFileSync(fileURLToPath(new URL('../static/index.html', import.meta.url)), 'utf8');
-    expect(html).toContain('id="setupLead"');
-    expect(html).toContain('id="unlockLead"');
     expect(html).toContain('applyDevicePhrase(status.device_phrase)');
-    const setup = html.slice(html.indexOf('id="setupLead"'), html.indexOf('id="setupErr"'));
-    const unlock = html.slice(html.indexOf('id="unlockLead"'), html.indexOf('id="unlockErr"'));
+    const setup = html.slice(html.indexOf('id="setupOverlay"'), html.indexOf('id="printKey"'));
+    const unlock = html.slice(html.indexOf('id="unlockOverlay"'), html.indexOf('id="unlockErr"'));
+    expect(setup.length * unlock.length).toBeGreaterThan(0);
     expect(setup).not.toContain('Mac');
     expect(unlock).not.toContain('Mac');
+    expect(html).toContain("'Lose ' + devicePlace() + ' and you’ll need it.'");
   });
 });
 

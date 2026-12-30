@@ -356,8 +356,30 @@ function saveToDownloads(stem: string, ext: string, text: string): string {
   throw new Error('Could not find a free file name in Downloads.');
 }
 
-export const SYNC_NEEDS_BACKUP_MESSAGE =
-  'Back up your device key before turning on sync. Finish the backup step in setup, then try again.';
+/** ADR 0114 D5: the exact file another computer uses, in its own new folder. */
+function saveRecoveryKeyFile(): string {
+  const downloads = path.join(os.homedir(), 'Downloads');
+  fs.mkdirSync(downloads, { recursive: true });
+  const bytes = fs.readFileSync(deviceSecretPath());
+  try {
+    for (let n = 1; n < 1000; n += 1) {
+      const folder = `NorthKeep recovery key${n === 1 ? '' : ` ${n}`}`;
+      try {
+        fs.mkdirSync(path.join(downloads, folder), { mode: 0o700 });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') continue;
+        throw err;
+      }
+      fs.writeFileSync(path.join(downloads, folder, 'device.secret'), bytes, { flag: 'wx', mode: 0o600 });
+      return folder;
+    }
+  } finally {
+    memzero(bytes);
+  }
+  throw new Error('Could not find a free folder name in Downloads.');
+}
+
+export const SYNC_NEEDS_BACKUP_MESSAGE = 'Save your recovery key first. Open Settings, Recovery key.';
 
 function setupStatePath(): string {
   return path.join(northkeepHome(), 'setup.json');
@@ -586,10 +608,10 @@ async function dispatch(
     }
     const { passphrase, confirm } = parseJson<{ passphrase?: string; confirm?: string }>(body);
     if (typeof passphrase !== 'string' || passphrase.length < 8) {
-      return bad(400, 'Passphrase must be at least 8 characters.');
+      return bad(400, 'Use at least 8 characters.');
     }
     if (confirm !== undefined && confirm !== passphrase) {
-      return bad(400, 'Passphrases do not match.');
+      return bad(400, 'Those two don\u2019t match.');
     }
     writeBackupConfirmed(session.vaultPath, false);
     const { secret, created } = ensureDeviceSecret();
@@ -615,9 +637,25 @@ async function dispatch(
     return ok({ backup_confirmed: true });
   }
 
+  // ADR 0114 D5. Behind the session token, an unlocked vault and the password typed again.
+  if (method === 'POST' && route === '/api/recovery-key') {
+    if (!fs.existsSync(session.vaultPath)) return bad(400, 'Create a vault first.');
+    if (!session.isUnlocked()) return bad(423, 'Vault is locked.');
+    const { passphrase, what } = parseJson<{ passphrase?: unknown; what?: unknown }>(body);
+    if (what !== 'save' && what !== 'print') return bad(400, 'Choose save or print.');
+    if (typeof passphrase !== 'string' || passphrase.length === 0) return bad(400, 'Type your password first.');
+    if (!(await session.verifyPassphrase(passphrase))) return bad(401, 'That password didn\u2019t work.');
+    const deviceSecret = deviceSecretOrError(); // refuses a missing or damaged key file before it is copied
+    try {
+      return ok(what === 'save' ? { folder: saveRecoveryKeyFile() } : { key: deviceSecret.toString('hex') });
+    } finally {
+      memzero(deviceSecret);
+    }
+  }
+
   if (method === 'POST' && route === '/api/unlock') {
     const { passphrase, remember } = parseJson<{ passphrase?: string; remember?: boolean }>(body);
-    if (!passphrase) return bad(400, 'Passphrase required.');
+    if (!passphrase) return bad(400, 'Type your password first.');
     await session.unlock(passphrase);
     const store = describeMasterKeyStore();
     if (remember === true && store.backend !== 'none') {
@@ -909,11 +947,11 @@ async function dispatch(
     }
     const { passphrase } = parseJson<{ passphrase?: unknown }>(body);
     if (typeof passphrase !== 'string' || passphrase.length === 0) {
-      return bad(400, 'Enter your vault passphrase to show the link code.');
+      return bad(400, 'Type your password first.');
     }
     const matched = await session.verifyPassphrase(passphrase);
     if (!matched) {
-      return bad(401, 'Passphrase did not match.');
+      return bad(401, 'That password didn\u2019t work.');
     }
     const deviceSecret = deviceSecretOrError();
     try {
