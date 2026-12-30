@@ -1034,32 +1034,20 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
 - **Closing the Tauri window kills the server and forgets the held key.**
   A browser tab from `northkeep ui` does the same when you Ctrl-C the
   terminal, but not if you only close the tab; the server keeps running.
-- **Project documents on memory cards render a deliberate subset of
-  Markdown.** Headings,
-  bold/italic, inline code, fenced code blocks, nested lists and rules are
-  formatted; **tables, images and raw HTML are not**: their lines stay as
-  literal text, which is readable but unformatted. Nothing is ever parsed as
-  HTML: the renderer only constructs DOM nodes, because memories and project
-  documents can hold text written by connected AI apps or copied from untrusted
-  sources, and handing that text an HTML parser inside an unlocked vault UI
-  would be a script-injection path.
-- **Emphasis is deliberately stricter than CommonMark, to avoid deleting
-  characters.** Emphasis marks are consumed, so a wrong match changes what the
-  text *says*: `some_long_name` must never render as `somelongname`. So
-  emphasis cannot span its own delimiter or a line break, underscores need word
-  boundaries, and `__bold__` is not supported at all (models write `**bold**`,
-  while `__init__` and `__name__` are ordinary content). The cost is that
-  `__bold__` and a few exotic nestings show their literal marks. The one place a
-  character is intentionally consumed is a backslash escape: `\*` renders as
-  `*`, per Markdown, which also drops the backslash in an unquoted Windows path
-  like `C:\path\*.txt`. Inside `code spans` nothing is interpreted.
-- **Links in rendered Markdown are not clickable.** `[text](url)` renders as `text (url)`
-  in plain text. A URL written into a memory or project by a connected app
-  should not be one click away. Copy the URL deliberately.
-- **Content and scope are both editable.** Each memory card has Edit (content)
-  and Move scope. Both use supersede semantics (ADR 0015): a new live entry is
-  appended, the old version is kept as history, and the edited memory gets a
-  new id. Forgetting is still a separate tombstone.
+- **A memory's line in the list is shortened.** The Memories list shows the first
+  sentence, without a leading date or Markdown marks such as `#` and `**`. Open
+  the memory to see exactly what is saved. Memories and project text are shown
+  as saved, without Markdown formatting, and never run as web page code.
+- **Web links inside memories and projects are not clickable.** A web address
+  written by a connected app should not be one click away. Copy it deliberately.
+- **Content and scope are both editable.** Opening a memory lets you
+  change its words, folder and kind in one save, with supersede semantics
+  (ADR 0015): a new live entry is appended, the old version is kept as history,
+  and the edited memory gets a new id.
+- **Editing a summary can add memories.** A line you write or change in a summary
+  is also saved as a memory in the summary's folder, so the summary can name
+  where the line came from.
+- **Deleting a memory cannot be undone from the app.** Forgetting is still a separate tombstone.
 
 ## Desktop app / distribution (M7d), current
 

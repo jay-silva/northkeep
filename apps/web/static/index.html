@@ -4080,7 +4080,7 @@
       .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/, '')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '').trim()).filter(Boolean);
     const month = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*';
-    const date = new RegExp('^(?:\\d{4}-\\d{2}-\\d{2}(?:T[\\d:.]+Z?)?|\\d{1,2}/\\d{1,2}/\\d{2,4}|\\d{1,2} ' + month + ',? \\d{4}|' + month + ' \\d{1,2},? \\d{4})(?=[\\s,.:;)(\\u2013\\u2014-]|$)[\\s,.:;)(\\u2013\\u2014-]*');
+    const date = new RegExp('^(?:\\d{4}-\\d{2}-\\d{2}(?:T[\\d:.]+Z?)?|\\d{1,2}/\\d{1,2}/\\d{2,4}|\\d{1,2} ' + month + ',? \\d{4}|' + month + ' \\d{1,2},? \\d{4})(?=[\\s,.:;)(\\p{Pd}]|$)[\\s,.:;)(\\p{Pd}]*', 'u');
     for (const line of lines) {
       const body = line.replace(date, '').trim();
       if (!/[\p{L}\p{N}]/u.test(body)) continue;

@@ -104,11 +104,9 @@ describe('GUI server', () => {
     expect((await api('/api/status', { token: 'f'.repeat(64) })).status).toBe(401);
   });
 
-  it('serves a page whose script element is intact, with the reply renderer in it', async () => {
+  it('serves a page whose script element is intact, and unchanged from the source', async () => {
     const html = await (await fetch(`${baseUrl}/`)).text();
-    expect(html).toContain('function renderMarkdown');
-    const cut = (s: string): string =>
-      s.slice(s.indexOf('// --- md-render-start'), s.indexOf('// --- md-render-end'));
+    const cut = (s: string): string => s.slice(s.indexOf('<script>'), s.lastIndexOf('</script>'));
     const source = fs.readFileSync(
       path.join(repoRoot, 'apps', 'web', 'static', 'index.html'),
       'utf8',
@@ -117,7 +115,6 @@ describe('GUI server', () => {
     expect(cut(html)).toBe(cut(source));
     expect(html.match(/<script/gi) ?? []).toHaveLength(1);
     expect(html.match(/<\/script/gi) ?? []).toHaveLength(1);
-    expect(html.indexOf('</script')).toBeGreaterThan(html.indexOf('// --- md-render-end'));
   });
 
   it('rejects non-loopback Host headers (DNS rebinding)', async () => {
