@@ -1044,6 +1044,30 @@ export class Vault {
   }
 
   /**
+   * Forgets the memories a person picked, all or none. One already gone is skipped.
+   * The caller persists with one save(). Returns the ids forgotten.
+   */
+  forgetAll(ids: string[], options: WriteActorOptions): string[] {
+    this.assertOpen();
+    const live = this.db.prepare('SELECT 1 FROM memories WHERE id = ? AND forgotten_at IS NULL');
+    const forgotten: string[] = [];
+    this.inSidecarBatchPurge = true;
+    try {
+      this.db.transaction(() => {
+        for (const id of new Set(ids)) {
+          if (live.get(id) === undefined) continue;
+          this.forget(id, options);
+          forgotten.push(id);
+        }
+      })();
+    } finally {
+      this.inSidecarBatchPurge = false;
+    }
+    if (forgotten.length > 0) this.purgeSidecarSync(forgotten, false);
+    return forgotten;
+  }
+
+  /**
    * Re-scopes a memory by supersession. `scope` is part of an entry's hash and
    * the vault is an append-only ledger, so we never mutate the original in
    * place — that would rewrite history and break the chain. Instead we append a

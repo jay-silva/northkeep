@@ -400,16 +400,13 @@ describe('Projects backup mirror line (ADR 0053 Decision 7)', () => {
 describe('Conflict view comparison (ADR 0063 D1)', () => {
   const load = () => {
     const context = vm.createContext({});
-    vm.runInContext(`${functionSource('shortDay')}\n${functionSource('projectSections')}\nconst PROJECT_COMPARE_GROUPS = ${script.match(/const PROJECT_COMPARE_GROUPS = (\[[^\n]*\]);/)![1]};\n${functionSource('compareProjectTexts')}\n${functionSource('diffUnits')}`, context);
-    return context as unknown as { compareProjectTexts: (a: string, b: string) => Array<{ label: string; same: boolean; mine: string; theirs: string }>; diffUnits: (a: string, b: string) => Array<Array<{ text: string; only: boolean }>> };
+    vm.runInContext(`${functionSource('diffUnits')}\n${functionSource('linesOnlyIn')}`, context);
+    return context as unknown as { linesOnlyIn: (a: string, b: string) => string[]; diffUnits: (a: string, b: string) => Array<Array<{ text: string; only: boolean }>> };
   };
-  const mine = '# home-budget\n\n## What & Why\n\nBudget.\n\n## Current Status\n\nDraft is in the sheet. Renewal came in at $1,840, up 6%.\n\n## Next Actions\n\n1. Update utilities.\n2. Move the increase into the plan.\n\n## Decisions\n\n- 2026-09-30 - Keep groceries as one line.\n\n## Log\n\n- 2026-09-29 - Entered the renewal figure.\n';
-  const theirs = mine.replace('Renewal came in at $1,840, up 6%.', 'Waiting on the renewal quote.').replace('2. Move the increase into the plan.', '2. Call the agent.').replace('- 2026-09-29 - Entered the renewal figure.', '- 2026-09-27 - Drafted questions.');
 
-  it('groups sections the way the page names them, hiding quiet ones that match', () => {
-    const groups = load().compareProjectTexts(mine, theirs);
-    expect(groups.map((g) => [g.label, g.same])).toEqual([['Current summary', false], ['Next actions', false], ['Decisions and open questions', true], ['Log', false]]);
-    expect(groups[3]!.mine).toMatch(/^Sep 29: Entered the renewal figure\.$/);
+  it('counts only the lines yours lacks, once each, and never a heading', () => {
+    const lines = load().linesOnlyIn('## Log\n\n- One.\n- Two.\n- Two.\n  - Three.', '## Status\n\n-  One.');
+    expect([...lines]).toEqual(['- Two.', '- Three.']);
   });
 
   it('marks only the sentences one version lacks, and never splits a numbered line', () => {

@@ -1080,8 +1080,9 @@ Sync now runs a dry run first. When the plan has a replacement or a forget it
 opens "Review this sync" with a checkbox per item, and Apply sends exactly
 the ticked ids as `approve`; otherwise it applies the additions directly. A
 project with a waiting cloud version shows a "Needs your decision" pill and
-notice, and Review opens "Choose which version to keep" (Keep mine, Take
-theirs, Cancel focused). The project page splits history into Saved versions,
+notice, and Review opens a page asking "Keep your version?" (redesigned
+2026-12-31: one Keep mine sends `server_ids`, the versions shown, and settles
+only those; "Use this one instead" on one version is take theirs). The project page splits history into Saved versions,
 each with "Restore this version" (confirm first; a moved head is refused
 with Reload versions), and Log. Pull opens "Review this pull" with the D6
 report and Confirm pull, which installs exactly the reported version. The

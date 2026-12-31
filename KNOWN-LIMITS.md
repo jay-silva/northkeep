@@ -1003,7 +1003,7 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
 - **Dismiss hides; it does not forget.** Dismiss (and `northkeep review reject-remaining` on the
   command line)
   reject pending proposals and keep every memory. There is no
-  accept-all and no vault-wide forget-all. A duplicate group's Remove all
+  accept-all and no vault-wide forget-all in Review. A duplicate group's Remove all
   forgets each member of that group, one restorable receipt at a time.
 - **Search stays usable.** Collection review has its own queue and
   evidence/editor workspace; searching and browsing memories remain separate.
@@ -1184,6 +1184,13 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   they reach the logger, so probing/malformed attempts do not appear. The M4
   audit log did not close this gap; it is still open.
 - **A stale `forget` survives in `.bak`** until the next write, as below.
+- **Deleting several memories waits 10 seconds, then is permanent.** In the Mac
+  app's Memories list you can select some or all of them and delete them after
+  one confirmation. Nothing is erased until the 10 seconds to undo are up, so
+  if the app quits or loses its connection first, they are all still there.
+  Your AI apps can still read them during those seconds. Locking the app
+  finishes the delete first. After that there is no undo; an older backup or
+  another device that has not synced may still hold a copy.
 
 ## M8 (Connect: memory into other apps), current
 
@@ -1287,7 +1294,13 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   memory an app saves into a project. `northkeep share conflicts` and
   `northkeep share resolve` do this from the command line; in the app, a
   project with a waiting cloud version shows "Needs your decision", and
-  Review opens "Choose which version to keep" (Keep mine, Take theirs).
+  Review opens a page that asks "Keep your version?". Keep mine settles every
+  version shown on that page at once; one that arrives while you decide still
+  waits. The versions you passed over stay readable, word for word, under
+  Saved versions, and there is no button that puts one of them in place.
+  "Use this one instead" on a single version is take theirs. The page shows a
+  short summary: the first sentence of the status and the first three lines
+  yours does not have. Read the full record shows all of it.
 - **Sync now asks before it replaces a project or forgets a memory (ADR 0063
   D3).** `northkeep share sync` lists both and asks; `--yes` skips the
   question, and with no terminal it changes nothing. The app's Sync now

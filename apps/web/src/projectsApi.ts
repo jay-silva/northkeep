@@ -32,6 +32,15 @@ function clearedRevisions(vault: Vault, project: string): Array<{ id: string; up
     });
 }
 
+/** Cloud versions passed over for the user's own (Keep mine), word for word, newest first. */
+function keptVersions(vault: Vault, project: string): Array<{ id: string; updated_at: string; app: string | null; content: string }> {
+  return vault.list({ scope: projectScope(project), type: 'episodic' }).flatMap(row => {
+    const connector = row.metadata?.connector as { discarded?: unknown; app?: unknown } | undefined;
+    if (typeof connector?.discarded !== 'string') return [];
+    return [{ id: row.id, updated_at: row.created_at, app: typeof connector.app === 'string' ? connector.app : null, content: row.content.replace(/^# [^\n]*\n\n/, '') }];
+  }).reverse();
+}
+
 function milestoneFields(view: ProjectView) {
   const milestones = view.milestones;
   const restore: Record<string, RestoreMilestoneChanges> = {};
@@ -187,7 +196,7 @@ export async function handleProjectsApi(session: UiSession, method: string, rout
     if (method === 'GET' && !match[2]) {
       return reply(200, await session.withVault(vault => {
         const view = getProjectView(vault, project, undefined, { history: true });
-        return { ...view, ...milestoneFields(view), cleared_revisions: clearedRevisions(vault, project) };
+        return { ...view, ...milestoneFields(view), cleared_revisions: clearedRevisions(vault, project), kept_versions: keptVersions(vault, project) };
       }));
     }
     if (method === 'DELETE' && !match[2]) {
