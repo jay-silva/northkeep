@@ -73,7 +73,7 @@ export function renderConsentPage(p: ConsentParams, opts: { error?: string } = {
     <input name="pairing_code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"
       placeholder="8 characters" required
       style="width:100%;box-sizing:border-box;font-size:1.25rem;letter-spacing:.15em;text-transform:uppercase;padding:.7rem .8rem;border:1px solid #cfc9ba;border-radius:8px;background:#fff">
-    <p style="color:#8a8477;font-size:.85rem;margin-top:.5rem">In NorthKeep, open Apps, Web and phone apps, Connect an app. Each code works once, for 10 minutes. We will never ask you for it.</p>
+    <p style="color:#8a8477;font-size:.85rem;margin-top:.5rem">In NorthKeep, open Apps, Web and phone apps, Connect an app. Each code works once, for 10 minutes. We never ask for it by email, text or phone.</p>
     <div style="margin-top:1.5rem;border-top:1px solid #e6e0d4;padding-top:1rem">
       <h2 style="font-size:1rem;font-weight:700;margin:0 0 .4rem">For some apps, copy this first</h2>
       <p style="color:#6b665a;margin:0 0 .6rem">Some apps only look in NorthKeep when told to. Paste this into the app's instructions once.</p>

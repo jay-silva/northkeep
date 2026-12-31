@@ -1520,12 +1520,13 @@
           <button class="btn link" id="joinDevMode" type="button" hidden>I don’t see Create</button></li>
       </ol>
       <div class="err" id="sharePairErr" role="alert"></div>
+      <button class="btn primary tall" id="joinSubscribe" type="button" hidden>Subscribe</button>
       <button class="btn primary tall" id="sharePairBtn" type="button">Next</button>
     </div>
     <div id="joinCode" hidden>
       <div class="page-head simple"><h2 id="joinCodeTitle" tabindex="-1">Type this code</h2></div>
       <div class="big-box code-box"><code id="sharePairCode"></code><button class="btn" id="shareCopyCode" type="button">Copy</button></div>
-      <div class="say-box"><strong id="joinOnly"></strong> We’ll never ask you for it.</div>
+      <div class="say-box"><strong id="joinOnly"></strong> We’ll never ask for it by email, text or phone.</div>
       <p class="muted" id="sharePairCountdown" role="timer"></p>
       <button class="btn" id="sharePairAgain" type="button" hidden>Get a new code</button>
       <p id="joinPerChat" hidden>Then, in each new chat, press +, More, and turn on NorthKeep.</p>
@@ -1894,7 +1895,7 @@
     else if (v === 'key') renderKeyPanel($('keyPanel'));
     else if (v === 'connect') { loadConnect(); showAppsShared(); }
     else if (v === 'sharing') loadSharing();
-    else if (v === 'join') { joinStep('joinPick'); loadSharing(); }
+    else if (v === 'join') { joinAsk += 1; joinStep('joinPick'); loadSharing(); }
     else if (v === 'about') loadAbout();
     else if (v === 'keepwatch') loadKeepWatch();
   }
@@ -3978,7 +3979,7 @@
   function folderName(scope) {
     if (scope === AI_NOTES_SCOPE) return 'AI notes';
     if (String(scope).startsWith('project:')) return projectName(String(scope).slice(8));
-    return String(scope || '').split(/[-_.:\s]+/).filter(Boolean).map((part) => part[0].toUpperCase() + part.slice(1)).join(' ');
+    return String(scope || '').split(/[-_.:\s]+/).filter(Boolean).map((part) => part[0].toUpperCase() + part.slice(1)).join(' ') || String(scope);
   }
 
   // Two folders that would read the same show their full names (ADR 0114 D1).
@@ -6555,7 +6556,7 @@
       const row = el('div', 'row');
       const send = async (path, options, note) => {
         err.textContent = '';
-        for (const b of row.children) b.disabled = true;
+        holdGuardDialog(true);
         try {
           await api(path, options);
           closeGuardDialog();
@@ -6564,7 +6565,7 @@
         } catch (e) {
           if (e.message === 'locked') return;
           err.textContent = e.message;
-          for (const b of row.children) b.disabled = false;
+          holdGuardDialog(false);
         }
       };
       const save = el('button', 'btn primary', t.connected ? 'Done' : 'Connect'); save.type = 'button';
@@ -6650,8 +6651,8 @@
   }
   // Engine and command line messages say scope and Cloud Connect; the screens say folder and web apps.
   function plainWords(text) {
-    return String(text || '').replace(/\bscope(s?)\b/g, 'folder$1').replace(/\bScope(s?)\b/g, 'Folder$1')
-      .replace(/\b[Uu]nshare(d?)\b/g, (_, d) => d ? 'stopped sharing' : 'stop sharing')
+    return String(text || '').replace(/(?<![-:.\w])scope(s?)(?![-:\w])/g, 'folder$1').replace(/(?<![-:.\w])Scope(s?)(?![-:\w])/g, 'Folder$1')
+      .replace(/\bUnshare\b/g, 'Stop sharing').replace(/\b[Uu]nshare(d?)\b/g, (_, d) => d ? 'stopped sharing' : 'stop sharing')
       .replace(/(?:NorthKeep's |[Tt]he )?connector server/g, 'our server').replace(/Cloud Connect/g, 'our server').replace(/^our server/, 'Our server');
   }
 
@@ -6734,7 +6735,8 @@
     const s = shareAllStatus;
     const ticked = new Set();
     const boxes = [];
-    const labels = folderLabels(s.shareable.scopes.map((x) => x.scope));
+    // Named against every folder, so a private one can't pass for one already shared.
+    const labels = new Map(s.shareable.scopes.map((x) => [x.scope, scopeLabel(x.scope)]));
     openGuardDialog('Share several folders', 'share-all-dialog', (body) => {
       body.appendChild(el('p', undefined, 'Your web apps can read everything in the ones you tick, now and later.'));
       const all = el('button', 'btn', 'Select all'); all.type = 'button'; all.style.minHeight = '44px'; all.setAttribute('data-autofocus', '');
@@ -6776,14 +6778,14 @@
       subscribe.addEventListener('click', () => subscribeToShare(subscribe, err));
       share.addEventListener('click', async () => {
         const scopes = s.shareable.scopes.filter((x) => ticked.has(x.scope)).map((x) => ({ scope: x.scope, count: x.count }));
-        err.textContent = ''; share.disabled = true; share.textContent = 'Sharing…';
+        err.textContent = ''; share.textContent = 'Sharing…'; holdGuardDialog(true);
         try {
           await api('/api/share/add-listed', { method: 'POST', json: { scopes } });
           closeGuardDialog(); await loadSharing();
         } catch (e) {
           if (e.message === 'locked') { closeGuardDialog(); return; }
           if (e.status === 402) {
-            update(); subscribe.hidden = false;
+            holdGuardDialog(false); update(); subscribe.hidden = false;
             err.textContent = SHARE_NEEDS_PLAN;
             return;
           }
@@ -6820,13 +6822,13 @@
       const subscribe = el('button', 'btn primary', 'Subscribe'); subscribe.type = 'button'; subscribe.hidden = true;
       subscribe.addEventListener('click', () => subscribeToShare(subscribe, err));
       yes.addEventListener('click', async () => {
-        err.textContent = ''; yes.disabled = true; yes.textContent = 'Sharing…';
+        err.textContent = ''; yes.textContent = 'Sharing…'; holdGuardDialog(true);
         try {
           await api('/api/share/add', { method: 'POST', json: { scope } });
           closeGuardDialog(); await reloadSharingAt(scope);
         } catch (e) {
           if (e.message === 'locked') return;
-          yes.disabled = false; yes.textContent = 'Share';
+          holdGuardDialog(false); yes.textContent = 'Share';
           if (e.code === 'push_unknown' || e.code === 'stale_push' || !e.status) {
             closeGuardDialog(); await reloadSharingAt(scope); $('shareScopeErr').textContent = shareFailureText(e);
           } else if (e.status === 402) {
@@ -6865,13 +6867,13 @@
       const yes = el('button', 'btn danger', 'Stop sharing'); yes.type = 'button';
       const no = el('button', 'btn', 'Keep sharing'); no.type = 'button'; no.dataset.autofocus = ''; no.addEventListener('click', closeGuardDialog);
       yes.addEventListener('click', async () => {
-        err.textContent = ''; yes.disabled = true; yes.textContent = 'Stopping…';
+        err.textContent = ''; yes.textContent = 'Stopping…'; holdGuardDialog(true);
         try {
           await api('/api/share/remove', { method: 'POST', json: { scope } });
           closeGuardDialog(); await reloadSharingAt(scope);
         } catch (e) {
           if (e.message === 'locked') return;
-          yes.disabled = false; yes.textContent = 'Stop sharing';
+          holdGuardDialog(false); yes.textContent = 'Stop sharing';
           err.textContent = plainWords(e.message) || 'We couldn’t reach our server. This folder is still shared. Try again.';
         }
       });
@@ -6890,11 +6892,11 @@
   $('shareWhoRow').addEventListener('click', () => tellInDialog('Who can read shared folders?', [
     ['The apps you connect.', 'They read everything in them.'],
     ['Our server, for a moment.', 'It unlocks them to answer your apps, then locks them again.'],
-    ['', 'It always sees folder names, how many memories, and when they change.'],
+    ['', 'It always sees folder names, how many memories, how big they are, and when they change.'],
   ]));
 
   // --- Connect an app: which one, where to paste the address, then the code.
-  let joinApp = '';
+  let joinApp = '', joinAsk = 0;
   function joinStep(id) {
     for (const step of ['joinPick', 'joinAdd', 'joinCode']) $(step).hidden = step !== id;
     if (id !== 'joinCode') clearPairCode();
@@ -6907,7 +6909,7 @@
   }
   $('shareJoinBtn').addEventListener('click', () => showTop('join'));
   for (const button of $('joinPick').querySelectorAll('[data-join]')) button.addEventListener('click', () => {
-    joinApp = button.dataset.join;
+    joinApp = button.dataset.join; joinAsk += 1; $('joinSubscribe').hidden = true;
     const app = joinApp || 'the app';
     $('joinAddTitle').textContent = 'Connect ' + (joinApp || 'your app');
     $('joinWhere').textContent = joinApp === 'ChatGPT' ? 'In ChatGPT, open Settings, Connectors, Create'
@@ -6941,17 +6943,22 @@
     } finally { $('shareServerBtn').disabled = false; }
   });
 
+  $('joinSubscribe').addEventListener('click', () => subscribeToShare($('joinSubscribe'), $('sharePairErr')));
   $('sharePairBtn').addEventListener('click', async () => {
-    $('sharePairErr').textContent = '';
+    const ask = joinAsk;
+    $('sharePairErr').textContent = ''; $('joinSubscribe').hidden = true;
     $('sharePairBtn').disabled = true;
     try {
       const r = await api('/api/share/pair', { method: 'POST' });
-      if ($('view-join').hidden) return; // left the page while it was asked for
+      if ($('view-join').hidden || ask !== joinAsk) return; // left, or picked another app, while it was asked for
       joinStep('joinCode');
       $('sharePairCode').textContent = r.code || '';
       startPairCountdown(r.expires_in_seconds || 600);
     } catch (e) {
-      if (e.message !== 'locked') { joinStep('joinAdd'); $('sharePairErr').textContent = plainWords(e.message); }
+      if (e.message === 'locked' || ask !== joinAsk) return;
+      const needsPlan = /\b402\b/.test(e.message);
+      joinStep('joinAdd'); $('joinSubscribe').hidden = !needsPlan;
+      $('sharePairErr').textContent = needsPlan ? 'Connecting apps is part of the $10 a month plan. Subscribe, then press Next again.' : plainWords(e.message);
     } finally {
       $('sharePairBtn').disabled = false;
       // Pairing is what enables Sync now with nothing shared; refresh the button.
@@ -7039,7 +7046,16 @@
     if (target) target.focus();
     if (target && target.tagName === 'TEXTAREA') { target.setSelectionRange(0, 0); target.scrollTop = 0; } // read from the top
   }
+  // While a request runs, no way out may look like a way to stop it.
+  let guardHeld = null;
+  function holdGuardDialog(on) {
+    if (on) {
+      guardHeld = Array.from($('guardDialogBody').querySelectorAll('button,input')).filter((n) => !n.disabled);
+      for (const n of guardHeld) n.disabled = true;
+    } else if (guardHeld) { for (const n of guardHeld) n.disabled = false; guardHeld = null; }
+  }
   function closeGuardDialog() {
+    guardHeld = null;
     $('guardDialogOverlay').hidden = true;
     $('guardDialogBody').replaceChildren();
     if (guardInertBefore) {
@@ -7056,7 +7072,7 @@
     if (overlay.hidden) return;
     const active = document.activeElement;
     if (active && active !== document.body && !overlay.contains(active)) return;
-    if (e.key === 'Escape') { e.preventDefault(); closeGuardDialog(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); if (!guardHeld) closeGuardDialog(); return; }
     if (e.key !== 'Tab') return;
     const focusable = Array.from(overlay.querySelectorAll('button:not([disabled]),input:not([disabled]),select,textarea')).filter((n) => !n.hidden && n.getClientRects().length > 0);
     if (!focusable.length) return;
@@ -7162,9 +7178,9 @@
       for (const pick of [...updates, ...removes, ...swaps]) pick.box.addEventListener('change', label);
       label();
       apply.addEventListener('click', async () => {
-        apply.disabled = true; cancel.disabled = true; err.textContent = '';
+        holdGuardDialog(true); err.textContent = '';
         const done = await applyShareSync(approve(), err);
-        if (done) closeGuardDialog(); else { apply.disabled = false; cancel.disabled = false; }
+        if (done) closeGuardDialog(); else holdGuardDialog(false);
       });
       actions.append(cancel, apply); foot.appendChild(actions); body.appendChild(foot);
     }, returnTo);

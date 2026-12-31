@@ -54,3 +54,11 @@ A fresh reviewer attacked the built recovery key page and setup. The gate held: 
 - A printed key typed back in with its spaces was refused on a computer. Spaces and line breaks are now ignored, and the printed page says which file to make and where.
 - A busy vault file was reported as a wrong password. It now says another app is using it.
 Mac printing was run once in the real window by the builder: the system print sheet showed only the key page.
+
+## Recheck of the built key code, and the sharing and connecting screens, 2026-12-30: CLEARED WITH WOUNDS, fixed
+All five key wounds are closed, with no regression. Every D2 line shows without a tap. Three new wounds in the sharing screens, each fixed:
+- "Keep private" stayed on while the share was already under way, and the folder was shared anyway. While a request runs, every button and Escape are off.
+- In Share several, a private folder could show the same name as one already shared. Names are now compared with every folder, and a name made only of dashes shows as it is.
+- "We'll never ask you for it" was untrue on the page that asks for the code. It now says we never ask by email, text or phone.
+Also taken in: real names are left alone when words are swapped, a missing plan offers Subscribe, a late code cannot appear under another app, and the server's view of sizes is stated.
+Accepted: a code or printed key stays on the page until its next request when another app locks the vault.

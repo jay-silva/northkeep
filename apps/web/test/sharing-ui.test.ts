@@ -92,7 +92,7 @@ describe('Sharing: Sync now button (ADR 0050 Decision 5)', () => {
       const el = () => ({});
       const renderShareScopes = () => {};
       const startPairCountdown = () => {};
-      const joinStep = () => {};
+      const joinStep = () => {}; const joinAsk = 0; const subscribeToShare = () => {};
       let status = {};
       ${SHARING_HELPERS}
       ${functionSource('loadSharing')}
@@ -217,7 +217,7 @@ describe('Share all (ADR 0111)', () => {
 describe('folder names on the sharing screens (ADR 0114 D1)', () => {
   const run = (code: string) => {
     const context = vm.createContext({ Set, Map });
-    return vm.runInContext(`let shareAllStatus = { vault_scopes: ['project:boat-refit', 'work'], shared_scopes: [] };\n${LABEL_HELPERS}\n${functionSource('scopeLabel')}\n${code}`, context);
+    return vm.runInContext(`let shareAllStatus = { vault_scopes: ['project:boat-refit', 'work'], shared_scopes: [] };\n${LABEL_HELPERS}\n${functionSource('scopeLabel')}\n${functionSource('plainWords')}\n${code}`, context);
   };
 
   it('uses the friendly name when it is the only one', () => {
@@ -227,6 +227,14 @@ describe('folder names on the sharing screens (ADR 0114 D1)', () => {
   it('shows full names when two folders would read the same', () => {
     expect(run("folderLabels(['work-notes', 'work_notes']).get('work-notes')")).toBe('Work Notes (work-notes)');
     expect(run("folderLabels(['work-notes', 'work_notes']).get('work_notes')")).toBe('Work Notes (work_notes)');
+  });
+
+  it('leaves real names alone when it swaps in plain words', () => {
+    expect(run("plainWords('Scope project:scope-notes is not shared. Unshare the scope first.')")).toBe('Folder project:scope-notes is not shared. Stop sharing the folder first.');
+  });
+
+  it('shows something for a folder named only with dashes', () => {
+    expect(run("folderLabels(['---']).get('---')")).toBe('---');
   });
 
   it('does not let an arriving folder pass for one already here', () => {
@@ -253,6 +261,7 @@ describe('Share and stop sharing (ADR 0114 D2, D4, D8)', () => {
       el, api, $: () => page,
       openGuardDialog: (title: string, _c: string, build: (b: El) => void) => { events.push('open ' + title); build(body); },
       closeGuardDialog: () => { events.push('close'); },
+      holdGuardDialog: (on: boolean) => { events.push(on ? 'hold' : 'release'); },
       reloadSharingAt: async () => { events.push('reload'); },
       subscribeToShare: () => {}, shareFailureText: (e: Error) => 'maybe: ' + e.message,
     });
@@ -278,7 +287,7 @@ describe('Share and stop sharing (ADR 0114 D2, D4, D8)', () => {
     expect(d.button('Keep private').dataset.autofocus).toBe('');
     await d.button('Share').click!();
     expect(calls).toEqual([['/api/share/add', { method: 'POST', json: { scope: 'garden' } }]]);
-    expect(d.events).toEqual(['open Share Garden?', 'close', 'reload']);
+    expect(d.events).toEqual(['open Share Garden?', 'hold', 'close', 'reload']);
   });
 
   it('offers the plan when sharing needs it, and keeps the dialog open', async () => {
@@ -286,13 +295,13 @@ describe('Share and stop sharing (ADR 0114 D2, D4, D8)', () => {
     await d.button('Share').click!();
     expect(d.button('Subscribe').hidden).toBe(false);
     expect(d.err()).toBe('plan');
-    expect(d.events).toEqual(['open Share Garden?']);
+    expect(d.events).toEqual(['open Share Garden?', 'hold', 'release']);
   });
 
   it('says so on the page when a share may have been sent', async () => {
     const d = dialog(async () => { throw Object.assign(new Error('lost'), { status: 502, code: 'push_unknown' }); }, "askShareConfirm('garden', 'Garden')");
     await d.button('Share').click!();
-    expect(d.events).toEqual(['open Share Garden?', 'close', 'reload']);
+    expect(d.events).toEqual(['open Share Garden?', 'hold', 'release', 'close', 'reload']);
     expect(d.page.textContent).toBe('maybe: lost');
   });
 
@@ -302,7 +311,7 @@ describe('Share and stop sharing (ADR 0114 D2, D4, D8)', () => {
     expect(d.button('Keep sharing').dataset.autofocus).toBe('');
     await d.button('Stop sharing').click!();
     expect(d.err()).toBe('Could not reach our server.');
-    expect(d.events).toEqual(['open Stop sharing Garden?']);
+    expect(d.events).toEqual(['open Stop sharing Garden?', 'hold', 'release']);
   });
 });
 
@@ -312,5 +321,27 @@ describe('This computer’s apps', () => {
     expect(code).toContain("choice('all', 'Everything')");
     expect(code).toContain('one.checked ? [pick.value] : several && several.checked ? held : []');
     expect(html).toContain('These apps still send your chats to the companies that make them.');
+  });
+});
+
+describe('while sharing is under way', () => {
+  it('turns off every button and Escape, and gives back only what was on', () => {
+    const buttons = [{ disabled: false }, { disabled: false }, { disabled: true }];
+    const overlay = { hidden: false, contains: () => true };
+    const closed: string[] = [];
+    const context = vm.createContext({
+      buttons, closed,
+      $: (id: string) => (id === 'guardDialogBody' ? { querySelectorAll: () => buttons, replaceChildren: () => {} } : overlay),
+      document: { activeElement: null, body: null },
+    });
+    vm.runInContext(`let guardHeld = null, guardInertBefore = null, guardLastFocus = null;
+      ${functionSource('holdGuardDialog')}\n${functionSource('closeGuardDialog')}\n${functionSource('guardDialogKeydown')}
+      globalThis.escape = () => guardDialogKeydown({ key: 'Escape', preventDefault() {} });`, context);
+    vm.runInContext('holdGuardDialog(true); escape();', context);
+    expect(buttons.map((b) => b.disabled)).toEqual([true, true, true]);
+    expect(overlay.hidden).toBe(false);
+    vm.runInContext('holdGuardDialog(false); escape();', context);
+    expect(buttons.map((b) => b.disabled)).toEqual([false, false, true]);
+    expect(overlay.hidden).toBe(true);
   });
 });
