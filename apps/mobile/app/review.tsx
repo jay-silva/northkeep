@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, router } from 'expo-router';
 import type { GardenerTemporalItem, LivingPageProposalView } from '@northkeep/core';
+import { viewChange } from '@northkeep/core';
 import { boxWindows, needsShowAll, type AcceptedLine, type NeedsYesItem } from '@northkeep/sync';
 import type { ReviewResult, ReviewView } from '../src/lib/review-flow';
 import {
@@ -38,6 +39,7 @@ import { memoryTitle } from '../src/lib/memory-view';
 import { showToast } from '../src/lib/toast';
 import { classifyConnectorError } from '../src/lib/connect-flow';
 import { useVaultSession } from '../src/lib/vault-session';
+import { ChangeText } from '../src/ChangeText';
 import { SummaryChange } from '../src/SummaryChange';
 import { Expand, SyncNotice, TextLink } from '../src/simple';
 import { Button, ErrorNote, colors, type, useAnnounce } from '../src/ui';
@@ -156,7 +158,8 @@ export default function Review() {
   function renderChange(item: NeedsYesItem) {
     const isOpen = opened[item.id] === true;
     const windows = boxWindows(item.boxes.map((b) => b.text));
-    const cut = needsShowAll(item);
+    const replace = item.kind === 'replace';
+    const cut = !replace && needsShowAll(item);
     const labels = buttonLabels(item.kind);
     const busy = busyId === item.id;
     return (
@@ -165,7 +168,13 @@ export default function Review() {
         {sourceLines(item).map((line) => (
           <Text key={line} style={styles.small}>{line}</Text>
         ))}
-        {item.boxes.map((box, i) => {
+        {replace ? (
+          <View style={styles.box}>
+            <ChangeText view={viewChange(item.boxes[0]!.exact ?? item.boxes[0]!.text, item.boxes[1]!.exact ?? item.boxes[1]!.text)} />
+          </View>
+        ) : null}
+        {replace ? <TextLink title={isOpen ? 'Hide the full text' : 'See both in full'} onPress={() => setOpened((o) => ({ ...o, [item.id]: !isOpen }))} /> : null}
+        {(replace && !isOpen ? [] : item.boxes).map((box, i) => {
           const w = windows[i]!;
           const shown = isOpen || !cut ? box.text : `${w.cut_start ? '… ' : ''}${w.text}${w.cut_end ? ' …' : ''}`;
           return (

@@ -1,0 +1,58 @@
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import type { ChangeView, ShownText } from '@northkeep/core';
+import { plainHeadings, spokenChange } from './lib/change-words';
+import { colors, type } from './ui';
+
+/** Text with each hidden or look-alike character named at its place (ADR 0114 D7). */
+export function Pieces({ pieces, plain = false }: { pieces: ShownText[]; plain?: boolean }) {
+  return (
+    <>
+      {pieces.map((piece, i) => (
+        <React.Fragment key={i}>
+          {plain ? plainHeadings(piece.text) : piece.text}
+          {piece.note ? <Text style={styles.note}> ({piece.note}) </Text> : null}
+        </React.Fragment>
+      ))}
+    </>
+  );
+}
+
+/** Every changed word, struck out or marked, with a little of its line around it. */
+export function ChangeText({ view, isNew = false }: { view: ChangeView; isNew?: boolean }) {
+  if (view.mode === 'full') {
+    return (
+      <View style={styles.full}>
+        <Text style={styles.small}>{view.reason}</Text>
+        <Text style={styles.label}>Before</Text>
+        <Text style={styles.text}><Pieces pieces={view.before} /></Text>
+        <Text style={styles.label}>After</Text>
+        <Text style={styles.text}><Pieces pieces={view.after} /></Text>
+      </View>
+    );
+  }
+  return (
+    <Text style={styles.text} accessibilityLabel={spokenChange(view, isNew)}>
+      {view.parts.map((part, i) => (
+        <React.Fragment key={i}>
+          {part.skipped ? <Text style={styles.skipped}>{part.skipped === 'words' ? ' … ' : i === 0 ? '…\n' : i === view.parts.length - 1 && part.pieces.length === 0 ? '\n…' : '\n…\n'}</Text> : null}
+          <Text style={part.kind === 'cut' ? styles.cut : part.kind === 'add' && !isNew ? styles.add : null}>
+            <Pieces pieces={part.pieces} plain={part.kind === 'same' || isNew} />
+          </Text>
+          {part.kind === 'cut' && view.parts[i + 1]?.kind === 'add' ? ' ' : null}
+        </React.Fragment>
+      ))}
+    </Text>
+  );
+}
+
+const styles = StyleSheet.create({
+  full: { gap: 6 },
+  text: { ...type.body, color: colors.text },
+  small: { ...type.footnote, color: colors.muted },
+  label: { ...type.caption, color: colors.muted },
+  skipped: { color: colors.muted },
+  cut: { color: colors.danger, textDecorationLine: 'line-through' },
+  add: { color: colors.accent, fontWeight: '600' },
+  note: { ...type.caption, color: colors.danger, fontWeight: '600' },
+});

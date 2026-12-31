@@ -9,3 +9,4 @@ export * from './canonical.js';
 export * from './mcp-instructions.js';
 export * from './answer-rules-pure.js';
 export * from './tidy-pure.js';
+export * from './change-parts.js';

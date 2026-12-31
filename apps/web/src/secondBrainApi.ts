@@ -16,6 +16,7 @@ import {
   MEMORY_TYPES,
   parseLivingPageKey,
   SummaryTextError,
+  summaryChange,
   tameOneLine,
   writePlainSummary,
   type LivingPageKind,
@@ -48,10 +49,8 @@ import {
 import { LockedError, type UiSession } from './session.js';
 import {
   buildBrainConstellation,
-  computeLineDiff,
   computePageBacklinks,
   suggestInboxDestinations,
-  summarizeDiff,
 } from './editorialBrain.js';
 
 export interface SecondBrainApiResponse {
@@ -255,21 +254,20 @@ function parseCompiledSections(
   return { ...(title ? { title } : {}), ...(entityKind !== undefined ? { entityKind } : {}), sections };
 }
 
-function attachProposalDiff(vault: Vault, prop: LivingPageProposalView) {
-  let currentContent = '';
+/** What the person is asked to approve, worked out from both exact texts (ADR 0114 D7). */
+function withChange(vault: Vault, prop: LivingPageProposalView) {
+  let current = null;
   try {
-    currentContent = vault.getLivingPage({ key: prop.key, scope: prop.scope }).content;
+    current = vault.getLivingPage({ key: prop.key, scope: prop.scope });
   } catch (err) {
     if (!(err instanceof LivingPageError) || err.code !== 'not_found') throw err;
   }
-  const diff = computeLineDiff(currentContent, prop.content);
-  const diff_stats = summarizeDiff(diff);
-  return {
-    ...prop,
-    is_new_page: currentContent.length === 0,
-    diff,
-    diff_stats,
-  };
+  const memories = new Map(vault.list({ includeSuperseded: true }).map((e) => [e.id, e]));
+  const change = summaryChange(current, prop, (id) => {
+    const memory = memories.get(id);
+    return memory === undefined ? null : tameOneLine(memory.content, 60) || null;
+  });
+  return { ...prop, change };
 }
 
 export async function handleSecondBrainApi(
@@ -330,7 +328,7 @@ export async function handleSecondBrainApi(
         }
         const backlinks = computePageBacklinks(vault, view.key, view.scope);
         const rawProp = vault.listLivingPageProposals({ key: view.key, scope: view.scope })[0] ?? null;
-        const pending_proposal = rawProp ? attachProposalDiff(vault, rawProp) : null;
+        const pending_proposal = rawProp ? withChange(vault, rawProp) : null;
         return { ...view, cited_memories, backlinks, pending_proposal };
       }),
     );
@@ -585,7 +583,7 @@ export async function handleSecondBrainApi(
     const key = query.get('key')?.trim() || undefined;
     return ok(
       await session.withVault((vault) => ({
-        proposals: vault.listLivingPageProposals({ scope, key }).map((p) => attachProposalDiff(vault, p)),
+        proposals: vault.listLivingPageProposals({ scope, key }).map((p) => withChange(vault, p)),
       })),
     );
   }
@@ -1048,7 +1046,7 @@ export async function handleSecondBrainApi(
         includeInbox: true,
         includeInboxPreviews: true,
       });
-      const proposals = vault.listLivingPageProposals().map((p) => attachProposalDiff(vault, p));
+      const proposals = vault.listLivingPageProposals().map((p) => withChange(vault, p));
       const dirtyPagesCount = vault.listLivingPages({ staleOnly: true, limit: 200 }).total;
       const activeProjects = listProjectViews(vault)
         .filter((p) => !p.conflict)

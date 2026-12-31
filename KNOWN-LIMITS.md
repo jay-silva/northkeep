@@ -34,7 +34,8 @@ The Review tab lists what an AI app on Cloud Connect asked to change in a memory
 - **No cannot be undone, and a deletion you said Yes to cannot be undone.** The app can ask again after a No.
 - **Changes to projects still wait for your Mac.** The tab only counts them.
 - **Not now and the list of your Yes answers live on that phone only.** They are not synced, another phone does not show them, and they are lost if the app is deleted. Undo is offered only on the phone that said Yes.
-- **Text an AI app wrote is shown as one line.** Line breaks become spaces and characters that cannot be drawn are removed, so the layout of the saved memory is not what you see there. A text longer than 280 characters must be opened with Show all before Yes is enabled.
+- **Text an AI app wrote is shown as one line.** Line breaks become spaces and characters that cannot be drawn are removed, so the layout of the saved memory is not what you see there. A memory to forget, or a reported answer, longer than 280 characters must be opened with Show all before Yes is enabled. A replacement shows only the changed words, worked out on the phone from the two exact texts, and See both in full shows the rest.
+- **Changed words name hidden characters, not every trick.** Review on the Mac and the iPhone names invisible characters and the common look-alike letters where they are. The list of look-alikes is not complete, so an unusual letter outside it can still pass. When a change is only in spacing or in characters that look the same, or most of the words changed, both full versions are shown instead.
 - **Answers you give an AI app in chat are listed here too, with their own limits.** See the next section.
 
 ## Answers an AI app reports (ADR 0092), Mac and phone 0.31.0

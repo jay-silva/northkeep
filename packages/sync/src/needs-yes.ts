@@ -33,6 +33,8 @@ export interface NeedsYesBox {
   memory_id: string;
   /** The full flattened text. The screen decides how much to show. */
   text: string;
+  /** A replace only: the text exactly as saved, so the screen can name what flattening would hide (ADR 0114 D7). */
+  exact?: string;
 }
 
 export type CloudRequest = { kind: 'replace'; replace_id: string } | { kind: 'forget'; entry_id: string };
@@ -75,7 +77,7 @@ export interface NeedsYesList {
 }
 
 function itemHash(id: string, kind: string, boxes: NeedsYesBox[], report?: AnswerReport): string {
-  const boxed = boxes.map((b) => [b.memory_id, b.label, b.text]);
+  const boxed = boxes.map((b) => (b.exact === undefined ? [b.memory_id, b.label, b.text] : [b.memory_id, b.label, b.text, b.exact]));
   return JSON.stringify(report === undefined ? [id, kind, boxed] : [id, kind, boxed, report.answer, report.said, report.fact]);
 }
 
@@ -133,15 +135,15 @@ export function listNeedsYes(opts: { vault: Vault; pending: PendingSnapshot }): 
   const items: NeedsYesItem[] = [];
   let waitingOnMac = plan.replacements.length + plan.conflicts.length;
 
-  const side = (id: string): { text: string; entry: MemoryEntry | null; app: string | undefined } | null => {
+  const side = (id: string): { text: string; exact: string; entry: MemoryEntry | null; app: string | undefined } | null => {
     const entry = rows.get(id);
     if (entry !== undefined) {
       const connector = entry.metadata?.connector;
       const app = connector !== null && typeof connector === 'object' ? (connector as { app?: unknown }).app : undefined;
-      return { text: boxText(entry.content), entry, app: typeof app === 'string' ? app : undefined };
+      return { text: boxText(entry.content), exact: entry.content, entry, app: typeof app === 'string' ? app : undefined };
     }
     const row = waitingRows.get(id);
-    return row !== undefined ? { text: boxText(row.content), entry: null, app: row.app } : null;
+    return row !== undefined ? { text: boxText(row.content), exact: row.content, entry: null, app: row.app } : null;
   };
 
   for (const r of plan.cloud_replaces) {
@@ -154,8 +156,8 @@ export function listNeedsYes(opts: { vault: Vault; pending: PendingSnapshot }): 
     if (oldSide === null || newSide === null) continue;
     const id = `replace:${r.replace_id}`;
     const boxes: NeedsYesBox[] = [
-      { label: 'Old', memory_id: r.old_id, text: oldSide.text },
-      { label: 'New', memory_id: r.new_id, text: newSide.text },
+      { label: 'Old', memory_id: r.old_id, text: oldSide.text, exact: oldSide.exact },
+      { label: 'New', memory_id: r.new_id, text: newSide.text, exact: newSide.exact },
     ];
     items.push({
       id,

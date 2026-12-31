@@ -149,7 +149,8 @@ async function answerDecision(ports: ReviewPorts, step: 'decide' | 'undo', run: 
 }
 
 export async function yesReview(ports: ReviewPorts, item: Pick<NeedsYesItem, 'id' | 'hash' | 'boxes'> & { kind?: NeedsYesItem['kind'] }, opened: boolean): Promise<ReviewResult> {
-  if (needsShowAll(item) && !opened) return { kind: 'refused', message: REVIEW_SHOW_ALL_FIRST };
+  // A replace draws every changed word (ADR 0114 D7), so nothing in it is cut.
+  if (item.kind !== 'replace' && needsShowAll(item) && !opened) return { kind: 'refused', message: REVIEW_SHOW_ALL_FIRST };
   if (item.kind === 'answer') return answerDecision(ports, 'decide', () => ports.applyAnswer(item.id, item.hash, 'yes'));
   const sync = await ports.syncCheck();
   if (sync === 'behind') return { kind: 'refused', message: REVIEW_NOT_IN_SYNC };

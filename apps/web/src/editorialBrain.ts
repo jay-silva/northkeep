@@ -9,19 +9,6 @@ import {
   type Vault,
 } from '@northkeep/core';
 
-export interface DiffLine {
-  kind: 'same' | 'add' | 'del';
-  text: string;
-  oldLine?: number;
-  newLine?: number;
-}
-
-export interface DiffStats {
-  added: number;
-  removed: number;
-  unchanged: number;
-}
-
 export interface PageBacklink {
   kind: 'page' | 'project';
   id: string;
@@ -66,109 +53,6 @@ const STOPWORDS = new Set([
   'them', 'then', 'than', 'also', 'more', 'some', 'only', 'such', 'make',
   'note', 'need', 'want', 'should', 'could', 'would', 'here', 'there', 'over',
 ]);
-
-function normalizeLines(text: string): string[] {
-  if (!text) return [];
-  return text.replace(/\r\n/g, '\n').split('\n');
-}
-
-export function computeLineDiff(before: string, after: string): DiffLine[] {
-  const a = normalizeLines(before);
-  const b = normalizeLines(after);
-  if (a.length === 0 && b.length === 0) return [];
-  if (a.length === 0) {
-    return b.map((text, idx) => ({ kind: 'add', text, newLine: idx + 1 }));
-  }
-  if (b.length === 0) {
-    return a.map((text, idx) => ({ kind: 'del', text, oldLine: idx + 1 }));
-  }
-
-  if (a.length * b.length > 160_000) {
-    let prefix = 0;
-    while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) {
-      prefix += 1;
-    }
-    let suffix = 0;
-    while (
-      suffix < a.length - prefix &&
-      suffix < b.length - prefix &&
-      a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
-    ) {
-      suffix += 1;
-    }
-    const out: DiffLine[] = [];
-    for (let i = 0; i < prefix; i += 1) {
-      out.push({ kind: 'same', text: a[i]!, oldLine: i + 1, newLine: i + 1 });
-    }
-    for (let i = prefix; i < a.length - suffix; i += 1) {
-      out.push({ kind: 'del', text: a[i]!, oldLine: i + 1 });
-    }
-    for (let j = prefix; j < b.length - suffix; j += 1) {
-      out.push({ kind: 'add', text: b[j]!, newLine: j + 1 });
-    }
-    for (let s = suffix; s > 0; s -= 1) {
-      const i = a.length - s;
-      const j = b.length - s;
-      out.push({ kind: 'same', text: a[i]!, oldLine: i + 1, newLine: j + 1 });
-    }
-    return out;
-  }
-
-  const m = a.length;
-  const n = b.length;
-  const width = n + 1;
-  const dp = new Int32Array((m + 1) * width);
-
-  for (let i = m - 1; i >= 0; i -= 1) {
-    for (let j = n - 1; j >= 0; j -= 1) {
-      if (a[i] === b[j]) {
-        dp[i * width + j] = dp[(i + 1) * width + (j + 1)]! + 1;
-      } else {
-        const down = dp[(i + 1) * width + j]!;
-        const right = dp[i * width + (j + 1)]!;
-        dp[i * width + j] = down >= right ? down : right;
-      }
-    }
-  }
-
-  const out: DiffLine[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < m && j < n) {
-    if (a[i] === b[j]) {
-      out.push({ kind: 'same', text: a[i]!, oldLine: i + 1, newLine: j + 1 });
-      i += 1;
-      j += 1;
-    } else if (dp[(i + 1) * width + j]! >= dp[i * width + (j + 1)]!) {
-      out.push({ kind: 'del', text: a[i]!, oldLine: i + 1 });
-      i += 1;
-    } else {
-      out.push({ kind: 'add', text: b[j]!, newLine: j + 1 });
-      j += 1;
-    }
-  }
-  while (i < m) {
-    out.push({ kind: 'del', text: a[i]!, oldLine: i + 1 });
-    i += 1;
-  }
-  while (j < n) {
-    out.push({ kind: 'add', text: b[j]!, newLine: j + 1 });
-    j += 1;
-  }
-  return out;
-}
-
-export function summarizeDiff(lines: readonly DiffLine[]): DiffStats {
-  let added = 0;
-  let removed = 0;
-  let unchanged = 0;
-  for (const line of lines) {
-    if (line.kind === 'add') added += 1;
-    else if (line.kind === 'del') removed += 1;
-    else unchanged += 1;
-  }
-  return { added, removed, unchanged };
-}
 
 export function extractWikilinks(markdown: string): string[] {
   if (!markdown) return [];
