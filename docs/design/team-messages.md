@@ -348,7 +348,7 @@ Accepted: a wake program still running when a sidecar is stopped can outlive it;
 
 Installed from this code into the running app, with a throwaway vault: a chat asked to join, was let in, went idle, woke within 1 s of a message, read it and replied, and the reply was stored for the other member. Removing the add-on stopped both its programs. The test found two defects, both fixed: a `tools` setting that turned the tools off, and a send to a deleted chat that looked successful.
 
-### Review of the one switch, 2026-12-31 (new reviewer): NOT CLEARED, then rechecked
+### Review of the one switch, 2026-12-31 (new reviewer): NOT CLEARED, then CLEARED WITH WOUNDS
 
 | Finding | Answer |
 |---|---|
@@ -356,3 +356,5 @@ Installed from this code into the running app, with a throwaway vault: a chat as
 | One project's Keychain entry failing took the switch and Pause off the page for every project | That project says it cannot be shown; the rest stays |
 
 Also changed from its notes: a look at the page reads the Keychain once for each team and once for the switch, and a save answered after the vault locked draws nothing. Accepted: a wake already claimed when Pause lands still goes out, and the chat then finds its messages held.
+
+The recheck closed both and found nothing new. Its one open point was the real Keychain, which the reviewer may not touch; the switch's entry was then written, read back and removed there with a throwaway vault name, in both its one-stamp and two-stamp form.
