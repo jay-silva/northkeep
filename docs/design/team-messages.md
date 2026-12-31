@@ -292,7 +292,7 @@ Also fixed: a request left from an earlier project of the same name cleared the 
 
 ### Recheck of the fresh review (same reviewer): CLEARED WITH WOUNDS
 
-Three of the four, the scar and the request fix are closed. Two wounds, answered in this version and not rechecked by the reviewer:
+Three of the four, the scar and the request fix are closed. Two wounds, answered in this version and closed in the next recheck:
 
 | Finding | Answer |
 |---|---|
@@ -310,6 +310,8 @@ Both wounds above are closed on their own scripts, and 520 Keychain failure case
 | Past 500 newer messages, one just read was cleared within the hour, so its reply was refused | The 500 cap is gone; the daily limit already keeps the file small |
 | A message read while the clock was far ahead was kept too long | Its read time is corrected like the others |
 
+Rechecked by the same reviewer: **CLEARED**. Accepted: a clock set back more than about a week while NorthKeep runs can clear a message just read once it is put right; the reply can still be sent on its own.
+
 ### Review of the Codex setting (new reviewer): CLEARED WITH WOUNDS
 
 No other content in the file was harmed, and the real Codex honours the line. Three wounds, answered here:
@@ -321,6 +323,8 @@ No other content in the file was harmed, and the real Codex honours the line. Th
 | Someone connected before this version never got the setting or heard of it | The Messages page tells them to connect ChatGPT again; KNOWN-LIMITS says so too |
 
 Accepted: a kept chat can keep its own copy of other tool servers (10 chats, 10 copies of a test server); NorthKeep's own stayed at one.
+
+Rechecked by the same reviewer: all three closed, nothing open except a wake after hours in the real ChatGPT app. Accepted: if the server entry was removed outside NorthKeep, the Mac app offers only Connect, so clearing our line there takes a connect and a disconnect.
 
 ### Review of the Antigravity add-on (new reviewer): CLEARED WITH WOUNDS, then CLEARED on the third recheck
 
