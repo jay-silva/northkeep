@@ -301,9 +301,9 @@ Three of the four, the scar and the request fix are closed. Two wounds, answered
 
 Also fixed: one deleted project the Keychain would not clear stopped every other team call. Accepted: a program that keeps the file locked through the last step can still bring the old team back, unconfirmed; and a project whose document is missing at the moment of a team call loses its team, which sync has not been seen to cause.
 
-### Review of the Antigravity add-on (new reviewer): CLEARED WITH WOUNDS
+### Review of the Antigravity add-on (new reviewer): CLEARED WITH WOUNDS, then CLEARED on the third recheck
 
-No memory access, no secret passed on and no false "sent". Five flesh wounds, answered in this version and rechecked once. The recheck closed three, found the first and third only partly closed, and found that the first fix had made Connect use some add-ons a user had made. A second recheck closed those too and found one more, caused by the fix: a folder of that name that NorthKeep could not read broke the Connect screen for every app. It now counts as the user's. The answers below include all of these fixes:
+No memory access, no secret passed on and no false "sent". Five flesh wounds, answered in this version and rechecked once. The recheck closed three, found the first and third only partly closed, and found that the first fix had made Connect use some add-ons a user had made. A second recheck closed those too and found one more, caused by the fix: a folder of that name that NorthKeep could not read broke the Connect screen for every app. It now counts as the user's, and a third recheck, which also covered the connect box and the Messages dialogs, found nothing open. The answers below include all of these fixes:
 
 | Finding | Answer |
 |---|---|

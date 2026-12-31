@@ -548,6 +548,7 @@
   .link-qr-countdown { font-size:13px; color:var(--muted); margin:0; }
   .guard-dialog > h2 { overflow-wrap:anywhere; }
   .dialog p.lead { margin:4px 0 16px; }
+  .dialog p.lead + p.lead { margin-top:-8px; }
   .plan-group { border-top:1px solid var(--line); padding:14px 0 8px; }
   .plan-group h3 { display:flex; align-items:center; gap:8px; margin:0 0 6px; font:600 12px/1 var(--sans); text-transform:uppercase; letter-spacing:.1em; color:var(--muted); }
   .plan-group h3 .count { font:600 11px/1 var(--sans); letter-spacing:0; padding:4px 8px; border-radius:999px; background:var(--chip); color:var(--ink); }
@@ -1853,7 +1854,7 @@
       headers: { 'X-NorthKeep-Token': TOKEN, ...(opts.json ? { 'Content-Type': 'application/json' } : {}) },
       body: opts.json ? JSON.stringify(opts.json) : (opts.body ?? undefined),
       ...(opts.signal ? { signal: opts.signal } : {}),
-    });
+    }).catch((ex) => { throw ex instanceof TypeError ? new Error('Can’t reach NorthKeep. Check that it is open, then try again.') : ex; });
     const data = await res.json().catch(() => ({}));
     if (res.status === 423) { showUnlock(); throw new Error('locked'); }
     if (!res.ok) { const e = new Error(data.error || ('HTTP ' + res.status)); e.status = res.status; e.code = data.code; e.current = data.current; e.data = data; throw e; }
@@ -3265,7 +3266,7 @@
   // on this Mac, so they only ever enter text nodes.
   const TEAM_APPS = { 'claude-code':'Claude', codex:'Codex', antigravity:'Antigravity' };
   const TEAM_STATES = { read:'read it', unread:'not read yet', closed:'chat is closed', unreachable:'could not be reached', withheld:'held back by your privacy setting', expired:'never read' };
-  const TEAM_POLL_MS = 4000, TEAM_LONG = 400;
+  const TEAM_POLL_MS = 4000, TEAM_LONG = 90, TEAM_PREVIEW = 80;
   let teamOpenMessages = new Set();
 
   async function watchTeam(slug, block, note) {
@@ -3332,7 +3333,7 @@
       }
       const names = asking.map((request) => request.name).join(' and ');
       box.appendChild(teamButton('Let ' + (asking.length > 2 ? 'them all' : names) + ' in', 'primary', 'let-in', (button) => teamPassphrase('Let ' + names + ' in?',
-        'They can send each other messages about this project' + (team && team.handoffs ? ', and hand each other work, because you turned that on' : '') + '. A message never counts as your approval.', !(team && team.handoffs), 'Let in',
+        'They can message each other about this project.' + (team && team.handoffs ? '\nThey can hand each other work too, because you turned that on.' : '') + '\nA message never counts as your OK.', !(team && team.handoffs), 'Let in',
         (passphrase, handoffs) => save('let-in', { requests:asking.map((request) => request.id), passphrase, ...(handoffs ? { handoffs:true } : {}) }), page.show, button)));
       out.push(box);
     }
@@ -3358,7 +3359,7 @@
       box.addEventListener('change', async () => {
         if (!box.checked) { try { page.show(await save('handoffs', { on:false })); } catch (ex) { box.checked = true; if (ex.message !== 'locked') projectAnnounce(ex.message, true); } return; }
         box.checked = false;
-        teamPassphrase('Let them hand each other work?', 'A chat can start work on this project when another chat on this team asks. It still has to ask you for anything it would normally ask you for.', false, 'Turn on',
+        teamPassphrase('Let them hand each other work?', 'A chat can start work here when another one asks.\nIt still asks you for anything it normally would.', false, 'Turn on',
           (passphrase) => save('handoffs', { on:true, passphrase }), page.show, box);
       });
       const copy = el('span', 'grow-text'); copy.append(el('strong', undefined, 'Let them hand each other work'), el('small', undefined, team.handoffs ? 'On. A chat can start work another one sends it.' : 'Off. They can talk, but only you start work.'));
@@ -3376,8 +3377,8 @@
     const time = el('time', undefined, when.text); time.setAttribute('datetime', String(message.created_at));
     meta.append(el('strong', undefined, message.from || 'NorthKeep'), el('span', 'to', 'to ' + message.to.map((to) => to.name).join(', ')), time);
     if (message.handoff) meta.appendChild(el('span', 'tag', 'Work'));
-    const whole = String(message.text), long = whole.length > TEAM_LONG, body = el('p', 'conv-text');
-    const fill = () => { body.textContent = !long || teamOpenMessages.has(message.id) ? whole : Array.from(whole).slice(0, TEAM_LONG).join('').trimEnd() + '…'; };
+    const whole = String(message.text), long = whole.length > TEAM_LONG || whole.includes('\n'), body = el('p', 'conv-text');
+    const fill = () => { body.textContent = !long || teamOpenMessages.has(message.id) ? whole : Array.from(whole.replace(/\s+/g, ' ')).slice(0, TEAM_PREVIEW).join('').trimEnd() + '…'; };
     fill(); card.append(meta, body);
     if (long) {
       const more = teamButton('', 'link', 'more-' + message.id, () => { if (!teamOpenMessages.delete(message.id)) teamOpenMessages.add(message.id); fill(); name(); });
@@ -3398,14 +3399,14 @@
 
   function teamPassphrase(title, lead, offerHandoffs, action, save, show, returnTo) {
     openGuardDialog(title, 'memory-dialog', (body) => {
-      const form = el('form'); form.appendChild(el('p', 'lead', lead));
+      const form = el('form'); form.append(...lead.split('\n').map((line) => el('p', 'lead', line)));
       let work = null;
       if (offerHandoffs) {
         const pick = el('label', 'team-switch'), copy = el('span', 'grow-text'); work = el('input'); work.type = 'checkbox';
         copy.append(el('strong', undefined, 'Let them hand each other work too'), el('small', undefined, 'Off unless you tick it. You can change it later.'));
         pick.append(copy, work); form.appendChild(pick);
       }
-      const label = el('label', 'team-pass', 'Your password'), input = el('input'); input.type = 'password'; input.autocomplete = 'off'; input.dataset.autofocus = ''; label.appendChild(input);
+      const label = el('label', 'team-pass', 'Your password'), input = el('input'); input.type = 'password'; input.maxLength = 1024; input.autocomplete = 'off'; input.dataset.autofocus = ''; label.appendChild(input);
       const err = el('div', 'err'); err.setAttribute('role', 'alert');
       const actions = el('div', 'row'); actions.style.justifyContent = 'flex-end';
       const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', closeGuardDialog);
@@ -3429,7 +3430,7 @@
       const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.dataset.autofocus = ''; cancel.addEventListener('click', closeGuardDialog);
       const yes = el('button', 'btn danger', 'Remove'); yes.type = 'button';
       yes.addEventListener('click', async () => {
-        holdGuardDialog(true);
+        err.textContent = ''; holdGuardDialog(true);
         try { const data = await save(); closeGuardDialog(); teamDone(show, data); } catch (ex) { if (ex.message === 'locked') return; err.textContent = ex.message; holdGuardDialog(false); }
       });
       actions.append(cancel, yes);
