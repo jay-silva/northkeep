@@ -211,6 +211,8 @@ export interface VaultSession {
   /** Refuses with `stale_project` when the project changed after `input.revision` was read. */
   updateProject(input: MobileProjectUpdate): Promise<ProjectView>;
   forgetMemory(id: string): Promise<MemoryEntry>;
+  /** All or none, in one save. One already gone is skipped. */
+  forgetMemories(ids: string[]): Promise<void>;
   reloadEntries(): void;
   retrieve(query: string, options?: RetrieveOptions): ScoredEntry[];
   deletionPorts: DeletionPorts;
@@ -1145,6 +1147,20 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     [reloadEntries, pushAfterSave],
   );
 
+  const forgetMemories = useCallback(
+    async (ids: string[]): Promise<void> => {
+      await vaultGate.run(async () => {
+        const vault = vaultRef.current;
+        if (!vault) throw new Error('Unlock NorthKeep first.');
+        await saveLocalDirty(true);
+        if (vault.forgetAll(ids, { actor: 'owner' }).length > 0) vault.save();
+      });
+      reloadEntries();
+      await pushAfterSave();
+    },
+    [reloadEntries, pushAfterSave],
+  );
+
   const connectorContext = useCallback(async (): Promise<{ secret: Buffer; server: string }> => {
     if (isDemoRef.current) throw new Error('The sample never leaves this phone.');
     const secretHex = await loadDeviceSecretHex();
@@ -1831,6 +1847,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       editMemory,
       updateProject,
       forgetMemory,
+      forgetMemories,
       reloadEntries,
       retrieve,
       deletionPorts,
@@ -1887,6 +1904,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       editMemory,
       updateProject,
       forgetMemory,
+      forgetMemories,
       reloadEntries,
       retrieve,
       deletionPorts,
