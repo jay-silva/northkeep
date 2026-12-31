@@ -458,7 +458,58 @@ describe('an old or edited file cannot open a team', () => {
     expect([team.requests(P, T0), team.policy(P)!.members.length]).toEqual([[], 2]);
   });
 
-  it('says so while a change could still be undone by an old file', () => {
+  it('refuses an old record an outside program puts back before the change is finished', () => {
+    const ids = home.setUp(team, { handoffs: true });
+    const changes: Array<(t: TeamFile) => unknown> = [(t) => t.setHandoffs(P, false, T0), (t) => t.remove(P, ids.Astra!, T0), (t) => t.setPaused(P, true, T0)];
+    for (const readFirst of [false, true]) for (const change of changes) {
+      home.setUp(team, { handoffs: true });
+      const old = (rows('SELECT blob FROM policy') as Array<{ blob: Buffer }>)[0]!.blob;
+      const t = home.open();
+      const inside = t as unknown as { finish(...args: unknown[]): boolean };
+      const finish = inside.finish.bind(t);
+      inside.finish = (...args) => { edit('UPDATE policy SET blob = ?', old); if (readFirst) team.policy(P); return finish(...args); };
+      change(t);
+      expect(t.settled).toBe(false);
+      expect([t.policy(P), home.open().policy(P), team.mustSetUpAgain(P)]).toEqual([null, null, true]);
+    }
+  });
+
+  it('finishing a change late leaves a newer change alone', () => {
+    home.setUp(team);
+    const newer = home.open();
+    const inside = team as unknown as { finish(...args: unknown[]): boolean };
+    const finish = inside.finish.bind(team);
+    inside.finish = (...args) => { newer.setHandoffs(P, true, T0); return finish(...args); };
+    team.setPaused(P, true, T0);
+    expect(team.settled).toBe(false);
+    expect(home.open().policy(P)).toMatchObject({ paused: true, handoffs: true });
+    inside.finish = (...args) => { newer.forget(P); return finish(...args); };
+    team.setPaused(P, false, T0);
+    expect(home.stamps.held.size).toBe(0);
+  });
+
+  it('a message read after a long time away stays for a week more', () => {
+    home.setUp(team);
+    const { message } = send(OPUS, 'Astra', 'a day of work', T0);
+    team.due(T0, new Set());
+    const back = T0 + 10 * DAY;
+    team.due(back, new Set());
+    const id = team.requireMember(P, ASTRA).member.id;
+    team.markGiven(id, message.id, 1, 1, back);
+    send(OPUS, 'Astra', 'more', back + MIN);
+    expect(team.read(P, id, message.id).message.body).toBe('a day of work');
+    expect(team.send(P, ASTRA, { body: 'done', reply_to: message.id }, back + H).message.reply_to).toBe(message.id);
+    send(OPUS, 'Astra', 'much later', back + 8 * DAY);
+    expect(code(() => team.read(P, id, message.id))).toBe('message_missing');
+  });
+
+  it('a deleted project the Keychain will not clear does not stop the others', () => {
+    home.setUp(team);
+    home.stamps.delete = () => { throw new Error('Keychain busy'); };
+    expect(() => team.keepOnly(() => false)).not.toThrow();
+  });
+
+  it('says so when the last step of a change fails', () => {
     home.setUp(team);
     const other = openSqliteFile(home.file);
     const set = home.stamps.set.bind(home.stamps);
@@ -466,7 +517,8 @@ describe('an old or edited file cannot open a team', () => {
     home.stamps.set = (p, s) => { sets += 1; if (sets === 2) throw new Error('blocked'); set(p, s); };
     team.setPaused(P, true, T0 + S);
     expect(team.settled).toBe(false);
-    team.policy(P);
+    expect(team.policy(P)!.paused).toBe(true);
+    team.setPaused(P, false, T0 + 2 * S);
     expect(team.settled).toBe(true);
     other.close();
   });

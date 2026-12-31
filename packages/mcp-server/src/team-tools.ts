@@ -90,7 +90,11 @@ export function registerTeamTools(server: McpServer, deps: TeamToolDeps): Regist
         const chat = caller(extra);
         const now = Date.now();
         const payload = inProject(vault, project, granted, (team) => {
-          if (leave === true) return { project, state: team.leave(project, chat, now) ? 'left' : 'not_on_the_team' };
+          if (leave === true) {
+            const left = team.leave(project, chat, now);
+            if (!team.settled) throw new TeamError('team_unreadable', 'NorthKeep could not finish checking that this chat left. Try again.');
+            return { project, state: left ? 'left' : 'not_on_the_team' };
+          }
           if (name === undefined) throw new TeamError('invalid_request', 'A name is needed. Ask the user what the others should call this chat.');
           const joined = team.join(project, chat, name, now);
           return {
