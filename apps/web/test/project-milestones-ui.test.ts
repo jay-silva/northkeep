@@ -157,7 +157,7 @@ describe('guard dialog focus while a save is in flight (K2 review W3)', () => {
     const listeners: Record<string, (e: unknown) => void> = {};
     Object.assign(doc, { querySelector: (sel: string) => (sel === 'header' ? header : sel === '.shell' ? shell : null), addEventListener: (k: string, fn: (e: unknown) => void) => { listeners[k] = fn; } });
     const context = vm.createContext({ $: (id: string) => ids[id], document: doc, Array });
-    const lets = script.slice(script.indexOf('let guardLastFocus'), script.indexOf('\n', script.indexOf('let guardInertBefore')));
+    const lets = 'let guardHeld = null;\n' + script.slice(script.indexOf('let guardLastFocus'), script.indexOf('\n', script.indexOf('let guardInertBefore')));
     vm.runInContext([lets, functionSource('openGuardDialog'), functionSource('closeGuardDialog'), functionSource('guardDialogKeydown'), 'this.open = openGuardDialog; this.keydown = guardDialogKeydown;'].join('\n'), context);
     const key = (k: string, shiftKey = false) => { let prevented = false; (context.keydown as (e: unknown) => void)({ key: k, shiftKey, preventDefault: () => { prevented = true; } }); return prevented; };
     return { doc, header, shell, yes, notYet, opener, unlockField, overlay, open: () => (context.open as (...a: unknown[]) => void)('Mark M3 passed?', '', () => {}, opener), key };

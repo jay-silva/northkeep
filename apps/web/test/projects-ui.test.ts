@@ -424,12 +424,12 @@ describe('Conflict view comparison (ADR 0063 D1)', () => {
 describe('Automatic push status line (ADR 0063 D5)', () => {
   const sentence = (auto: Record<string, unknown>) => {
     const context = vm.createContext({});
-    vm.runInContext(`let status = { device_phrase: 'this Mac' };\n${functionSource('devicePlace')}\n${functionSource('autoPushSentence')}`, context);
+    vm.runInContext(`let status = { device_phrase: 'this Mac' };\n${functionSource('devicePlace')}\n${functionSource('autoPushRunning')}\n${functionSource('plainWords')}\n${functionSource('autoPushSentence')}`, context);
     return vm.runInContext(`autoPushSentence(${JSON.stringify(auto)})`, context) as string;
   };
   it('says when it is on, and names Sync now instead of a CLI command when it is not', () => {
-    expect(sentence({ enabled: true, phase: 'idle', reason: null })).toBe('On. Cloud Connect updates on its own a few seconds after this Mac syncs with your other devices.');
-    expect(sentence({ enabled: false, phase: 'off', reason: 'switched_off', message: 'x' })).toBe('Off. Cloud Connect updates only when you use Sync now.');
+    expect(sentence({ enabled: true, phase: 'idle', reason: null })).toBe('On. Your apps get changes within seconds.');
+    expect(sentence({ enabled: false, phase: 'off', reason: 'switched_off', message: 'x' })).toBe('Off. Your apps get changes when you press Sync now.');
     expect(sentence({ enabled: true, phase: 'paused', reason: 'stale_push', message: 'run: northkeep share push --reset-order' })).not.toContain('northkeep');
     expect(sentence({ enabled: true, phase: 'paused', reason: 'behind', message: 'This Mac is behind your other devices.' })).toBe('This Mac is behind your other devices.');
   });

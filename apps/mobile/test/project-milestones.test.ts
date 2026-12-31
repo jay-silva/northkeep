@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KDF_INTERACTIVE, Vault, applyProjectUpdate, generateDeviceSecret } from '@northkeep/core';
-import { filterProjectRows, passedLine, progressLine, projectDetail, projectRows } from '../src/lib/projects.js';
+import { passedLine, progressLine, projectDetail, projectRows } from '../src/lib/projects.js';
 import { plantWorkingRow } from '../../../packages/core/test/support/plant-working-row.js';
 
 const PLAN = [
@@ -49,12 +49,6 @@ describe('phone milestones', () => {
       oneoff: ['No plan yet', null],
       broken: ['No plan yet', null],
     });
-  });
-
-  it('does not count a project with no plan under Needs attention', () => {
-    writeProject('plain', null);
-    writeProject('str', PLAN);
-    expect(filterProjectRows(projectRows(entries()), '', 'attention', 'recent')).toEqual([]);
   });
 
   it('shows no progress line on a project with two current documents', () => {

@@ -35,7 +35,7 @@ export function loadDeviceSecret(): Buffer {
   const filePath = deviceSecretPath();
   let hex: string;
   try {
-    hex = fs.readFileSync(filePath, 'utf8').trim();
+    hex = fs.readFileSync(filePath, 'utf8').replace(/\s+/g, ''); // a printed key is typed back in with its spaces
   } catch {
     throw new Error(
       `Device secret not found at ${filePath}.\n` +

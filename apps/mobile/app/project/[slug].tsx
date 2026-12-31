@@ -1,22 +1,30 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Redirect, Stack, useLocalSearchParams } from 'expo-router';
+import { Redirect, Stack, router, useLocalSearchParams } from 'expo-router';
 import {
   FILE_ACCESS_LABELS,
   FILE_TYPE_LABELS,
+  continueRequest,
   projectDetail,
   updatedLabel,
   type MilestoneLine,
   type MilestonesView,
   type TextBlock,
 } from '../../src/lib/projects';
+import type { ProjectFileReference } from '@northkeep/core';
 import { MilestoneTrack } from '../../src/MilestoneTrack';
+import { useSharedScopes } from '../../src/hooks';
 import { useVaultSession } from '../../src/lib/vault-session';
-import { colors, type } from '../../src/ui';
+import { CopyBox, Expand, Tag, TextLink } from '../../src/simple';
+import { Button, colors, editorialFont, type } from '../../src/ui';
 
 export default function ProjectDetailScreen() {
   const session = useVaultSession();
   const { slug } = useLocalSearchParams<{ slug: string }>();
+  const { shared } = useSharedScopes();
+  const [readMore, setReadMore] = useState(false);
+  const [allNext, setAllNext] = useState(false);
+  const [copying, setCopying] = useState(false);
   const result = useMemo(
     () => projectDetail(session.entries, typeof slug === 'string' ? slug : ''),
     [session.entries, slug],
@@ -31,89 +39,152 @@ export default function ProjectDetailScreen() {
     );
   }
   const d = result.detail;
+  const questions = d.decisions.length + d.openQuestions.length;
+  const fileCount = d.files.length || (d.filesText ? 1 : 0);
+  const next = allNext ? d.nextActions : d.nextActions.slice(0, 1);
+  const longNext = d.nextActions.length > 1 || (d.nextActions[0]?.text.length ?? 0) > 120;
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Stack.Screen options={{ title: d.name }} />
-      <Text style={styles.title} selectable>
+      <Stack.Screen options={{ title: 'Project' }} />
+      <Text style={styles.title} accessibilityRole="header">
         {d.name}
       </Text>
-      <Text style={styles.meta}>
-        {updatedLabel(d.updatedAt)}
-        {d.appName ? ` by ${d.appName}` : ''}
-      </Text>
-      {d.draft ? <Text style={styles.note}>Draft, not yet confirmed.</Text> : null}
-
-      <Milestones view={d.milestones} />
-      <Section title="Current Status" blocks={d.status} empty="No status yet." />
-      <Section title="Next Actions" blocks={d.nextActions} empty="None recorded." />
-      <Section title="Decisions" blocks={d.decisions} empty="None recorded." />
-      <Section title="Open Questions" blocks={d.openQuestions} empty="None recorded." />
-
-      <Text style={styles.sectionTitle}>Log</Text>
-      {d.log.length === 0 ? (
-        <Text style={styles.empty}>No log entries yet.</Text>
-      ) : (
-        d.log.map((entry, i) => <Item key={i} text={entry} />)
-      )}
-
-      {d.files.length > 0 || d.filesText ? (
-        <>
-          <Text style={styles.sectionTitle}>Files</Text>
-          {d.files.map((file, i) => (
-            <View key={i} style={styles.file}>
-              <Text style={styles.fileLabel} selectable>
-                {file.label}
-              </Text>
-              <Text style={styles.fileMeta}>
-                {FILE_TYPE_LABELS[file.type]}, {FILE_ACCESS_LABELS[file.access]}
-              </Text>
-              <Text style={styles.mono} selectable>
-                {file.locator}
-              </Text>
-              {file.context ? (
-                <Text style={styles.body} selectable>
-                  {file.context}
-                </Text>
-              ) : null}
-            </View>
-          ))}
-          {d.filesText ? (
-            <Text style={styles.mono} selectable>
-              {d.filesText}
-            </Text>
-          ) : null}
-        </>
+      {d.draft || shared?.has(`project:${d.slug}`) ? (
+        <View style={styles.tags}>
+          {d.draft ? <Tag text="Draft" /> : null}
+          {shared?.has(`project:${d.slug}`) ? <Tag text="Shared" warn /> : null}
+        </View>
       ) : null}
 
-      {d.whatWhy.length > 0 ? <Section title="What & Why" blocks={d.whatWhy} empty="" /> : null}
+      {readMore ? <Blocks blocks={d.status} empty="Nothing written yet." /> : <Text style={styles.lead}>{d.lead}</Text>}
+      {readMore ? (
+        <Text style={styles.small}>
+          {updatedLabel(d.updatedAt)}
+          {d.appName && d.appName !== 'northkeep-app' ? ` by ${d.appName}` : ''}
+        </Text>
+      ) : null}
+      <TextLink title={readMore ? 'Show less' : 'Read more'} expanded={readMore} onPress={() => setReadMore(!readMore)} />
+
+      <View style={styles.next}>
+        <Text style={styles.nextTop}>Next</Text>
+        {next.length === 0 ? <Text style={styles.small}>Nothing yet.</Text> : null}
+        {next.map((block, i) => (
+          <Text key={i} style={styles.nextText} numberOfLines={allNext ? undefined : 4}>
+            {allNext && d.nextActions.length > 1 ? `${i + 1}. ` : ''}
+            {block.text}
+          </Text>
+        ))}
+        {longNext ? (
+          <TextLink
+            title={allNext ? 'Show less' : d.nextActions.length > 1 ? `Show all ${d.nextActions.length}` : 'Read more'}
+            expanded={allNext}
+            onPress={() => setAllNext(!allNext)}
+          />
+        ) : null}
+      </View>
+
+      <View style={styles.buttons}>
+        <Button title="Continue" style={styles.button} onPress={() => setCopying(true)} />
+        <Button title="Update" kind="secondary" style={styles.button} onPress={() => router.push({ pathname: '/project-update', params: { slug: d.slug } })} />
+      </View>
+      {copying ? <CopyBox text={continueRequest(d)} /> : null}
+
+      <View>
+        <Expand title="Steps" count={d.milestones.kind === 'plan' ? `${d.milestones.passed} of ${d.milestones.total}` : null}>
+          <Steps view={d.milestones} />
+        </Expand>
+        <Expand title="More">
+          <View style={styles.inner}>
+            {questions > 0 ? (
+              <Expand title="Decisions and open questions" count={String(questions)}>
+                <Blocks blocks={d.openQuestions.map((b) => ({ ...b, text: `Open: ${b.text}` }))} />
+                <Blocks blocks={d.decisions.map((b) => ({ ...b, text: `Decision: ${b.text}` }))} />
+              </Expand>
+            ) : null}
+            {fileCount > 0 ? (
+              <Expand title="Files" count={String(fileCount)}>
+                <Files files={d.files} text={d.filesText} />
+              </Expand>
+            ) : null}
+            {d.whatWhy.length > 0 ? (
+              <Expand title="About">
+                <Blocks blocks={d.whatWhy} />
+              </Expand>
+            ) : null}
+            <Expand title="History" count={d.log.length > 0 ? String(d.log.length) : null}>
+              {d.log.length === 0 ? <Text style={styles.small}>Nothing yet.</Text> : d.log.map((entry, i) => <Item key={i} text={entry} />)}
+            </Expand>
+          </View>
+        </Expand>
+      </View>
     </ScrollView>
   );
 }
 
-function Milestones({ view }: { view: MilestonesView }) {
-  if (view.kind !== 'plan') {
-    const text = view.kind === 'absent' ? 'No plan yet.'
-      : view.kind === 'none' ? `No milestones planned: ${view.reason}`
-      : 'The milestones in this project cannot be read here. Open NorthKeep on your Mac to repair them.';
-    return (
-      <>
-        <Text style={styles.sectionTitle}>Milestones</Text>
-        <Text style={view.kind === 'unreadable' ? styles.warn : styles.empty} selectable>{text}</Text>
-      </>
-    );
-  }
+function Files({ files, text }: { files: ProjectFileReference[]; text: string | null }) {
   return (
     <>
-      <View style={styles.progressCard} accessible accessibilityLabel={`${view.passed} of ${view.total} milestones passed. ${view.nowOn ? `Now on ${view.nowOn}.` : 'All passed.'}`}>
-        <View style={styles.progressTop}>
-          <Text style={styles.progressCount}>{view.passed} of {view.total} passed</Text>
-          <Text style={styles.progressNow}>{view.nowOn ? `Now on ${view.nowOn}` : 'All passed'}</Text>
+      {files.map((file, i) => (
+        <View key={i} style={styles.file}>
+          <Text style={styles.fileLabel} selectable>
+            {file.label}
+          </Text>
+          <Text style={styles.small}>
+            {FILE_TYPE_LABELS[file.type]}, {FILE_ACCESS_LABELS[file.access]}
+          </Text>
+          <Text style={styles.mono} selectable>
+            {file.locator}
+          </Text>
+          {file.context ? (
+            <Text style={styles.body} selectable>
+              {file.context}
+            </Text>
+          ) : null}
         </View>
-        <MilestoneTrack passed={view.passed} total={view.total} hasCurrent={view.nowOn !== null} />
-      </View>
-      <Text style={styles.sectionTitle}>Milestones</Text>
-      {view.lines.map((line, i) => <MilestoneRow key={line.id} line={line} last={i === view.lines.length - 1} />)}
+      ))}
+      {text ? (
+        <Text style={styles.mono} selectable>
+          {text}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
+function Steps({ view }: { view: MilestonesView }) {
+  switch (view.kind) {
+    case 'absent':
+      return <Text style={styles.small}>No steps yet.</Text>;
+    case 'none':
+      return <Text style={styles.small}>No steps planned: {view.reason}</Text>;
+    case 'unreadable':
+      return <Text style={styles.warn}>These steps cannot be read here. Open NorthKeep on your Mac to repair them.</Text>;
+    case 'plan':
+      return (
+        <>
+          <MilestoneTrack passed={view.passed} total={view.total} hasCurrent={view.nowOn !== null} />
+          {view.lines.map((line, i) => (
+            <MilestoneRow key={line.id} line={line} last={i === view.lines.length - 1} />
+          ))}
+        </>
+      );
+  }
+}
+
+function Blocks({ blocks, empty }: { blocks: TextBlock[]; empty?: string }) {
+  if (blocks.length === 0) return empty ? <Text style={styles.small}>{empty}</Text> : null;
+  return (
+    <>
+      {blocks.map((block, i) =>
+        block.kind === 'item' ? (
+          <Item key={i} text={block.text} />
+        ) : (
+          <Text key={i} style={styles.paragraph} selectable>
+            {block.text}
+          </Text>
+        ),
+      )}
     </>
   );
 }
@@ -128,32 +199,11 @@ function MilestoneRow({ line, last }: { line: MilestoneLine; last: boolean }) {
       </View>
       <View style={styles.milestoneText}>
         <Text style={[styles.milestoneTitle, passed && styles.milestoneTitlePassed]} selectable>
-          {line.id} {line.title}
+          {line.title}
         </Text>
         {line.sub ? <Text style={styles.milestoneSub} selectable>{line.sub}</Text> : null}
       </View>
     </View>
-  );
-}
-
-function Section({ title, blocks, empty }: { title: string; blocks: TextBlock[]; empty: string }) {
-  return (
-    <>
-      <Text style={styles.sectionTitle}>{title}</Text>
-      {blocks.length === 0 ? (
-        <Text style={styles.empty}>{empty}</Text>
-      ) : (
-        blocks.map((block, i) =>
-          block.kind === 'item' ? (
-            <Item key={i} text={block.text} />
-          ) : (
-            <Text key={i} style={styles.paragraph} selectable>
-              {block.text}
-            </Text>
-          ),
-        )
-      )}
-    </>
   );
 }
 
@@ -172,26 +222,20 @@ function Item({ text }: { text: string }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 20, paddingBottom: 48 },
+  content: { padding: 20, paddingBottom: 48, gap: 12 },
   missing: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, backgroundColor: colors.bg },
   missingText: { ...type.body, color: colors.muted, textAlign: 'center' },
-  title: { ...type.title, color: colors.text },
-  meta: { ...type.footnote, color: colors.muted, marginTop: 4 },
-  note: { ...type.footnote, color: colors.warnText, marginTop: 6 },
-  sectionTitle: {
-    ...type.caption,
-    color: colors.accent,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginTop: 24,
-    marginBottom: 8,
-  },
-  empty: { ...type.body, color: colors.muted },
+  title: { fontFamily: editorialFont, fontSize: 26, lineHeight: 32, fontWeight: '600', color: colors.text },
+  tags: { flexDirection: 'row', gap: 8 },
+  lead: { ...type.callout, fontWeight: '400', lineHeight: 23, color: colors.text },
+  small: { ...type.footnote, color: colors.muted },
+  next: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 14, padding: 16, gap: 6 },
+  nextTop: { ...type.subhead, color: colors.accent, fontWeight: '600' },
+  nextText: { ...type.callout, lineHeight: 23, color: colors.text },
+  buttons: { flexDirection: 'row', gap: 10 },
+  button: { flex: 1 },
+  inner: { paddingLeft: 12 },
   warn: { ...type.body, color: colors.warnText },
-  progressCard: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 16, gap: 10, marginTop: 20 },
-  progressTop: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
-  progressCount: { ...type.title, fontWeight: '500', color: colors.text, fontVariant: ['tabular-nums'] },
-  progressNow: { ...type.footnote, color: colors.muted },
   milestone: { flexDirection: 'row', gap: 12, paddingVertical: 12, minHeight: 44, borderBottomWidth: 1, borderBottomColor: colors.border },
   milestoneLast: { borderBottomWidth: 0 },
   milestoneCurrent: { backgroundColor: colors.card, marginHorizontal: -20, paddingHorizontal: 17, borderLeftWidth: 3, borderLeftColor: colors.accent },
@@ -220,6 +264,5 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   fileLabel: { ...type.callout, color: colors.text },
-  fileMeta: { ...type.caption, color: colors.muted, fontWeight: '400', marginTop: 2 },
   mono: { ...type.footnote, color: colors.text, fontFamily: 'Menlo', marginTop: 4 },
 });

@@ -34,7 +34,7 @@ describe('handleApi malformed JSON', () => {
       Buffer.from(JSON.stringify({})),
     );
     expect(res.status).toBe(400);
-    expect(res.body).toEqual({ error: 'Passphrase required.' });
+    expect(res.body).toEqual({ error: 'Type your password first.' });
   });
 });
 

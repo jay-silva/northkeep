@@ -10,15 +10,14 @@ import {
   isProjectPaperwork,
   isProjectScope,
   listProjectViews,
-  getLivingPageSection,
-  LIVING_PAGE_SUMMARY_MAX_CHARS,
   LivingPageError,
   loadDeviceSecret,
   memzero,
   MEMORY_TYPES,
-  parseLivingPageDoc,
   parseLivingPageKey,
+  SummaryTextError,
   tameOneLine,
+  writePlainSummary,
   type LivingPageKind,
   type LivingPageProposalView,
   type LivingPageSectionUpdate,
@@ -47,7 +46,6 @@ import {
   type V2ClientOptions,
 } from '@northkeep/sync';
 import { LockedError, type UiSession } from './session.js';
-import { restoreSummaryText } from './summaryEdit.js';
 import {
   buildBrainConstellation,
   computeLineDiff,
@@ -382,30 +380,20 @@ export async function handleSecondBrainApi(
     const title = typeof req.title === 'string' ? req.title.trim() : '';
     const text = typeof req.text === 'string' ? req.text : '';
     const scope = (typeof req.scope === 'string' && req.scope.trim()) || 'personal';
-    if (!key || !title) return bad(400, 'Give it a name first.');
-    if (!text.trim()) return bad(400, 'Write something first.');
-    if (text.length > LIVING_PAGE_SUMMARY_MAX_CHARS * 8) return bad(400, 'That is too long. Shorten it and save again.');
-    return ok(
-      await session.withVault((vault) => {
-        const revision = req.expected_revision ?? null;
-        const current = revision === null ? null : vault.getLivingPage({ key, scope });
-        const known = new Map<string, string>();
-        for (const m of vault.list({ scope })) {
-          if (!isProjectPaperwork(m) && !isLivingPageDoc(m) && !isLivingPageProposal(m)) known.set(m.content.trim(), m.id);
-        }
-        const content = restoreSummaryText(current?.content ?? '', text, (fact) => {
-          const id = known.get(fact) ?? vault.remember({ type: 'semantic', content: fact, scope, source: 'manual' }).id;
-          known.set(fact, id);
-          return id;
-        });
-        if (getLivingPageSection(parseLivingPageDoc(content), 'Summary').length > LIVING_PAGE_SUMMARY_MAX_CHARS) {
-          throw new SecondBrainRequestError(400, 'The first part is too long. Shorten it and save again.');
-        }
-        const view = vault.updateLivingPage({ key, scope, title, content, expectedRevision: revision, actor: 'owner', source: 'web:owner' });
-        vault.save(); // nothing above reaches the file if any step refused
-        return view;
-      }),
-    );
+    try {
+      return ok(
+        await session.withVault((vault) => {
+          const view = writePlainSummary(vault, {
+            key, scope, title, text, expectedRevision: req.expected_revision ?? null, source: 'web:owner', memorySource: 'manual',
+          });
+          vault.save(); // nothing above reaches the file if any step refused
+          return view;
+        }),
+      );
+    } catch (error) {
+      if (error instanceof SummaryTextError) return bad(400, error.message);
+      throw error;
+    }
   }
 
   if (method === 'POST' && route === '/api/pages/compile') {

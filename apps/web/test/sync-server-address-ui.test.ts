@@ -26,7 +26,7 @@ async function addressAfterLoad(typed: string, status: Record<string, unknown>):
     api: async (route: string) => (route === '/api/sync/status' ? status : {}),
     DEFAULT_SYNC_SERVER: HOSTED,
     hostedDeleted: false,
-    loadV2AndBrainsStatus: async () => {}, loadHosted: async () => {}, renderSyncSize: () => {}, syncSentence: () => '', updateSyncPill: () => {},
+    loadV2AndBrainsStatus: async () => {}, loadHosted: async () => {}, renderSyncSize: () => {}, syncSentence: () => '', syncButtonsFor: () => ({ get: false, send: false }), updateSyncPill: () => {},
     pullRefusalSentence: (m: string) => m, loadSyncBilling: async () => {},
   });
   await vm.runInContext(`${loadSyncStatusSource()}\nloadSyncStatus()`, ctx);
@@ -53,6 +53,25 @@ describe('Subscription card before access is on', () => {
 
   it('stays out of the way while the vault is locked', async () => {
     expect(await billingLoads('locked')).toBe(0);
+  });
+});
+
+describe('Your devices in plain words', () => {
+  const ctx = vm.createContext({ DevicePlace: () => 'This Mac' });
+  const fn = (name: string) => script.slice(script.indexOf(`function ${name}(`), script.indexOf('\n  }\n', script.indexOf(`function ${name}(`)) + 4);
+  vm.runInContext(`${fn('syncSentence')} ${fn('syncButtonsFor')} this.say=syncSentence; this.show=syncButtonsFor;`, ctx);
+
+  it.each([
+    ['in-sync', false, false], ['behind', true, false], ['ahead', false, true], ['no-remote', false, true],
+    ['no-local', true, false], ['diverged', true, true], ['something-new', true, true],
+  ])('%s offers only the buttons that help', (state, get, send) => {
+    expect(ctx.show({ state }, false)).toEqual({ get, send });
+    expect(ctx.say({ state })).not.toMatch(/version|server|cursor|vault|push|pull/i);
+  });
+
+  it('offers the review when automatic sync refused a copy, and nothing when the newer sync merges by itself', () => {
+    expect(ctx.show({ state: 'in-sync' }, true).get).toBe(true);
+    expect(ctx.show({ state: 'behind', protocol: 'v2' }, false)).toEqual({ get: false, send: false });
   });
 });
 

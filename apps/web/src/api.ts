@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   Vault,
   VaultAuthError,
+  FileLockTimeoutError,
   deviceSecretPath,
   ensureDeviceSecret,
   extractLivingPageMeta,
@@ -340,8 +341,49 @@ function bad(status: number, message: string): ApiResponse {
   return { status, body: { error: message } };
 }
 
-export const SYNC_NEEDS_BACKUP_MESSAGE =
-  'Back up your device key before turning on sync. Finish the backup step in setup, then try again.';
+/** Writes a new owner-only file in Downloads. Never replaces one that exists. */
+function saveToDownloads(stem: string, ext: string, text: string): string {
+  const dir = path.join(os.homedir(), 'Downloads');
+  fs.mkdirSync(dir, { recursive: true });
+  const day = new Date().toLocaleDateString('en-CA');
+  for (let n = 1; n < 1000; n += 1) {
+    const name = `${stem}-${day}${n === 1 ? '' : `-${n}`}.${ext}`;
+    try {
+      fs.writeFileSync(path.join(dir, name), text, { flag: 'wx', mode: 0o600 });
+      return name;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+  }
+  throw new Error('Could not find a free file name in Downloads.');
+}
+
+/** ADR 0114 D5: the exact file another computer uses, in its own new folder. */
+function saveRecoveryKeyFile(): string {
+  const downloads = path.join(os.homedir(), 'Downloads');
+  const bytes = fs.readFileSync(deviceSecretPath());
+  try {
+    fs.mkdirSync(downloads, { recursive: true });
+    for (let n = 1; n < 1000; n += 1) {
+      const folder = `NorthKeep recovery key${n === 1 ? '' : ` ${n}`}`;
+      try {
+        fs.mkdirSync(path.join(downloads, folder), { mode: 0o700 });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') continue;
+        throw err;
+      }
+      fs.writeFileSync(path.join(downloads, folder, 'device.secret'), bytes, { flag: 'wx', mode: 0o600 });
+      return folder;
+    }
+  } catch {
+    throw new DeviceSecretError('We couldn\u2019t save to your Downloads folder. Try again, or print the key.');
+  } finally {
+    memzero(bytes);
+  }
+  throw new DeviceSecretError('Downloads has too many recovery key folders. Move some out, then try again.');
+}
+
+export const SYNC_NEEDS_BACKUP_MESSAGE = 'Finish setting up first. Close NorthKeep, open it again, and save your recovery key.';
 
 function setupStatePath(): string {
   return path.join(northkeepHome(), 'setup.json');
@@ -386,6 +428,7 @@ export async function handleApi(
     if (err instanceof LockedError) return bad(423, 'Vault is locked.');
     if (err instanceof ProjectWorkingMemoryError) return bad(400, err.message);
     if (err instanceof VaultAuthError) return bad(401, err.message);
+    if (err instanceof FileLockTimeoutError) return bad(503, 'Another app is using your memories right now. Try again in a moment.');
     if (err instanceof SubscriptionRequiredError)
       return bad(402, 'A $10/month subscription is required to sync on this server.');
     if (err instanceof UpgradeRequiredError)
@@ -570,10 +613,10 @@ async function dispatch(
     }
     const { passphrase, confirm } = parseJson<{ passphrase?: string; confirm?: string }>(body);
     if (typeof passphrase !== 'string' || passphrase.length < 8) {
-      return bad(400, 'Passphrase must be at least 8 characters.');
+      return bad(400, 'Use at least 8 characters.');
     }
     if (confirm !== undefined && confirm !== passphrase) {
-      return bad(400, 'Passphrases do not match.');
+      return bad(400, 'Those two don\u2019t match.');
     }
     writeBackupConfirmed(session.vaultPath, false);
     const { secret, created } = ensureDeviceSecret();
@@ -599,9 +642,26 @@ async function dispatch(
     return ok({ backup_confirmed: true });
   }
 
+  // ADR 0114 D5. Behind the session token, an unlocked vault and the password typed again.
+  if (method === 'POST' && route === '/api/recovery-key') {
+    if (!fs.existsSync(session.vaultPath)) return bad(400, 'Create a vault first.');
+    if (!session.isUnlocked()) return bad(423, 'Vault is locked.');
+    const { passphrase, what } = parseJson<{ passphrase?: unknown; what?: unknown }>(body);
+    if (what !== 'save' && what !== 'print') return bad(400, 'Choose save or print.');
+    if (typeof passphrase !== 'string' || passphrase.length === 0) return bad(400, 'Type your password first.');
+    const deviceSecret = deviceSecretOrError(); // refuses a missing or damaged key file before it is copied
+    try {
+      if (!(await session.verifyPassphrase(passphrase))) return bad(401, 'That password didn\u2019t work.');
+      if (!session.isUnlocked()) return bad(423, 'Vault is locked.'); // it can lock while the password is checked
+      return ok(what === 'save' ? { folder: saveRecoveryKeyFile() } : { key: deviceSecret.toString('hex') });
+    } finally {
+      memzero(deviceSecret);
+    }
+  }
+
   if (method === 'POST' && route === '/api/unlock') {
     const { passphrase, remember } = parseJson<{ passphrase?: string; remember?: boolean }>(body);
-    if (!passphrase) return bad(400, 'Passphrase required.');
+    if (!passphrase) return bad(400, 'Type your password first.');
     await session.unlock(passphrase);
     const store = describeMasterKeyStore();
     if (remember === true && store.backend !== 'none') {
@@ -790,6 +850,28 @@ async function dispatch(
     return ok(doc);
   }
 
+  // The desktop window drops page downloads. Same session-token
+  // gate as the download routes above; the file goes to this user's Downloads.
+  if (method === 'POST' && route === '/api/save-file') {
+    const { what } = parseJson<{ what?: unknown }>(body);
+    let file: { stem: string; ext: string; text: string };
+    if (what === 'memories') {
+      const doc = await session.withVault((vault) => {
+        const chain = vault.verifyChain();
+        if (!chain.ok) throw new Error(`Refusing to export a broken chain: ${chain.error}`);
+        return vault.export();
+      });
+      file = { stem: 'northkeep-memories', ext: 'json', text: JSON.stringify(doc, null, 2) };
+    } else if (what === 'activity-csv') {
+      file = { stem: 'northkeep-activity', ext: 'csv', text: auditAsCsv() };
+    } else if (what === 'activity-json') {
+      file = { stem: 'northkeep-activity', ext: 'json', text: JSON.stringify(readCallLog(), null, 2) };
+    } else {
+      return bad(400, 'Unknown file.');
+    }
+    return ok({ name: saveToDownloads(file.stem, file.ext, file.text) });
+  }
+
   if (method === 'GET' && route === '/api/sync/status') {
     const deviceSecret = deviceSecretOrError();
     const config = loadSyncConfig();
@@ -871,11 +953,11 @@ async function dispatch(
     }
     const { passphrase } = parseJson<{ passphrase?: unknown }>(body);
     if (typeof passphrase !== 'string' || passphrase.length === 0) {
-      return bad(400, 'Enter your vault passphrase to show the link code.');
+      return bad(400, 'Type your password first.');
     }
     const matched = await session.verifyPassphrase(passphrase);
     if (!matched) {
-      return bad(401, 'Passphrase did not match.');
+      return bad(401, 'That password didn\u2019t work.');
     }
     const deviceSecret = deviceSecretOrError();
     try {
@@ -993,7 +1075,7 @@ async function dispatch(
       const sub = await subscriptionStatus({ deviceSecret });
       return ok({ configured: true, ...sub, access_ids });
     } catch {
-      return ok({ configured: true, billing: false, active: false, status: 'none', currentPeriodEnd: null });
+      return ok({ configured: true, unreachable: true, billing: false, active: false, status: 'none', currentPeriodEnd: null, access_ids });
     }
   }
 
@@ -1807,7 +1889,7 @@ async function startImport(
     if (source === 'paste') {
       const parsed = parsePasteFile(tempPath);
       if (parsed.length === 0) {
-        throw new Error('No "- [type] fact" lines found. Is this the chatbot\'s answer to the NorthKeep prompt?');
+        throw new Error('That doesn\'t look like the app\'s answer. Send it the text from step 1, then copy its whole reply.');
       }
       const deduped = dedupeCandidates(parsed, existing);
       job.candidates = deduped.unique;
@@ -2446,7 +2528,7 @@ function deviceSecretOrError(): Buffer {
   try {
     return loadDeviceSecret();
   } catch {
-    throw new DeviceSecretError('No device secret found. Run "northkeep init" first.');
+    throw new DeviceSecretError('Your recovery key file is missing or damaged. Put your saved device.secret back in the .northkeep folder.');
   }
 }
 

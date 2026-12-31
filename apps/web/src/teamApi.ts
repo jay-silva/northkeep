@@ -94,8 +94,8 @@ async function change(session: UiSession, project: string, action: string, input
     apply = (team, now) => team.setPaused(project, paused, now);
   }
   if (needsPassphrase) {
-    if (!text(input.passphrase)) return reply(400, { error: 'Enter your vault passphrase.', code: 'passphrase_needed' });
-    if (!await session.verifyPassphrase(input.passphrase)) return reply(401, { error: 'That passphrase did not match.', code: 'passphrase_wrong' });
+    if (!text(input.passphrase)) return reply(400, { error: 'Type your password first.', code: 'passphrase_needed' });
+    if (!await session.verifyPassphrase(input.passphrase)) return reply(401, { error: 'That password didn\u2019t work.', code: 'passphrase_wrong' });
   }
   // Inside the vault lock, so a project being deleted cannot gain a team on its way out.
   return session.withVault((vault) => {

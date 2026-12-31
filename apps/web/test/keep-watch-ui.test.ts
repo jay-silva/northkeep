@@ -30,7 +30,6 @@ function page() {
     $,
     esc: (s: unknown) => String(s),
     Date,
-    kwHours: 2,
     document: { querySelectorAll: () => hourButtons },
   };
   vm.runInNewContext(`${functionSource('kwLeft')}\n${functionSource('renderKeepWatch')}\nthis.render = renderKeepWatch;`, context);
@@ -49,8 +48,23 @@ const base = {
 };
 
 describe('Keep Watch page', () => {
+  it('turns on for the hours that were pressed, with the battery choice on screen', () => {
+    const start = script.indexOf("$('kwHours').addEventListener");
+    const sent: unknown[] = [];
+    let press: (e: unknown) => void = () => {};
+    vm.runInNewContext(script.slice(start, script.indexOf('async function showAwakeNote', start)), {
+      $: (id: string) => (id === 'kwBattery' ? { checked: true } : { addEventListener: (_: string, fn: typeof press) => { press = fn; } }),
+      kwAction: (json: unknown) => sent.push(json),
+      Number,
+    });
+    const button = (hours: string, disabled = false) => ({ target: { closest: () => ({ dataset: { hours }, disabled }) } });
+    press(button('4'));
+    press(button('8', true));
+    expect(sent).toEqual([{ action: 'on', hours: 4, allow_battery: true }]);
+  });
+
   it('hides its Settings entry until the Mac app says it can run', () => {
-    expect(html).toContain('<button data-sub="keepwatch" id="keepWatchNav" hidden>Keep Mac awake</button>');
+    expect(html).toContain('<button data-sub="keepwatch" id="keepWatchNav" hidden>Keep Mac awake<');
     expect(script).toContain("$('keepWatchNav').hidden = !(status.desktop && status.platform === 'darwin');");
   });
 
@@ -58,9 +72,9 @@ describe('Keep Watch page', () => {
     const p = page();
     const ends = new Date(Date.now() + 102 * 60_000 + 20_000).toISOString();
     p.render({ ...base, state: 'on', ends_at: ends, ceiling_at: new Date(Date.now() + 12 * 3_600_000).toISOString() });
-    expect(p.$('kwSwitch').checked).toBe(true);
-    expect(p.$('kwPills').innerHTML).toContain('1 h 42 m left');
-    expect(p.$('kwPills').innerHTML).toContain('Plugged in · 100%');
+    expect(p.$('kwLeft').textContent).toBe('On, 1 h 42 m left');
+    expect(p.$('kwPower').textContent).toBe('Plugged in, 100%');
+    expect(p.$('kwHours').hidden).toBe(true);
     expect(p.$('kwOnButtons').hidden).toBe(false);
     expect(p.hourButtons.every((b) => b.disabled)).toBe(true);
     expect(p.$('kwHelperRow').hidden).toBe(true);
@@ -69,10 +83,11 @@ describe('Keep Watch page', () => {
   it('says why it turned off and offers removal when off', () => {
     const p = page();
     p.render({ ...base, state: 'off', ends_at: null, ceiling_at: null, last_off_reason: 'The charger was unplugged.' });
-    expect(p.$('kwSwitch').checked).toBe(false);
-    expect(p.$('kwHint').textContent).toBe('Off. The charger was unplugged. macOS asks for your login password each time you turn this on.');
+    expect(p.$('kwOnButtons').hidden).toBe(true);
+    expect(p.$('kwHours').hidden).toBe(false);
+    expect(p.$('kwHint').textContent).toBe('It turned off. The charger was unplugged. Asks for your login password.');
     expect(p.$('kwHelperRow').hidden).toBe(false);
-    expect(p.hourButtons[1]!.attrs['aria-pressed']).toBe('true');
+    expect(p.hourButtons.some((b) => b.disabled)).toBe(false);
   });
 
   it('offers Update and Remove for an outdated helper, only while off', () => {

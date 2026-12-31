@@ -220,7 +220,22 @@ fn main() {
                 }
             });
 
+            // The page has no print command here (that needs app IPC, which it is
+            // not given), so it asks by opening this address, which goes nowhere.
+            let print_handle = app.handle().clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse()?))
+                .on_navigation(move |to| {
+                    if to.scheme() != "northkeep-print" {
+                        return true;
+                    }
+                    let handle = print_handle.clone();
+                    std::thread::spawn(move || {
+                        if let Some(window) = handle.get_webview_window("main") {
+                            let _ = window.print();
+                        }
+                    });
+                    false
+                })
                 .title("NorthKeep")
                 .inner_size(1020.0, 740.0)
                 .min_inner_size(560.0, 480.0)

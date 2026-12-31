@@ -1,16 +1,8 @@
 import React, { useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { useVaultSession } from '../src/lib/vault-session';
+import { FormScreen } from '../src/simple';
 import { Button, ErrorNote, FieldLabel, colors, type } from '../src/ui';
 
 const MIN_PASSPHRASE = 8;
@@ -51,11 +43,15 @@ export default function CreateVault() {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <FormScreen
+      footer={
+        <>
+          <ErrorNote message={error} />
+          <Button title="Create my vault" onPress={() => void onCreate()} busy={busy} disabled={!canSubmit} />
+        </>
+      }
     >
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View>
         <Text style={styles.title}>Start a new vault</Text>
         <Text style={styles.body}>
           This creates a brand-new, empty vault on this phone. Your passphrase never leaves the
@@ -103,22 +99,17 @@ export default function CreateVault() {
           />
         </View>
 
-        <ErrorNote message={error} />
-        <Button title="Create my vault" onPress={() => void onCreate()} busy={busy} disabled={!canSubmit} />
-
         <Text style={styles.warn}>
           There is no password reset. If you forget this passphrase, the vault cannot be opened.
           That is the point: only you can open it. Next, you will see your recovery secret so you
           can back it up, and you can turn on sync to keep an encrypted copy on your account.
         </Text>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </View>
+    </FormScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 20, paddingTop: 40 },
   title: { ...type.title, color: colors.text, marginBottom: 8 },
   body: { ...type.subhead, color: colors.muted, marginBottom: 8 },
   input: {
@@ -141,5 +132,5 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   switchLabel: { ...type.subhead, color: colors.text, flex: 1 },
-  warn: { ...type.footnote, color: colors.muted, marginTop: 20 },
+  warn: { ...type.footnote, color: colors.muted },
 });

@@ -516,12 +516,12 @@ export function createConnectorServer(
     };
 
     if (!/^[A-Z2-9]{8}$/.test(pairingCode)) {
-      rerenderError('That does not look like a valid pairing code. Enter the 8-character code from NorthKeep.');
+      rerenderError('That code does not look right. It has 8 letters and numbers.');
       return;
     }
     const consumed = await storage.consumePairingCode(sha256hex(pairingCode));
     if (!consumed || (await closed?.isClosed(consumed.accountHash))) {
-      rerenderError('That pairing code is wrong, already used, or expired. Generate a fresh one in NorthKeep.');
+      rerenderError('That code is wrong, used, or expired. Get a new one in NorthKeep.');
       return;
     }
     const accountHash = consumed.accountHash;
@@ -532,7 +532,7 @@ export function createConnectorServer(
       ));
     } catch (err) {
       if (err instanceof ConnectorCryptoError) {
-        rerenderError('That pairing code could not unlock this account. Generate a fresh one in NorthKeep.');
+        rerenderError('That code did not open your account. Get a new one in NorthKeep.');
         return;
       }
       throw err;

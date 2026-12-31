@@ -53,8 +53,6 @@ describe('platform wording on the desktop page', () => {
     expect(body).not.toMatch(/this\s+Mac|your\s+Mac|This\s+Mac|brew services|brew install|macOS Keychain|The Mac app/);
     expect(body).toContain('id="ollamaFix">ollama serve');
     expect(body).toContain('id="ollamaFixAlt"');
-    expect(body).toContain('Use one on <span data-place>this computer</span>, or connect Claude');
-    expect(body).toContain('encrypted vault on <span data-place>this computer</span>, and you choose which apps can read it.');
     expect(body).toContain('placeholder="Label (e.g. This computer: Ollama)"');
     const code = stripComments(script);
     expect(code).not.toMatch(/this Mac|your Mac|This Mac|brew services|brew install ollama/);
@@ -86,6 +84,9 @@ describe('typed input on the desktop page', () => {
       clearPagesSensitive() {},
       clearTidySensitive() {},
       clearLinkDeviceQr() {},
+      closeKeyAsk() {},
+      clearPrintedKey() {},
+      clearPairCode() {},
       hideUnlock() { unlock.hidden = true; },
     });
     vm.runInContext(`${functionSource('focusDialogField')}\n${functionSource('showUnlock')}\n${functionSource('showSetup')}`, context);

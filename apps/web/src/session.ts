@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { timingSafeEqual, randomBytes as nodeRandomBytes, randomUUID } from 'node:crypto';
 import {
   Vault,
+  VaultAuthError,
   deriveMasterKey,
   deriveNotesKey,
   deriveSearchKeySecure,
@@ -108,8 +109,9 @@ export class UiSession {
         Vault.openWithKey(this.vaultPath, Buffer.from(key!)).close();
       });
       return true;
-    } catch {
-      return false;
+    } catch (err) {
+      if (err instanceof VaultAuthError) return false;
+      throw err; // a busy or unreadable vault file is not a wrong password
     } finally {
       memzero(deviceSecret);
       if (key) memzero(key);

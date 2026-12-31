@@ -20,7 +20,7 @@ What it does, on the Mac (the Mac app, the app in a browser, the command line an
 
 ## The phone's Review tab (ADR 0095), phone 0.31.0 (build 36)
 
-The Review tab lists what an AI app on Cloud Connect asked to change in a memory that needs your yes: a replacement or a deletion. You answer one at a time with Yes, No or Not now. It also lists each Yes given on that phone, with an Undo for a replacement. It ships in phone 0.31.0 (build 36). What it does not do:
+The Review tab lists what an AI app on Cloud Connect asked to change in a memory that needs your yes: a replacement or a deletion. You answer one at a time with Yes, No or Not now. It also lists each Yes given on that phone, with an Undo for a replacement. It ships in phone 0.31.0 (build 36). The next phone build, not released yet, calls that list Past changes. It also shows, after those requests, summary changes an AI app suggested, with the whole new text (less the codes that point to your own memories) and Yes or No, and memories with a date that is here or close; Done on one clears its date and keeps the memory. The red number then counts all three. What it does not do:
 
 - **It has not run on a real iPhone.** The screen was run in the iOS simulator against a test stand-in for Cloud Connect, with no vault sync set up, and its logic is tested as code; the number on the app icon and its permission prompt are untested on a device.
 - **If your phone saves a change while it is behind your other devices, it keeps its own copy, so a memory you retired on another device can come back without a question.** The phone says it kept its copy and saves the other one as a backup. A Yes or an Undo on the phone is refused while the phone is not in sync, but any other save on a phone that is behind can still do this.
@@ -28,7 +28,7 @@ The Review tab lists what an AI app on Cloud Connect asked to change in a memory
 - **With vault sync set up, the phone never tells Cloud Connect that a request is done.** A replacement's request clears itself at the next read by any device once an upload has left the old memory out. A deletion's request stays on Cloud Connect until a Mac syncs; it only hides a memory that is already gone.
 - **If the phone cannot write its own list after a Yes, the change is still saved and synced, but it is not listed under Accepted lately and cannot be undone on the phone.** The screen says so.
 - **The phone reads Cloud Connect when you open the app, at most once every 15 minutes, and whenever you open or pull down the Review tab.** Cloud Connect can therefore tell when the phone app is open. Nothing is read while the app is closed, and a phone that shares no collection and never paired an AI app makes no call.
-- **The number on the app icon is what the phone knew when NorthKeep last ran.** It needs the notification permission, which iOS asks for the first time something needs your yes; NorthKeep never shows a notification. If you decline, only the tab's own red number shows. Answers hidden with Not now are not counted.
+- **The number on the app icon is what the phone knew when NorthKeep last ran.** It needs the notification permission, which iOS asks for the first time something needs your yes (from the next build, the first time anything waits in the Review tab); NorthKeep never shows a notification. If you decline, only the tab's own red number shows. Answers hidden with Not now are not counted.
 - **A deletion request does not say which app asked or when.** NorthKeep never recorded it. "Arrived" on a replacement is when the new memory reached this phone, not when the app asked.
 - **No on a deletion needs a current Cloud Connect.** An older one cannot record it; the phone says so and the request stays.
 - **No cannot be undone, and a deletion you said Yes to cannot be undone.** The app can ask again after a No.
@@ -360,6 +360,10 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   Nothing you write in the mirror flows back into the vault; `northkeep
   projects import` is a separate, explicit step.
 
+## Saved copies, current
+
+- Save a copy, and the saved activity list, are plain readable files. The Mac app writes them to your Downloads folder, readable only by your login. Anything that copies or backs up that folder copies them too.
+
 ## Guided consolidation, current
 
 - Consolidation covers 2-8 same-type memories in one private, non-project collection. It does not organize shared collections or coordinate project work.
@@ -390,14 +394,20 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   stores opaque bytes + a version number and never gets a key. That data does
   live on managed infrastructure (Neon Postgres): encrypted, but hosted. Want
   full custody? The server is self-hostable.
+- **The device secret alone opens what you share.** Someone who gets
+  `device.secret`, without your passphrase, can read and change the folders you
+  share with web and phone apps, and delete your online copy. Private memories
+  are then locked by your passphrase alone. If you sync, they can download the
+  locked copy and guess at it with no limit, so a weak passphrase is not enough.
+  Keep the backup somewhere only you can reach.
 - **A second machine needs your `device.secret` file (or offline QR on mobile).**
   It's the account root: sync derives your identity from it. A second computer
   needs `~/.northkeep/device.secret` copied over by hand. The Mac app also needs
   `~/.northkeep/vault.nkv` copied over before it is set up there: it has no step
   for opening an existing vault, and a vault created separately cannot join the
   account, even with the same device secret and passphrase. Linking a phone uses
-  the offline passphrase-gated QR code in **Settings -> Sync -> Link mobile
-  device** (auto-hides after 90 seconds, or manual paste on iOS). NorthKeep
+  the offline passphrase-gated QR code in **Settings -> Your devices -> Add my
+  iPhone** (auto-hides after 90 seconds, or manual paste on iOS). NorthKeep
   never transports `device.secret` over any server (that would defeat the
   two-secret model), and losing it still loses the vault. Guard it like a
   recovery key.
@@ -583,7 +593,7 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   correlate *which paying customer owns which encrypted vault*, never its
   contents (still ciphertext-only). **Self-hosting keeps account data away from us** when every app points at
   your own servers (no Stripe, allowlist only); the iPhone app defaults to ours. The exception is
-  Delete my hosted data, which also contacts NorthKeep's servers and leaves a hash
+  deleting your online copy, which also contacts NorthKeep's servers and leaves a hash
   of your account there.
 - **The gate leans on Stripe webhooks.** A cancelled subscription flips your
   account off when Stripe delivers the `subscription.deleted` webhook; if that's
@@ -624,7 +634,9 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   later one. Support must cancel the earlier one, or it can be cancelled in the
   portal after the later one ends.
 
-## Delete my hosted data (ADR 0107), from Mac and phone 0.35.0
+## Deleting your online copy (ADR 0107), from Mac and phone 0.35.0
+
+In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to 0.36.0, and the iPhone app, call it Delete my hosted data.
 
 - **The erase is not immediate.** The app closes the account on NorthKeep sync and Cloud Connect, and from then on every sync or AI request for it is refused. If one service cannot be reached, only the other is closed, and the screen asks you to try again. Each server erases the account about an hour later, when any request reaches it. The same screen says "deleted" only once that server has confirmed the erase.
 - **Closing is final.** That vault, and every device linked to it, can never use hosted sync or Cloud Connect again. On a Mac a new vault keeps the same identity, so there it stays closed even with a new vault. A shared brain you own ends for every member; one you only joined stays, without you, and what you wrote in it stays there for its members.
@@ -787,7 +799,9 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   Claude.ai via Cloud Connect can call `project_list`, `project_get`,
   `project_update`, and `project_create`; the first three need a shared
   project scope, and creation is covered in the M14 section below. After `northkeep share sync`, local agents see one
-  live working document via `project_get`. Mobile has no project tools yet.
+  live working document via `project_get`. From the next phone build, not
+  released yet, the phone app can change where a project stands and what is
+  next; it cannot change the rest, and its steps are read-only there.
   ChatGPT still sees a shared project through `search` / `fetch` and the
   generic memory tools; it does not have to use the project tools.
 - **The Log grows the vault, not the doc.** Every update stores a full
@@ -1081,7 +1095,7 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   the window is still macOS-only. Running from source still works on any
   platform.
 - **No auto-update; updates are manual.** There is a **manual** "Check for
-  updates" button (Settings → About, ADR 0017): it runs only when you click it,
+  updates" button (Settings → Advanced → About, ADR 0017): it runs only when you click it,
   does a single version lookup against the public GitHub releases API, sends no
   vault data or identifiers, and downloads/installs nothing (it points you at the
   release page to grab the new DMG yourself). There is no background polling, no
@@ -1308,8 +1322,9 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   read." If you never share a scope, nothing changes.
 - **Sharing is per-scope and opt-in; private is the default.** A scope you do not
   turn on is never sent. Turning one on requires an explicit, loud confirmation,
-  and a shared scope shows a SHARED badge everywhere it appears. "Share all"
-  (ADR 0111, from Mac and phone 0.35.0) lists the private scopes with their
+  and a shared scope shows a Shared badge everywhere it appears. "Share all"
+  (ADR 0111, from Mac and phone 0.35.0; the Mac app now calls it "Share
+  several") lists the private scopes with their
   counts, all unticked, and shares only the ones you tick. "Select all" skips a
   scope whose sharing was turned off before, but an older vault did not record
   that, so read the list. Scopes you make later start private. One exception
@@ -1494,10 +1509,18 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
 - **No recovery, by design.** Lose the passphrase or the device secret file
   and the vault is gone. There is no back door for you, which means none for
   anyone else either. Back up `~/.northkeep/device.secret`.
+- **A saved or printed recovery key is not locked.** Settings, Recovery key
+  can save the key to a new folder in Downloads (readable only by your
+  account) or print it, after you type your password. The file and the page
+  hold the key in the clear, and a printer or its computer may keep what it
+  printed. NorthKeep does not remove the file from Downloads: move it
+  somewhere safe yourself. Alone, the key does what is described under "The
+  device secret alone opens what you share".
 - **The setup backup step takes your word for it.** First-run setup asks you
-  to back up the device key after the connect step, and will
+  to save your recovery key (the `device.secret` file) as its last step, and will
   not finish, or let you set a sync server in the app, until you tick "I
-  saved a copy somewhere other than this computer." NorthKeep cannot see
+  keep a copy somewhere else." Saving or printing the key does not tick it
+  for you. NorthKeep cannot see
   that copy, so it cannot check that the copy exists or still opens the
   vault. The check stops the app's sync setup only: a sync server already
   saved on this computer from an earlier vault keeps syncing, and the

@@ -15,5 +15,5 @@ export default function Index() {
   }
   if (status === 'unlinked') return <Redirect href="/onboarding" />;
   if (status === 'locked') return <Redirect href="/unlock" />;
-  return <Redirect href="/projects" />;
+  return <Redirect href="/memories" />;
 }

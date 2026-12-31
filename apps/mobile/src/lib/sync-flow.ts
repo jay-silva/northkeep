@@ -11,6 +11,8 @@ export interface SyncState {
 
 export type SyncEvent =
   | { type: 'start' }
+  /** No sync server on this phone: not a failure, so nothing red. A deleted-data notice stays. */
+  | { type: 'off' }
   | { type: 'synced'; version: number }
   | {
       type: 'conflict-recovered';
@@ -35,6 +37,8 @@ export function reduceSync(state: SyncState, event: SyncEvent): SyncState {
   switch (event.type) {
     case 'start':
       return { ...state, status: 'syncing', detail: null, errorKind: undefined };
+    case 'off':
+      return state.errorKind === 'deleted' ? state : initialSyncState(state.version);
     case 'synced':
       return { status: 'synced', version: event.version, detail: null };
     case 'conflict-recovered':

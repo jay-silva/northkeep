@@ -31,6 +31,16 @@ import {
 } from '../src/lib/sync-flow.js';
 
 describe('reduceSync state machine', () => {
+  it('treats sync that was never turned on as quiet, and clears an old error', () => {
+    const s = reduceSync({ status: 'error', version: 3, detail: 'boom', errorKind: 'network' }, { type: 'off' });
+    expect(s).toEqual({ status: 'idle', version: 3, detail: null });
+  });
+
+  it('keeps the notice that hosted data was deleted when a later save finds no server', () => {
+    const deleted = { status: 'error' as const, version: 3, detail: 'gone', errorKind: 'deleted' as const };
+    expect(reduceSync(deleted, { type: 'off' })).toEqual(deleted);
+  });
+
   it('starts idle at the given version with no detail', () => {
     expect(initialSyncState(7)).toEqual({ status: 'idle', version: 7, detail: null });
     expect(initialSyncState()).toEqual({ status: 'idle', version: 0, detail: null });

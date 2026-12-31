@@ -6,6 +6,7 @@ import { initMobilePlatform } from '../src/platform';
 import { VaultSessionProvider, useVaultSession } from '../src/lib/vault-session';
 import { ColumnTitle, READABLE_WIDTH, colors, useReadableSides } from '../src/ui';
 import { BottomNav } from '../src/BottomNav';
+import { Toast } from '../src/simple';
 import { REVIEW_TITLE } from '../src/lib/review-view';
 import { wipeConverseSecrets } from '../src/lib/secure-store';
 import { appStore } from '../src/lib/app-store';
@@ -175,12 +176,18 @@ export default function RootLayout() {
                 <Stack.Screen name="demo" options={{ title: 'Demo', headerBackVisible: false }} />
                 <Stack.Screen name="unlock" options={{ title: 'Unlock', headerBackVisible: false }} />
                 <Stack.Screen name="memories" options={{ title: 'Memories', headerBackVisible: false }} />
-                <Stack.Screen name="memory/new" options={{ title: 'Add memory', presentation: 'modal' }} />
                 <Stack.Screen name="memory/[id]" options={{ title: 'Memory' }} />
                 <Stack.Screen name="projects" options={{ title: 'Projects', headerBackVisible: false }} />
                 <Stack.Screen name="project/[slug]" options={{ title: 'Project' }} />
                 <Stack.Screen name="review" options={{ title: REVIEW_TITLE, headerBackVisible: false }} />
-                <Stack.Screen name="brain" options={{ title: 'Second Brain', headerBackVisible: false }} />
+                <Stack.Screen name="project-update" options={{ title: 'Update' }} />
+                <Stack.Screen name="summary/index" options={{ title: 'Summary' }} />
+                <Stack.Screen name="summary/new" options={{ title: 'New summary' }} />
+                <Stack.Screen name="summary/edit" options={{ title: 'Edit summary' }} />
+                <Stack.Screen name="summary/change" options={{ title: 'Suggested change' }} />
+                <Stack.Screen name="apps" options={{ title: 'Apps', headerBackVisible: false }} />
+                <Stack.Screen name="devices" options={{ title: 'Your devices' }} />
+                <Stack.Screen name="advanced" options={{ title: 'Advanced' }} />
                 <Stack.Screen name="settings" options={{ title: 'Settings', headerBackVisible: false }} />
                 <Stack.Screen name="model-eval" options={{ title: 'On-device model eval' }} />
                 <Stack.Screen name="sharing/index" options={{ title: 'Cloud Connect' }} />
@@ -188,11 +195,10 @@ export default function RootLayout() {
                 <Stack.Screen name="sharing/pair" options={{ title: 'Pair an AI app' }} />
                 <Stack.Screen name="sharing/connection" options={{ title: 'Connection details' }} />
                 <Stack.Screen name="journal-setup" options={{ title: 'AI journal' }} />
-                <Stack.Screen name="pages" options={{ title: 'Living Pages' }} />
-                <Stack.Screen name="capture" options={{ title: 'Quick Capture' }} />
-                <Stack.Screen name="brains" options={{ title: 'Shared Brains' }} />
+                <Stack.Screen name="brains" options={{ title: 'Shared folders' }} />
               </Stack>
             </View>
+            <Toast />
             <BottomNav />
             <PrivacyCover />
           </View>
