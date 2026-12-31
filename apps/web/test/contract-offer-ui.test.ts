@@ -90,10 +90,6 @@ function harness(targets: Target[], opts: { stored?: Record<string, string>; sto
   const showTop = (view: string) => { shown.push(view); };
   const fakeApi = async (route: string, init?: { method?: string }) => {
     if (route === '/api/contract') return { contract_text: 'CONTRACT', targets };
-    if (route === '/api/connect') {
-      const byId = (id: string) => targets.find((t) => t.id === id)?.connected;
-      return { targets: [{ id: 'claude-code', connected: byId('claude') }, { id: 'chatgpt', connected: byId('codex') }] };
-    }
     if (init?.method === 'POST') {
       posts.push(route);
       const id = route.split('/').pop()!;
@@ -116,8 +112,6 @@ function harness(targets: Target[], opts: { stored?: Record<string, string>; sto
     ${functionSource('contractOfferPlan')}
     ${functionSource('contractOfferDismissed')}
     ${optionalFunction('contractErrorText')}
-    ${optionalFunction('contractConnectLine')}
-    ${optionalFunction('openConnectDesktop')}
     ${functionSource('renderContractOffer')}
     this.renderContractOffer = renderContractOffer;
     this.contractOfferPlan = contractOfferPlan;
@@ -131,7 +125,10 @@ function harness(targets: Target[], opts: { stored?: Record<string, string>; sto
   `, context);
   return {
     box: $('contractOffer'), card: $('contractCard'), node: $, posts, stored, shown,
-    render: () => context.renderContractOffer() as Promise<void>,
+    render: () => {
+      const connected = (id: string) => targets.find((t) => t.id === id)?.connected !== false;
+      return context.renderContractOffer([{ id: 'claude-code', connected: connected('claude') }, { id: 'chatgpt', connected: connected('codex') }]) as Promise<void>;
+    },
     loadContract: () => context.loadContract() as Promise<void>,
     plan: (list: Target[], dismissed: Record<string, boolean>) => context.contractOfferPlan(list, dismissed),
   };
@@ -351,33 +348,15 @@ describe('contract offer only for detected apps', () => {
 });
 
 describe('contract offer confirmation and focus', () => {
-  it('says an unconnected app still needs connecting and opens Connect', async () => {
-    const h = harness([{ ...claude('absent'), connected: false }, { ...codex('absent'), connected: true }]);
-    await h.render();
-    await click(button(h.box, 'Add it'));
-    const text = all(h.box).filter((n) => n.tag === 'p').map((n) => n.textContent);
-    expect(text).toContain('Claude Code is not connected yet. Connect it on this page too.');
-    const note = all(h.box).find((n) => n.textContent.startsWith('Claude Code is not connected'))!;
-    expect(note.attrs.role).toBe('status');
-    await click(button(h.box, 'Show me'));
-    expect(h.shown).toEqual(['connect']);
-    expect(h.node('connectHeading').focused).toBe(true);
-  });
-
-  it('names both apps when neither is connected', async () => {
-    const h = harness([{ ...claude('absent'), connected: false }, { ...codex('absent'), connected: false }]);
-    await h.render();
-    await click(button(h.box, 'Add it'));
-    const text = all(h.box).filter((n) => n.tag === 'p').map((n) => n.textContent);
-    expect(text).toContain('Claude Code and ChatGPT / Codex are not connected yet. Connect them on this page too.');
-  });
-
-  it('adds no connect line when every installed app is connected', async () => {
-    const h = harness([{ ...claude('absent'), connected: true }, { ...codex('absent'), connected: true }]);
-    await h.render();
-    await click(button(h.box, 'Add it'));
-    expect(all(h.box).map((n) => n.textContent).join(' ')).not.toContain('not connected');
-    expect(buttons(h.box).map((b) => b.textContent)).toEqual(['Done']);
+  it('offers it only for connected apps', async () => {
+    const one = harness([{ ...claude('absent'), connected: false }, codex('absent')]);
+    await one.render();
+    expect(byClass(one.box, 'lead')[0].textContent).toBe('Add a short note to Codex, so it saves where you left off.');
+    await click(button(one.box, 'Add it'));
+    expect(one.posts).toEqual(['/api/contract/install/codex']);
+    const none = harness([{ ...claude('absent'), connected: false }, { ...codex('stale'), connected: false }]);
+    await none.render();
+    expect(none.box.hidden).toBe(true);
   });
 
   it('moves focus to the Apps heading after Not now', async () => {

@@ -1859,7 +1859,7 @@
     else if (v === 'models') loadProviders();
     else if (v === 'sync') loadSyncStatus();
     else if (v === 'key') renderKeyPanel($('keyPanel'));
-    else if (v === 'connect') { loadConnect(); showAppsShared(); renderContractOffer(); }
+    else if (v === 'connect') { loadConnect(); showAppsShared(); }
     else if (v === 'sharing') loadSharing();
     else if (v === 'join') { joinAsk += 1; joinStep('joinPick'); loadSharing(); }
     else if (v === 'about') loadAbout();
@@ -6201,6 +6201,7 @@
       box.appendChild(connectCard(t, scopesInVault, notes[t.id]));
     }
     loadContract();
+    renderContractOffer(data.targets || []);
   }
 
   function syncMcpMilestoneConfirmToggle() {
@@ -6346,25 +6347,13 @@
     return /[.!?]$/.test(text) ? text : text + '.';
   }
 
-  // Same warning the CLI prints after install. Codex connects through the ChatGPT card.
-  function contractConnectLine(labels) {
-    if (!labels.length) return '';
-    const many = labels.length > 1;
-    return labels.join(' and ') + (many ? ' are' : ' is') + ' not connected yet. Connect ' + (many ? 'them' : 'it') + ' on this page too.';
-  }
-
-  // Same as picking Connect in the sidebar, then focus its heading.
-  function openConnectDesktop() {
-    showTop('connect');
-    $('connectHeading').focus();
-  }
-
-  async function renderContractOffer() {
+  // Offered only for apps that are connected, so Connect is the one thing to press first.
+  async function renderContractOffer(connectTargets) {
     const box = $('contractOffer');
     if (!box || contractOfferBusy) return;
     let data;
     try { data = await api('/api/contract'); } catch { box.hidden = true; return; }
-    const targets = (data.targets || []).filter((t) => t.detected !== false);
+    const targets = (data.targets || []).filter((t) => t.detected !== false && connectTargets.some((c) => c.id === { claude: 'claude-code', codex: 'chatgpt' }[t.id] && c.connected));
     const plan = contractOfferPlan(targets, contractOfferDismissed());
     if (!plan) { box.hidden = true; return; }
     const update = plan.kind === 'update';
@@ -6429,9 +6418,6 @@
       doneTitle.id = 'contractOfferTitle';
       copy.append(doneTitle, el('p', '', 'It starts the next time you open ' + names + '.'));
       for (const line of kept) copy.appendChild(el('p', 'kept', line));
-      const connectNote = el('p', 'kept');
-      connectNote.setAttribute('role', 'status');
-      copy.appendChild(connectNote);
       const doneActions = el('div', 'contract-offer-actions');
       const done = el('button', 'btn', 'Done');
       done.type = 'button';
@@ -6439,18 +6425,6 @@
       doneActions.appendChild(done);
       box.append(mark, copy, doneActions);
       done.focus();
-      let connectTargets = [];
-      try { connectTargets = (await api('/api/connect')).targets || []; } catch { return; }
-      const connectId = { claude: 'claude-code', codex: 'chatgpt' };
-      const connectLabel = { claude: 'Claude Code', codex: 'ChatGPT / Codex' };
-      const unconnected = plan.needs.filter((t) => connectTargets.some((c) => c.id === connectId[t.id] && c.connected === false));
-      const line = contractConnectLine(unconnected.map((t) => connectLabel[t.id] || t.label));
-      if (!line || box.hidden) return;
-      connectNote.textContent = line;
-      const open = el('button', 'btn', 'Show me');
-      open.type = 'button';
-      open.addEventListener('click', () => { box.hidden = true; openConnectDesktop(); });
-      doneActions.insertBefore(open, done);
     });
     actions.append(install, later, err);
     box.append(main, actions);
