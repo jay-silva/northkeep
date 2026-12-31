@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   applySyncOutcome,
   canSyncNow,
@@ -58,6 +58,14 @@ export default function ManageScopes() {
       if (wanted && !scopes.includes(wanted)) setPendingShare(wanted);
     })();
   }, []);
+
+  // Connecting an app opens a second copy of this page, so the first must catch up on return.
+  const scopeStore = session.connectorScopeStore;
+  useFocusEffect(
+    useCallback(() => {
+      void scopeStore.load().then(setSharedScopes);
+    }, [scopeStore]),
+  );
 
   if (session.status === 'locked') return <Redirect href="/unlock" />;
   if (session.status === 'unlinked') return <Redirect href="/onboarding" />;

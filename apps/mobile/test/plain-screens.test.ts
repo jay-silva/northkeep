@@ -49,6 +49,10 @@ describe('the lines that protect people stay on the iPhone screens (ADR 0114 D2 
 
 describe('the way in and out of connecting an app', () => {
   it('goes from the connect steps to the folders and straight back once one is shared', () => {
+    // The page under the connect steps must not keep showing the folder as off.
+    expect(words('sharing/scopes.tsx')).toMatch(/useFocusEffect\( useCallback\(\(\) => \{ void scopeStore\.load\(\)\.then\(setSharedScopes\)/);
+    expect(words('sharing/pair.tsx')).toContain('onPress={() => setFinished(true)}');
+    expect(words('sharing/pair.tsx')).toContain('You’re sharing ${');
     expect(words('sharing/pair.tsx')).toContain("router.push('/sharing/scopes?then=connect')");
     expect(words('sharing/scopes.tsx')).toMatch(/if \(connecting\) \{ showToast\('Shared\.'\); router\.back\(\); return; \}/);
   });

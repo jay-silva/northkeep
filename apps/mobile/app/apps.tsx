@@ -20,7 +20,7 @@ export default function Apps() {
       <View>
         <LineRow
           title="Web and phone apps"
-          note={!loading && shared === null ? SHARING_UNKNOWN : null}
+          note={!loading && shared === null ? SHARING_UNKNOWN : 'Claude, ChatGPT and others'}
           tags={count > 0 ? [{ text: `${count} ${count === 1 ? 'folder' : 'folders'} shared`, warn: true }] : []}
           onPress={() => router.push('/sharing/scopes')}
         />

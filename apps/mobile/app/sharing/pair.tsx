@@ -10,6 +10,7 @@ import {
   pairingTimeLeft,
   type ConnectorFailure,
 } from '../../src/lib/connect-flow';
+import { folderLabels } from '../../src/lib/memory-view';
 import { plainWords } from '../../src/lib/plain-words';
 import { loadConnectorServerUrl } from '../../src/lib/secure-store';
 import { showToast } from '../../src/lib/toast';
@@ -37,7 +38,8 @@ export default function ConnectApp() {
   const [failure, setFailure] = useState<ConnectorFailure | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [help, setHelp] = useState(false);
-  const [nothingShared, setNothingShared] = useState(false);
+  const [seen, setSeen] = useState<string[] | null>(null);
+  const [finished, setFinished] = useState(false);
   const [skipFolder, setSkipFolder] = useState(false);
   // A late answer must not show a code under another app's name.
   const ask = useRef(0);
@@ -46,7 +48,7 @@ export default function ConnectApp() {
   // Checked on every return, since a folder may have been turned on meanwhile.
   useFocusEffect(
     useCallback(() => {
-      void scopeStore.load().then((scopes) => setNothingShared(scopes.length === 0));
+      void scopeStore.load().then(setSeen);
     }, [scopeStore]),
   );
 
@@ -120,7 +122,7 @@ export default function ConnectApp() {
     );
   }
 
-  if (pair === null && nothingShared && !skipFolder) {
+  if (pair === null && seen?.length === 0 && !skipFolder) {
     return (
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={styles.title}>First, pick what {app} can see</Text>
@@ -158,6 +160,17 @@ export default function ConnectApp() {
     );
   }
 
+  if (finished) {
+    return (
+      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+        <Text accessibilityRole="header" style={styles.title}>Now ask {app} something</Text>
+        <Text style={styles.body}>Try “What do you remember about me?” in a new chat.</Text>
+        <Text style={[styles.body, styles.strong]}>{sharedLine(seen ?? [], session.entries.map((e) => e.scope))}</Text>
+        <Button title="Done" onPress={() => router.back()} />
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text accessibilityRole="header" style={styles.title}>Your code for {app}</Text>
@@ -178,15 +191,17 @@ export default function ConnectApp() {
       {app === 'ChatGPT' ? (
         <Text style={styles.body}>Then, in each new chat, press +, More, and turn on NorthKeep.</Text>
       ) : null}
-      <Button
-        title="I’ve used it"
-        onPress={() => {
-          showToast(`Try asking ${app} what it remembers.`);
-          router.back();
-        }}
-      />
+      <Button title="I’ve used it" onPress={() => setFinished(true)} />
     </ScrollView>
   );
+}
+
+/** Named against every folder, so a private one can't pass for one already shared. */
+function sharedLine(scopes: string[], all: string[]): string {
+  if (scopes.length === 0) return 'You haven’t shared a folder yet.';
+  if (scopes.length > 3) return `You’re sharing ${scopes.length} folders.`;
+  const names = folderLabels([...scopes, ...all]);
+  return `You’re sharing ${scopes.map((s) => names.get(s)!).join(', ')}.`;
 }
 
 const mono = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
@@ -196,6 +211,7 @@ const styles = StyleSheet.create({
   content: { padding: 20, paddingBottom: 48, gap: 18 },
   title: { ...type.title, color: colors.text },
   body: { ...type.callout, fontWeight: weight.regular, color: colors.text },
+  strong: { fontWeight: weight.semibold },
   muted: { ...type.callout, fontWeight: weight.regular, color: colors.muted },
   address: { color: colors.text, fontSize: 15, lineHeight: 22, fontFamily: mono, backgroundColor: colors.card, borderRadius: 12, padding: 14 },
   codeBox: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 14, padding: 20, alignItems: 'center' },
