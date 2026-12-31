@@ -3342,7 +3342,7 @@
       if (!asking.length) {
         const say = 'Join the NorthKeep team for my project ' + page.slug + '. Ask me what to call you.';
         const box = el('div', 'team-start');
-        box.append(el('p', undefined, 'Let your AI chats message each other. Paste this into each one:'), el('p', 'copy-request', say), teamButton('Copy', '', 'copy', (button) => openCopyDialog(say, button)), el('p', 'muted', 'Then come back here to let them in.'));
+        box.append(el('p', undefined, 'Let your AI chats message each other. Paste this into each one:'), el('p', 'copy-request', say), teamButton('Copy', '', 'copy', (button) => openCopyDialog(say, button)), el('p', 'muted', 'Then come back here to let them in.'), el('p', 'muted', 'If a chat doesn’t know NorthKeep, connect it in Apps first.'));
         out.push(box);
       }
     } else {
@@ -3363,12 +3363,13 @@
         teamPassphrase('Let them hand each other work?', 'A chat can start work here when another one asks.\nIt still asks you for anything it normally would.', false, 'Turn on',
           (passphrase) => save('handoffs', { on:true, passphrase }), page.show, box);
       });
-      const copy = el('span', 'grow-text'); copy.append(el('strong', undefined, 'Let them hand each other work'), el('small', undefined, team.handoffs ? 'On. A chat can start work another one sends it.' : 'Off. They can talk, but only you start work.'));
+      const copy = el('span', 'grow-text'); copy.append(el('strong', undefined, 'Let them hand each other work'), el('small', undefined, team.handoffs ? 'On. One chat can give another a job to start.' : 'Off. They can talk, but only you start work.'));
       label.append(copy, box); out.push(label);
       out.push(team.paused
         ? teamButton('Resume messages', 'primary', 'pause', (button) => teamPassphrase('Resume messages?', 'Messages that were held back are delivered, and the chats are woken.', false, 'Resume', (passphrase) => save('pause', { paused:false, passphrase }), page.show, button))
         : teamButton('Pause all messages', '', 'pause', quick('pause', { paused:true })));
     }
+    if (team && team.members.length > 1 && !messages.length) out.push(el('p', 'muted', 'No messages yet. Ask one chat to message another.'));
     for (const message of messages) out.push(renderTeamMessage(message, now));
     return out;
   }
@@ -3404,7 +3405,7 @@
       let work = null;
       if (offerHandoffs) {
         const pick = el('label', 'team-switch'), copy = el('span', 'grow-text'); work = el('input'); work.type = 'checkbox';
-        copy.append(el('strong', undefined, 'Let them hand each other work too'), el('small', undefined, 'One can start a job another one sends it. You can change this here later.'));
+        copy.append(el('strong', undefined, 'Let them hand each other work too'), el('small', undefined, 'One chat can give another a job to start.'));
         pick.append(copy, work); form.appendChild(pick);
       }
       const label = el('label', 'team-pass', 'Your NorthKeep password'), input = el('input'); input.type = 'password'; input.maxLength = 1024; input.autocomplete = 'off'; input.dataset.autofocus = ''; label.appendChild(input);
