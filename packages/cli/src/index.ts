@@ -1290,7 +1290,7 @@ share
 
 const connectGroup = program
   .command('connect')
-  .description('Connect an AI app to your NorthKeep memory over MCP (Claude Desktop, Claude Code, ChatGPT, Cursor)');
+  .description('Connect an AI app to your NorthKeep memory over MCP (Claude Desktop, Claude Code, ChatGPT, Cursor), or add team messages to Antigravity');
 
 connectGroup
   .command('claude-desktop')

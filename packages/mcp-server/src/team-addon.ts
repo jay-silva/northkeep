@@ -10,7 +10,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { defaultVaultPath, isTeamChatId, setPlatform } from '@northkeep/core';
 import { nodePlatform } from '@northkeep/platform-node';
-import { atomicWrite } from './fs-safe.js';
 import { defaultTeamStamps } from './team-store.js';
 import { TeamWaker, wakeCodex, type WakeSender } from './team-waker.js';
 
@@ -31,19 +30,45 @@ function pluginDir(configDir?: string): string {
   return path.join(antigravityConfigDir(configDir), 'plugins', FOLDER);
 }
 
+function present(file: string): fs.Stats | null {
+  try {
+    return fs.lstatSync(file);
+  } catch {
+    return null;
+  }
+}
+
 /** `none`, ours, or somebody else's folder, which is never written to or removed. */
 function folderState(dir: string): 'none' | 'ours' | 'foreign' {
-  let stat: fs.Stats;
-  try {
-    stat = fs.lstatSync(dir);
-  } catch {
-    return 'none';
-  }
+  const stat = present(dir);
+  if (stat === null) return 'none';
   if (!stat.isDirectory()) return 'foreign';
+  if (present(path.join(dir, MARKER))?.isFile()) return 'ours';
+  // Leftovers such as .DS_Store are no add-on, and nothing of theirs is in the way.
+  return [MARKER, 'plugin.json', 'mcp_config.json', 'sidecars'].some((name) => present(path.join(dir, name)) !== null) ? 'foreign' : 'none';
+}
+
+/** False when a folder on the way is a link, which could lead to the user's own files. */
+function insideOurs(dir: string, name: string): boolean {
+  let at = dir;
+  for (const part of path.dirname(name).split('/')) {
+    at = path.join(at, part);
+    const stat = present(at);
+    if (stat !== null && !stat.isDirectory()) return false;
+  }
+  return true;
+}
+
+/** Replaces a link instead of writing through it. */
+function writeOurs(dir: string, name: string, text: string): void {
+  const file = path.join(dir, name);
+  const tmp = `${file}.${randomUUID()}.northkeep-tmp`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   try {
-    return fs.lstatSync(path.join(dir, MARKER)).isFile() ? 'ours' : 'foreign';
-  } catch {
-    return fs.readdirSync(dir).length === 0 ? 'none' : 'foreign';
+    fs.writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
+    fs.renameSync(tmp, file);
+  } finally {
+    fs.rmSync(tmp, { force: true });
   }
 }
 
@@ -85,7 +110,11 @@ export function connectAntigravity(entry: { command: string; args: string[] }, s
   if (folderState(dir) === 'foreign') {
     throw new Error(`Antigravity already has an add-on called "${FOLDER}" that NorthKeep did not make, so nothing was changed. Remove it in Antigravity, then connect again.`);
   }
-  for (const [name, text] of antigravityAddonFiles(entry, scopes)) atomicWrite(path.join(dir, name), text);
+  const files = antigravityAddonFiles(entry, scopes);
+  if (!files.every(([name]) => insideOurs(dir, name))) {
+    throw new Error(`The "${FOLDER}" add-on folder in Antigravity holds a link to another folder, so nothing was changed. Disconnect Antigravity, remove that link, then connect again.`);
+  }
+  for (const [name, text] of files) writeOurs(dir, name, text);
 }
 
 export function antigravityStatus(configDir?: string): { connected: boolean } {
@@ -98,7 +127,7 @@ export function disconnectAntigravity(configDir?: string): { removed: boolean } 
   const dir = pluginDir(configDir);
   if (folderState(dir) !== 'ours') return { removed: false };
   const names = antigravityAddonFiles({ command: '', args: [] }).map(([name]) => name).reverse();
-  for (const name of names) fs.rmSync(path.join(dir, name), { force: true });
+  for (const name of names) if (insideOurs(dir, name)) fs.rmSync(path.join(dir, name), { force: true });
   for (const sub of ['sidecars/messages', 'sidecars', '.']) {
     try {
       fs.rmdirSync(path.join(dir, sub));
@@ -112,7 +141,7 @@ function agentapi(args: string[]): Promise<boolean> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
     /^(?:ANTIGRAVITY_|AGY_)/.test(name) || ['HOME', 'USER', 'LOGNAME', 'PATH', 'TMPDIR', 'LANG'].includes(name)));
   return new Promise((resolve) => {
-    execFile('agentapi', args, { env, timeout: 5000 }, (error) => resolve(error === null));
+    execFile('agentapi', args, { env, timeout: 5000, killSignal: 'SIGKILL' }, (error) => resolve(error === null));
   });
 }
 
@@ -135,10 +164,12 @@ function modified(file: string): number | null {
 export function startTeamWake(entry: string, vaultPath: string = defaultVaultPath()): void {
   setPlatform(nodePlatform());
   const waker = new TeamWaker({
-    vaultPath, stamps: defaultTeamStamps(vaultPath), serverId: randomUUID(),
+    vaultPath, stamps: () => defaultTeamStamps(vaultPath), serverId: randomUUID(),
     senders: { antigravity: wakeAntigravity, codex: wakeCodex }, beatsFor: 'antigravity',
   });
+  // 1 means Antigravity was already gone when this program had loaded.
   const parent = process.ppid;
+  if (parent === 1) process.exit(0);
   const version = modified(entry);
   const stop = (): void => {
     waker.stop();

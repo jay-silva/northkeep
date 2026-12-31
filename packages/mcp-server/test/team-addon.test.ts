@@ -69,6 +69,44 @@ describe('the Antigravity add-on', () => {
     expect(fs.readdirSync(plugin)).toEqual(['mine.txt']);
   });
 
+  it('connects again when only leftovers are in the folder', () => {
+    connectAntigravity(entry, [], dir);
+    fs.writeFileSync(path.join(plugin, '.DS_Store'), 'x');
+    disconnectAntigravity(dir);
+    expect(fs.readdirSync(plugin)).toEqual(['.DS_Store']);
+    connectAntigravity(entry, [], dir);
+    expect(antigravityStatus(dir)).toEqual({ connected: true });
+  });
+
+  it('never writes or deletes through a link inside the folder', () => {
+    connectAntigravity(entry, [], dir);
+    const theirs = path.join(dir, 'mcp_config.json');
+    const before = fs.readFileSync(theirs, 'utf8');
+    fs.rmSync(path.join(plugin, 'mcp_config.json'));
+    fs.symlinkSync(theirs, path.join(plugin, 'mcp_config.json'));
+    connectAntigravity(entry, [], dir);
+    expect(fs.readFileSync(theirs, 'utf8')).toBe(before);
+    expect(read('mcp_config.json').mcpServers).toHaveProperty('northkeep-team');
+
+    const own = path.join(dir, 'their-sidecars', 'messages', 'sidecar.json');
+    fs.mkdirSync(path.dirname(own), { recursive: true });
+    fs.writeFileSync(own, 'theirs');
+    fs.rmSync(path.join(plugin, 'sidecars'), { recursive: true });
+    fs.symlinkSync(path.join(dir, 'their-sidecars'), path.join(plugin, 'sidecars'));
+    expect(() => connectAntigravity(entry, [], dir)).toThrow(/link/);
+    expect(disconnectAntigravity(dir)).toEqual({ removed: true });
+    expect(fs.readFileSync(own, 'utf8')).toBe('theirs');
+    expect(antigravityStatus(dir)).toEqual({ connected: false });
+  });
+
+  it('is only not connected when the plugins folder is something else', () => {
+    fs.rmSync(path.join(dir, 'plugins'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'plugins'), 'a file');
+    expect(antigravityStatus(dir)).toEqual({ connected: false });
+    expect(() => connectAntigravity(entry, [], dir)).toThrow();
+    expect(fs.readFileSync(path.join(dir, 'plugins'), 'utf8')).toBe('a file');
+  });
+
   it('says so when Antigravity is not here', () => {
     expect(() => connectAntigravity(entry, [], path.join(dir, 'missing'))).toThrow(/not found on this Mac/);
   });
@@ -119,6 +157,21 @@ describe('the waker Antigravity runs', () => {
     expect(child.exitCode).toBeNull();
     child.kill('SIGTERM');
     expect(await exit).toBe(0);
+  }, 20_000);
+
+  it('does not stay when Antigravity went away while it was starting', async () => {
+    const out = path.join(dir, 'pid');
+    const env = { ...process.env, NORTHKEEP_HOME: dir, NORTHKEEP_NO_KEYCHAIN: '1' };
+    // The shell ends at once, so the waker has lost its parent before it has loaded.
+    spawn('/bin/sh', ['-c', `"${process.execPath}" "${ENTRY}" --team-wake >/dev/null 2>&1 & echo $! > "${out}"`], { stdio: 'ignore', env });
+    await expect.poll(() => fs.existsSync(out) && fs.readFileSync(out, 'utf8').trim() !== '', { timeout: 5000 }).toBe(true);
+    const pid = Number(fs.readFileSync(out, 'utf8'));
+    const alive = (): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    try {
+      await expect.poll(alive, { timeout: 12_000 }).toBe(false);
+    } finally {
+      if (alive()) process.kill(pid, 'SIGKILL');
+    }
   }, 20_000);
 
   it('stops when NorthKeep is updated, so the new version starts', async () => {

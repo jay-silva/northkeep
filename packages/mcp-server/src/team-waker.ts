@@ -17,6 +17,7 @@ const RECHECK_MS = 5 * 60_000;
 const SLEEP_GAP_MS = 15_000;
 const AFTER_SLEEP_MS = 60_000;
 const SEND_TIMEOUT_MS = 10_000;
+const HEAD_START_MS = 10_000;
 
 /** Resolves true once the app has taken the wake. Never throws. */
 export type WakeSender = (chatId: string, text: string) => Promise<boolean>;
@@ -73,7 +74,8 @@ export function withTeamFile<T>(vaultPath: string, stamps: TeamStamps, fn: (team
 
 export interface TeamWakerOptions {
   vaultPath: string;
-  stamps: TeamStamps;
+  /** Asked again when another vault takes this one's place. */
+  stamps: () => TeamStamps;
   serverId: string;
   senders: WakeSenders;
   /** The one chat a Claude server can wake: its own. */
@@ -87,6 +89,7 @@ export class TeamWaker {
   private readonly now: () => number;
   private readonly apps: ReadonlySet<TeamApp>;
   private filePath: string | null = null;
+  private stamps: TeamStamps | null = null;
   private lastTick = 0;
   private quietUntil = 0;
   private lockedUntil = 0;
@@ -94,6 +97,8 @@ export class TeamWaker {
   private known = '';
   private mine = new Set<string>();
   private readonly skip = new Map<string, { change: number | undefined; until: number }>();
+  /** Chats this program last failed to wake, and since when they have been due again. */
+  private readonly failed = new Map<string, number>();
   private running = false;
   private timer: NodeJS.Timeout | null = null;
 
@@ -135,17 +140,40 @@ export class TeamWaker {
     return entry !== undefined && entry.change === change && now < entry.until;
   }
 
+  /** A program that could not reach a chat lets the others try first, so it cannot keep them from it. */
+  private letOthersFirst(due: DueMember[], now: number): DueMember[] {
+    for (const id of this.failed.keys()) if (!due.some((d) => d.member_id === id)) this.failed.set(id, 0);
+    return due.filter(({ member_id: id }) => {
+      const since = this.failed.get(id);
+      if (since === undefined) return true;
+      if (since === 0) this.failed.set(id, now);
+      return since !== 0 && now - since >= HEAD_START_MS;
+    });
+  }
+
   private async look(): Promise<void> {
     const now = this.now();
     if (now < this.lastTick) {
       // The clock was put back: these were set by the wrong one.
       this.lastBeat = this.quietUntil = this.lockedUntil = 0;
       this.skip.clear();
+      this.failed.clear();
     }
     if (this.lastTick !== 0 && now - this.lastTick > SLEEP_GAP_MS) this.quietUntil = now + AFTER_SLEEP_MS;
     this.lastTick = now;
-    this.filePath ??= teamFilePath(this.options.vaultPath);
-    const plain = this.filePath === null ? null : openTeamPlain(this.filePath);
+    const filePath = teamFilePath(this.options.vaultPath);
+    if (filePath === null) return;
+    if (filePath !== this.filePath || this.stamps === null) {
+      this.filePath = filePath;
+      this.stamps = this.options.stamps();
+      this.known = '';
+      this.mine = new Set();
+      this.lockedUntil = 0;
+      this.skip.clear();
+      this.failed.clear();
+    }
+    const stamps = this.stamps;
+    const plain = openTeamPlain(filePath);
     if (plain === null) return;
     let due: DueMember[];
     let untold: string[];
@@ -153,20 +181,20 @@ export class TeamWaker {
     try {
       changes = plain.policyChanges();
       const signature = JSON.stringify([...changes]);
-      if (signature !== this.known && now >= this.lockedUntil && this.findMine([...changes.keys()], now)) this.known = signature;
+      if (signature !== this.known && now >= this.lockedUntil && this.findMine([...changes.keys()], now, stamps)) this.known = signature;
       if (this.mine.size > 0 && now - this.lastBeat >= TEAM_BEAT_MS) {
         for (const id of this.mine) plain.beat(id, this.options.serverId, now);
         this.lastBeat = now;
       }
       if (now < this.lockedUntil) return;
-      due = plain.due(now, this.apps).filter((d) => (d.app !== 'claude-code' || this.mine.has(d.member_id)) && !this.skipped(d.member_id, changes.get(d.project), now));
+      due = this.letOthersFirst(plain.due(now, this.apps).filter((d) => (d.app !== 'claude-code' || this.mine.has(d.member_id)) && !this.skipped(d.member_id, changes.get(d.project), now)), now);
       untold = now < this.quietUntil ? [] : plain.untold(now).filter((project) => !this.skipped(`tell ${project}`, changes.get(project), now));
     } finally {
       plain.close();
     }
     if (due.length === 0 && untold.length === 0) return;
     const claimed: Array<{ project: string; member: TeamMember }> = [];
-    const opened = withTeamFile(this.options.vaultPath, this.options.stamps, (team) => {
+    const opened = withTeamFile(this.options.vaultPath, stamps, (team) => {
       for (const project of untold) {
         if (team.tellSenders(project, now) === 0) this.skip.set(`tell ${project}`, { change: changes.get(project), until: now + LOCKED_RETRY_MS });
       }
@@ -181,14 +209,14 @@ export class TeamWaker {
       this.lockedUntil = now + LOCKED_RETRY_MS;
       return;
     }
-    await this.deliver(claimed);
+    await this.deliver(claimed, stamps);
   }
 
   /** False while the vault is locked, so the next look tries again. */
-  private findMine(projects: string[], now: number): boolean {
+  private findMine(projects: string[], now: number, stamps: TeamStamps): boolean {
     const { ownChat, beatsFor } = this.options;
     if (!ownChat && beatsFor === undefined) return true;
-    const found = withTeamFile(this.options.vaultPath, this.options.stamps, (team) => new Set(projects.flatMap((project) =>
+    const found = withTeamFile(this.options.vaultPath, stamps, (team) => new Set(projects.flatMap((project) =>
       (team.policy(project)?.members ?? [])
         .filter((m) => (beatsFor !== undefined && m.app === beatsFor) || (ownChat && m.app === ownChat.app && m.chat_id === ownChat.chat_id))
         .map((m) => m.id))));
@@ -201,11 +229,13 @@ export class TeamWaker {
     return true;
   }
 
-  private async deliver(claimed: ReadonlyArray<{ project: string; member: TeamMember }>): Promise<void> {
+  private async deliver(claimed: ReadonlyArray<{ project: string; member: TeamMember }>, stamps: TeamStamps): Promise<void> {
     await Promise.all(claimed.map(async ({ project, member }) => {
       const send = this.options.senders[member.app];
       const ok = send === undefined ? false : await send(member.chat_id, teamWakeText(project)).catch(() => false);
-      withTeamFile(this.options.vaultPath, this.options.stamps, (team) => team.wakeSent(member.id, ok, this.now()));
+      if (ok) this.failed.delete(member.id);
+      else this.failed.set(member.id, 0);
+      withTeamFile(this.options.vaultPath, stamps, (team) => team.wakeSent(member.id, ok, this.now()));
     }));
   }
 }

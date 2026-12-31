@@ -29,7 +29,8 @@ export interface TeamToolDeps {
   ctx: ConnContext;
   run: RunFn;
   vaultPath: string;
-  stamps: TeamStamps;
+  /** Asked on each call, because another vault can take this one's place. */
+  stamps: () => TeamStamps;
   senders: WakeSenders;
   ownChat: () => TeamChat | null;
   pseudonyms: PseudonymMap;
@@ -51,7 +52,7 @@ export function registerTeamTools(server: McpServer, deps: TeamToolDeps): Regist
 
   function inProject<T>(vault: Vault, project: string, granted: string[] | undefined, fn: (team: TeamFile) => T): T {
     if (!isValidProjectSlug(project)) throw new TeamError('invalid_request', 'That is not a project name.');
-    const team = deps.openProven(vaultPath, stamps);
+    const team = deps.openProven(vaultPath, stamps());
     try {
       // First, so a chat woken for a deleted project ends that wake by looking.
       team.keepOnly((slug) => vault.projectLineage(slug).length > 0);
@@ -64,7 +65,7 @@ export function registerTeamTools(server: McpServer, deps: TeamToolDeps): Regist
   }
 
   function withTeam<T>(fn: (team: TeamFile) => T): T {
-    const out = withTeamFile(vaultPath, stamps, (team) => ({ value: fn(team) }));
+    const out = withTeamFile(vaultPath, stamps(), (team) => ({ value: fn(team) }));
     if (out === null) throw new TeamError('team_unreadable', 'The team\'s messages cannot be read right now. The vault may be locked; ask the user to unlock NorthKeep.');
     return out.value;
   }
@@ -140,7 +141,7 @@ export function registerTeamTools(server: McpServer, deps: TeamToolDeps): Regist
         outside: async (checked) => {
           let states: Array<{ name: string; state: string }> = wake.map(({ name }) => ({ name, state: 'waking' }));
           try {
-            await wakeNow(vaultPath, stamps, deps.senders, project, wake, Date.now());
+            await wakeNow(vaultPath, stamps(), deps.senders, project, wake, Date.now());
             states = withTeam((team) => wake.map((r) => ({ name: r.name, state: team.reach(r, Date.now()) })));
           } catch { /* The message is saved; every server keeps trying to wake them. */ }
           return { ...checked, payload: { ...(checked.payload as Record<string, unknown>), to: states } };

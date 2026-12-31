@@ -1,6 +1,6 @@
 # ADR 0113: Team messages between chats on one Mac
 
-Status: Accepted by the owner 2026-12-30 ("Yes to all.") · Design review: 3 plus rechecks, CLEARED WITH WOUNDS · Code review: NOT CLEARED twice, redesigned, then CLEARED WITH WOUNDS by a fresh reviewer; fixes being rechecked
+Status: Accepted by the owner 2026-12-30 ("Yes to all.") · Design review: 3 plus rechecks, CLEARED WITH WOUNDS · Code review: NOT CLEARED twice, redesigned, then CLEARED WITH WOUNDS by a fresh reviewer and again on recheck; the last two fixes are tested, not rechecked · Add-on review: CLEARED WITH WOUNDS, fixes being rechecked
 
 ## Context
 People who run several agents carry messages between them by hand, for example from Claude to Codex and back. ADR 0079 addresses apps, not chats, caps text at 1,000 characters and cannot wake an idle chat. Its reason, that hosts cannot show a push, no longer holds. The owner wants this without T3 Code.

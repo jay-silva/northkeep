@@ -145,7 +145,7 @@ export class UiSession {
   }
 
   get teamStamps(): TeamStamps {
-    return (this.stamps ??= defaultTeamStamps(this.vaultPath));
+    return this.stamps ?? defaultTeamStamps(this.vaultPath);
   }
 
   set teamStamps(stamps: TeamStamps) {

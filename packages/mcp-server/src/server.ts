@@ -988,7 +988,7 @@ function openProvenTeam(vaultPath: string, stamps: TeamStamps): TeamFile {
 function addTeamTools(server: McpServer, ctx: ConnContext, vaultPath: string, options: TeamOptions) {
   return registerTeamTools(server, {
     ctx, run, vaultPath,
-    stamps: options.stamps ?? defaultTeamStamps(vaultPath),
+    stamps: () => options.stamps ?? defaultTeamStamps(vaultPath),
     senders: options.senders ?? { codex: wakeCodex },
     ownChat: options.ownChat ?? (() => null),
     pseudonyms: returnPseudonyms,
@@ -3134,10 +3134,9 @@ export function createServer(vaultPath: string = defaultVaultPath(), team: TeamO
 export async function startTeamServer(vaultPath: string = defaultVaultPath()): Promise<void> {
   setPlatform(nodePlatform());
   const own = ownClaudeChat();
-  const stamps = defaultTeamStamps(vaultPath);
   const senders: WakeSenders = { codex: wakeCodex, ...(own !== null ? { 'claude-code': claudeInboxSender(own) } : {}) };
-  const server = createTeamServer(vaultPath, { stamps, senders, ownChat: () => own });
-  const waker = new TeamWaker({ vaultPath, stamps, serverId: randomUUID(), senders, ownChat: own });
+  const server = createTeamServer(vaultPath, { senders, ownChat: () => own });
+  const waker = new TeamWaker({ vaultPath, stamps: () => defaultTeamStamps(vaultPath), serverId: randomUUID(), senders, ownChat: own });
   await server.connect(new StdioServerTransport());
   isStandaloneStdioServer = true;
   installShutdownOnClientExit({ close: async () => { waker.stop(); await server.close(); } });
@@ -3154,7 +3153,7 @@ export async function startServer(vaultPath?: string): Promise<void> {
   isStandaloneStdioServer = true;
   const sync = createStandaloneAutoSync(resolvedVaultPath);
   installShutdownOnClientExit(server, sync);
-  new TeamWaker({ vaultPath: resolvedVaultPath, stamps: defaultTeamStamps(resolvedVaultPath), serverId: randomUUID(), senders: { codex: wakeCodex } }).start();
+  new TeamWaker({ vaultPath: resolvedVaultPath, stamps: () => defaultTeamStamps(resolvedVaultPath), serverId: randomUUID(), senders: { codex: wakeCodex } }).start();
   console.error('northkeep MCP server ready (stdio)');
   void sync.auto.wake().catch(() => {});
   void preEmbedForRetrieve(resolvedVaultPath, {}).catch(() => {});

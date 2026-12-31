@@ -318,7 +318,7 @@ describe('the wake loop', () => {
     await new Promise((r) => inbox.once('listening', r));
     const token = 'tok-should-stay-here';
     let now = Date.now();
-    const waker = new TeamWaker({ vaultPath, stamps, serverId: randomUUID(), ownChat: OPUS, now: () => now, senders: { 'claude-code': claudeInboxSender(OPUS, { CLAUDE_CODE_MESSAGING_SOCKET: sock, CLAUDE_CODE_MESSAGING_TOKEN: token }) } });
+    const waker = new TeamWaker({ vaultPath, stamps: () => stamps, serverId: randomUUID(), ownChat: OPUS, now: () => now, senders: { 'claude-code': claudeInboxSender(OPUS, { CLAUDE_CODE_MESSAGING_SOCKET: sock, CLAUDE_CODE_MESSAGING_TOKEN: token }) } });
     await waker.tick();
     expect((await call(astra, 'team_send', { project: P, to: 'Opus', body: 'one' }, codex())).to[0].state).toBe('waking');
     now = Date.now() + 1;
@@ -366,7 +366,7 @@ describe('the wake loop', () => {
     const { astra } = await team();
     await call(astra, 'team_send', { project: P, to: 'Opus', body: 'one' }, codex());
     let now = Date.now();
-    const waker = new TeamWaker({ vaultPath, stamps, serverId: 's', now: () => now, senders });
+    const waker = new TeamWaker({ vaultPath, stamps: () => stamps, serverId: 's', now: () => now, senders });
     const notices = () => store((t) => t.history(P, now, 99).filter((m) => m.message.from === null).length);
     await waker.tick();
     now += 8 * 3_600_000;
@@ -379,7 +379,7 @@ describe('the wake loop', () => {
   it('works again at once when a clock that was ahead is put right', async () => {
     const { astra } = await team();
     let now = Date.now() + 86_400_000;
-    const waker = new TeamWaker({ vaultPath, stamps, serverId: 's', ownChat: OPUS, now: () => now, senders: { 'claude-code': async () => { woken.push('Opus'); return true; } } });
+    const waker = new TeamWaker({ vaultPath, stamps: () => stamps, serverId: 's', ownChat: OPUS, now: () => now, senders: { 'claude-code': async () => { woken.push('Opus'); return true; } } });
     const key = process.env.NORTHKEEP_MASTER_KEY;
     delete process.env.NORTHKEEP_MASTER_KEY;
     await waker.tick();
@@ -394,8 +394,47 @@ describe('the wake loop', () => {
     expect(store((t) => t.reach({ id: t.policy(P)!.members.find((m) => m.name === 'Opus')!.id, name: 'Opus', app: 'claude-code' }, now))).toBe('waking');
   });
 
+  it('a program that cannot reach a chat does not keep one that can from waking it', async () => {
+    const { opus } = await team();
+    let now = Date.now() + 5000;
+    const at: number[] = [];
+    const wakers = [false, true].map((ok, i) => new TeamWaker({ vaultPath, stamps: () => stamps, serverId: `s${i}`, now: () => now, senders: { codex: async () => { if (ok) at.push(now); return ok; } } }));
+    store((t) => { t.send(P, OPUS, { to: 'Astra', body: 'one' }, now); });
+    const from = now;
+    for (let i = 0; i < 60 && at.length === 0; i += 1) { for (const w of wakers) await w.tick(); now += 2000; }
+    expect(at[0]! - from).toBeLessThan(90_000);
+    expect(opus).toBeDefined();
+  });
+
+  it('still tries again by itself when no other program can', async () => {
+    await team();
+    let now = Date.now() + 5000;
+    let tries = 0;
+    const waker = new TeamWaker({ vaultPath, stamps: () => stamps, serverId: 's', now: () => now, senders: { codex: async () => { tries += 1; return tries > 1; } } });
+    store((t) => { t.send(P, OPUS, { to: 'Astra', body: 'one' }, now); });
+    for (let i = 0; i < 60 && tries < 2; i += 1) { await waker.tick(); now += 2000; }
+    expect(tries).toBe(2);
+  });
+
+  it('follows the vault when another one takes its place', async () => {
+    const aside = `${vaultPath}.aside`;
+    fs.renameSync(vaultPath, aside);
+    const asked: number[] = [];
+    let now = Date.now();
+    const waker = new TeamWaker({ vaultPath, stamps: () => { asked.push(now); return stamps; }, serverId: 's', now: () => now, senders });
+    await waker.tick();
+    expect(asked).toEqual([]);
+    fs.renameSync(aside, vaultPath);
+    const { astra } = await team();
+    now = Date.now() + 2000;
+    await call(astra, 'team_send', { project: P, to: 'Opus', body: 'one' }, codex());
+    store((t) => { t.send(P, OPUS, { to: 'Astra', body: 'two' }, now); });
+    await waker.tick();
+    expect([asked.length, woken.length]).toEqual([1, 1]);
+  });
+
   it('does nothing, and makes no file, where there are no teams', async () => {
-    const waker = new TeamWaker({ vaultPath, stamps, serverId: 's', senders });
+    const waker = new TeamWaker({ vaultPath, stamps: () => stamps, serverId: 's', senders });
     await waker.tick();
     expect(fs.existsSync(teamFilePath(vaultPath)!)).toBe(false);
   });
