@@ -78,6 +78,23 @@ describe('the Antigravity add-on', () => {
     expect(antigravityStatus(dir)).toEqual({ connected: true });
   });
 
+  it('connects over leftovers inside the sidecar folders too', () => {
+    connectAntigravity(entry, [], dir);
+    fs.writeFileSync(path.join(plugin, 'sidecars', '.DS_Store'), 'x');
+    fs.writeFileSync(path.join(plugin, 'sidecars', 'messages', 'sidecar.json.1234.northkeep-tmp'), 'x');
+    disconnectAntigravity(dir);
+    connectAntigravity(entry, [], dir);
+    expect(antigravityStatus(dir)).toEqual({ connected: true });
+  });
+
+  it.each(['.antigravity-plugin/plugin.json', '.gemini-plugin/plugin.json', 'skills/a/SKILL.md', 'rules/a.md', 'hooks.json', 'sidecars.json'])('leaves an add-on with only %s alone', (name) => {
+    fs.mkdirSync(path.dirname(path.join(plugin, name)), { recursive: true });
+    fs.writeFileSync(path.join(plugin, name), 'theirs');
+    expect(() => connectAntigravity(entry, [], dir)).toThrow(/did not make/);
+    expect(disconnectAntigravity(dir)).toEqual({ removed: false });
+    expect(fs.readdirSync(plugin, { recursive: true }).filter((f) => fs.statSync(path.join(plugin, String(f))).isFile())).toEqual([name]);
+  });
+
   it('never writes or deletes through a link inside the folder', () => {
     connectAntigravity(entry, [], dir);
     const theirs = path.join(dir, 'mcp_config.json');

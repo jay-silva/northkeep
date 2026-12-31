@@ -18,6 +18,7 @@ const SLEEP_GAP_MS = 15_000;
 const AFTER_SLEEP_MS = 60_000;
 const SEND_TIMEOUT_MS = 10_000;
 const HEAD_START_MS = 10_000;
+const HEAD_START_MAX_MS = 60_000;
 
 /** Resolves true once the app has taken the wake. Never throws. */
 export type WakeSender = (chatId: string, text: string) => Promise<boolean>;
@@ -97,8 +98,8 @@ export class TeamWaker {
   private known = '';
   private mine = new Set<string>();
   private readonly skip = new Map<string, { change: number | undefined; until: number }>();
-  /** Chats this program last failed to wake, and since when they have been due again. */
-  private readonly failed = new Map<string, number>();
+  /** Chats this program last failed to wake: how often in a row, and when it may try again. */
+  private readonly failed = new Map<string, { count: number; tryAt: number | null }>();
   private running = false;
   private timer: NodeJS.Timeout | null = null;
 
@@ -140,14 +141,14 @@ export class TeamWaker {
     return entry !== undefined && entry.change === change && now < entry.until;
   }
 
-  /** A program that could not reach a chat lets the others try first, so it cannot keep them from it. */
+  /** The more often a program failed to reach a chat, the longer it lets the others try first. A random part breaks ties. */
   private letOthersFirst(due: DueMember[], now: number): DueMember[] {
-    for (const id of this.failed.keys()) if (!due.some((d) => d.member_id === id)) this.failed.set(id, 0);
+    for (const id of this.failed.keys()) if (!due.some((d) => d.member_id === id)) this.failed.get(id)!.tryAt = null;
     return due.filter(({ member_id: id }) => {
-      const since = this.failed.get(id);
-      if (since === undefined) return true;
-      if (since === 0) this.failed.set(id, now);
-      return since !== 0 && now - since >= HEAD_START_MS;
+      const past = this.failed.get(id);
+      if (past === undefined) return true;
+      past.tryAt ??= now + Math.min(past.count * HEAD_START_MS, HEAD_START_MAX_MS) + Math.random() * HEAD_START_MS;
+      return now >= past.tryAt;
     });
   }
 
@@ -234,7 +235,7 @@ export class TeamWaker {
       const send = this.options.senders[member.app];
       const ok = send === undefined ? false : await send(member.chat_id, teamWakeText(project)).catch(() => false);
       if (ok) this.failed.delete(member.id);
-      else this.failed.set(member.id, 0);
+      else this.failed.set(member.id, { count: (this.failed.get(member.id)?.count ?? 0) + 1, tryAt: null });
       withTeamFile(this.options.vaultPath, stamps, (team) => team.wakeSent(member.id, ok, this.now()));
     }));
   }

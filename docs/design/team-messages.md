@@ -119,7 +119,7 @@ Steps, in this order:
 1. From plain columns: an unopened delivery is due. Otherwise stop.
 2. Open the policy record. If the vault is locked, the team is paused or the member is not `in`, stop and look again in 30 s. No other program is run.
 3. In one transaction, confirm the member is still due and set the wake to `sending`. Several servers therefore send one.
-4. Send it. In one transaction, set it to `out` only if it is still `sending`, so an answer that came first is kept. If the send fails, record `unreachable` and try again after 1 minute, then every 10 minutes. A program that failed to reach a chat gives the others 10 s to try first next time, so a stray or second Antigravity cannot keep a working one from waking it. Codex's program must exist inside its app bundle; `agentapi` is the one Antigravity puts on the sidecar's path. The chat id must match `^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$`.
+4. Send it. In one transaction, set it to `out` only if it is still `sending`, so an answer that came first is kept. If the send fails, record `unreachable` and try again after about 1 minute, then about every 10 minutes. A program that failed to reach a chat lets the others try first next time: 10 s for each failure in a row, 60 s at most, and up to 10 s more at random. So a second Antigravity that cannot reach a chat does not keep a working one from it for long, unless it also restarts between tries. Codex's program must exist inside its app bundle; `agentapi` is the one Antigravity puts on the sidecar's path. The chat id must match `^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$`.
 
 Any open member's server, or the sidecar, runs these steps for Codex members. A wake left at `sending` for 60 s, because a server crashed, is sent again. That can wake a chat twice, which is harmless.
 
@@ -150,7 +150,7 @@ The project page has a one-line Messages row (from the simpler-screens work). It
 
 - Codex: nothing new. It already runs the local NorthKeep.
 - Claude Code: a second entry, `northkeep-team`, the same program with `--team`. It has only the three team tools, does no sync, and wakes its own chat. Connecting Claude Code in the Mac app adds both entries; a person already connected connects again.
-- Antigravity: Connect in the Mac app adds one plugin folder, `~/.gemini/config/plugins/northkeep`, holding a `northkeep-team` server with only the three team tools, and the sidecar. It gives no access to memories and changes no other Antigravity file. Antigravity loads it at once and shows no review, so NorthKeep's Connect button is the user's approval. A folder of that name that NorthKeep did not make is left alone. Disconnect removes only NorthKeep's files. Neither writes or deletes through a link inside the folder. The sidecar stops with Antigravity, even one that went away while it was starting, follows the vault if another takes its place, and restarts itself after a NorthKeep update.
+- Antigravity: Connect in the Mac app adds one plugin folder, `~/.gemini/config/plugins/northkeep`, holding a `northkeep-team` server with only the three team tools, and the sidecar. It gives no access to memories and changes no other Antigravity file. Antigravity loads it at once and shows no review, so NorthKeep's Connect button is the user's approval. A folder of that name that NorthKeep did not make is left alone. Disconnect removes only NorthKeep's files. Neither writes or deletes a file through a link inside the folder. The sidecar stops with Antigravity, even one that went away while it was starting, follows the vault if another takes its place, and restarts itself after a NorthKeep update.
 - Antigravity asks the user before its chats join or send. Until the user picks "Yes, and always allow" for sending, a woken chat can read a message but waits at that prompt to answer. NorthKeep never changes that permission itself.
 
 ## Threats
@@ -303,17 +303,17 @@ Also fixed: one deleted project the Keychain would not clear stopped every other
 
 ### Review of the Antigravity add-on (new reviewer): CLEARED WITH WOUNDS
 
-No memory access, no secret passed on and no false "sent". Five flesh wounds, answered in this version and not rechecked by the reviewer:
+No memory access, no secret passed on and no false "sent". Five flesh wounds, answered in this version and rechecked once. The recheck closed three, found the first and third only partly closed, and found that the first fix had made Connect use some add-ons a user had made. The answers below include the fixes for that:
 
 | Finding | Answer |
 |---|---|
-| A leftover such as `.DS_Store` made Connect refuse NorthKeep's own folder | Only a folder holding an add-on, or a file NorthKeep would write, counts as somebody else's |
+| A leftover such as `.DS_Store` made Connect refuse NorthKeep's own folder | Connect uses a folder that holds only what a Mac or a stopped Connect leaves behind, at any depth. Anything else counts as the user's |
 | A sidecar whose Antigravity died as it started ran until logout | It exits when it has already lost its parent |
-| A sidecar that could not reach a chat kept a working one from waking it | It gives the others 10 s to try first |
+| A sidecar that could not reach a chat kept a working one from waking it | It lets the others try first, longer after each failure |
 | A link inside the folder let Connect overwrite, or Disconnect delete, the user's own file | Links are replaced or refused, never followed |
 | A sidecar started before the vault existed, or before it was replaced, never woke anyone | It looks up the vault each time |
 
-Accepted: turned off inside Antigravity, it still shows as connected; edits to NorthKeep's own files in the folder are lost on Reconnect; connecting and disconnecting at the same instant from two programs can leave a folder that has to be removed by hand; a sidecar keeps running after NorthKeep is deleted, until Antigravity quits.
+Accepted: a wake program still running when a sidecar is stopped can outlive it; turned off inside Antigravity, it still shows as connected; edits to NorthKeep's own files in the folder are lost on Reconnect; connecting and disconnecting at the same instant from two programs can leave a folder that has to be removed by hand; a sidecar keeps running after NorthKeep is deleted, until Antigravity quits.
 
 ### Live test of the Antigravity add-on, 2026-12-30
 

@@ -38,14 +38,21 @@ function present(file: string): fs.Stats | null {
   }
 }
 
+/** Only what a Mac or a stopped Connect leaves behind. Anything else, or a link, may be the user's. */
+function onlyLeftovers(dir: string): boolean {
+  return fs.readdirSync(dir, { withFileTypes: true }).every((entry) =>
+    entry.isDirectory()
+      ? onlyLeftovers(path.join(dir, entry.name))
+      : entry.isFile() && (entry.name === '.DS_Store' || entry.name.endsWith('.northkeep-tmp')));
+}
+
 /** `none`, ours, or somebody else's folder, which is never written to or removed. */
 function folderState(dir: string): 'none' | 'ours' | 'foreign' {
   const stat = present(dir);
   if (stat === null) return 'none';
   if (!stat.isDirectory()) return 'foreign';
   if (present(path.join(dir, MARKER))?.isFile()) return 'ours';
-  // Leftovers such as .DS_Store are no add-on, and nothing of theirs is in the way.
-  return [MARKER, 'plugin.json', 'mcp_config.json', 'sidecars'].some((name) => present(path.join(dir, name)) !== null) ? 'foreign' : 'none';
+  return onlyLeftovers(dir) ? 'none' : 'foreign';
 }
 
 /** False when a folder on the way is a link, which could lead to the user's own files. */
@@ -108,7 +115,7 @@ export function connectAntigravity(entry: { command: string; args: string[] }, s
   if (!antigravityAvailable(configDir)) throw new Error('Antigravity was not found on this Mac. Open it once, then connect again.');
   const dir = pluginDir(configDir);
   if (folderState(dir) === 'foreign') {
-    throw new Error(`Antigravity already has an add-on called "${FOLDER}" that NorthKeep did not make, so nothing was changed. Remove it in Antigravity, then connect again.`);
+    throw new Error(`Antigravity already has an add-on folder called "${FOLDER}" with files that NorthKeep did not make, so nothing was changed. Move that folder out of ${path.dirname(dir)}, then connect again.`);
   }
   const files = antigravityAddonFiles(entry, scopes);
   if (!files.every(([name]) => insideOurs(dir, name))) {

@@ -406,6 +406,20 @@ describe('the wake loop', () => {
     expect(opus).toBeDefined();
   });
 
+  it('one failure does not leave a working program behind one that never works', async () => {
+    await team();
+    let now = Date.now() + 5000;
+    let good = 0;
+    const senders = [async () => { good += 1; return good > 1; }, async () => false];
+    // The one that never works always looks first.
+    const [works, never] = senders.map((codex, i) => new TeamWaker({ vaultPath, stamps: () => stamps, serverId: `s${i}`, now: () => now, senders: { codex } }));
+    store((t) => { t.send(P, OPUS, { to: 'Astra', body: 'one' }, now); });
+    await works!.tick();
+    expect(good).toBe(1);
+    for (let i = 0; i < 1200 && good < 2; i += 1) { now += 2000; await never!.tick(); await works!.tick(); }
+    expect(good).toBe(2);
+  }, 30_000);
+
   it('still tries again by itself when no other program can', async () => {
     await team();
     let now = Date.now() + 5000;
