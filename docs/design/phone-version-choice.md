@@ -26,9 +26,9 @@ On the phone a press does this:
 
 1. `syncCheck`. `behind`, or a failed check, refuses and changes nothing.
 2. Fetch the waiting rows, outside the vault gate.
-3. Inside the gate: if the last save failed, save first. Then rebuild the list, compare the hash, apply, save. `changed` or `gone` writes nothing and restores the dirty flag. If a save fails, the phone opens the vault again from its file, so the choice is not left in memory, and says it could not save.
-4. Push the vault. The result is not trusted; step 5 finds out for itself.
-5. `clearSettled()`.
+3. Inside the gate: if the last save failed, save first; if that fails too, refuse and touch nothing. Then rebuild the list, compare the hash, apply, save. `changed`, `gone` or `newer` (an ordinary update arrived) writes nothing and restores the dirty flag. If the save fails, the phone opens the vault again from its file, so the choice is not left in memory, and says it could not save. If the file will not open either, the app locks, as it does when a pull can't be opened.
+4. Push the vault. If the push had to replace another device's newer copy (`recovered`), stop here, as Review does: that device's work must not vanish from the apps too. This is remembered until this phone's next clean push.
+5. `clearSettled()`. It does not take the push's word for anything; it checks the file itself.
 
 ## `clearSettled()`: the only code that clears a row
 
@@ -44,11 +44,12 @@ A row is settled when the vault holds a live memory with `metadata.connector.dis
 
 Then, in this order:
 
-1. Acknowledge the taken rows, with the revision id found in the file. After this the apps read the chosen text.
-2. Push the shared projects.
-3. Discard the kept rows. They go last, so a failed push leaves the row waiting, and that is what makes the next refresh try again.
+1. **Taken, and still the current text:** acknowledge the row with the current revision's id. The apps read the chosen text from then on. Later revisions copy the `server_id` marker, so the marker alone does not say which revision was the choice. It is still current only when the current revision carries the marker and the one before it does not.
+2. **Push** the shared projects.
+3. **Taken, but edited since:** discard the row, only if the push worked. Acknowledging it would put the old text under the new revision's id, and an app's next save would then replace the edit without a warning.
+4. **Kept:** discard the row, whether or not the push worked. The apps go back to the person's last shared text, never the version they turned down.
 
-If any step fails, the message is "Saved on this phone. Your AI apps will see it after your devices next sync." and settled rows are not offered on this phone. If the person forgets a kept memory first, or the vault drops the taken revision (it keeps the newest five), the version is offered again. It asks twice, and loses nothing.
+A shared memory that is too long stops every push. The message then names it, as the Mac does: "Saved on this phone. Your AI apps can't see it yet, because a shared memory is too long", with that memory to open. For any other failure it is "Saved on this phone. Your AI apps will see it after your devices next sync." Settled rows are not offered again on this phone. If the person forgets a kept memory first, the version is offered again: it asks twice, and loses nothing.
 
 ## What is shown
 
@@ -60,6 +61,8 @@ App-written text appears in three places: the first status sentence, up to three
 
 - A Mac still offers a version the phone settled but has not cleared. Whichever is chosen there, both texts are kept.
 - With ordinary sync, another device holding an unsynced change can replace the synced vault after the rows are cleared. The kept text is then only in that device's `.conflict.bak`. This is the known fork limit; clearing removes the connector's copy too, so here it matters more.
+- A project with a newer ordinary update waiting can only be settled on the Mac.
+- If a kept version was cleared but the push failed, the apps read the person's last shared text until the next push from any device.
 - *Use this one* keeps the person's version among the newest five revisions. The phone has no button to bring one back.
 
 ## Not in this change
@@ -70,7 +73,7 @@ No server route, schema, key or sync protocol change. No automatic settling. The
 
 Vault half on a real vault: both choices; a row that changed text under the same id; a head that moved; a new row arriving; rows the phone must not offer. Flow with fake ports: behind, failed check, push not clean, clear fails, already settled elsewhere, no sync server, sample vault. One end-to-end run against the local connector: a phone session settles, and the Mac then finds nothing waiting and holds the kept text.
 
-The attacks from the first review run as tests too: a real failed save for both choices, a press landing inside a refresh, a failed clear followed by a failed push, a newer update waiting beside an older version, and merging sync.
+The attacks from the first review run as tests too: a real failed save for both choices, a press landing inside a refresh, a failed clear followed by a failed push, an edit made before the row is cleared, a shared memory that is too long, a push that replaced another device's copy, a newer update waiting beside an older version, and merging sync.
 
 ## Reviews
 
@@ -83,3 +86,11 @@ First, 2026-12-31, NOT CLEARED, on a prototype of the first draft driving the re
 - The sync check never worked with merging sync, which broke the shipped Review too. Fixed on its own, in PR 194.
 
 The same review found that the shipped down-sync could acknowledge a memory whose save had failed. Fixed on its own, in PR 193.
+
+Recheck, the same day, CLEARED WITH WOUNDS: every finding above closed, nothing lost, and three wounds from the fixes, answered above before building:
+
+- Acknowledging a taken version after a later edit put the old text back in front of apps, under the new revision's id.
+- A kept version stayed in front of apps for as long as any push was blocked, and the message did not say why.
+- A push that replaced another device's copy went on to the apps too.
+
+It also saw two devices on merging sync disagree for good about a project's current version when both changed it at once. Both texts survive. That is in the shipped sync, not here, and needs its own look.
