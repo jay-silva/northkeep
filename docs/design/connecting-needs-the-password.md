@@ -1,0 +1,59 @@
+# Design record: connecting an app needs the password (ADR 0116)
+
+Server part: `apps/connector-server/src/accounts.ts`, behind `SWAPS_ON` in `src/index.ts`, which is off. Nothing below is live until that is on.
+
+## Names
+Old credential: `deriveConnectorToken(deviceSecret)`. New credential: `generichash('nk-connector-token-v2', masterKey)`, made like `deriveVaultSyncKey`. Phone and Mac both hold the master key only while the vault is open, and every send already needs that.
+
+## Server
+- New table `account_credentials`: `cred_hash` (primary key), `account_hash`, `role` (`full` or `close`). Existing accounts keep their id, the old credential's hash. New accounts get a random id. Rows hold hashes only and are kept after an erase, so a closed account cannot be reopened by its old credential.
+- `connector_accounts` gains `origin` (the old credential's hash, same for every account made from one recovery key) and `swap_count`.
+- One function, `resolveAccount(bearer)`, runs before every device route, including the closed-account check, the subscription check and rate limits. It returns the id and role, or nothing. Today's direct hashing in each route (`bearerAccount`) is removed, and a test fails if any route hashes a bearer itself.
+- No row for a credential: if `connector_accounts` has that hash as its id, it is an account that has not swapped, with role `full`. A credential with no row and no account keeps today's behaviour, an account opened on first use, until app versions without this change are retired. That account's id is the credential's hash, as now. Apps with this change never rely on it: they call create.
+- Role `close` may call only account state, close, and swap (which answers for a repeat). All else is 403 `moved`. Any credential, known or not, may always read its state and close. State includes `known`: whether the server has an account for this credential.
+- Rate limits count per credential, not per account, so the old credential cannot use up the owner's.
+- Create: sends new and old credentials together, and proves both. If the old one has an open account that has not swapped, the answer is 409 `swap_instead`. If the new one already has an open account, that account is the answer. Create and the older apps' opening on first use both first insert the old credential's row; its primary key decides who opens. Create still checks for older accounts that have no row. (A lock taken inside one statement was tried and stranded accounts.) Otherwise a new account opens, the new credential's row points at it with `full`, and the old one gets `close` only if it has no row. If the old one's own account is already closed, its row points at that closed account, never at the new one.
+- Start again: the same call after a close. The new credential's row moves to the new account only when the request says the person confirmed it, in one conditional statement: only if the row still points at the closed account. If two devices do this at once, the second is given the first one's account and opens none. The old credential stays tied to the closed one, so a found key cannot close the new one.
+- Subscription passes and the self-host allowlist bind to `origin`, not to one account. Accounts from one recovery key share one subscription, so a second account never needs a second pass.
+- An origin that has ever held a pass is never refused because another origin used this window's pass first. That history is kept after an erase, as a hash and a date. The release fills it from every account that already has `entitled_until`. The sync server still decides whether the subscription is paid. Two costs: this gives weaker protection against one subscription being shared between people, and an owner whose first ever pass is taken by a thief can still be held out until the thief stops.
+- Swap: sends old (as the bearer) and new. In one transaction, only if the old one is still `full` and the new one has no row: write both rows, re-lock the data key, raise `swap_count`, and only then delete unused pairing codes, sign-in codes and every app token.
+- Every insert of a pairing code, sign-in code or token carries a `swap_count` and compares it with the account's in the same statement, holding the account row. No match, no insert, and the request fails. This covers pairing, consent, code exchange and refresh. The count comes from the bearer lookup when pairing, and otherwise from the same statement that uses up the pairing code, sign-in code or refresh token, so each code row stores the count it was made under. Reading the count later is not allowed.
+- A second swap with the same new credential answers success. With a different one it answers 409 `moved_elsewhere`.
+- An old credential's close, when another account of the same origin is open, closes its own account and answers 409 `other_account_open` with `own_closed: true` instead of success. Older apps then show that deletion did not finish. A new app treats `own_closed` as done.
+- A closed account stays closed. Closing is not cancellable: the vault holds the originals, and a cancel would let a thief block the owner's delete.
+
+## App
+- An app that understands `moved` and `moved_elsewhere` ships first. The server accepts swaps only once that is out.
+- The first time it is open and shared folders exist, the app shows one page: "Make your key safer. Your other devices need this version. Your AI apps will need connecting again." Buttons: "Do it now", "Later".
+- Before anything else, the app asks for the new credential's state. If it is not known, the app sends nothing else with it: it uses the old credential, or create. A reply without `known` is an older server, so the old credential is used. So a second device with the same vault simply carries on after a swap or a recovery elsewhere.
+- `moved_elsewhere`, or a close this vault did not ask for: "Your online copy was moved or closed from somewhere else. That may have been another copy of your vault, or someone with your recovery key. Start a new one from this device?" Then start again, send, and offer to close the old one, warning that another vault may be using it.
+- That close is recorded against the old account only, so this device does not then refuse to share.
+- "Delete my online copy" closes with the new credential, then the old one, and reports each. It says done when this vault's own accounts are closed. If the server says another is open, it adds: "Another online copy made with your key is still open." If this vault did not open the old account, it first warns that another vault may be using it.
+- Each server address remembers whether it has swapped, so an older self-hosted server keeps working with the old credential.
+- Readable export then import makes a new vault with a new salt, so a new credential. It meets `moved_elsewhere` and is asked the same question.
+
+## Still possible with only the key (say it plainly)
+- Download the locked vault and guess the password offline. About 0.73 s a guess was measured on this Mac; a short password is at risk. The key page keeps a warning.
+- Close the online copy that existed when the key was in use (before or after its swap). Saves from AI apps that no device has taken in are lost with it. The owner can start again, and the found key cannot touch the new one. Without the password, neither can the owner.
+- Open accounts of their own under the owner's subscription. They hold only what the thief puts there. The owner cannot close them, and is told they exist when deleting.
+- Take the first ever subscription pass, if the owner has never shared, and keep the owner from starting until the thief stops.
+- Get in the way before the swap by swapping first. The owner starts again.
+- Before the swap, everything ADR 0114 says today.
+
+## Wording that must change with it
+The deletion page and the privacy page say that a scrambled id of the key and a date are kept after deletion, and why.
+
+## Out of scope
+The sync server's credential also comes from the key. A new device must download the vault before it can open it, so that one cannot use the password. It returns locked data only, but can delete it.
+
+## Tests that must exist
+Every scenario from the four reviews, rerun against the build; a sweep of all device routes with each role; the swap racing pairing, code exchange and refresh on real Postgres with several connections; two devices swapping at once with the same vault; a lost connection between the server's swap and the app hearing about it.
+
+## Reviews
+Adversarial reviews of the design, 2026-12-30, on a model of the real routes. What each changed:
+- First, NOT CLEARED: a thief could swap first for good, their app outlived the swap, and a random connect key could strand devices. So the credential comes from the master key, a swap signs every app out, and the owner can start again.
+- Second, NOT CLEARED: one close ended sharing for good, one pass bound to one account, and a sign-in in flight survived. So new accounts get random ids, passes bind to the origin, and every sign-in carries the swap count.
+- Third, NOT CLEARED: a thief could use up the pass first. So an origin that has held a pass is never refused.
+- Fourth and fifth, CLEARED WITH WOUNDS: a lock inside one statement stranded accounts in 80 of 80 tries on real Postgres. Inserting the old credential's row first stranded none, and that is what was built.
+
+`apps/connector-server/test/accounts-race.test.ts` repeats the races on a real Postgres. CI has none, so it is run by hand.
