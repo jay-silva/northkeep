@@ -62,7 +62,7 @@ import {
   closeOldConnector,
   connectorBearer,
   connectorStanding,
-  keyAloneOpens,
+  keyNeedsPassword,
   keyPage,
   startAgainConnector,
   swapConnector,
@@ -173,8 +173,8 @@ export type SessionStatus = 'loading' | 'unlinked' | 'locked' | 'unlocked';
 export interface OnlineKey {
   /** Which page this vault should see now, if any. `unsent`: the new copy is still empty. `old`: an earlier copy is still open. `refused`: the server has just turned a share down, so ask even if nothing is shared. */
   page(refused?: boolean): Promise<KeyRow | null>;
-  /** Can someone with only the recovery key still read what is shared? Throws when the server can't be asked. */
-  aloneOpens(): Promise<boolean>;
+  /** True only when the server was asked and nothing shared opens without the password. */
+  needsPassword(): Promise<boolean>;
   putOff(): Promise<boolean>;
   later(): Promise<void>;
   safer(): Promise<SwapResult>;
@@ -1571,16 +1571,19 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       }
     };
     const sharedNow = (): string[] => vaultRef.current?.sharedScopes() ?? [];
-    /** Nothing is asked of the server for someone who never shared, or has deleted their online copy. */
-    const nothingOnline = async (refused = false): Promise<boolean> => {
-      if (isDemoRef.current || (sharedNow().length === 0 && !refused && (await loadConnectorPairedAt()) === null)) return true;
+    /** Null, with nothing asked, for someone who never shared or has deleted their online copy. */
+    const serverToAsk = async (refused = false): Promise<string | null> => {
+      if (isDemoRef.current || (sharedNow().length === 0 && !refused && (await loadConnectorPairedAt()) === null)) return null;
       const server = (await loadConnectorServerUrl()) ?? DEFAULT_CONNECTOR_SERVER_URL;
-      return (await loadHostedRecord()).closed.some((c) => sameServer(c, { service: 'cloud', url: server }));
+      return (await loadHostedRecord()).closed.some((c) => sameServer(c, { service: 'cloud', url: server })) ? null : server;
     };
     return {
-      aloneOpens: async () => !(await nothingOnline()) && keyAloneOpens(await withAccess(connectorStanding)),
+      needsPassword: async () => {
+        const server = await serverToAsk();
+        return server !== null && keyNeedsPassword(await withAccess(connectorStanding), server, await loadHostedRecord());
+      },
       page: async (refused = false) => {
-        if (await nothingOnline(refused)) return null;
+        if ((await serverToAsk(refused)) === null) return null;
         const sharing = sharedNow().length > 0;
         const standing = await withAccess(connectorStanding);
         return keyRow(keyPage(standing, sharing), {

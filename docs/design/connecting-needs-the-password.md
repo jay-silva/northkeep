@@ -48,7 +48,7 @@ Old credential: `deriveConnectorToken(deviceSecret)`. New credential: `nk2_` and
 - Before the swap, everything ADR 0114 says today.
 
 ## Wording that changed with it
-The deletion page and the privacy page say that a scrambled id of the key and a date are kept after deletion, and why. The recovery key page drops its line about shared folders only when the server says the account needs the password. Until then, or when it can't be asked, the ADR 0114 words stay, because they are still true.
+The deletion page and the privacy page say that a scrambled id of the key and a date are kept after deletion, and why. The recovery key page drops its line about shared folders only when NorthKeep's own server was asked and says the account needs the password, no other copy made with the key is open, and this device knows of no copy on another server. In every other case, including a vault that never shared and a server that can't be asked, the ADR 0114 words stay, because they may still be true. One gap: a copy another device left on a self-hosted server is not known here.
 
 ## Switching on
 - Look once afterwards for open accounts whose own id has a credential row pointing at a different account. An older app's first share in the same few milliseconds as a create, answered by a server not yet switched on, can leave one: nobody can open or delete it. Never act on "accounts no credential points at": every healthy account from before the switch is on that list.

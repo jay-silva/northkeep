@@ -99,7 +99,7 @@ import {
   ConnectorMovedError,
   closeOldConnector,
   connectorStanding,
-  keyAloneOpens,
+  keyNeedsPassword,
   keyPage,
   loadHostedRecord,
   putOffSaferKey,
@@ -1216,18 +1216,18 @@ async function dispatch(
   // ADR 0116. Where this vault stands with its online copy, and which of the four pages to show.
   if (method === 'GET' && route === '/api/share/key') {
     const config = loadConnectorConfig();
-    if (!config) return ok({ page: null, key_alone: false });
+    if (!config) return ok({ page: null });
     if (!session.isUnlocked()) throw new LockedError();
     const sharing = (await session.withVault((vault) => vault.sharedScopes())).length > 0;
     // Nothing is asked of the server for someone who never shared, unless it has just refused them.
-    if (!sharing && !connectorPaired() && query.get('refused') !== '1') return ok({ page: null, key_alone: false });
-    if (closedHere(config.server)) return ok({ page: null, key_alone: false });
+    if (!sharing && !connectorPaired() && query.get('refused') !== '1') return ok({ page: null });
+    if (closedHere(config.server)) return ok({ page: null });
     const standing = await connectorStanding({ server: config.server, deviceSecret: deviceSecretOrError(), masterKey: () => session.masterKeyCopy() });
     const page = keyPage(standing, sharing);
     // Another device may have moved to a new copy since the automatic push stopped.
     if (standing.kind === 'ready') void session.connectorAutoPush.wake();
-    const key_alone = keyAloneOpens(standing);
-    return ok(page === 'safer' ? { page, key_alone, put_off: saferKeyPutOff() } : { page, key_alone, ...(standing.kind === 'ready' ? { old_open: standing.old_open } : {}) });
+    const needs_password = keyNeedsPassword(standing, config.server, loadHostedRecord());
+    return ok(page === 'safer' ? { page, needs_password, put_off: saferKeyPutOff() } : { page, needs_password, ...(standing.kind === 'ready' ? { old_open: standing.old_open } : {}) });
   }
 
   if (method === 'POST' && route === '/api/share/key') {
