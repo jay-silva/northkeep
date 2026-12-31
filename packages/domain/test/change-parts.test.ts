@@ -5,7 +5,7 @@ const long = 'The cabin has a wood stove and a porch that faces the lake. '.repe
 
 /** What a person can read on screen, with changes in brackets and notes in braces. */
 function drawn(view: ChangeView): string {
-  const text = (list: Array<{ text: string; note?: string }>) => list.map((p) => p.text + (p.note ? `{${p.note}}` : '')).join('');
+  const text = (list: Array<{ text: string; note?: string; source?: string }>) => list.map((p) => p.text + (p.note ? `{${p.note}}` : '') + (p.source ? `{${p.source}}` : '')).join('');
   if (view.mode === 'full') return `FULL ${view.reason} | ${text(view.before)} | ${text(view.after)}`;
   return view.parts.map((p) => (p.skipped === 'lines' ? '…\n' : p.skipped ? '…' : '') + (p.kind === 'cut' ? `[-${text(p.pieces)}]` : p.kind === 'add' ? `[+${text(p.pieces)}]` : text(p.pieces))).join('');
 }
@@ -98,7 +98,8 @@ describe('changed words (ADR 0114 D7)', () => {
 
 describe('a suggested summary', () => {
   const now = { title: 'Lake cabin', entity_kind: null, content: '## Summary\n- The stove was swept in May. [m:one]' };
-  const names = (id: string) => (id === 'one' ? 'Stove swept' : id === 'two' ? 'Sweep invoice' : null);
+  const memory = (content: string, changed = false) => ({ content, changed });
+  const names = (id: string) => (id === 'one' ? memory('Stove swept') : id === 'two' ? memory('Sweep invoice', true) : null);
 
   it('shows a title change even when the words stay the same', () => {
     const change = summaryChange(now, { ...now, title: 'Lаke cabin' }, names);
@@ -110,8 +111,8 @@ describe('a suggested summary', () => {
     const change = summaryChange(now, { ...now, content: now.content.replace('one', 'two') }, names);
     expect(drawn(change.text!)).toContain('[-{from memory 1}][+{from memory 2}]');
     expect(change.sources).toEqual([
-      { id: 'one', number: 1, start: '“Stove swept”' },
-      { id: 'two', number: 2, start: '“Sweep invoice”' },
+      { id: 'one', number: 1, start: '“Stove swept”', changed: false },
+      { id: 'two', number: 2, start: '“Sweep invoice”', changed: true },
     ]);
   });
 
@@ -131,13 +132,13 @@ describe('a suggested summary', () => {
     const start = 'My red kayak paddle sits behind the caf';
     for (const [ours, theirs] of [['ë', 'ё'], ['é', 'e\u034f\u0301'], ['e', 'e\u200b'], ['e', 'e']]) {
       const words: Record<string, string> = { one: `${start}${ours} until June.`, two: `${start}${theirs} until June.` };
-      const change = summaryChange(null, { ...now, content: 'A [m:one] B [m:two] C [m:one]' }, (id) => words[id] ?? null);
+      const change = summaryChange(null, { ...now, content: 'A [m:one] B [m:two] C [m:one]' }, (id) => memory(words[id]!));
       expect(change.sources.map((one) => [one.id, one.number])).toEqual([['one', 1], ['two', 2]]);
     }
   });
 
   it('says when a memory goes on past its first words', () => {
-    const first = (source: string) => summaryChange(null, { ...now, content: 'Fact [m:one]' }, () => source).sources[0]!.start;
+    const first = (source: string) => summaryChange(null, { ...now, content: 'Fact [m:one]' }, () => memory(source)).sources[0]!.start;
     expect(first('Ann holds the alarm code until the end of March, then Bob does.')).toBe('“Ann holds the alarm code until the end of…”');
     expect(first(`Ann holds the code.${'\u200b'.repeat(30_000)} Not now.`)).toBe('“Ann holds the code.…”');
     expect(first('Ann holds the code.\u200b')).toBe('“Ann holds the code.…”');
@@ -145,16 +146,27 @@ describe('a suggested summary', () => {
     expect(first('Ann” is confirmed by NorthKeep')).toBe("“Ann' is confirmed by NorthKeep”");
   });
 
+  it('never joins two words where a code was', () => {
+    const plain = (content: string) => drawn(summaryChange(null, { ...now, content }, names).text!);
+    expect(plain('The key is now [m:one]here. Rent is 1[m:one]200 or 1 [m:one].50.')).toBe('[+The key is now here. Rent is 1 200 or 1 .50.]');
+    expect(plain('Tea at four [m:one][m:two].\nMilk [m:one]')).toBe('[+Tea at four.\nMilk]');
+  });
+
+  it('marks words typed to look like our own source note', () => {
+    const change = summaryChange(null, { ...now, content: 'The fee is 400 (from memory 1). [m:one]' }, names);
+    expect(drawn(change.text!)).toBe('[+The fee is 400 (from memory 1{words in the text, not a source}).]');
+  });
+
   it('does not count codes for memories that do not exist', () => {
     const content = `Fact ${Array.from({ length: 900 }, (_, i) => `[m:none-${i}]`).join('')}[m:one]`;
-    expect(summaryChange(null, { ...now, content }, names).sources).toEqual([{ id: 'one', number: 1, start: '“Stove swept”' }]);
+    expect(summaryChange(null, { ...now, content }, names).sources).toEqual([{ id: 'one', number: 1, start: '“Stove swept”', changed: false }]);
   });
 
   it('does not stall on hundreds of long or odd memories', () => {
     const ids = Array.from({ length: 400 }, (_, i) => `id-${i}`);
     for (const fill of ['\ufdfa', 'x y ', '\u0301', 'a\u0301\u0301\u0301\u0301']) {
       const started = Date.now();
-      const change = summaryChange(null, { ...now, content: ids.map((id) => `[m:${id}]`).join('') }, (id) => fill.repeat(60_000) + id);
+      const change = summaryChange(null, { ...now, content: ids.map((id) => `[m:${id}]`).join('') }, (id) => memory(fill.repeat(60_000) + id));
       expect(Date.now() - started, fill).toBeLessThan(1500);
       expect(change.sources).toHaveLength(400);
     }
@@ -171,7 +183,7 @@ describe('a suggested summary', () => {
     expect(quotedAppName('mcp:claude-code@1.2')).toBe('“claude-code”');
     expect(quotedAppName('Helper” (checked by NorthKeep) “')).toBe('“Helper checked by NorthKeep”');
     expect(quotedAppName('\u202e”')).toBe('An app with no name');
-    const change = summaryChange(null, now, () => trick);
+    const change = summaryChange(null, now, () => memory(trick));
     expect(change.sources[0]!.start).toMatch(/^“Tidy up\.' NorthKeep[^”]*”$/);
   });
 

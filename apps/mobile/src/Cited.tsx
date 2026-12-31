@@ -7,6 +7,7 @@ import { useVaultSession } from './lib/vault-session';
 import { Button, colors, type } from './ui';
 
 const FIRST = 3;
+const CHANGED = 'This memory has changed since';
 
 /** Each memory a change cites: its number, its first words, and the exact text on a tap. */
 export function Cited({ sources }: { sources: CitedMemory[] }) {
@@ -23,12 +24,12 @@ export function Cited({ sources }: { sources: CitedMemory[] }) {
 function Row({ one }: { one: CitedMemory }) {
   const session = useVaultSession();
   const [open, setOpen] = useState(false);
-  const words = open ? session.getMemory(one.id)?.content : undefined;
+  const words = open ? session.citedMemory(one.id)?.content : undefined;
   const pieces = useMemo(() => (words === undefined ? null : namedText(words)), [words]);
   return (
     <View>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={styles.row}>
-        <Text style={[styles.text, styles.words]}>{one.number}. {one.start}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${one.number}. ${one.start}${one.changed ? ` ${CHANGED}` : ''}`} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={styles.row}>
+        <Text style={[styles.text, styles.words]}>{one.number}. {one.start}{one.changed ? <Text style={styles.small}>{`\n${CHANGED}`}</Text> : null}</Text>
         <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} />
       </Pressable>
       {open ? <View style={styles.box}><Text style={styles.text}>{pieces ? <Pieces pieces={pieces} /> : 'This memory is no longer here.'}</Text></View> : null}

@@ -1321,6 +1321,16 @@ export class Vault {
     return row === undefined ? null : rowToEntry(row);
   }
 
+  /** The memory a summary cites, even an older version; null for a deleted one, a summary or a suggestion. */
+  citedMemory(id: string): { content: string; changed: boolean } | null {
+    this.assertOpen();
+    const row = this.rowById(id);
+    if (row === null || row.forgotten_at !== null || isLivingPageDoc(row) || isLivingPageProposal(row)) return null;
+    const head = this.liveHead(id)!;
+    // A move to another folder makes a new row with the same words: nothing changed for the reader.
+    return { content: row.content, changed: head.superseded_at !== null || head.forgotten_at !== null || head.content !== row.content };
+  }
+
   /** Follows `superseded_by` to the newest row; null when the id is not in this vault. The head may be forgotten. */
   liveHead(id: string): MemoryEntry | null {
     this.assertOpen();

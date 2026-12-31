@@ -293,6 +293,7 @@ export default function Review() {
           </View>
         ) : null}
         {current?.kind === 'change' ? renderChange(current.item) : null}
+        <StartAtTop key={`top-${current?.id}`} scroll={scroll} />
         {current?.kind === 'summary' ? <SummaryChange key={current.id} proposal={current.proposal} onAnswer={(worked) => (worked ? answered.add(current.id) : answered.delete(current.id))} /> : null}
         {current?.kind === 'reminder' ? renderReminder(current.id, current.reminder) : null}
         {current && current.kind !== 'change' && queue.length > 1 ? (
@@ -345,6 +346,12 @@ export default function Review() {
       <Text style={styles.small}>{checkedLine(view?.checked_at ?? null)}</Text>
     </ScrollView>
   );
+}
+
+/** Each new card starts at its heading, not where the last card's buttons were. */
+function StartAtTop({ scroll }: { scroll: React.RefObject<ScrollView | null> }) {
+  useEffect(() => scroll.current?.scrollTo({ y: 0, animated: false }), [scroll]);
+  return null;
 }
 
 const styles = StyleSheet.create({

@@ -21,7 +21,7 @@ export function SummaryChange({ proposal, onAnswer, onDone }: { proposal: Living
   }
   const revision = current?.revision ?? null;
   const change = useMemo(
-    () => summaryChange(current, proposal, (id) => session.getMemory(id)?.content ?? null),
+    () => summaryChange(current, proposal, (id) => session.citedMemory(id)),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a proposal and a revision never change their text
     [proposal.id, revision],
   );

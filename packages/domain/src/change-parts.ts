@@ -11,10 +11,11 @@ export interface ChangePart {
   text: string;
 }
 
-/** A piece of text to draw. `note` names what the eye cannot see in it. */
+/** A piece of text to draw. `note` names what the eye cannot see in it; `source` says where a fact came from. */
 export interface ShownText {
   text: string;
   note?: string;
+  source?: string;
 }
 
 /** Changed parts in reading order; `skipped` marks unchanged text left out before it, whole lines or only words. */
@@ -340,7 +341,12 @@ export interface CitedMemory {
   id: string;
   number: number;
   start: string;
+  /** The memory has newer words than the ones this cites, or its newer version was deleted. */
+  changed: boolean;
 }
+
+/** What a code points at. Null for anything that is not one of the person's memories. */
+export type CitedText = { content: string; changed: boolean } | null;
 
 const START_MAX = 48;
 
@@ -357,43 +363,66 @@ function firstWords(source: string): string {
   return `“${start}${start.length < source.length ? '…' : ''}”`;
 }
 
+/** Words typed to look like our own "from memory 2", which would point at a row we never linked. */
+const TYPED_SOURCE = /(?:from|source)[^\p{L}\p{N}]{1,8}memory[^\p{L}\p{N}]{0,8}\p{N}+/giu;
+
+function typed(text: string): ShownText[] {
+  const out: ShownText[] = [];
+  let from = 0;
+  for (const match of text.matchAll(TYPED_SOURCE)) {
+    const to = match.index + match[0].length;
+    out.push({ text: text.slice(from, to), note: 'words in the text, not a source' });
+    from = to;
+  }
+  if (from < text.length) out.push({ text: text.slice(from) });
+  return out;
+}
+
+/** The words before a code we do not draw. A space stays unless one follows, so "now [code]here" never reads "nowhere". */
+function withoutCode(before: string, after: string, last: boolean): string {
+  const next = after.replace(/^(?:\[m:[A-Za-z0-9_-]{2,80}\])+/, '');
+  if (next === '' ? last : /^[.,;:!?)]*\s/.test(next) || (last && /^[.,;:!?)]+$/.test(next))) return before.replace(/ $/, '');
+  return /\s$/.test(before) ? before : `${before} `;
+}
+
 /**
  * A suggested summary, ready to draw. `sourceText` gives a real memory's words;
  * a code for anything else stays as written, because an app can put words in one.
  */
-export function summaryChange(current: SummarySide | null, next: SummarySide, sourceText: (id: string) => string | null): SummaryChange {
+export function summaryChange(current: SummarySide | null, next: SummarySide, sourceText: (id: string) => CitedText): SummaryChange {
   // A number and a tap, never a clever name: two texts can always be made to look alike.
   const cited = new Map<string, CitedMemory>();
-  const cite = (id: string, source: string): CitedMemory => {
-    const one = cited.get(id) ?? { id, number: cited.size + 1, start: firstWords(source) };
+  const cite = (id: string, source: NonNullable<CitedText>): CitedMemory => {
+    const one = cited.get(id) ?? { id, number: cited.size + 1, start: firstWords(source.content), changed: source.changed };
     cited.set(id, one);
     return one;
   };
-  const sources = (list: ShownText[], changed: boolean): ShownText[] =>
-    list.flatMap((piece) => {
+  const sources = (list: ShownText[], changed: boolean, ends = true): ShownText[] =>
+    list.flatMap((piece, at) => {
       if (piece.note !== undefined) return [piece];
       const out: ShownText[] = [];
+      const last = ends && at === list.length - 1;
       let from = 0;
       for (const match of piece.text.matchAll(SOURCE)) {
         const source = sourceText(match[1]!);
         if (source === null) continue;
         const before = piece.text.slice(from, match.index);
-        const shown = changed ? before : before.replace(/ $/, '');
-        if (shown) out.push({ text: shown });
+        const shown = changed ? before : withoutCode(before, piece.text.slice(match.index + match[0].length), last);
+        if (shown) out.push(...typed(shown));
         if (changed || current === null) {
           const { number } = cite(match[1]!, source);
-          if (changed) out.push({ text: '', note: `from memory ${number}` });
+          if (changed) out.push({ text: '', source: `from memory ${number}` });
         }
         from = match.index + match[0].length;
       }
       const rest = piece.text.slice(from);
-      if (rest) out.push({ text: rest });
+      if (rest) out.push(...typed(rest));
       return out;
     });
   const draw = (view: ChangeView): ChangeView =>
     view.mode === 'full'
       ? { ...view, before: sources(view.before, true), after: sources(view.after, true) }
-      : { mode: 'words', parts: view.parts.map((part) => ({ ...part, pieces: sources(part.pieces, part.kind !== 'same') })) };
+      : { mode: 'words', parts: view.parts.map((part, i) => ({ ...part, pieces: sources(part.pieces, part.kind !== 'same', i === view.parts.length - 1) })) };
   const fields: SummaryChange['fields'] = [];
   const field = (label: 'Title' | 'Kind', before: string, after: string): void => {
     if (before !== after) fields.push({ label, before: namedText(before), after: namedText(after) });

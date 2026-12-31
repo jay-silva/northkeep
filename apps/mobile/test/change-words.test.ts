@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { viewChange } from '@northkeep/core';
+import { summaryChange, viewChange } from '@northkeep/core';
 import { keepPlace, plainHeadings, spokenChange } from '../src/lib/change-words';
 
 describe('changed words read aloud', () => {
@@ -10,6 +10,12 @@ describe('changed words read aloud', () => {
   it('names a hidden character and reads both versions when they look the same', () => {
     expect(spokenChange(viewChange('Pay the bank.', 'Pay the ba\u200bnk.'))).toContain('Added: ba (hidden character) nk');
     expect(spokenChange(viewChange('one two', 'one  two'))).toMatch(/Before: one two\. After: one {2}two/);
+  });
+
+  it('says where a fact came from, apart from any warning', () => {
+    const now = { title: 'Tea', entity_kind: null, content: 'Tea at four [m:one]' };
+    const change = summaryChange(now, { ...now, content: 'Tea at four [m:two]' }, (id) => ({ content: `Memory ${id}`, changed: false }));
+    expect(spokenChange(change.text!)).toBe('Tea at four Removed: (from memory 1). Added: (from memory 2).');
   });
 
   it('drops heading marks only at the start of a line', () => {

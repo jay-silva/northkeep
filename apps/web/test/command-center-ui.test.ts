@@ -51,13 +51,26 @@ describe('Command Center UI (M2)', () => {
       return route.startsWith('/api/pulse') ? { proposals: ids.map((id) => ({ id })) } : { projects: [] };
     };
     const refresh = new Function('$', 'api', 'el', `const status = { unlocked: true }, HUD_MODE = '', projectDecisions = new Map(), projectWaitingPlan = null;
-      const renderWaitingItem = (item) => item.proposal.id, renderWaitingGone = () => 'gone', renderReminder = (item) => item;\n${source}\nreturn refreshWaiting;`)($, api, () => ({}));
-    const shown = async (now: string[]) => { ids = now; await refresh(); return $('reviewNow').children; };
+      const renderWaitingItem = (item, at, count) => ({ id: item.proposal.id, count, setCount(now, of) { this.count = of; } }), renderWaitingGone = () => 'gone', renderReminder = (item) => item;\n${source}\nreturn refreshWaiting;`)($, api, () => ({}));
+    const shown = async (now: string[]) => { ids = now; await refresh(); return $('reviewNow').children.map((one: any) => one.id ?? one); };
     expect(await shown(['p1'])).toEqual(['p1']);
+    const reading = $('reviewNow').children[0];
     expect(await shown(['p2', 'p1'])).toEqual(['p1']);
+    // The same card, so a memory open in it stays open; only its count moves.
+    expect($('reviewNow').children[0]).toBe(reading);
+    expect(reading.count).toBe(2);
     expect(asked).toContain('/api/pulse?show=p1');
     expect(await shown(['p2'])).toEqual(['gone']);
     expect(await shown(['p3', 'p2'])).toEqual(['gone']);
+  });
+
+  it('lists the memories behind a change when both full versions show', () => {
+    const start = script.indexOf('function renderChange(change) {');
+    const source = script.slice(start, script.indexOf('async function loadSharedBrains()', start));
+    const el = (_tag: string, name?: string) => { const kids: unknown[] = []; return { name, kids, append: (...n: unknown[]) => kids.push(...n), appendChild: (n: unknown) => { kids.push(n); return n; } }; };
+    const render = new Function('el', `const drawPieces = (parent) => parent, renderCited = (sources) => sources;\n${source}\nreturn renderChange;`)(el);
+    const sources = [{ id: 'one', number: 1 }];
+    expect(render({ fields: [], sources, text: { mode: 'full', reason: 'Most of it changed.', before: [], after: [] } }).kids).toContain(sources);
   });
 
   it('wires /api/events SSE stream, /api/pulse, /api/omnibar, and proposal accept/dismiss endpoints', () => {

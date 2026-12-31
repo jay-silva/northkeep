@@ -266,8 +266,7 @@ function withChange(vault: Vault, prop: LivingPageProposalView) {
   } catch (err) {
     if (!(err instanceof LivingPageError) || err.code !== 'not_found') throw err;
   }
-  const memories = new Map(vault.list({ includeSuperseded: true }).map((e) => [e.id, e]));
-  const change = summaryChange(current, prop, (id) => memories.get(id)?.content ?? null);
+  const change = summaryChange(current, prop, (id) => vault.citedMemory(id));
   return { ...prop, ...heading(prop), change };
 }
 
@@ -595,8 +594,8 @@ export async function handleSecondBrainApi(
 
   // The exact words of one cited memory, opened from Review. Same unlocked session as every read here.
   if (method === 'GET' && route === '/api/pages/proposals' && query.has('memory')) {
-    const id = query.get('memory');
-    const found = await session.withVault((vault) => vault.list({ includeSuperseded: true }).find((e) => e.id === id));
+    const id = query.get('memory')!;
+    const found = await session.withVault((vault) => vault.citedMemory(id));
     return found ? ok({ pieces: namedText(found.content) }) : bad(404, 'This memory is no longer here.');
   }
 

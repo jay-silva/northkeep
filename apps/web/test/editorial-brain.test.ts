@@ -185,6 +185,15 @@ describe('editorial brain engine, API enrichment, and Mac UI checks', () => {
     const opened = (id: string) => handleApi(session, 'GET', '/api/pages/proposals', new URLSearchParams({ memory: id }), Buffer.alloc(0));
     expect((await opened(odd.id)).body).toEqual({ pieces: [{ text: 'Tea' }, { text: '', note: 'hidden character' }, { text: ' at four.' }] });
     expect((await opened('nobody')).status).toBe(404);
+    // An older version is still readable but says so; a move alone is no change; a summary is not a memory.
+    const about = await session.withVault((vault) => {
+      const old = vault.remember({ content: 'The gate code is 1111.', type: 'semantic', scope: 'personal', source: 'test' });
+      const moved = vault.remember({ content: 'Bins go out on Monday.', type: 'semantic', scope: 'personal', source: 'test' });
+      vault.replaceMemory(old.id, { content: 'The gate code is 2222.', type: 'semantic' }, { actor: 'owner' });
+      vault.editMemory(moved.id, { scope: 'work' }, { actor: 'owner' });
+      return [old.id, moved.id, newest.id].map((id) => vault.citedMemory(id));
+    });
+    expect(about).toEqual([{ content: 'The gate code is 1111.', changed: true }, { content: 'Bins go out on Monday.', changed: false }, null]);
     session.lock();
     expect((await opened(odd.id)).status).not.toBe(200);
   });

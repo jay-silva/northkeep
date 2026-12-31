@@ -102,6 +102,14 @@ Four rounds each found another way to make two names mislead, so NorthKeep no lo
 - A tap opens the exact text, with hidden and look-alike characters named, as in the change itself.
 - A change lists only the memories in its changed words. A new summary lists all of them, three at first with "Show all".
 
+First review of that approach, 2026-12-30: CLEARED WITH WOUNDS. 19,931 random edits kept numbers and rows matched. Five wounds, each fixed:
+- On the Mac, showing both full versions dropped the list of memories. It now shows there too.
+- An older version of a memory looked current on the Mac and was a bare code on the phone. Both apps now use one lookup, and the row says "This memory has changed since". A move to another folder alone does not count.
+- An app could type "(from memory 1)" like our own note on the phone. Ours is now a filled label, and typed look-alikes are marked "words in the text, not a source".
+- Another suggestion arriving closed the memory being read. Now only the count moves.
+- Leaving a code out could join two words ("now [code]here" read "nowhere"). A space always stays.
+Accepted: when an app changes a fact but keeps its code, the code is not in the changed words, so that memory is not listed. KNOWN-LIMITS says so.
+
 ## Built iPhone pages, 2026-12-30: CLEARED WITH WOUNDS, fixed
 A fresh reviewer attacked the iPhone setup, key, sharing and connecting pages. The share stamp matched the Mac's through three rounds of both devices syncing, the key stayed hidden unless the phone's own check passed, and no warning was lost. Four wounds and a scar, each fixed:
 - Pressing Back while a folder was being sent let the late answer close the next page. It now closes only itself.

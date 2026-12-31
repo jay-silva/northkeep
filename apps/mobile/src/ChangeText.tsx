@@ -12,6 +12,7 @@ export function Pieces({ pieces, plain = false }: { pieces: ShownText[]; plain?:
         <React.Fragment key={i}>
           {plain ? plainHeadings(piece.text, i === 0 || pieces[i - 1]!.text.endsWith('\n')) : piece.text}
           {piece.note ? <Text style={styles.note}> ({piece.note}) </Text> : null}
+          {piece.source ? <Text style={styles.source}>{`\u00a0${piece.source}\u00a0`.replace(/ /g, '\u00a0')}</Text> : null}
         </React.Fragment>
       ))}
     </>
@@ -54,5 +55,7 @@ const styles = StyleSheet.create({
   skipped: { color: colors.muted },
   cut: { color: colors.danger, textDecorationLine: 'line-through' },
   add: { color: colors.accent, fontWeight: '600' },
+  // Filled, because an app can type the same words but never this.
+  source: { fontSize: type.caption.fontSize, fontWeight: '400', color: colors.text, backgroundColor: colors.border },
   note: { ...type.caption, color: colors.danger, fontWeight: '600' },
 });
