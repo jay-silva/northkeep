@@ -78,6 +78,25 @@ describe('ADR 0063 incident replay (D1)', () => {
     expect(pendingIds()).toEqual([]);
   });
 
+  it('keep mine settles only the versions that were shown; one that arrived meanwhile still waits', async () => {
+    const r1 = await sharedProject('a', 'R1 local.');
+    const first = fake.cloudUpdate('project:a', cloudText('First.'));
+    const r2 = vault.updateProject({ project: 'a', expected_revision: r1, status: 'R2 local.' }, { actor: 'owner' }).revision;
+    await pushSharedScopes({ ...conn(), scopes: vault.sharedScopes() });
+    const second = fake.cloudUpdate('project:a', cloudText('Second.'));
+    const r3 = vault.updateProject({ project: 'a', expected_revision: r2, status: 'R3 local.' }, { actor: 'owner' }).revision;
+    await pushSharedScopes({ ...conn(), scopes: vault.sharedScopes() });
+    const late = fake.cloudUpdate('project:a', cloudText('Late.'));
+    vault.updateProject({ project: 'a', expected_revision: r3, status: 'R4 local.' }, { actor: 'owner' });
+    const kept = await resolveConflict({ ...conn(), project: 'a', choice: 'keep-mine', server_ids: [first, second] });
+    expect([...kept.server_ids].sort()).toEqual([first, second].sort());
+    expect(pendingIds()).toEqual([late]);
+    expect(vault.list({ scope: 'project:a', type: 'episodic' })).toHaveLength(2);
+    await expect(resolveConflict({ ...conn(), project: 'a', choice: 'keep-mine', server_ids: [first] })).rejects.toThrow('None of those');
+    await expect(resolveConflict({ ...conn(), project: 'a', choice: 'take-theirs', server_ids: [late] })).rejects.toThrow('Pick one');
+    expect(pendingIds()).toEqual([late]);
+  });
+
   it('take theirs refuses when the head moved after the user looked', async () => {
     const r1 = await sharedProject('a', 'R1 local.');
     fake.cloudUpdate('project:a', cloudText('Cloud.'));

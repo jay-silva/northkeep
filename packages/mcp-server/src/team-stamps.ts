@@ -1,6 +1,6 @@
 /**
- * Each project's current team stamp, in the macOS Keychain (ADR 0113). A team
- * record whose stamp is not here is not a team, so a copy of the file put back
+ * Each project's current team stamp, and one for the switches (`_all`), in the
+ * macOS Keychain (ADR 0113). A team record whose stamp is not here is not a team, so a copy of the file put back
  * later cannot let a chat in or turn handoffs on.
  */
 import { execFileSync } from 'node:child_process';
@@ -23,7 +23,7 @@ export interface TeamStamps {
 const SERVICE = 'northkeep-team';
 const STAMPS = /^[0-9a-f]{32}(\.[0-9a-f]{32})?$/;
 const VAULT = /^[0-9a-f]{32}$/;
-const PROJECT = /^[a-z0-9-]{1,40}$/;
+const PROJECT = /^(?:[a-z0-9-]{1,40}|_all)$/;
 const NOT_FOUND = 44;
 
 export const NO_TEAM_STAMPS: TeamStamps = {

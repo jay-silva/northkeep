@@ -179,15 +179,15 @@ An AI app can list memories a page at a time, ask you about them, and set aside,
 - Claude Code needs a second NorthKeep entry, `northkeep-team`, which runs one more small process for each open chat. Someone who connected Claude Code before this version connects it again to get it.
 - "Waking" means NorthKeep asked the app to start the chat. It does not mean read; the read mark comes only when the chat has been given every part. A chat that stops right after being given a message still counts as having read it.
 - A closed Claude chat cannot be woken. Its sender is told after 10 minutes. Any message not fully read after an hour is reported to its sender too.
-- Nothing is woken while the vault is locked, while the team is paused, or when no app that runs NorthKeep on this Mac is open.
+- Nothing is woken while the vault is locked, while messages are paused, or when no app that runs NorthKeep on this Mac is open.
 - In Codex the wake looks like something you typed. It is always the same sentence and never holds the message.
 - ChatGPT lets go of a Codex chat about three hours after you leave it, or sooner once you have left ten others after it, and then it cannot be woken. Connecting ChatGPT therefore adds one line to Codex's settings, `thread_unload_delay_secs = 86400`, which keeps such a chat loaded for another day. Each one uses memory and can keep its own copy of the other tool servers you connected to Codex. Chats already open get it when ChatGPT restarts. Someone who connected ChatGPT before this version connects it again to get it; the Messages page says so. A number you set yourself is kept, and disconnecting removes only our line. After ChatGPT restarts, a chat must be opened once before it can be woken.
 - A Codex chat that is busy or closed for hours while messages arrive can collect about one wake an hour, each a short empty turn. After two lost wakes, one lone message can wait up to 6 hours for the next, though its sender is told after an hour.
-- With "Let them hand each other work" on, one agent can start work because another asked. A bad instruction one agent picked up, from a web page for example, can reach the others. Each keeps its own permission prompts; an agent running without prompts has only its own rules to stop it. The switch is off until you turn it on with your passphrase.
+- "Let chats hand each other work" is one switch for every project. With it on, one agent can start work because another asked. A bad instruction one agent picked up, from a web page for example, can reach the others on its team, and other projects through a chat that is on two teams. Each keeps its own permission prompts; an agent running without prompts has only its own rules to stop it. The switch is off until you turn it on with your passphrase.
 - The passphrase stops an agent from letting itself in through NorthKeep's tools or app. It does not stop a determined program running as you, which could use the vault key in the Keychain or type into the same agents itself. One that keeps this file locked while you make a change can also put the previous team back; the Mac app then says it could not finish checking the change instead of showing it as done.
 - Limits: 100 deliveries a day for each project, 50 unread for each chat, 32,000 characters a message, kept for 7 days. When nothing on this Mac runs NorthKeep for over an hour, that time does not count toward an unread message's 7 days. A read message stays at least 7 days after it was read, unless the Mac's clock was wrong by more than a few days. Messages are in their own encrypted file on this Mac (`team-<hash>.db`), never synced, exported or backed up with the vault. Project names, app names, times, counts and random ids in it are readable; chat names, chat ids and text are not.
 - Teams need the Mac Keychain. Without it there are none.
-- If the team file is damaged, it is renamed and kept (`team-<hash>.db.damaged-<time>`), and the team and its unread messages are gone: chats ask to join again. Damage that only shows deeper in the file is not repaired; the Messages part of the project page then fails until the file is moved away by hand.
+- If the team file is damaged, it is renamed and kept (`team-<hash>.db.damaged-<time>`), and the team and its unread messages are gone: chats ask to join again. If the switch or Pause was ever used, messages in every project then start off and paused until you resume them. Damage that only shows deeper in the file is not repaired; the Messages page then fails until the file is moved away by hand.
 - If two devices changed a project at once and both versions stayed, deleting one of them can clear the project's team. Chats ask to join again; senders are not told.
 - With any redaction tier set, sending is refused, and a message that cannot be masked is held back until it can be. Turning redaction off does not wake the chat for it.
 
@@ -1011,7 +1011,7 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
 - **Dismiss hides; it does not forget.** Dismiss (and `northkeep review reject-remaining` on the
   command line)
   reject pending proposals and keep every memory. There is no
-  accept-all and no vault-wide forget-all. A duplicate group's Remove all
+  accept-all and no vault-wide forget-all in Review. A duplicate group's Remove all
   forgets each member of that group, one restorable receipt at a time.
 - **Search stays usable.** Collection review has its own queue and
   evidence/editor workspace; searching and browsing memories remain separate.
@@ -1192,6 +1192,13 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   they reach the logger, so probing/malformed attempts do not appear. The M4
   audit log did not close this gap; it is still open.
 - **A stale `forget` survives in `.bak`** until the next write, as below.
+- **Deleting several memories waits 10 seconds, then is permanent.** In the Mac
+  app's Memories list you can select some or all of them and delete them after
+  one confirmation. Nothing is erased until the 10 seconds to undo are up, so
+  if the app quits or loses its connection first, they are all still there.
+  Your AI apps can still read them during those seconds. Locking the app
+  finishes the delete first. After that there is no undo; an older backup or
+  another device that has not synced may still hold a copy.
 
 ## M8 (Connect: memory into other apps), current
 
@@ -1295,7 +1302,13 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   memory an app saves into a project. `northkeep share conflicts` and
   `northkeep share resolve` do this from the command line; in the app, a
   project with a waiting cloud version shows "Needs your decision", and
-  Review opens "Choose which version to keep" (Keep mine, Take theirs).
+  Review opens a page that asks "Keep your version?". Keep mine settles every
+  version shown on that page at once; one that arrives while you decide still
+  waits. The versions you passed over stay readable, word for word, under
+  Saved versions, and there is no button that puts one of them in place.
+  "Use this one instead" on a single version is take theirs. The page shows a
+  short summary: the first sentence of the status and the first three lines
+  yours does not have. Read the full record shows all of it.
 - **Sync now asks before it replaces a project or forgets a memory (ADR 0063
   D3).** `northkeep share sync` lists both and asks; `--yes` skips the
   question, and with no terminal it changes nothing. The app's Sync now

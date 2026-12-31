@@ -37,7 +37,9 @@ import {
   type TeamMember,
   type TeamMessage,
   type TeamPolicy,
+  type TeamRecord,
   type TeamRequest,
+  type TeamSwitches,
   type WakeRow,
 } from '@northkeep/core';
 import { openSqliteFile, type SqliteFile } from '@northkeep/platform-node';
@@ -149,6 +151,10 @@ export class TeamKeyMismatchError extends Error {
     this.name = 'TeamKeyMismatchError';
   }
 }
+
+/** The switches' own row and Keychain entry. No project can have this name. */
+export const ALL_TEAMS = '_all';
+interface SwitchRecord extends TeamSwitches { v: 1; stamp: string }
 
 const CLOCK_SLACK_MS = 5 * 60_000;
 const LOOK_NOTE_MS = 10 * 60_000;
@@ -280,10 +286,11 @@ class TeamPlain {
     this.db.prepare('DELETE FROM presence WHERE server_id = ?').run(serverId);
   }
 
-  /** Project to a number that changes whenever its team record does. */
-  policyChanges(): Map<string, number> {
+  /** Project to a mark that changes whenever its team record or the switches do. */
+  policyChanges(): Map<string, string> {
     const rows = this.db.prepare('SELECT project, changed_at FROM policy').all() as Array<{ project: string; changed_at: number }>;
-    return new Map(rows.map((r) => [r.project, r.changed_at]));
+    const all = rows.find((r) => r.project === ALL_TEAMS)?.changed_at ?? 0;
+    return new Map(rows.filter((r) => r.project !== ALL_TEAMS).map((r) => [r.project, `${r.changed_at}.${all}`]));
   }
 
   protected clearRows(project: string, options: { requests: boolean }): void {
@@ -377,12 +384,12 @@ export class TeamFile extends TeamPlain {
     }
   }
 
-  private unsettled = false;
+  private readonly unsettled = new Set<string>();
   private confirmed = true;
 
   /** False when the last change made here may not be the one that stayed. */
   get settled(): boolean {
-    return this.confirmed && !this.unsettled;
+    return this.confirmed && this.unsettled.size === 0;
   }
 
   /**
@@ -393,13 +400,13 @@ export class TeamFile extends TeamPlain {
   private finish(project: string, before: readonly string[], mine: string): boolean {
     try {
       return this.tx(() => {
-        const stored = this.readPolicy(project)?.stamp;
+        const stored = this.readRecord(project)?.stamp;
         const current = this.stamps.get(project);
         // A stamp from neither side of this change is a newer change, and an empty list a deleted team.
         const newer = current.length === 0 || current.some((stamp) => stamp !== mine && !before.includes(stamp));
         if (newer) return false;
         this.stamps.set(project, [mine]);
-        this.unsettled = false;
+        this.unsettled.delete(project);
         return stored === mine;
       });
     } catch {
@@ -411,23 +418,24 @@ export class TeamFile extends TeamPlain {
   private settle(project: string): void {
     try {
       this.tx(() => {
-        const policy = this.readPolicy(project);
-        if (policy !== null && this.unsettled) this.stamps.set(project, [policy.stamp]);
+        const record = this.readRecord(project);
+        if (record !== null && this.unsettled.has(project)) this.stamps.set(project, [record.stamp]);
       });
-      this.unsettled = false;
+      this.unsettled.delete(project);
     } catch {
       // Both stamps still match their own record; the next read tries again.
     }
   }
 
-  private readPolicy(project: string): TeamPolicy | null {
+  private readRecord<R extends { v: 1; stamp: string } = TeamRecord>(project: string): R | null {
     const row = this.db.prepare('SELECT blob FROM policy WHERE project = ?').get(project) as { blob: Buffer } | undefined;
     if (row === undefined) return null;
-    const policy = openTeamRow<TeamPolicy>(row.blob, 'policy', project, project, this.key);
-    if (policy === null) return null;
+    const record = openTeamRow<R>(row.blob, 'policy', project, project, this.key);
+    if (record === null) return null;
     const stamps = this.stamps.get(project);
-    this.unsettled = stamps.length > 1;
-    return stamps.includes(policy.stamp) ? policy : null;
+    if (stamps.length > 1) this.unsettled.add(project);
+    else this.unsettled.delete(project);
+    return stamps.includes(record.stamp) ? record : null;
   }
 
   private hasRecord(project: string): boolean {
@@ -438,19 +446,40 @@ export class TeamFile extends TeamPlain {
    * The team, or null for none. A change holds the write lock from the Keychain
    * write to the record write, so a mismatch seen under that lock is real.
    */
-  policy(project: string): TeamPolicy | null {
-    const policy = this.readPolicy(project);
-    if (this.inTx || !this.hasRecord(project)) return policy;
-    if (policy !== null) {
-      if (this.unsettled) this.settle(project);
-      return policy;
+  private record(project: string): TeamRecord | null {
+    const record = this.readRecord(project);
+    if (this.inTx || !this.hasRecord(project)) return record;
+    if (record !== null) {
+      if (this.unsettled.has(project)) this.settle(project);
+      return record;
     }
-    return this.tx(() => this.readPolicy(project));
+    return this.tx(() => this.readRecord(project));
+  }
+
+  /** The project's chats under the switches, or null for no team. */
+  policy(project: string): TeamPolicy | null {
+    const record = this.record(project);
+    return record === null ? null : { members: record.members, ...this.switches() };
+  }
+
+  /** Never set: off and running. Set, and the record is gone or an old one is back: off and paused, until the user resumes. */
+  private readSwitches(): { found: boolean; value: TeamSwitches } {
+    const record = this.readRecord<SwitchRecord>(ALL_TEAMS);
+    if (record !== null) return { found: true, value: { handoffs: record.handoffs, paused: record.paused } };
+    const lost = this.hasRecord(ALL_TEAMS) || this.stamps.get(ALL_TEAMS).length > 0;
+    return { found: !lost, value: { handoffs: false, paused: lost } };
+  }
+
+  switches(): TeamSwitches {
+    const read = this.readSwitches();
+    if (this.inTx) return read.value;
+    if (this.unsettled.has(ALL_TEAMS)) this.settle(ALL_TEAMS);
+    return read.found ? read.value : this.tx(() => this.readSwitches()).value;
   }
 
   /** True when a record exists but is not the current one. */
   mustSetUpAgain(project: string): boolean {
-    return this.hasRecord(project) && this.policy(project) === null;
+    return this.hasRecord(project) && this.record(project) === null;
   }
 
   private readonly anchors = new Map<string, string>();
@@ -468,7 +497,7 @@ export class TeamFile extends TeamPlain {
     this.anchors.set(project, oldest);
     const stale = (table: 'policy' | 'requests', id: string): string[] => (this.db.prepare(`SELECT ${id} AS id, blob FROM ${table} WHERE project = ?`).all(project) as Array<{ id: string; blob: Buffer }>)
       .filter((row) => {
-        const opened = openTeamRow<TeamPolicy | TeamRequest>(row.blob, table, row.id, project, this.key);
+        const opened = openTeamRow<TeamRecord | TeamRequest>(row.blob, table, row.id, project, this.key);
         return opened !== null && !lineage.includes(opened.anchor);
       }).map((row) => row.id);
     if (stale('policy', 'project').length > 0) this.forget(project);
@@ -493,29 +522,33 @@ export class TeamFile extends TeamPlain {
    * the record changes, then only the new one stays. Whichever step fails, the
    * stored record still matches and the team is as it was before or after.
    */
-  private change<T>(project: string, now: number, create: boolean, fn: (policy: TeamPolicy) => T): T {
+  private change<R extends { v: 1; stamp: string }>(project: string, now: number, blank: () => R, fn: (record: R) => void): R {
     if (!this.stamps.available) throw new TeamError('no_team', 'Teams need the macOS Keychain, which is not available here.');
     let before: string[] = [];
     let mine = '';
     const done = this.onDisk(() => this.tx(() => {
-      let policy = this.readPolicy(project);
-      before = policy === null ? [] : [policy.stamp];
-      if (policy === null) {
-        if (!create) throw new TeamError('no_team', 'This project has no team yet. The user lets chats in from NorthKeep on this Mac.');
-        const anchor = this.anchor(project);
-        this.clearRows(project, { requests: false });
-        policy = { v: 1, stamp: '', anchor, handoffs: false, paused: false, members: [] };
-      }
-      const out = fn(policy);
-      policy.stamp = mine = randomBytes(16).toString('hex');
-      this.stamps.set(project, [...before, policy.stamp]);
+      const stored = this.readRecord<R>(project);
+      before = stored === null ? [] : [stored.stamp];
+      const record = stored ?? blank();
+      fn(record);
+      record.stamp = mine = randomBytes(16).toString('hex');
+      this.stamps.set(project, [...before, record.stamp]);
       const changedAt = (this.db.prepare('SELECT changed_at FROM policy WHERE project = ?').get(project) as { changed_at: number } | undefined)?.changed_at ?? 0;
       this.db.prepare('INSERT OR REPLACE INTO policy (project, changed_at, blob) VALUES (?, ?, ?)')
-        .run(project, Math.max(now, changedAt + 1), sealTeamRow(policy, 'policy', project, project, this.key));
-      return out;
+        .run(project, Math.max(now, changedAt + 1), sealTeamRow(record, 'policy', project, project, this.key));
+      return record;
     }));
     this.confirmed = this.finish(project, before, mine);
     return done;
+  }
+
+  private readonly noTeam = (): never => {
+    throw new TeamError('no_team', 'This project has no team yet. The user lets chats in from NorthKeep on this Mac.');
+  };
+
+  private changeSwitches(now: number, fn: (switches: SwitchRecord) => void): TeamSwitches {
+    const { handoffs, paused } = this.change<SwitchRecord>(ALL_TEAMS, now, () => ({ v: 1, stamp: '', ...this.readSwitches().value }), fn);
+    return { handoffs, paused };
   }
 
   member(project: string, chat: TeamChat): { policy: TeamPolicy; member: TeamMember } | null {
@@ -529,13 +562,23 @@ export class TeamFile extends TeamPlain {
     if (found !== null) return found;
     const asking = this.requests(project, Date.now()).some((r) => r.app === chat.app && r.chat_id === chat.chat_id);
     throw new TeamError('not_a_member', asking
-      ? 'This chat has asked to join and is waiting for the user to let it in, on the project\'s page in NorthKeep on this Mac.'
+      ? 'This chat has asked to join and is waiting for the user to let it in, on the Messages page in NorthKeep on this Mac.'
       : 'This chat is not on this project\'s team. If the user wants it to be, call team_join.');
   }
 
+  /** One project for a screen, with a single Keychain read. The switches are read apart, once for all. */
+  look(project: string, now: number): { members: TeamMember[] | null; requests: PendingRequest[]; set_up_again: boolean } {
+    const members = this.record(project)?.members ?? null;
+    return { members, requests: this.pending(project, now, () => members ?? []), set_up_again: members === null && this.hasRecord(project) };
+  }
+
   requests(project: string, now: number): PendingRequest[] {
+    return this.pending(project, now, () => this.record(project)?.members ?? []);
+  }
+
+  private pending(project: string, now: number, team: () => TeamMember[]): PendingRequest[] {
     const rows = this.db.prepare('SELECT * FROM requests WHERE project = ? AND asked_at > ? ORDER BY asked_at, rowid').all(project, now - TEAM_REQUEST_MS) as Array<{ id: string; asked_at: number; blob: Buffer }>;
-    const members = rows.length === 0 ? [] : this.policy(project)?.members ?? [];
+    const members = rows.length === 0 ? [] : team();
     return rows.flatMap((row) => {
       const request = openTeamRow<TeamRequest>(row.blob, 'requests', row.id, project, this.key);
       if (request === null) return [];
@@ -547,9 +590,8 @@ export class TeamFile extends TeamPlain {
   join(project: string, chat: TeamChat, rawName: string, now: number): { state: 'joined' | 'asking'; name: string } {
     if (!this.stamps.available) throw new TeamError('no_team', 'Teams need the macOS Keychain, which is not available here.');
     const name = teamName(rawName);
-    const policy = this.policy(project);
+    const members = this.record(project)?.members ?? [];
     return this.tx(() => {
-      const members = policy?.members ?? [];
       const mine = members.find((m) => m.app === chat.app && m.chat_id === chat.chat_id);
       if (mine !== undefined) {
         if (teamNameKey(mine.name) === teamNameKey(name)) return { state: 'joined', name: mine.name };
@@ -574,8 +616,13 @@ export class TeamFile extends TeamPlain {
   }
 
   /** The user's yes. Covers exactly the request ids shown on screen; the caller has checked the passphrase. */
-  letIn(project: string, requestIds: readonly string[], handoffs: boolean | undefined, now: number): TeamPolicy {
-    return this.change(project, now, true, (policy) => {
+  letIn(project: string, requestIds: readonly string[], now: number): TeamRecord {
+    const blank = (): TeamRecord => {
+      const anchor = this.anchor(project);
+      this.clearRows(project, { requests: false });
+      return { v: 1, stamp: '', anchor, members: [] };
+    };
+    return this.change(project, now, blank, (policy) => {
       for (const id of new Set(requestIds)) {
         const row = this.db.prepare('SELECT * FROM requests WHERE id = ? AND project = ? AND asked_at > ?').get(id, project, now - TEAM_REQUEST_MS) as { blob: Buffer } | undefined;
         const request = row === undefined ? null : openTeamRow<TeamRequest>(row.blob, 'requests', id, project, this.key);
@@ -593,8 +640,6 @@ export class TeamFile extends TeamPlain {
         }
         this.db.prepare('DELETE FROM requests WHERE id = ?').run(id);
       }
-      if (handoffs !== undefined) policy.handoffs = handoffs;
-      return policy;
     });
   }
 
@@ -602,25 +647,24 @@ export class TeamFile extends TeamPlain {
     this.db.prepare('DELETE FROM requests WHERE id = ? AND project = ?').run(requestId, project);
   }
 
-  setHandoffs(project: string, on: boolean, now: number): TeamPolicy {
-    return this.change(project, now, false, (policy) => { policy.handoffs = on; return policy; });
+  /** For every project at once. */
+  setHandoffs(on: boolean, now: number): TeamSwitches {
+    return this.changeSwitches(now, (switches) => { switches.handoffs = on; });
   }
 
-  setPaused(project: string, paused: boolean, now: number): TeamPolicy {
-    return this.change(project, now, false, (policy) => {
-      if (policy.paused && !paused) for (const member of policy.members) this.startOver(member.id);
-      policy.paused = paused;
-      return policy;
+  /** For every project at once. */
+  setPaused(paused: boolean, now: number): TeamSwitches {
+    return this.changeSwitches(now, (switches) => {
+      if (switches.paused && !paused) for (const { member_id } of this.db.prepare('SELECT member_id FROM wakes').all() as Array<{ member_id: string }>) this.startOver(member_id);
+      switches.paused = paused;
     });
   }
 
-  remove(project: string, memberId: string, now: number): TeamPolicy {
-    return this.change(project, now, false, (policy) => {
+  remove(project: string, memberId: string, now: number): TeamRecord {
+    return this.change<TeamRecord>(project, now, this.noTeam, (policy) => {
       const gone = policy.members.find((m) => m.id === memberId);
-      if (gone === undefined) return policy;
+      if (gone === undefined) return;
       policy.members = policy.members.filter((m) => m.id !== memberId);
-      // A team made up later must not start with a switch nobody can see.
-      if (policy.members.length === 0) policy.handoffs = false;
       const lines = new Map<string, string[]>();
       const unread = this.db.prepare(`SELECT message_id FROM deliveries WHERE member_id = ? AND notice = 0 AND ${OPEN_DELIVERY} ORDER BY created_at`).all(memberId) as Array<{ message_id: string }>;
       for (const { message_id } of unread) {
@@ -632,7 +676,6 @@ export class TeamFile extends TeamPlain {
       this.db.prepare(`UPDATE deliveries SET expired_at = ? WHERE member_id = ? AND ${OPEN_DELIVERY}`).run(now, memberId);
       this.db.prepare('DELETE FROM wakes WHERE member_id = ?').run(memberId);
       this.db.prepare('DELETE FROM presence WHERE member_id = ?').run(memberId);
-      return policy;
     });
   }
 
@@ -678,7 +721,7 @@ export class TeamFile extends TeamPlain {
     this.requireMember(project, chat);
     return this.tx(() => {
       const { policy, member: me } = this.requireMember(project, chat);
-      if (policy.paused) throw new TeamError('paused', 'The user has paused this team. Nothing was sent.');
+      if (policy.paused) throw new TeamError('paused', 'The user has paused all team messages. Nothing was sent.');
       const parent = request.reply_to === undefined ? null : this.message(project, request.reply_to);
       if (request.reply_to !== undefined && (parent === null || (parent.from !== me.id && !parent.to.includes(me.id)))) {
         throw new TeamError('reply_target_missing', 'There is no message with that id for this chat; it may have been cleared.');
@@ -700,7 +743,7 @@ export class TeamFile extends TeamPlain {
         return { message: was, replayed: true, recipients };
       }
       if (handoff && !policy.handoffs) {
-        throw new TeamError('handoffs_off', 'The user has not let agents on this team hand each other work, so nothing was sent. They can turn it on from the project\'s page in NorthKeep. You can still send it as information, without handoff.');
+        throw new TeamError('handoffs_off', 'The user has not let agents hand each other work, so nothing was sent. They can turn it on from the Messages page in NorthKeep. You can still send it as information, without handoff.');
       }
       this.db.prepare('DELETE FROM usage WHERE at <= ?').run(now - TEAM_USAGE_MS);
       const used = (this.db.prepare('SELECT COUNT(*) AS n FROM usage WHERE project = ?').get(project) as { n: number }).n;
@@ -859,7 +902,7 @@ export class TeamFile extends TeamPlain {
 
   /** Expires old messages and tells each sender, in one notice, what has not been opened. */
   tellSenders(project: string, now: number): number {
-    const policy = this.policy(project);
+    const policy = this.record(project);
     if (policy === null) return 0;
     return this.tx(() => {
       const lines = new Map<string, string[]>();
@@ -890,7 +933,7 @@ export class TeamFile extends TeamPlain {
   }
 
   /** One message from NorthKeep to each member named, about their own messages. */
-  private notify(project: string, policy: TeamPolicy, lines: ReadonlyMap<string, string[]>, head: string, tail: string, now: number): void {
+  private notify(project: string, policy: TeamRecord, lines: ReadonlyMap<string, string[]>, head: string, tail: string, now: number): void {
     for (const [memberId, items] of lines) {
       const to = policy.members.find((m) => m.id === memberId);
       if (to === undefined) continue;
@@ -920,10 +963,15 @@ export class TeamFile extends TeamPlain {
     this.forgetWith(project, this.stamps);
   }
 
+  /** Every project with a team, a chat asking to join, or messages. */
+  projects(): string[] {
+    const rows = this.db.prepare('SELECT project FROM policy UNION SELECT project FROM requests UNION SELECT project FROM messages').all() as Array<{ project: string }>;
+    return rows.map((r) => r.project).filter((project) => project !== ALL_TEAMS);
+  }
+
   /** Clears teams of projects deleted by another Mac, whose chats would go on being woken. */
   keepOnly(live: (project: string) => boolean): void {
-    const rows = this.db.prepare('SELECT project FROM policy UNION SELECT project FROM requests UNION SELECT project FROM messages').all() as Array<{ project: string }>;
-    for (const { project } of rows) {
+    for (const project of this.projects()) {
       if (live(project)) continue;
       // Tried again on the next call; a healthy project must not wait for it.
       try { this.forget(project); } catch { /* The Keychain or the file was busy. */ }

@@ -201,8 +201,10 @@ import { LockedError, type UiSession } from './session.js';
 import { handleCurationApi } from './curationApi.js';
 import { handleTidyApi } from './tidyApi.js';
 import { handleProjectsApi } from './projectsApi.js';
+import { handleMessagesApi } from './teamApi.js';
 import { handleLocalSearchApi, type LocalSearchStatus } from './local-search.js';
 import { handleKeepWatchApi } from './keep-watch.js';
+import { isLook, writeLook } from './look.js';
 import { encodeDeviceLinkQr } from './qr.js';
 import { createSearchWarmer, type SearchWarmer } from './search-warm.js';
 
@@ -495,6 +497,8 @@ async function dispatch(
 ): Promise<ApiResponse> {
   const projects = await handleProjectsApi(session, method, route, body);
   if (projects !== null) return projects;
+  const messages = await handleMessagesApi(session, method, route, body);
+  if (messages !== null) return messages;
   const curation = await handleCurationApi(session, method, route, body);
   if (curation !== null) return curation;
   const tidy = await handleTidyApi(session, method, route, query, body);
@@ -779,7 +783,17 @@ async function dispatch(
   }
 
   if (method === 'POST' && route === '/api/forget') {
-    const { id } = parseJson<{ id?: string }>(body);
+    const { id, ids } = parseJson<{ id?: string; ids?: unknown }>(body);
+    if (ids !== undefined) {
+      if (!Array.isArray(ids) || ids.length === 0 || !ids.every((one) => typeof one === 'string' && /^[0-9a-f-]{36}$/i.test(one))) return bad(400, 'ids must be a list of memory ids.');
+      return ok(
+        await session.withVault((vault) => {
+          const gone = vault.forgetAll(ids as string[], { actor: 'owner' });
+          if (gone.length > 0) vault.save();
+          return { forgotten: gone };
+        }),
+      );
+    }
     if (!id || !/^[0-9a-f-]{8,36}$/i.test(id)) return bad(400, 'A memory id is required.');
     return ok(
       await session.withVault((vault) => {
@@ -1409,7 +1423,7 @@ async function dispatch(
   if (method === 'POST' && route === '/api/share/resolve') {
     const config = loadConnectorConfig();
     if (!config) return bad(400, 'Set a connector server first.');
-    const input = parseJson<{ kind?: unknown; project?: unknown; page?: unknown; scope?: unknown; choice?: unknown; server_id?: unknown; expected_revision?: unknown }>(body);
+    const input = parseJson<{ kind?: unknown; project?: unknown; page?: unknown; scope?: unknown; choice?: unknown; server_id?: unknown; server_ids?: unknown; expected_revision?: unknown }>(body);
     const rawScope = input.scope === undefined ? undefined : typeof input.scope === 'string' ? input.scope.trim() : null;
     if (rawScope === null || (rawScope !== undefined && (rawScope.length === 0 || isProjectScope(rawScope)))) {
       return bad(400, 'scope must be a collection scope name.');
@@ -1427,6 +1441,8 @@ async function dispatch(
     }
     if (input.choice !== 'take-theirs' && input.choice !== 'keep-mine') return bad(400, 'choice must be take-theirs or keep-mine.');
     if (input.server_id !== undefined && typeof input.server_id !== 'string') return bad(400, 'server_id must be a string.');
+    const shownIds = input.server_ids;
+    if (shownIds !== undefined && (input.choice !== 'keep-mine' || !Array.isArray(shownIds) || shownIds.length === 0 || !shownIds.every((one) => typeof one === 'string'))) return bad(400, 'server_ids must be a list of ids, and only with keep-mine.');
     if (input.expected_revision !== undefined && input.expected_revision !== null && typeof input.expected_revision !== 'string') return bad(400, 'expected_revision must be a string.');
     const deviceSecret = deviceSecretOrError();
     await assertDeviceCanPush({ vaultPath: session.vaultPath, deviceSecret });
@@ -1445,6 +1461,7 @@ async function dispatch(
           choice,
           ...(entitlement ? { entitlement } : {}),
           ...(typeof input.server_id === 'string' ? { server_id: input.server_id } : {}),
+          ...(shownIds !== undefined ? { server_ids: shownIds as string[] } : {}),
           ...(input.expected_revision !== undefined ? { expected_revision: input.expected_revision as string | null } : {}),
         }),
       );
@@ -1486,6 +1503,13 @@ async function dispatch(
     session.connectorAutoPush.resume();
     if (input.enabled) await session.connectorAutoPush.wake();
     return ok(session.connectorAutoPush.status());
+  }
+
+  if (method === 'POST' && route === '/api/settings/look') {
+    const { look } = parseJson<{ look?: unknown }>(body);
+    if (!isLook(look)) return bad(400, 'look must be light, dark or match.');
+    writeLook(look);
+    return ok({ look });
   }
 
   if (method === 'POST' && route === '/api/settings/mcp-milestone-confirm') {

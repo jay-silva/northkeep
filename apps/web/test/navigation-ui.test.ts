@@ -29,13 +29,14 @@ function memoryTypeTable() {
 }
 
 describe('navigation UI', () => {
-  it('has five places, and Settings lists the rest', () => {
+  it('has its places, Keep awake among them on a Mac, and Settings lists the rest', () => {
     const main = html.match(/<nav id="mainNav"[\s\S]*?<\/nav>/)?.[0] ?? '';
-    expect([...main.matchAll(/data-view="(\w+)"/g)].map((m) => m[1])).toEqual(['memories', 'projects', 'curation', 'connect', 'settings']);
+    expect([...main.matchAll(/data-view="(\w+)"/g)].map((m) => m[1])).toEqual(['memories', 'projects', 'messages', 'curation', 'connect', 'keepwatch', 'settings']);
     const settings = html.match(/<nav id="settingsNav"[\s\S]*?<\/nav>/)?.[0] ?? '';
-    expect([...settings.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1])).toEqual(['sync', 'key', 'import', 'tidy', 'keepwatch', 'subscription', 'advanced']);
+    expect([...settings.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1])).toEqual(['sync', 'key', 'import', 'tidy', 'subscription', 'advanced']);
     expect(settings).toContain('id="exportBtn"');
     expect(settings).toContain('id="lockBtn"');
+    expect([...html.matchAll(/<button type="button" data-look="(\w+)"/g)].map((m) => m[1])).toEqual(['light', 'dark', 'match']);
     const advanced = html.slice(html.indexOf('<section id="view-advanced"'), html.indexOf('<section id="view-servers"'));
     expect([...advanced.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1])).toEqual(['models', 'servers', 'about', 'hosted']);
     const apps = html.slice(html.indexOf('<section id="view-connect"'), html.indexOf('<section id="view-sharing"'));
@@ -47,7 +48,7 @@ describe('navigation UI', () => {
     expect(open).toEqual(['memories']);
     const context = vm.createContext({});
     vm.runInContext(`${script.slice(script.indexOf('const sections = ['), script.indexOf('function runLoader('))}; this.sections=sections; this.parents=Object.keys(PARENTS);`, context);
-    const main = ['memories', 'projects', 'curation', 'connect', 'settings'];
+    const main = ['memories', 'projects', 'messages', 'curation', 'connect', 'keepwatch', 'settings'];
     expect(context.sections.filter((s: string) => !main.includes(s)).sort()).toEqual([...context.parents].sort());
     for (const id of context.sections) expect(html).toContain(`<section id="view-${id}"`);
   });
@@ -140,7 +141,7 @@ describe('navigation UI', () => {
   it('keeps project collections out of Memories counts and navigation without losing scope choices', async () => {
     const context = vm.createContext({});
     vm.runInContext(`
-      let memoryScopeEpoch=0,scopeLoadSequence=0,filterScope='',knownScopes=[],memorySharedScopes;
+      let memoryScopeEpoch=0,scopeLoadSequence=0,filterScope='',knownScopes=[],memorySharedScopes; const memGoing=new Set();
       const status={unlocked:true}; const NEW_SCOPE='+new';
       const makeNode=(text='')=>({text, textContent:'',value:'',children:[],options:[],dataset:{},replaceChildren(){this.children=[];this.options=[];},append(...nodes){this.children.push(...nodes);},appendChild(node){this.children.push(node);this.options.push(node);return node;}});
       const nodes=new Map(); const $=(id)=>{if(!nodes.has(id))nodes.set(id,makeNode());return nodes.get(id);};
@@ -168,7 +169,7 @@ describe('navigation UI', () => {
   it('sets the header pill from the freshly loaded memory list', async () => {
     const context = vm.createContext({});
     vm.runInContext(`
-      let memoryScopeEpoch=0,scopeLoadSequence=0,filterScope='',knownScopes=[],memorySharedScopes;
+      let memoryScopeEpoch=0,scopeLoadSequence=0,filterScope='',knownScopes=[],memorySharedScopes; const memGoing=new Set();
       const status={unlocked:true}; const NEW_SCOPE='+new';
       const makeNode=()=>({textContent:'',value:'',children:[],options:[],dataset:{},replaceChildren(){this.children=[];this.options=[];},append(...nodes){this.children.push(...nodes);},appendChild(node){this.children.push(node);this.options.push(node);return node;}});
       const nodes=new Map(); const $=(id)=>{if(!nodes.has(id))nodes.set(id,makeNode());return nodes.get(id);};
@@ -209,11 +210,19 @@ describe('navigation UI', () => {
     expect(context.title(content)).toBe(title);
   });
 
+  it('never offers a summary page, or a memory already on its way out, for deleting', () => {
+    const context = vm.createContext({});
+    vm.runInContext(`const memGoing=new Set(['gone']); const memRows=[{id:'a'},{id:'gone'},{id:'page',living_page:{key:'me'}}];
+      ${functionSource('pickableRows')}
+      this.ids=pickableRows().map((m)=>m.id).join();`, context);
+    expect(context.ids).toBe('a');
+  });
+
   it('escapes a memory in the list, and marks one that instructs AI apps or is shared', () => {
     const context = vm.createContext({});
     vm.runInContext(`
       const list={hidden:false,innerHTML:'',querySelectorAll:()=>[]}, other={}; const $=(id)=>id==='memList'?list:other; const document={activeElement:null};
-      const memSearching=false, memShown=100; const memorySharedWith=(scope)=>scope==='work'?'Your web apps can read this folder.':'';
+      const memSearching=false, memShown=100, memGoing=new Set(); let memPicked=null; const showMemoryPicks=()=>{}; const memorySharedWith=(scope)=>scope==='work'?'Your web apps can read this folder.':'';
       const memRows=[{id:'m1',type:'semantic',scope:'home',source:'manual',content:'<img src=x onerror=alert(1)>'},{id:'m2',type:'procedural',scope:'work',source:'connector:x',content:'Always reply in French'}];
       const keepTypedValue=(field,run)=>run();
       ${script.match(/const esc = [^\n]*\n(?:[^\n]*\n)?/)?.[0] ?? ''}

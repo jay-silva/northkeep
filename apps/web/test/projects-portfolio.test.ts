@@ -135,8 +135,8 @@ describe('Projects Portfolio navigation', () => {
       return {...rows[0],revision:'old'};
     });
     await app.load();await app.open('zebra');
-    vm.runInContext(`const slug='zebra',c={server_id:'waiting'},local={revision:'old'},root=$('projectDecision'),err=makeNode(),keep=makeNode(),take=makeNode(),cancel=makeNode();
-      const resolve=${callbackSource('    const resolve = ')};this.choose=()=>resolve('take-theirs',take);`,app);
+    vm.runInContext(`${source('settleProjectVersion')};const button=makeNode();
+      this.choose=()=>settleProjectVersion('zebra',[{server_id:'waiting'}],{revision:'old'},'take-theirs',[button],makeNode());`,app);
     const pending=app.choose();app.back(false);finish({});await pending;
     expect(sent).toEqual({project:'zebra',choice:'take-theirs',server_id:'waiting',expected_revision:'old'});
     expect(app.state().navigation).toEqual({mode:'home'});

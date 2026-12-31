@@ -104,7 +104,7 @@ describe('GUI server', () => {
     expect((await api('/api/status', { token: 'f'.repeat(64) })).status).toBe(401);
   });
 
-  it('serves a page whose script element is intact, and unchanged from the source', async () => {
+  it('serves a page whose script elements are intact, and unchanged from the source', async () => {
     const html = await (await fetch(`${baseUrl}/`)).text();
     const cut = (s: string): string => s.slice(s.indexOf('<script>'), s.lastIndexOf('</script>'));
     const source = fs.readFileSync(
@@ -113,8 +113,10 @@ describe('GUI server', () => {
     );
     expect(cut(source).length).toBeGreaterThan(0);
     expect(cut(html)).toBe(cut(source));
-    expect(html.match(/<script/gi) ?? []).toHaveLength(1);
-    expect(html.match(/<\/script/gi) ?? []).toHaveLength(1);
+    // Two: the light or dark script in the head, and the app. Nothing else may differ but the saved look.
+    expect(html.match(/<script/gi) ?? []).toHaveLength(2);
+    expect(html.match(/<\/script/gi) ?? []).toHaveLength(2);
+    expect(html.replace('<html lang="en" data-look="match">', '<html lang="en">')).toBe(source);
   });
 
   it('rejects non-loopback Host headers (DNS rebinding)', async () => {

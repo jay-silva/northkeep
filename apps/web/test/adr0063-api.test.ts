@@ -120,6 +120,42 @@ describe('conflicts and resolve (D1)', () => {
   });
 });
 
+describe('keep mine for every version shown', () => {
+  it('settles them in one request and lists each one, word for word, in the project', async () => {
+    const r1 = await sharedProject('demo', 'R1.');
+    const save = (from: string, status: string) => session.withVault(async (v) => {
+      const next = v.updateProject({ project: 'demo', expected_revision: from, status }, { actor: 'owner' }).revision;
+      v.save();
+      await pushSharedScopes({ server: fake.url(), deviceSecret, scopes: v.sharedScopes(), vault: v });
+      return next;
+    });
+    const one = fake.cloudUpdate('project:demo', cloud('One.'));
+    const r2 = await save(r1, 'R2.');
+    const ids = [one, fake.cloudUpdate('project:demo', cloud('Two.'))];
+    await save(r2, 'R3.');
+    expect((await call('POST', '/api/share/resolve', { project: 'demo', choice: 'take-theirs', server_ids: ids })).status).toBe(400);
+    expect((await call('POST', '/api/share/resolve', { project: 'demo', choice: 'keep-mine', server_ids: [] })).status).toBe(400);
+    expect((await call('POST', '/api/share/resolve', { project: 'demo', choice: 'keep-mine', server_ids: ids })).status).toBe(200);
+    expect((await view('demo')).status).toBe('R3.');
+    const kept = (await call('GET', '/api/projects/demo')).body.kept_versions as Array<{ content: string }>;
+    expect(kept.map((k) => k.content).sort()).toEqual([cloud('One.'), cloud('Two.')].sort());
+    expect((await call('GET', '/api/share/conflicts')).body.conflicts).toEqual([]);
+  });
+});
+
+describe('POST /api/forget with several ids', () => {
+  it('forgets all of them in one save, skips one already gone, and refuses a bad list whole', async () => {
+    const ids = await session.withVault((v) => { const made = ['One', 'Two', 'Three'].map((content) => v.remember({ content, type: 'semantic', scope: 'home' }).id); v.save(); return made; });
+    const left = () => session.withVault((v) => v.list({ scope: 'home' }).map((m) => m.content));
+    expect((await call('POST', '/api/forget', { ids: [ids[0], 'nope'] })).status).toBe(400);
+    expect((await call('POST', '/api/forget', { ids: [] })).status).toBe(400);
+    expect(await left()).toHaveLength(3);
+    expect((await call('POST', '/api/forget', { ids: [ids[0], ids[1]] })).body.forgotten).toEqual([ids[0], ids[1]]);
+    expect((await call('POST', '/api/forget', { ids: [ids[1], ids[2]] })).body.forgotten).toEqual([ids[2]]);
+    expect(await left()).toEqual([]);
+  });
+});
+
 describe('what the three screens read (ADR 0063 GUI)', () => {
   it('dates a conflict: when the local head was saved and when the version it started from was', async () => {
     const r1 = await sharedProject('demo', 'R1.');

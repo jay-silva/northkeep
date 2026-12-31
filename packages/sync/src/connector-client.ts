@@ -531,6 +531,8 @@ export interface DownSyncConflict {
   pass_changes: MilestonePassChange[];
   /** "Take theirs" also marks this private project scope Shared (ADR 0050, reached by the user's choice). */
   shares_scope: boolean;
+  /** ADR 0085 D1: the writing app's own name, as it reported it. */
+  app?: string;
 }
 
 export interface PlannedAddition {
@@ -845,7 +847,7 @@ function localPageHead(vault: Vault, scope: string, pageKey: string): LocalHead 
 
 /** A held cloud document, with the pass changes the conflict dialog names. */
 function heldConflict(
-  row: { scope: string; server_id: string; base_revision: string | null; content: string },
+  row: { scope: string; server_id: string; base_revision: string | null; content: string; app?: string },
   project: string,
   head: LocalHead,
   reason: ConflictReason,
@@ -861,6 +863,7 @@ function heldConflict(
     content: row.content,
     pass_changes: head.kind === 'several' ? [] : milestonePassChanges(head.kind === 'one' ? head.content : null, row.content),
     shares_scope: !sharedHere,
+    ...(row.app ? { app: row.app } : {}),
   };
 }
 
@@ -1663,6 +1666,8 @@ export async function resolveConflict(opts: {
   choice: ConflictChoice;
   /** One row, when several cloud versions wait for this document. */
   server_id?: string;
+  /** Keep mine only: the versions the user was shown, so one that arrives meanwhile still waits. */
+  server_ids?: string[];
   /** The local head the user was shown. Defaults to the current head. */
   expected_revision?: string | null;
   now?: Date;
@@ -1696,6 +1701,13 @@ export async function resolveConflict(opts: {
       (c) => c.kind !== 'page' && c.scope === targetScope && (opts.server_id === undefined || c.server_id === opts.server_id),
     );
     if (waiting.length === 0) throw new Error(`No cloud version is waiting for project ${opts.project}.`);
+  }
+
+  if (opts.server_ids !== undefined) {
+    if (opts.choice !== 'keep-mine') throw new Error('Pick one cloud version by its id.');
+    const shown = new Set(opts.server_ids);
+    waiting = waiting.filter((c) => shown.has(c.server_id));
+    if (waiting.length === 0) throw new Error('None of those cloud versions are waiting any more.');
   }
 
   if (opts.choice === 'take-theirs') {
@@ -1763,7 +1775,7 @@ export async function resolveConflict(opts: {
       type: 'episodic',
       scope: targetScope,
       source: `connector:${clientLabel}`,
-      metadata: { connector: { discarded: row.server_id } },
+      metadata: { connector: { discarded: row.server_id, ...(row.app ? { app: row.app } : {}) } },
     });
     memoryIds.push(memory.id);
     wrote = true;
