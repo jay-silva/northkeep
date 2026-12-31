@@ -87,7 +87,7 @@ describe('the pages for a safer recovery key (ADR 0116)', () => {
       'Use NorthKeep on another device? Update it there first.',
       'someone may have your recovery key.',
       'Your memories are safe on',
-      'Leave it only if you keep a second, separate set of memories in NorthKeep. That one may be using this copy.',
+      'Have a second, separate set of memories in NorthKeep? Leave it.',
     ]) expect(markup).toContain(line);
   });
 

@@ -103,7 +103,7 @@ export default function SaferKey() {
       body: (
         <>
           <Text style={styles.body}>
-            Someone who finds your recovery key could read folders you share with AI apps. After this, they’d need your password too.
+            After this, nobody can read your memories with just your recovery key.
           </Text>
           <Say strong="Your AI apps will be signed out.">You connect each one again, once.</Say>
           <Text style={styles.body}>Use NorthKeep on another device? Update it there first.</Text>
@@ -128,7 +128,7 @@ export default function SaferKey() {
           <View style={styles.safe}>
             <Text style={[styles.body, styles.strong]}>Your memories are safe on this {DEVICE}.</Text>
           </View>
-          <Text style={styles.body}>If you still want your AI apps connected, start a new copy. The key alone can’t open the new one.</Text>
+          <Text style={styles.body}>A new copy needs your password too, not just the key.</Text>
         </>
       ),
       yes: { title: 'Start a new online copy', onPress: startAgain },
@@ -141,9 +141,9 @@ export default function SaferKey() {
           <Text style={styles.body}>
             {server
               ? 'It was made with your recovery key. Closing deletes that copy for good. Your memories here stay.'
-              : 'You have a new copy now. The old one still has shared folders in it. Closing deletes it for good. Your memories here stay.'}
+              : 'Closing deletes the old copy for good. Your new copy and your memories here stay.'}
           </Text>
-          <Say>Leave it only if you keep a second, separate set of memories in NorthKeep. That one may be using this copy.</Say>
+          <Say>Have a second, separate set of memories in NorthKeep? Leave it.</Say>
         </>
       ),
       yes: { title: 'Close it', onPress: closeOld },

@@ -1697,7 +1697,7 @@
   <div class="dialog setup-dialog" role="dialog" aria-modal="true" aria-label="Your online copy">
     <div id="keySafer" hidden>
       <h2 tabindex="-1">Make your key safer</h2>
-      <p>Someone who finds your recovery key could read folders you share with AI apps. After this, they’d need your password too.</p>
+      <p>After this, nobody can read your memories with just your recovery key.</p>
       <div class="say-box"><strong>Your AI apps will be signed out.</strong> You connect each one again, once.</div>
       <p>Use NorthKeep on another device? Update it there first.</p>
       <div class="err" role="alert"></div>
@@ -1713,14 +1713,14 @@
       <h2 tabindex="-1">Your online copy was moved or closed</h2>
       <p>Did you do this on another device? If not, someone may have your recovery key.</p>
       <div class="say-box safe"><strong>Your memories are safe on <span data-place>this computer</span>.</strong></div>
-      <p>If you still want your AI apps connected, start a new copy. The key alone can’t open the new one.</p>
+      <p>A new copy needs your password too, not just the key.</p>
       <div class="err" id="keyMovedErr" role="alert"></div>
       <div class="stack"><button class="btn primary full" id="keyMovedGo" type="button">Start a new online copy</button><button class="btn primary full" id="keyMovedSubscribe" type="button" hidden>Subscribe</button><button class="btn full" id="keyMovedNo" type="button" data-key-no>Not now</button></div>
     </div>
     <div id="keyClose" hidden>
       <h2 id="keyCloseTitle" tabindex="-1">Close the old online copy?</h2>
       <p id="keyCloseText"></p>
-      <div class="say-box">Leave it only if you keep a second, separate set of memories in NorthKeep. That one may be using this copy.</div>
+      <div class="say-box">Have a second, separate set of memories in NorthKeep? Leave it.</div>
       <div class="err" role="alert"></div>
       <div class="stack"><button class="btn primary full" id="keyCloseGo" type="button">Close it</button><button class="btn full" id="keyCloseNo" type="button" data-key-no>Leave it</button></div>
     </div>
@@ -2288,7 +2288,7 @@
   // `url`: after "Delete my online copy", the server whose answer named another copy.
   function showKeyClose(url) {
     $('keyCloseTitle').textContent = url ? 'Another online copy is still open' : 'Close the old online copy?';
-    $('keyCloseText').textContent = url ? 'It was made with your recovery key. Closing deletes that copy for good. Your memories here stay.' : 'You have a new copy now. The old one still has shared folders in it. Closing deletes it for good. Your memories here stay.';
+    $('keyCloseText').textContent = url ? 'It was made with your recovery key. Closing deletes that copy for good. Your memories here stay.' : 'Closing deletes the old copy for good. Your new copy and your memories here stay.';
     openKeyPage('keyClose'); keyCloseUrl = url || null;
   }
   async function keyAct(button, label, json, done, route = '/api/share/key') {
