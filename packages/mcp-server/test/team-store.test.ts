@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openSqliteFile } from '@northkeep/platform-node';
-import { TeamKeyMismatchError, type TeamFile } from '../src/team-store.js';
+import { ALL_TEAMS, TeamKeyMismatchError, type TeamFile } from '../src/team-store.js';
 import { keychainTeamStamps } from '../src/team-stamps.js';
 import { ASTRA, DAY, H, MIN, NEON, OPUS, P, S, T0, TeamHome } from './team-fixture.js';
 
@@ -159,10 +159,10 @@ describe('waking (the reviewer\'s model, against the real store)', () => {
     const w = new World();
     w.hosts.Astra.onTurn = () => { w.look('Astra'); };
     w.send('Opus', 'Astra'); w.run(MIN);
-    team.setPaused(P, true, w.now);
+    team.setPaused(true, w.now);
     w.run(H);
     expect(w.hosts.Astra.turns.length).toBe(1);
-    team.setPaused(P, false, w.now);
+    team.setPaused(false, w.now);
     w.run(MIN);
     expect(w.hosts.Astra.turns.length).toBe(2);
     w.readAll('Astra');
@@ -255,8 +255,8 @@ describe('who is on the team', () => {
     team.join(P, OPUS, 'Opus', T0);
     const shown = team.requests(P, T0).map((r) => r.id);
     team.join(P, ASTRA, 'Astra', T0);
-    expect(team.letIn(P, shown, undefined, T0).members.map((m) => m.name)).toEqual(['Opus']);
-    expect(code(() => team.letIn(P, [team.requests(P, T0)[0]!.id, randomUUID()], true, T0))).toBe('invalid_request');
+    expect(team.letIn(P, shown, T0).members.map((m) => m.name)).toEqual(['Opus']);
+    expect(code(() => team.letIn(P, [team.requests(P, T0)[0]!.id, randomUUID()], T0))).toBe('invalid_request');
     expect(team.policy(P)!.members).toHaveLength(1);
     expect(team.policy(P)!.handoffs).toBe(false);
   });
@@ -287,7 +287,7 @@ describe('who is on the team', () => {
     const [request] = team.requests(P, T0 + S);
     expect(request!.takes_over).toBe(ids.Opus);
     expect(team.member(P, fresh)).toBeNull();
-    team.letIn(P, [request!.id], undefined, T0 + S);
+    team.letIn(P, [request!.id], T0 + S);
     expect([team.member(P, OPUS), team.member(P, fresh)!.member.id]).toEqual([null, ids.Opus]);
     expect(team.due(T0 + 2 * S, new Set(['claude-code']))).toHaveLength(1);
     expect(team.list(P, ids.Opus!, T0 + 2 * S).map((i) => i.message.id)).toEqual([id]);
@@ -304,28 +304,74 @@ describe('who is on the team', () => {
 
 describe('an old or edited file cannot open a team', () => {
   const rows = (sql: string, ...params: unknown[]) => { const db = openSqliteFile(home.file); try { return db.prepare(sql).all(...params); } finally { db.close(); } };
+  const saved = (key: string) => (rows('SELECT blob FROM policy WHERE project = ?', key) as Array<{ blob: Buffer }>)[0]!.blob;
+  const putBack = (key: string, blob: Buffer) => edit('UPDATE policy SET blob = ? WHERE project = ?', blob, key);
   const edit = (sql: string, ...params: unknown[]) => { const db = openSqliteFile(home.file); try { db.prepare(sql).run(...params); } finally { db.close(); } };
 
-  it('refuses a policy record put back after a removal, the switch, or a pause', () => {
+  it('refuses a team record put back after a removal', () => {
     const ids = home.setUp(team, { handoffs: true });
-    const old = (rows('SELECT blob FROM policy') as Array<{ blob: Buffer }>)[0]!.blob;
-    team.setHandoffs(P, false, T0);
+    const old = saved(P);
     team.remove(P, ids.Astra!, T0);
-    edit('UPDATE policy SET blob = ?', old);
+    putBack(P, old);
     expect(team.policy(P)).toBeNull();
     expect(team.mustSetUpAgain(P)).toBe(true);
   });
 
+  it('one switch covers every project, and starts off', () => {
+    expect(team.switches()).toEqual({ handoffs: false, paused: false });
+    home.setUp(team);
+    team.join('other', OPUS, 'Opus', T0);
+    team.letIn('other', team.requests('other', T0).map((r) => r.id), T0);
+    const marks = team.policyChanges();
+    team.setHandoffs(true, T0);
+    team.setPaused(true, T0);
+    for (const project of [P, 'other']) {
+      expect(team.policy(project)).toMatchObject({ handoffs: true, paused: true });
+      expect(team.policyChanges().get(project)).not.toBe(marks.get(project));
+    }
+    expect([...team.policyChanges().keys(), ...team.projects()].sort()).toEqual([P, P, 'other', 'other']);
+    team.keepOnly(() => false);
+    expect(team.switches()).toEqual({ handoffs: true, paused: true });
+  });
+
+  it('switches put back, deleted or edited mean off and paused, until the user resumes', () => {
+    home.setUp(team, { handoffs: true });
+    const old = saved(ALL_TEAMS);
+    team.setHandoffs(false, T0);
+    const breaks: Array<() => void> = [
+      () => putBack(ALL_TEAMS, old),
+      () => edit('DELETE FROM policy WHERE project = ?', ALL_TEAMS),
+      () => putBack(ALL_TEAMS, saved(P)),
+      () => { home.stamps.held.delete(ALL_TEAMS); },
+    ];
+    for (const spoil of breaks) {
+      spoil();
+      expect(team.policy(P)).toMatchObject({ handoffs: false, paused: true });
+      expect(code(() => send(OPUS, 'Astra', 'do it', T0))).toBe('paused');
+      expect(team.setPaused(false, T0)).toEqual({ handoffs: false, paused: false });
+      expect(team.policy(P)!.members).toHaveLength(2);
+    }
+  });
+
+  it('a new file starts with no old switch', () => {
+    home.setUp(team, { handoffs: true });
+    team.setPaused(true, T0);
+    team.close();
+    for (const side of ['', '-wal', '-shm']) fs.rmSync(`${home.file}${side}`, { force: true });
+    const fresh = home.open();
+    expect([fresh.policy(P), fresh.switches()]).toEqual([null, { handoffs: false, paused: false }]);
+  });
+
   it('refuses one saved before the project was deleted and made again', () => {
     home.setUp(team, { handoffs: true });
-    const old = (rows('SELECT * FROM policy') as Array<{ blob: Buffer; changed_at: number }>)[0]!;
+    const old = (rows('SELECT * FROM policy WHERE project = ?', P) as Array<{ blob: Buffer; changed_at: number }>)[0]!;
     team.forget(P);
     edit('INSERT OR REPLACE INTO policy VALUES (?, ?, ?)', P, old.changed_at, old.blob);
     expect(team.policy(P)).toBeNull();
     team.join(P, OPUS, 'Opus', T0);
-    const again = team.letIn(P, team.requests(P, T0).map((r) => r.id), undefined, T0);
-    expect([again.handoffs, again.members.map((m) => m.name)]).toEqual([false, ['Opus']]);
-    edit('UPDATE policy SET blob = ?', old.blob);
+    const again = team.letIn(P, team.requests(P, T0).map((r) => r.id), T0);
+    expect(again.members.map((m) => m.name)).toEqual(['Opus']);
+    putBack(P, old.blob);
     expect(team.policy(P)).toBeNull();
   });
 
@@ -342,9 +388,9 @@ describe('an old or edited file cannot open a team', () => {
 
   it('whichever Keychain step fails, once or for good, the team and its messages are as before or after', () => {
     const changes: Record<string, (t: TeamFile, ids: Record<string, string>) => unknown> = {
-      'let in': (t) => t.letIn(P, t.requests(P, T0).map((r) => r.id), undefined, T0),
-      pause: (t) => t.setPaused(P, true, T0),
-      handoffs: (t) => t.setHandoffs(P, false, T0),
+      'let in': (t) => t.letIn(P, t.requests(P, T0).map((r) => r.id), T0),
+      pause: (t) => t.setPaused(true, T0),
+      handoffs: (t) => t.setHandoffs(false, T0),
       remove: (t, ids) => t.remove(P, ids.Astra!, T0),
       leave: (t) => t.leave(P, ASTRA, T0),
     };
@@ -372,8 +418,8 @@ describe('an old or edited file cannot open a team', () => {
           const after = seen(h.open());
           if (at === 0) { outcomes.push(before, after); expect(after).not.toBe(before); continue; }
           expect(after, `${name}, step ${at} ${how}`).toBe(threw ? before : outcomes.at(-1));
-          expect(h.stamps.held.get(P)).toHaveLength(1);
-          t.setHandoffs(P, true, T0);
+          for (const key of [P, ALL_TEAMS]) expect(h.stamps.held.get(key)).toHaveLength(1);
+          t.setHandoffs(true, T0);
           expect(t.policy(P)!.handoffs).toBe(true);
           failures += 1;
           if (used < at) break;
@@ -385,16 +431,16 @@ describe('an old or edited file cannot open a team', () => {
 
   it('a record saved before a change is refused once the change has settled', () => {
     home.setUp(team, { handoffs: true });
-    const old = (rows('SELECT blob FROM policy') as Array<{ blob: Buffer }>)[0]!.blob;
+    const old = saved(ALL_TEAMS);
     const start = home.stamps.calls;
     home.stamps.fail = (n) => (n > start + 2 ? 'before' : 'no');
-    team.setPaused(P, true, T0);
+    team.setPaused(true, T0);
     home.stamps.fail = () => 'no';
-    expect(home.stamps.held.get(P)).toHaveLength(2);
+    expect(home.stamps.held.get(ALL_TEAMS)).toHaveLength(2);
     expect(team.policy(P)!.paused).toBe(true);
-    expect(home.stamps.held.get(P)).toHaveLength(1);
-    edit('UPDATE policy SET blob = ?', old);
-    expect(team.policy(P)).toBeNull();
+    expect(home.stamps.held.get(ALL_TEAMS)).toHaveLength(1);
+    putBack(ALL_TEAMS, old);
+    expect(team.policy(P)).toMatchObject({ handoffs: false, paused: true });
   });
 
   it('only "not found" counts as no Keychain entry', () => {
@@ -413,15 +459,13 @@ describe('an old or edited file cannot open a team', () => {
     expect(Date.now() - start).toBeLessThan(500);
   });
 
-  it('a sender hears when its reader leaves, and an emptied team drops handoffs', () => {
+  it('a sender hears when its reader leaves', () => {
     const ids = home.setUp(team, { handoffs: true });
     const { message } = team.send(P, OPUS, { to: 'Astra', body: 'a day of work', handoff: true }, T0);
     team.leave(P, ASTRA, T0 + MIN);
     const [notice] = team.list(P, ids.Opus!, T0 + MIN);
     expect(notice!.message.body).toContain('Astra is no longer on this team');
     expect(notice!.message.body).toContain(message.id);
-    expect(team.policy(P)!.handoffs).toBe(true);
-    expect(team.remove(P, ids.Opus!, T0 + MIN).handoffs).toBe(false);
   });
 
   it('a long message left half read wakes its reader again, and its sender is told', () => {
@@ -473,17 +517,19 @@ describe('an old or edited file cannot open a team', () => {
 
   it('refuses an old record an outside program puts back before the change is finished', () => {
     const ids = home.setUp(team, { handoffs: true });
-    const changes: Array<(t: TeamFile) => unknown> = [(t) => t.setHandoffs(P, false, T0), (t) => t.remove(P, ids.Astra!, T0), (t) => t.setPaused(P, true, T0)];
-    for (const readFirst of [false, true]) for (const change of changes) {
+    const changes: Array<[string, (t: TeamFile) => unknown]> = [[ALL_TEAMS, (t) => t.setHandoffs(false, T0)], [P, (t) => t.remove(P, ids.Astra!, T0)], [ALL_TEAMS, (t) => t.setPaused(true, T0)]];
+    for (const readFirst of [false, true]) for (const [key, change] of changes) {
+      team.setPaused(false, T0);
       home.setUp(team, { handoffs: true });
-      const old = (rows('SELECT blob FROM policy') as Array<{ blob: Buffer }>)[0]!.blob;
+      const old = saved(key);
       const t = home.open();
       const inside = t as unknown as { finish(...args: unknown[]): boolean };
       const finish = inside.finish.bind(t);
-      inside.finish = (...args) => { edit('UPDATE policy SET blob = ?', old); if (readFirst) team.policy(P); return finish(...args); };
+      inside.finish = (...args) => { putBack(key, old); if (readFirst) team.policy(P); return finish(...args); };
       change(t);
       expect(t.settled).toBe(false);
-      expect([t.policy(P), home.open().policy(P), team.mustSetUpAgain(P)]).toEqual([null, null, true]);
+      if (key === P) expect([t.policy(P), home.open().policy(P), team.mustSetUpAgain(P)]).toEqual([null, null, true]);
+      else for (const reader of [t, home.open(), team]) expect(reader.policy(P)).toMatchObject({ handoffs: false, paused: true });
     }
   });
 
@@ -492,13 +538,13 @@ describe('an old or edited file cannot open a team', () => {
     const newer = home.open();
     const inside = team as unknown as { finish(...args: unknown[]): boolean };
     const finish = inside.finish.bind(team);
-    inside.finish = (...args) => { newer.setHandoffs(P, true, T0); return finish(...args); };
-    team.setPaused(P, true, T0);
+    inside.finish = (...args) => { newer.setHandoffs(true, T0); return finish(...args); };
+    team.setPaused(true, T0);
     expect(team.settled).toBe(false);
     expect(home.open().policy(P)).toMatchObject({ paused: true, handoffs: true });
     inside.finish = (...args) => { newer.forget(P); return finish(...args); };
-    team.setPaused(P, false, T0);
-    expect(home.stamps.held.size).toBe(0);
+    team.remove(P, 'nobody', T0);
+    expect(home.stamps.held.has(P)).toBe(false);
   });
 
   it('a message read after a long time away stays for a week more', () => {
@@ -528,10 +574,10 @@ describe('an old or edited file cannot open a team', () => {
     const set = home.stamps.set.bind(home.stamps);
     let sets = 0;
     home.stamps.set = (p, s) => { sets += 1; if (sets === 2) throw new Error('blocked'); set(p, s); };
-    team.setPaused(P, true, T0 + S);
+    team.setPaused(true, T0 + S);
     expect(team.settled).toBe(false);
     expect(team.policy(P)!.paused).toBe(true);
-    team.setPaused(P, false, T0 + 2 * S);
+    team.setPaused(false, T0 + 2 * S);
     expect(team.settled).toBe(true);
     other.close();
   });
@@ -584,9 +630,9 @@ describe('sending', () => {
   it('refuses a handoff while the switch is off, and everything while paused', () => {
     home.setUp(team);
     expect(code(() => send(OPUS, 'Astra', 'do it', T0, { handoff: true }))).toBe('handoffs_off');
-    team.setHandoffs(P, true, T0);
+    team.setHandoffs(true, T0);
     expect(send(OPUS, 'Astra', 'do it', T0, { handoff: true }).message.handoff).toBe(true);
-    team.setPaused(P, true, T0);
+    team.setPaused(true, T0);
     expect(code(() => send(OPUS, 'Astra', 'and this', T0))).toBe('paused');
   });
 
@@ -600,7 +646,7 @@ describe('sending', () => {
     expect(code(() => send(OPUS, 'Astra', 'one more', T0 + H))).toBe('daily_limit');
     team.leave(P, ASTRA, T0 + H);
     team.join(P, ASTRA, 'Astra', T0 + H);
-    team.letIn(P, team.requests(P, T0 + H).map((r) => r.id), undefined, T0 + H);
+    team.letIn(P, team.requests(P, T0 + H).map((r) => r.id), T0 + H);
     expect(code(() => send(OPUS, 'Astra', 'one more', T0 + H))).toBe('daily_limit');
     expect(send(OPUS, 'Astra', 'tomorrow', T0 + DAY + 100).replayed).toBe(false);
   });

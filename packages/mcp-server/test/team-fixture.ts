@@ -52,7 +52,8 @@ export class TeamHome {
     team.join(P, OPUS, 'Opus', now);
     team.join(P, ASTRA, 'Astra', now);
     if (options.neon) team.join(P, NEON, 'Neon', now);
-    const policy = team.letIn(P, team.requests(P, now).map((r) => r.id), options.handoffs, now);
+    const policy = team.letIn(P, team.requests(P, now).map((r) => r.id), now);
+    if (options.handoffs !== undefined) team.setHandoffs(options.handoffs, now);
     return Object.fromEntries(policy.members.map((m) => [m.name, m.id]));
   }
   close(): void {

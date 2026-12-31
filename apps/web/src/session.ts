@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { timingSafeEqual, randomBytes as nodeRandomBytes, randomUUID } from 'node:crypto';
 import {
+  listProjectOverview,
   Vault,
   VaultAuthError,
   deriveMasterKey,
@@ -139,17 +140,32 @@ export class UiSession {
     return deriveTeamKey(this.heldKey!);
   }
 
-  private readonly lineages = new Map<string, { file: string; value: string[] }>();
+  private readonly fromVault = new Map<string, { file: string; value: unknown }>();
 
-  /** Read again only when the vault file has changed, because an open page asks every few seconds. Empty when there is no such project. */
-  async projectLineage(project: string): Promise<string[]> {
+  /** Read again only when the vault file has changed, because an open page asks every few seconds. */
+  private async untilVaultChanges<T>(what: string, read: (vault: Vault) => T): Promise<T> {
+    if (!this.isUnlocked()) throw new LockedError();
     const { ino, size, mtimeNs } = fs.statSync(this.vaultPath, { bigint: true });
     const file = `${ino}:${size}:${mtimeNs}`;
-    const held = this.lineages.get(project);
-    if (held?.file === file) return held.value;
-    const value = await this.withVault((vault) => vault.projectLineage(project));
-    this.lineages.set(project, { file, value });
+    const held = this.fromVault.get(what);
+    if (held?.file === file) return held.value as T;
+    const epoch = this.lockEpoch;
+    const value = await this.withVault(read);
+    if (epoch === this.lockEpoch) this.fromVault.set(what, { file, value });
     return value;
+  }
+
+  /** Empty when there is no such project. */
+  projectLineage(project: string): Promise<string[]> {
+    return this.untilVaultChanges(`project ${project}`, (vault) => vault.projectLineage(project));
+  }
+
+  /** Every project there is, by title. */
+  teamProjects(): Promise<Array<{ project: string; title: string; lineage: string[] }>> {
+    return this.untilVaultChanges('projects', (vault) => listProjectOverview(vault)
+      .map(({ project, title }) => ({ project, title: title || project, lineage: vault.projectLineage(project) }))
+      .filter(({ lineage }) => lineage.length > 0)
+      .sort((a, b) => a.title.localeCompare(b.title)));
   }
 
   get teamStamps(): TeamStamps {
@@ -176,6 +192,7 @@ export class UiSession {
       this.heldKey = null;
     }
     this.explicitlyLocked = true;
+    this.fromVault.clear();
   }
 
   async withVault<T>(fn: (vault: Vault) => Promise<T> | T): Promise<T> {

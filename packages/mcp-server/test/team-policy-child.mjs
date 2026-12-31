@@ -17,10 +17,10 @@ for (let i = 0; i < 10; i += 1) {
     const chat = { app: 'codex', chat_id: `thread-${n}-number-${i}` };
     team.join(P, chat, `Bot ${n} ${i}`, Date.now());
     const mine = team.requests(P, Date.now()).find((r) => r.chat_id === chat.chat_id);
-    team.letIn(P, [mine.id], undefined, Date.now());
+    team.letIn(P, [mine.id], Date.now());
   } else if (job === 'claim') {
     for (const d of team.due(Date.now(), new Set(['codex']))) if (team.claimWake(d, Date.now())) wins += 1;
-  } else team.setPaused(P, i % 2 === 0, Date.now());
+  } else team.setPaused(i % 2 === 0, Date.now());
 }
 team.close();
 console.log(wins);
