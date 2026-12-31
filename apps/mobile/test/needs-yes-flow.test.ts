@@ -17,6 +17,7 @@ import {
   refreshReview,
   reviewAnswerRefused,
   reviewCount,
+  reviewSyncCheck,
   undoReview,
   yesReview,
   type ReviewPorts,
@@ -422,5 +423,50 @@ describe('an answer an app reported (ADR 0092)', () => {
     expect(w.state().lookedAt).toBe('2026-11-26T16:00:00.000Z');
     expect(parseReviewState(JSON.stringify({ ...EMPTY_REVIEW_STATE, lookedAt: 'not a time' }))).toEqual(EMPTY_REVIEW_STATE);
     expect(parseReviewState(JSON.stringify({ ...EMPTY_REVIEW_STATE, lookedAt: '2026-11-26T16:00:00.000Z' })).lookedAt).toBe('2026-11-26T16:00:00.000Z');
+  });
+});
+
+describe('is this phone in sync, before a Yes', () => {
+  const refused = Object.assign(new Error('This account has migrated to v2 delta sync.'), { name: 'UpgradeRequiredError' });
+  const check = (over: { merges?: boolean; caughtUp?: boolean | Error; same?: boolean | Error }) => {
+    const calls: string[] = [];
+    const answer = (name: string, value: boolean | Error) => async () => {
+      calls.push(name);
+      if (value instanceof Error) throw value;
+      return value;
+    };
+    const result = reviewSyncCheck({
+      merges: () => over.merges ?? false,
+      catchUp: answer('catchUp', over.caughtUp ?? true),
+      sameAsServer: answer('compare', over.same ?? true),
+      serverMerges: (err) => (err as Error).name === 'UpgradeRequiredError',
+    });
+    return { result, calls };
+  };
+
+  it('compares whole copies with ordinary sync', async () => {
+    const same = check({ same: true });
+    await expect(same.result).resolves.toBe('in-sync');
+    expect(same.calls).toEqual(['compare']);
+    await expect(check({ same: false }).result).resolves.toBe('behind');
+  });
+
+  it('catches up instead with "Faster updates", where the server refuses that question', async () => {
+    const on = check({ merges: true, same: refused });
+    await expect(on.result).resolves.toBe('in-sync');
+    expect(on.calls).toEqual(['catchUp']);
+    await expect(check({ merges: true, caughtUp: false }).result).resolves.toBe('behind');
+  });
+
+  it('moves over when another device turned "Faster updates" on', async () => {
+    const moved = check({ same: refused });
+    await expect(moved.result).resolves.toBe('in-sync');
+    expect(moved.calls).toEqual(['compare', 'catchUp']);
+  });
+
+  it('a check that fails never counts as in sync', async () => {
+    const offline = new Error('offline');
+    await expect(check({ same: offline }).result).rejects.toBe(offline);
+    await expect(check({ merges: true, caughtUp: offline }).result).rejects.toBe(offline);
   });
 });
