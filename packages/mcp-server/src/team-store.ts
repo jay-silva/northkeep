@@ -13,7 +13,6 @@ import {
   TEAM_DAILY_LIMIT,
   TEAM_EXPIRED_KEEP_MS,
   TEAM_INBOX_LIMIT,
-  TEAM_KEEP_READ,
   TEAM_MESSAGE_MS,
   TEAM_REQUEST_LIMIT,
   TEAM_REQUEST_MS,
@@ -223,12 +222,12 @@ class TeamPlain {
   /** Times written while the clock was ahead would keep a chat asleep, or wake it over and over, until they came round. */
   private healClock(now: number): void {
     const ahead = now + CLOCK_SLACK_MS;
-    const found = this.db.prepare(`SELECT EXISTS (SELECT 1 FROM deliveries WHERE MAX(created_at, COALESCE(listed_at, 0), COALESCE(told_at, 0)) > ?)
+    const found = this.db.prepare(`SELECT EXISTS (SELECT 1 FROM deliveries WHERE MAX(created_at, COALESCE(listed_at, 0), COALESCE(told_at, 0), COALESCE(read_at, 0)) > ?)
       OR EXISTS (SELECT 1 FROM wakes WHERE MAX(sent_at, answered_at, failed_since) > ?)
       OR EXISTS (SELECT 1 FROM presence WHERE beat_at > ?) OR EXISTS (SELECT 1 FROM usage WHERE at > ?) AS found`).get(ahead, ahead, ahead, ahead) as { found: number };
     if (found.found === 0) return;
     this.tx(() => {
-      this.db.prepare('UPDATE deliveries SET created_at = MIN(created_at, ?), listed_at = MIN(listed_at, ?), told_at = MIN(told_at, ?)').run(now, now, now);
+      this.db.prepare('UPDATE deliveries SET created_at = MIN(created_at, ?), listed_at = MIN(listed_at, ?), told_at = MIN(told_at, ?), read_at = MIN(read_at, ?)').run(now, now, now, now);
       this.db.prepare('UPDATE wakes SET sent_at = CASE WHEN sent_at > ? THEN 0 ELSE sent_at END, answered_at = MIN(answered_at, ?), failed_since = MIN(failed_since, ?)').run(ahead, now, now);
       this.db.prepare('UPDATE messages SET created_at = MIN(created_at, ?)').run(now);
       this.db.prepare('UPDATE usage SET at = MIN(at, ?)').run(now);
@@ -913,8 +912,7 @@ export class TeamFile extends TeamPlain {
     const open = `EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id = m.id AND d.read_at IS NULL AND d.expired_at IS NULL)`;
     const old = this.db.prepare(`SELECT id FROM messages m WHERE project = ? AND NOT ${open} AND created_at <= ?
       AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id = m.id AND (d.expired_at > ? OR d.read_at > ?))`).all(project, now - TEAM_MESSAGE_MS - TEAM_EXPIRED_KEEP_MS, now - TEAM_EXPIRED_KEEP_MS, now - TEAM_MESSAGE_MS) as Array<{ id: string }>;
-    const extra = this.db.prepare(`SELECT id FROM messages m WHERE project = ? AND NOT ${open} ORDER BY seq DESC LIMIT -1 OFFSET ?`).all(project, TEAM_KEEP_READ) as Array<{ id: string }>;
-    for (const { id } of [...old, ...extra]) this.dropMessage(id);
+    for (const { id } of old) this.dropMessage(id);
     this.db.prepare('DELETE FROM presence WHERE beat_at < ?').run(now - TEAM_BEAT_STALE_MS * 1000);
   }
 

@@ -72,7 +72,7 @@ Plain columns hold only ids, times, counts and wake state. Editing them can dela
 
 Environment variables are never used for Codex or Antigravity, because they are inherited from whatever started the app. An agent started from a member's shell has its own id and is a different chat. One server may serve many chats, so nothing about membership is kept in the server between calls. Subagents inside one Claude chat act as that member. The Claude inbox path and token are never stored, logged or passed on.
 
-**Retention.** Messages are kept for 7 days, and an unread one does not use up its 7 days while nothing is looking: every server notes the time it last looked, every 10 minutes at most, and a gap of over an hour is added to each unread message's time. That covers a Mac that was off, and a clock that was wrong and is put right. Beyond that, NorthKeep keeps read ones up to the newest 500 for each project. Unread messages are never pruned for space: a member with 50 unread refuses more with `inbox_full`. An unread message that reaches 7 days is marked `expired`, which its sender sees in `team_inbox`, and is removed a day later. A read one stays at least 7 days after it was read, so a chat back from a long break can finish the work and reply. Shorter gaps are not added, and a clock set far ahead by mistake adds that whole jump.
+**Retention.** Messages are kept for 7 days, and an unread one does not use up its 7 days while nothing is looking: every server notes the time it last looked, every 10 minutes at most, and a gap of over an hour is added to each unread message's time. That covers a Mac that was off, and a clock that was wrong and is put right. The daily limit is what keeps the file small, so nothing is cleared by count. Unread messages are never pruned for space: a member with 50 unread refuses more with `inbox_full`. An unread message that reaches 7 days is marked `expired`, which its sender sees in `team_inbox`, and is removed a day later. A read one stays at least 7 days after it was read, so a chat back from a long break can finish the work and reply. Shorter gaps are not added, and a clock set far ahead by mistake adds that whole jump.
 
 **Deleting a project** clears its rows in every table, except `usage`, and its Keychain stamp in the same operation. Without that stamp, any row left behind by a crash is not a team. Creating a project clears any rows left under that name first, so a reused name starts with handoffs off and no members. Every team call first clears the teams of projects that no longer have a document, so one deleted on another Mac or moved away costs a waiting chat one wake, not many. If the key check fails, the file is reset like the notes file, which also turns handoffs off.
 
@@ -300,6 +300,15 @@ Three of the four, the scar and the request fix are closed. Two wounds, answered
 | A message read after more than a week away was cleared at the next save, so the report on it was refused | It stays at least 7 days after it was read |
 
 Also fixed: one deleted project the Keychain would not clear stopped every other team call. Accepted: a program that keeps the file locked through the last step can still bring the old team back, unconfirmed; and a project whose document is missing at the moment of a team call loses its team, which sync has not been seen to cause.
+
+### Third recheck of the fresh review (new reviewer, the owner allowed a fifth round): CLEARED WITH WOUNDS
+
+Both wounds above are closed on their own scripts, and 520 Keychain failure cases gave no wrong answer. One wound and one scar, answered here and replayed with the reviewer's script:
+
+| Finding | Answer |
+|---|---|
+| Past 500 newer messages, one just read was cleared within the hour, so its reply was refused | The 500 cap is gone; the daily limit already keeps the file small |
+| A message read while the clock was far ahead was kept too long | Its read time is corrected like the others |
 
 ### Review of the Antigravity add-on (new reviewer): CLEARED WITH WOUNDS, then CLEARED on the third recheck
 

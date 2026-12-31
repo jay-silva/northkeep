@@ -24,7 +24,6 @@ export const TEAM_USAGE_MS = DAY;
 export const TEAM_MESSAGE_MS = 7 * DAY;
 /** How long an expired message stays so its sender can still see that it expired. */
 export const TEAM_EXPIRED_KEEP_MS = DAY;
-export const TEAM_KEEP_READ = 500;
 export const TEAM_BEAT_MS = 15 * SECOND;
 export const TEAM_BEAT_STALE_MS = 45 * SECOND;
 export const TEAM_TELL_ABSENT_MS = 10 * MINUTE;

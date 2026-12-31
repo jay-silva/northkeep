@@ -616,7 +616,29 @@ describe('sending', () => {
       team.markGiven(ids.Neon!, send(OPUS, 'Neon', `d${day}-${i}`, at).message.id, 1, 1, at);
     }
     expect(team.unreadCount(ids.Astra!)).toBe(50);
-    expect(team.history(P, T0 + 6 * DAY, 9999).length).toBe(552); // 500 read, 50 for Astra, "fine", and the newest
+    expect(team.history(P, T0 + 6 * DAY, 9999).length).toBe(645); // 594 for Neon, 50 for Astra and "fine"
+  });
+
+  it('a message just read stays for the reply, however many others arrived', () => {
+    const ids = home.setUp(team, { neon: true });
+    const order = send(OPUS, 'Astra', 'the work order', T0).message.id;
+    for (let day = 0; day < 6; day += 1) for (let i = 0; i < 99; i += 1) {
+      const at = T0 + day * (DAY + S) + MIN;
+      team.markGiven(ids.Neon!, send(OPUS, 'Neon', `d${day}-${i}`, at).message.id, 1, 1, at);
+    }
+    const read = T0 + 6 * DAY + H;
+    team.markGiven(ids.Astra!, order, 1, 1, read);
+    send(OPUS, 'Neon', 'one more', read + MIN);
+    expect(team.send(P, ASTRA, { body: 'done', reply_to: order }, read + H).message.reply_to).toBe(order);
+  });
+
+  it('a message read while the clock was a month ahead is cleared a week after it is put right', () => {
+    const ids = home.setUp(team);
+    const id = send(OPUS, 'Astra', 'x', T0).message.id;
+    team.markGiven(ids.Astra!, id, 1, 1, T0 + 30 * DAY);
+    team.due(T0 + H, new Set());
+    send(OPUS, 'Astra', 'later', T0 + 9 * DAY);
+    expect(team.history(P, T0 + 9 * DAY, 99).map((m) => m.message.id)).not.toContain(id);
   });
 
   it('is read only once every part has been given', () => {
