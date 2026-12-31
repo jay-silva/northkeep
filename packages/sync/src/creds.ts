@@ -31,12 +31,17 @@ export function deriveConnectorToken(deviceSecret: Buffer): string {
   return keyedHash(CONNECTOR_TOKEN_LABEL, deviceSecret);
 }
 
-/** ADR 0116: needs the password as well as the recovery key, because the master key does. */
+/**
+ * ADR 0116: needs the password as well as the recovery key, because the master key does.
+ * The server takes only the `nk2_` shape as one of these.
+ */
 export function deriveConnectorTokenV2(masterKey: Buffer): string {
   if (masterKey.length !== 32) {
     throw new Error('master key must be 32 bytes');
   }
-  return keyedHash(CONNECTOR_TOKEN_V2_LABEL, masterKey);
+  // base64url by hand: the phone's Buffer does not know that name.
+  const hash = getPlatform().crypto.generichash(CONNECTOR_TOKEN_V2_LABEL, masterKey).toString('base64');
+  return `nk2_${hash.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
 }
 
 /** Says which identity a device's deletion record belongs to. Kept on the device, never sent. */

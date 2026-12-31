@@ -26,11 +26,12 @@ Old credential: `deriveConnectorToken(deviceSecret)`. New credential: `nk2_` and
 ## App
 - An app that understands `moved` and `moved_elsewhere` ships first. The server accepts swaps only once that is out.
 - The first time it is open and shared folders exist, the app shows one page: "Make your key safer. Your other devices need this version. Your AI apps will need connecting again." Buttons: "Do it now", "Later".
-- Before anything else, the app asks for the new credential's state. If it is not known, the app sends nothing else with it: it uses the old credential, or create. A reply without `known` is an older server, so the old credential is used. So a second device with the same vault simply carries on after a swap or a recovery elsewhere.
+- Before anything else, the app asks for the old credential's state. A reply without `known` is an older server, so the old credential is used and nothing new is ever sent there. An open account it still holds in full means the old credential too. Otherwise the app asks with the new one: known means use it, unknown means create. So a second device with the same vault simply carries on after a swap or a recovery elsewhere.
 - `moved_elsewhere`, or a close this vault did not ask for: "Your online copy was moved or closed from somewhere else. That may have been another copy of your vault, or someone with your recovery key. Start a new one from this device?" Then start again, send, and offer to close the old one, warning that another vault may be using it.
 - That close is recorded against the old account only, so this device does not then refuse to share.
 - "Delete my online copy" closes with the new credential, then the old one, and reports each. It says done when this vault's own accounts are closed. If the server says another is open, it adds: "Another online copy made with your key is still open." If this vault did not open the old account, it first warns that another vault may be using it.
-- Each server address remembers whether it has swapped, so an older self-hosted server keeps working with the old credential.
+- Nothing about a swap is stored on the device: the server is asked each time, and any refusal other than "no such route" is an error, never read as an older server.
+- Looking, unsharing or fetching never opens an account. Only a push or a connecting code does.
 - Readable export then import makes a new vault with a new salt, so a new credential. It meets `moved_elsewhere` and is asked the same question.
 
 ## Still possible with only the key (say it plainly)

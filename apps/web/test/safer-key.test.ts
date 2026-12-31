@@ -14,7 +14,7 @@ import { UiSession } from '../src/session.js';
 const passphrase = 'web 0116 passphrase';
 const secret = Buffer.alloc(32, 9);
 const OLD = deriveConnectorToken(secret);
-const OTHER = 'credential-of-another-vault-with-this-key';
+const OTHER = `nk2_${'z'.repeat(43)}`;
 const [CLOUD, SYNC] = NORTHKEEP_SERVERS.map((s) => s.url) as [string, string];
 const prevHome = process.env.NORTHKEEP_HOME;
 let dir: string;
