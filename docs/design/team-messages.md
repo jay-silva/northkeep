@@ -119,7 +119,7 @@ Steps, in this order:
 1. From plain columns: an unopened delivery is due. Otherwise stop.
 2. Open the policy record. If the vault is locked, the team is paused or the member is not `in`, stop and look again in 30 s. No other program is run.
 3. In one transaction, confirm the member is still due and set the wake to `sending`. Several servers therefore send one.
-4. Send it. In one transaction, set it to `out` only if it is still `sending`, so an answer that came first is kept. If the send fails, record `unreachable` and try again after about 1 minute, then about every 10 minutes. A program that failed to reach a chat lets the others try first next time: 10 s for each failure in a row, 60 s at most, and up to 10 s more at random. So a second Antigravity that cannot reach a chat does not keep a working one from it for long, unless it also restarts between tries. Codex's program must exist inside its app bundle; `agentapi` is the one Antigravity puts on the sidecar's path. The chat id must match `^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$`.
+4. Send it. In one transaction, set it to `out` only if it is still `sending`, so an answer that came first is kept. If the send fails, record `unreachable` and try again after about 1 minute, then about every 10 minutes. A program that failed to reach a chat lets the others try first next time: 10 s for each failure in a row, 60 s at most, and up to 10 s more at random. So a second Antigravity that cannot reach a chat does not keep a working one from it for long, unless it also restarts between tries. After an outage of hours the two are close to even, and the wait passed an hour in 3 of 70 simulated rounds. Codex's program must exist inside its app bundle; `agentapi` is the one Antigravity puts on the sidecar's path. The chat id must match `^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$`.
 
 Any open member's server, or the sidecar, runs these steps for Codex members. A wake left at `sending` for 60 s, because a server crashed, is sent again. That can wake a chat twice, which is harmless.
 
@@ -303,7 +303,7 @@ Also fixed: one deleted project the Keychain would not clear stopped every other
 
 ### Review of the Antigravity add-on (new reviewer): CLEARED WITH WOUNDS
 
-No memory access, no secret passed on and no false "sent". Five flesh wounds, answered in this version and rechecked once. The recheck closed three, found the first and third only partly closed, and found that the first fix had made Connect use some add-ons a user had made. The answers below include the fixes for that:
+No memory access, no secret passed on and no false "sent". Five flesh wounds, answered in this version and rechecked once. The recheck closed three, found the first and third only partly closed, and found that the first fix had made Connect use some add-ons a user had made. A second recheck closed those too and found one more, caused by the fix: a folder of that name that NorthKeep could not read broke the Connect screen for every app. It now counts as the user's. The answers below include all of these fixes:
 
 | Finding | Answer |
 |---|---|

@@ -38,9 +38,15 @@ function present(file: string): fs.Stats | null {
   }
 }
 
-/** Only what a Mac or a stopped Connect leaves behind. Anything else, or a link, may be the user's. */
+/** Only what a Mac or a stopped Connect leaves behind. Anything else, a link, or a folder that cannot be read may be the user's. */
 function onlyLeftovers(dir: string): boolean {
-  return fs.readdirSync(dir, { withFileTypes: true }).every((entry) =>
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  return entries.every((entry) =>
     entry.isDirectory()
       ? onlyLeftovers(path.join(dir, entry.name))
       : entry.isFile() && (entry.name === '.DS_Store' || entry.name.endsWith('.northkeep-tmp')));

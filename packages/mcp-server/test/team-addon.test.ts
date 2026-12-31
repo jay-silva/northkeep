@@ -95,6 +95,19 @@ describe('the Antigravity add-on', () => {
     expect(fs.readdirSync(plugin, { recursive: true }).filter((f) => fs.statSync(path.join(plugin, String(f))).isFile())).toEqual([name]);
   });
 
+  it('counts a folder it cannot read as somebody else\'s, and still answers', () => {
+    const locked = path.join(plugin, 'private');
+    fs.mkdirSync(locked, { recursive: true });
+    fs.chmodSync(locked, 0);
+    try {
+      expect(antigravityStatus(dir)).toEqual({ connected: false });
+      expect(() => connectAntigravity(entry, [], dir)).toThrow(/did not make/);
+      expect(disconnectAntigravity(dir)).toEqual({ removed: false });
+    } finally {
+      fs.chmodSync(locked, 0o700);
+    }
+  });
+
   it('never writes or deletes through a link inside the folder', () => {
     connectAntigravity(entry, [], dir);
     const theirs = path.join(dir, 'mcp_config.json');
