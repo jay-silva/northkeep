@@ -23,6 +23,8 @@ const {
   savePendingStampSha,
   saveConnectorPairedAt,
   loadConnectorPairedAt,
+  saveFoldersUnsent,
+  loadFoldersUnsent,
   saveConnectorServerUrl,
   saveSyncServerUrl,
   loadSyncServerUrl,
@@ -178,5 +180,21 @@ describe('deleting hosted data (ADR 0107)', () => {
     expect((await loadHostedRecord()).closed).toHaveLength(1);
     await wipeAllSecrets();
     expect(keychain.size).toBe(0);
+  });
+});
+
+describe('folders a new online copy is still missing (ADR 0116)', () => {
+  it('is remembered until they are sent, and goes with a wipe or a change of server', async () => {
+    expect(await loadFoldersUnsent()).toBe(false);
+    await saveFoldersUnsent(true);
+    expect(await loadFoldersUnsent()).toBe(true);
+    await saveFoldersUnsent(false);
+    expect(await loadFoldersUnsent()).toBe(false);
+    await saveFoldersUnsent(true);
+    await wipeAllSecrets();
+    expect(await loadFoldersUnsent()).toBe(false);
+    await saveFoldersUnsent(true);
+    await saveConnectorServerUrl('https://other.example');
+    expect(await loadFoldersUnsent()).toBe(false);
   });
 });

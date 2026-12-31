@@ -12,6 +12,7 @@ import {
   selectAllScopes,
   shareAllTotals,
   type ConnectorFailure,
+  type KeyRow,
   type SharedScopeStore,
   unshareFailureText,
 } from '../../src/lib/connect-flow';
@@ -50,7 +51,7 @@ export default function ManageScopes() {
   const [syncResult, setSyncResult] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<ConnectorFailure | null>(null);
   const [who, setWho] = useState(false);
-  const [keyRow, setKeyRow] = useState<'safer' | 'moved' | 'old' | null>(null);
+  const [keyRow, setKeyRow] = useState<KeyRow | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -242,8 +243,8 @@ export default function ManageScopes() {
         {keyRow ? (
           <LineRow
             title={KEY_ROWS[keyRow]}
-            tags={keyRow === 'moved' ? [{ text: 'Needs you', warn: true }] : []}
-            onPress={() => !busy && router.push(`/safer-key?page=${keyRow === 'old' ? 'close' : keyRow}`)}
+            tags={keyRow === 'moved' || keyRow === 'unsent' ? [{ text: 'Needs you', warn: true }] : []}
+            onPress={() => !busy && router.push(`/safer-key?page=${keyRow === 'old' ? 'close' : keyRow === 'unsent' ? 'empty' : keyRow}`)}
           />
         ) : null}
         {connecting ? null : <Button title="Connect an app" onPress={() => router.push('/sharing/pair')} />}
@@ -376,6 +377,7 @@ export default function ManageScopes() {
 const KEY_ROWS = {
   safer: 'Make your key safer',
   moved: 'Your online copy was moved or closed',
+  unsent: 'Send my folders',
   old: 'Close the old online copy',
 };
 
