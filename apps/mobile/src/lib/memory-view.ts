@@ -93,9 +93,15 @@ function isPlainMemory(entry: MemoryEntry): boolean {
   return !isLivingPageDoc(entry) && extractLivingPageProposalMeta(entry) === null && !isProjectPaperwork(entry);
 }
 
+/** A project version the person set aside. It is listed under that project's Saved versions. */
+function isSetAsideVersion(entry: MemoryEntry): boolean {
+  const mark = entry.metadata?.connector as { discarded?: unknown } | undefined;
+  return entry.scope.startsWith('project:') && typeof mark?.discarded === 'string';
+}
+
 export function tabEntries(entries: readonly MemoryEntry[], tab: 'memories' | 'notes', folder: string | null): MemoryEntry[] {
   return entries.filter(
-    (e) => isPlainMemory(e) && (tab === 'notes') === (e.scope === AI_NOTES_SCOPE) && (tab === 'notes' || folder === null || e.scope === folder),
+    (e) => isPlainMemory(e) && !isSetAsideVersion(e) && (tab === 'notes') === (e.scope === AI_NOTES_SCOPE) && (tab === 'notes' || folder === null || e.scope === folder),
   );
 }
 

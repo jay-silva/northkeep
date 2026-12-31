@@ -43,6 +43,12 @@ describe('tabs and folders', () => {
     expect(tabEntries(all, 'notes', 'work').map((e) => e.id)).toEqual(['c']);
   });
 
+  it('leaves a set-aside project version to its project, though search still finds it', () => {
+    const aside = { ...entry('x', 'project:garden'), content: '# Version\n\nplum trees', metadata: { connector: { discarded: 'c1' } } };
+    expect(tabEntries([...all, aside], 'memories', null).map((e) => e.id)).toEqual(['a', 'b', 'd']);
+    expect(searchEverything([aside], 'plum').map((e) => e.id)).toEqual(['x']);
+  });
+
   it('lists plain folders, always with Personal', () => {
     expect(folders(all)).toEqual(['personal', 'work']);
     expect(folders([])).toEqual(['personal']);
