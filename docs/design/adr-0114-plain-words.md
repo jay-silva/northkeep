@@ -85,6 +85,9 @@ Second recheck by the same reviewer: three closed, two still open for one unusua
 - A few characters grow up to eighteenfold when made plain, and a memory full of them still stalled the Mac. At most 20,000 characters of a source, and a million across one change, are now read.
 Also taken in: three more letters that draw like a quote mark, and an app that calls itself a built-in word such as "constructor".
 Accepted: other rare letters may still resemble a quote mark. The real closing mark always follows, and the app's reason has a section of its own.
+Third recheck by the same reviewer: both closed, with two new ones in the same code:
+- An accented letter from another alphabet, such as ё for ë, still made two sources look like one. Looking for look-alikes always leaves one more, so the approach changed: whenever a change cites more than one memory, each name carries its own number. The words that differ still follow when two start alike.
+- Codes for memories that do not exist shortened how much of a real one was read, without saying so. They no longer count, and a source that was cut always ends in "…".
 Accepted: two sources alike for as far as they are read are told apart by number only.
 
 Accepted: letters with more than three marks of their own, such as fully pointed Hebrew, are named as marked, and an invisible mark between two emoji is not named.

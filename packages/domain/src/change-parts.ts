@@ -354,35 +354,57 @@ function sourceWords(source: string, max: number): string {
 
 const LOOKALIKES = new RegExp(`[${[...LOOKS_LIKE.keys()].join('')}]`, 'gu');
 
-/** Two different memories never get the same name: each gets the words only it has, and a number. */
+/** Letters without their accents, in one alphabet, to notice sources a person could mix up. */
+const roughly = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').replace(LOOKALIKES, (c) => LOOKS_LIKE.get(c)!);
+
+/**
+ * With more than one source each has its number, so no two names can be the same,
+ * whatever their letters look like. Those that start alike also get the words that differ.
+ */
 function sourceNames(ids: Iterable<string>, sourceText: (id: string) => string | null): Map<string, string> {
-  const groups = new Map<string, Array<{ id: string; text: string; drawn: string }>>();
-  const unique = new Set(ids);
-  const max = Math.min(SOURCE_READ_MAX, Math.floor(SOURCES_READ_MAX / unique.size));
-  for (const id of unique) {
+  const found = [...new Set(ids)].flatMap((id) => {
     const source = sourceText(id);
-    if (source === null) continue;
+    return source === null ? [] : [{ id, source }];
+  });
+  const max = Math.min(SOURCE_READ_MAX, Math.floor(SOURCES_READ_MAX / found.length));
+  const list = found.map(({ source }, at) => {
     const text = sourceWords(source, max);
-    const drawn = text.replace(LOOKALIKES, (c) => LOOKS_LIKE.get(c)!);
-    const short = tameOneLine(drawn, SOURCE_NAME_MAX);
-    groups.set(short, [...(groups.get(short) ?? []), { id, text, drawn }]);
+    return { at, text, more: text.length > SOURCE_NAME_MAX || source.length > max, rough: roughly(text), apart: 0 };
+  });
+  const groups = new Map<string, typeof list>();
+  for (const one of list) {
+    const start = one.rough.slice(0, SOURCE_NAME_MAX / 2);
+    const group = groups.get(start);
+    if (group) group.push(one);
+    else groups.set(start, [one]);
   }
-  const names = new Map<string, string>();
   for (const group of groups.values()) {
     // Sorted, the longest start a text shares with any other is one it shares with a neighbour.
-    const sorted = [...group].sort((x, y) => (x.drawn < y.drawn ? -1 : x.drawn > y.drawn ? 1 : 0));
-    const apart = new Map(sorted.map((m, i) => [m.id, Math.max(...[sorted[i - 1], sorted[i + 1]].map((n) => (n ? sharedStart(m.drawn, n.drawn) : 0)))]));
-    group.forEach(({ id, text }, i) => {
-      let name = quoted(text, SOURCE_NAME_MAX) + (text.length > SOURCE_NAME_MAX ? ' …' : '');
-      if (group.length > 1) {
-        const at = apart.get(id)!;
-        if (at < text.length && at > 0) name += ` ${quoted(text.slice(Math.max(0, at - 10)), SOURCE_NAME_MAX)}`;
-        name += ` (memory ${i + 1} of ${group.length} that start this way)`;
-      }
-      names.set(id, name);
-    });
+    group.sort((x, y) => (x.rough < y.rough ? -1 : x.rough > y.rough ? 1 : 0));
+    for (let i = 1; i < group.length; i += 1) {
+      const shared = sharedStart(group[i - 1]!.rough, group[i]!.rough);
+      group[i - 1]!.apart = Math.max(group[i - 1]!.apart, shared);
+      group[i]!.apart = shared;
+    }
   }
-  return names;
+  return new Map(list.map(({ at, text, more, rough, apart }) => {
+    let name = quoted(text, SOURCE_NAME_MAX) + (more ? ' …' : '');
+    if (apart > SOURCE_NAME_MAX / 2 && apart < rough.length) name += ` ${quoted(text.slice(Math.max(0, roughIndex(text, apart) - 10)), SOURCE_NAME_MAX)}`;
+    if (list.length > 1) name += ` (memory ${at + 1} of ${list.length})`;
+    return [found[at]!.id, name];
+  }));
+}
+
+/** Where in `text` the letter at `at` of its rough form sits. */
+function roughIndex(text: string, at: number): number {
+  let seen = 0;
+  let index = 0;
+  for (const c of text) {
+    if (seen >= at) break;
+    seen += roughly(c).length;
+    index += c.length;
+  }
+  return index;
 }
 
 function sharedStart(a: string, b: string): number {

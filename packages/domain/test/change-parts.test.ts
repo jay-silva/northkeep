@@ -108,7 +108,7 @@ describe('a suggested summary', () => {
 
   it('shows a change to where a fact came from', () => {
     const change = summaryChange(now, { ...now, content: now.content.replace('one', 'two') }, names);
-    expect(drawn(change.text!)).toContain('[-{from “Stove swept”}][+{from “Sweep invoice”}]');
+    expect(drawn(change.text!)).toContain('[-{from “Stove swept” (memory 1 of 2)}][+{from “Sweep invoice” (memory 2 of 2)}]');
   });
 
   it('keeps a made-up source code as written, since an app can hide words in it', () => {
@@ -123,7 +123,7 @@ describe('a suggested summary', () => {
     const [cut, add] = /\[-(.*)\]\[\+(.*)\]/.exec(swap('two'))!.slice(1);
     expect(cut).not.toBe(add);
     expect(add).toContain('Bob keeps it');
-    expect(swap('six')).toContain('(memory 2 of 2 that start this way)');
+    expect(swap('six')).toContain('(memory 2 of 2)');
   });
 
   it('tells memories apart when only hidden or look-alike characters differ early on', () => {
@@ -135,8 +135,8 @@ describe('a suggested summary', () => {
     for (const c of ['\u034f', '\ufe0f', '\u115f', '\u2800', '\u3164', '\u0336', '\u200b']) {
       const text = drawnFor(`${start.replace('boat', `bo${c}at`)}until summer ends, then Bob keeps it.`);
       expect(text, c.codePointAt(0)!.toString(16)).toContain('Bob keeps it');
-      expect(text).toContain('(memory 1 of 2 that start this way)');
-      expect(text).toContain('(memory 2 of 2 that start this way)');
+      expect(text).toContain('(memory 1 of 2)');
+      expect(text).toContain('(memory 2 of 2)');
       expect(text).not.toContain(c);
     }
     expect(drawnFor(`${start.replace('boat', 'bоat')}until summer ends, then Bob keeps it.`)).toContain('memory 2 of 2');
@@ -146,8 +146,26 @@ describe('a suggested summary', () => {
       const words: Record<string, string> = { one: `${cafe}until guests leave.`, two: `${cafe.replace('\u00e9', `e${between}\u0301`)}until summer ends, then Bob keeps it.` };
       const text = drawn(summaryChange(now, { ...now, content: now.content.replace('one', 'two') }, (x) => words[x] ?? null).text!);
       expect(text).toContain('Bob keeps it');
-      expect(text).toContain('(memory 1 of 2 that start this way)');
+      expect(text).toContain('(memory 1 of 2)');
     }
+  });
+
+  it('numbers every source, so letters nobody listed cannot make two look like one', () => {
+    for (const [ours, theirs] of [['ë', 'ё'], ['ï', 'ї'], ['ä', 'ӓ'], ['ö', 'ӧ'], ['é', 'е\u0301'], ['o', 'ᴏ']]) {
+      const words: Record<string, string> = { one: `My red kayak paddle sits behind the caf${ours} on Water Street until June.`, two: `My red kayak paddle sits behind the caf${theirs} on Water Street but Bob changed every lock.` };
+      const text = drawn(summaryChange(now, { ...now, content: now.content.replace('one', 'two') }, (x) => words[x] ?? null).text!);
+      expect(text, theirs).toContain('(memory 1 of 2)');
+      expect(text, theirs).toContain('(memory 2 of 2)');
+      if (ours !== 'o') expect(text, theirs).toContain('Bob changed every lock');
+    }
+  });
+
+  it('does not let codes for nothing cut a source short unseen', () => {
+    const source = `Ann holds the alarm code.${'\u200b'.repeat(3000)} That stopped in March.`;
+    const content = `Fact [m:one]${Array.from({ length: 900 }, (_, i) => `[m:none-${i}]`).join('')}`;
+    expect(summaryChange(null, { ...now, content }, (id) => (id === 'one' ? source : null)).sources).toEqual(['“Ann holds the alarm code. That stopped in March.”']);
+    const cut = summaryChange(null, { ...now, content: 'Fact [m:one]' }, () => `Ann holds the code.${'\u200b'.repeat(30_000)} Not now.`).sources;
+    expect(cut).toEqual(['“Ann holds the code.” …']);
   });
 
   it('does not stall on characters that grow when made plain', () => {
