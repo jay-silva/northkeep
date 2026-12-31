@@ -64,6 +64,14 @@ describe('Command Center UI (M2)', () => {
     expect(await shown(['p3', 'p2'])).toEqual(['gone']);
   });
 
+  it('says what to do when the app does not answer, and still lets a stopped request stop', async () => {
+    const start = script.indexOf('async function api(route');
+    const source = script.slice(start, script.indexOf('// Open an external link.', start));
+    const api = (fail: Error) => new Function('fetch', `const TOKEN = '';\n${source}\nreturn api('/x');`)(async () => { throw fail; });
+    await expect(api(new TypeError('Failed to fetch'))).rejects.toThrow('NorthKeep did not answer. Try again.');
+    await expect(api(Object.assign(new Error('stopped'), { name: 'AbortError' }))).rejects.toThrow('stopped');
+  });
+
   it('lists the memories behind a change when both full versions show', () => {
     const start = script.indexOf('function renderChange(change) {');
     const source = script.slice(start, script.indexOf('async function loadSharedBrains()', start));

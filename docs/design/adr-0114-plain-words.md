@@ -109,6 +109,7 @@ First review of that approach, 2026-12-30: CLEARED WITH WOUNDS. 19,931 random ed
 - Another suggestion arriving closed the memory being read. Now only the count moves.
 - Leaving a code out could join two words ("now [code]here" read "nowhere"). A space always stays.
 Recheck, same day: all five closed. Two new gaps, both fixed: a real code placed inside typed words hid them from the "not a source" mark, so words are now joined before the check; and the phone kept an old "has changed since" answer while a card stayed open, so it now reads it each time. Other phrasings, such as "see memory 2", are not marked; the filled label is what tells ours apart.
+Second recheck, same day: CLEARED, no findings. Noted: on the phone a source label opens its row without scrolling to it, and VoiceOver uses the rows rather than the labels.
 First-time testers, same day: the job was done with one wrong turn, pressing "from memory 2" when it did nothing. It now opens that memory's row on both apps. "2 of 2" disagreed with the badge's 4; both apps now say how many are left.
 Accepted: when an app changes a fact but keeps its code, the code is not in the changed words, so that memory is not listed. KNOWN-LIMITS says so.
 

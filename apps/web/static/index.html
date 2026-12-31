@@ -1807,7 +1807,7 @@
       headers: { 'X-NorthKeep-Token': TOKEN, ...(opts.json ? { 'Content-Type': 'application/json' } : {}) },
       body: opts.json ? JSON.stringify(opts.json) : (opts.body ?? undefined),
       ...(opts.signal ? { signal: opts.signal } : {}),
-    });
+    }).catch((ex) => { throw ex.name === 'AbortError' ? ex : new Error('NorthKeep did not answer. Try again.'); });
     const data = await res.json().catch(() => ({}));
     if (res.status === 423) { showUnlock(); throw new Error('locked'); }
     if (!res.ok) { const e = new Error(data.error || ('HTTP ' + res.status)); e.status = res.status; e.code = data.code; e.current = data.current; e.data = data; throw e; }
