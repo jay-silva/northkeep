@@ -156,11 +156,12 @@ export async function startAgainConnector(opts: AccessOptions): Promise<{ bearer
 /**
  * Closes the copy left behind. After an ordinary swap the recovery key's
  * credential closes this vault's own copy, so the server is asked first.
+ * False when there was none to close.
  */
-export async function closeOldConnector(opts: AccessOptions): Promise<void> {
+export async function closeOldConnector(opts: AccessOptions): Promise<boolean> {
   const standing = await connectorStanding(opts);
   const left = standing.kind === 'moved' || ((standing.kind === 'ready' || standing.kind === 'closed') && standing.old_open);
-  if (!left) return;
+  if (!left) return false;
   const res = await fetch(`${canonicalServer(opts.server)}/client/account?waiting=any`, {
     method: 'DELETE',
     headers: { authorization: `Bearer ${deriveConnectorToken(opts.deviceSecret)}` },
@@ -168,6 +169,6 @@ export async function closeOldConnector(opts: AccessOptions): Promise<void> {
     signal: timeoutSignal(TIMEOUT_MS),
   });
   const body = (await res.json().catch(() => ({}))) as { own_closed?: unknown };
-  if (res.status === 200 || (res.status === 409 && body.own_closed === true)) return;
+  if (res.status === 200 || (res.status === 409 && body.own_closed === true)) return true;
   throw new Error(`Connector server returned HTTP ${res.status}. The old online copy is still open. Try again.`);
 }

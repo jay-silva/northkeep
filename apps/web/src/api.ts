@@ -1236,8 +1236,7 @@ async function dispatch(
       const server = url === undefined ? known[0] : known.find((k) => typeof url === 'string' && sameServer({ service: 'cloud', url: k }, { service: 'cloud', url }));
       if (server === undefined) return bad(404, 'That server is not on the list.');
       if (!session.isUnlocked()) throw new LockedError();
-      await closeOldConnector({ server, deviceSecret: deviceSecretOrError(), masterKey: () => session.masterKeyCopy() });
-      return ok({});
+      return ok({ closed: await closeOldConnector({ server, deviceSecret: deviceSecretOrError(), masterKey: () => session.masterKeyCopy() }) });
     }
     if (!config) return bad(400, 'Set a connector server first.');
     if (action === 'later') {
@@ -1255,9 +1254,10 @@ async function dispatch(
     }
     if (action === 'start_again') {
       const entitlement = await maybeEntitlement(deviceSecret);
-      const { bearer, old_open } = await startAgainConnector({ ...access, ...(entitlement ? { entitlement } : {}) });
+      // First, so a new copy whose answer is lost is still filled by the next automatic push.
       forgetConnectorPush();
       session.connectorAutoPush.resume();
+      const { bearer, old_open } = await startAgainConnector({ ...access, ...(entitlement ? { entitlement } : {}) });
       try {
         const push = await manualPush(session, config.server, deviceSecret, bearer, entitlement);
         return ok({ old_open, pushed: push?.pushed ?? 0 });

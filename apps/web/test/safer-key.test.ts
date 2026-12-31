@@ -323,6 +323,17 @@ describe('what the first review of the app side found', () => {
     expect((await act('start_again')).body).toMatchObject({ old_open: true, pushed: 1 });
   });
 
+  it('a new copy whose answer was lost is filled by the next automatic update', async () => {
+    await start(true);
+    await openAsBefore();
+    expect((await call('POST', '/api/share/push', {})).status).toBe(200);
+    await cloud(OLD, 'POST', '/client/account/swap', { new: OTHER });
+    hosted.lost.add('POST /client/account/create');
+    expect((await act('start_again')).status).toBe(500);
+    await auto().runOnce();
+    expect(await held(mine)).toEqual(['notes']);
+  });
+
   it('a first upload that failed is sent by the next automatic update', async () => {
     await start(true);
     await openAsBefore();
@@ -342,7 +353,7 @@ describe('what the first review of the app side found', () => {
     await act('close_old');
     expect((await state(OLD)).state).toBe('open');
     await act('safer');
-    expect((await act('close_old')).status).toBe(200);
+    expect((await act('close_old')).body).toEqual({ closed: false });
     expect((await state(mine)).state).toBe('open');
   });
 });

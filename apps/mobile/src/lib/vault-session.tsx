@@ -176,7 +176,7 @@ export interface OnlineKey {
   /** `sent: false`: the new copy exists and is still empty, so offer Send again. */
   startAgain(): Promise<{ old_open: boolean; sent: boolean }>;
   /** `server`: after "Delete my online copy", the one whose result said another copy is open. */
-  closeOld(server?: string): Promise<void>;
+  closeOld(server?: string): Promise<boolean>;
 }
 
 export interface VaultSession {
@@ -1593,7 +1593,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         if (isDemoRef.current || !secretHex || !closed) throw new Error('That online copy is not on this phone’s list.');
         const secret = Buffer.from(secretHex, 'hex');
         try {
-          await closeOldConnector(connectorAccess(closed.url, secret));
+          return await closeOldConnector(connectorAccess(closed.url, secret));
         } finally {
           memzero(secret);
         }
