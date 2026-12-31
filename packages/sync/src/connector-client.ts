@@ -1599,7 +1599,7 @@ export function applyPendingToVault(opts: {
     if (took.wrote) wrote = true;
   }
 
-  if (wrote) opts.vault.save();
+  if (wrote || opts.vault.lastSaveFailed) opts.vault.save();
   return {
     result: {
       added,

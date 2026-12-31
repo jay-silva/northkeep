@@ -495,6 +495,7 @@ export class Vault {
   private closed = false;
   /** ADR 0097 D3: the nonce of the file this handle opened or last wrote; null when it expects no file yet. */
   private fileNonce: Buffer | null;
+  private unsaved = false;
   private autoCompaction: AutoCompaction | null = null;
   private hasSchema06Cache: boolean | null = null;
   private hasSchema10Cache: boolean | null = null;
@@ -843,9 +844,18 @@ export class Vault {
     if (vacuum) this.db.exec('VACUUM');
   }
 
+  /**
+   * True when the last save() failed: this open vault then holds changes the file does not.
+   * Save again before telling any server it may drop its copy.
+   */
+  get lastSaveFailed(): boolean {
+    return this.unsaved;
+  }
+
   /** Serialize → encrypt with a fresh nonce → atomic replace, keeping the previous file as .bak. */
   save(): void {
     this.assertOpen();
+    this.unsaved = true;
     // Invariant (ADR 0067 D3): core never saves inside a transaction. VACUUM
     // would throw there on the phone, whose driver cannot report the state.
     if (this.db.inTransaction === true) throw new Error('Vault.save() was called inside a transaction.');
@@ -876,6 +886,7 @@ export class Vault {
       throw err;
     }
     this.fileNonce = nonce;
+    this.unsaved = false;
     for (const listener of saveListeners) {
       try {
         listener(this.path);
