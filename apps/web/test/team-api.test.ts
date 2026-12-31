@@ -124,6 +124,12 @@ describe('the team routes (ADR 0113)', () => {
     expect(body.messages).toEqual([expect.objectContaining({ project: 'garden', title: 'garden', text: 'Plant the beds' })]);
     expect((await messages('GET', '/asking')).body).toEqual({ asking: 1 });
     for (const secret of [OPUS.chat_id, ASTRA.chat_id, ...stamps.get('garden'), ...stamps.get('_all')]) expect(JSON.stringify(body)).not.toContain(secret);
+    const { get } = stamps;
+    stamps.get = (p) => { if (p === 'garden') throw new Error('Keychain busy'); return get(p); };
+    expect((await messages()).body).toMatchObject({ handoffs: true, projects: [{ project: 'garden', unreadable: true }, { project: 'attic', unreadable: false }] });
+    expect((await messages('POST', '/pause', { paused: true })).body.paused).toBe(true);
+    expect((await messages('GET', '/asking')).body).toEqual({ asking: 1 });
+    stamps.get = get;
     expect((await handleProjectsApi(session, 'DELETE', '/api/projects/attic', Buffer.alloc(0)))!.status).toBe(200);
     expect((await messages()).body.projects).toHaveLength(1);
     expect((await messages('GET', '/asking')).body).toEqual({ asking: 0 });

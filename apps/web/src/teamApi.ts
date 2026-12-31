@@ -49,21 +49,21 @@ function messages(team: TeamFile, project: string, now: number) {
   }));
 }
 
-function view(team: TeamFile, project: string, now: number) {
-  const policy = team.policy(project);
+function look(team: TeamFile, project: string, now: number) {
+  const { members, requests, set_up_again } = team.look(project, now);
   return {
-    ...team.switches(),
-    team: policy === null ? null : {
-      reconnect_chatgpt: policy.members.some((m) => m.app === 'codex') && chatgptNeedsKeepLoaded(),
-      members: policy.members.map((m) => ({ id: m.id, name: m.name, app: m.app, chat: m.chat_id.slice(-4), state: team.waitsInCodex(m, now) ? 'queued' : team.reach(m, now), unread: team.unreadCount(m.id) })),
+    team: members === null ? null : {
+      reconnect_chatgpt: members.some((m) => m.app === 'codex') && chatgptNeedsKeepLoaded(),
+      members: members.map((m) => ({ id: m.id, name: m.name, app: m.app, chat: m.chat_id.slice(-4), state: team.waitsInCodex(m, now) ? 'queued' : team.reach(m, now), unread: team.unreadCount(m.id) })),
     },
-    requests: team.requests(project, now).map((r) => ({ id: r.id, name: r.name, app: r.app, chat: r.chat_id.slice(-4), asked_at: new Date(r.asked_at).toISOString(), takes_over: r.takes_over !== null,
+    requests: requests.map((r) => ({ id: r.id, name: r.name, app: r.app, chat: r.chat_id.slice(-4), asked_at: new Date(r.asked_at).toISOString(), takes_over: r.takes_over !== null,
       still_open: r.takes_over !== null && team.reach({ id: r.takes_over, name: r.name, app: r.app }, now) !== 'closed',
     })),
-    messages: messages(team, project, now),
-    set_up_again: team.mustSetUpAgain(project),
+    set_up_again,
   };
 }
+
+const view = (team: TeamFile, project: string, now: number) => ({ ...team.switches(), ...look(team, project, now), messages: messages(team, project, now) });
 
 function parse(body: Buffer, action: string): Record<string, unknown> | null {
   if (body.length > 16 * 1024) return null;
@@ -151,12 +151,18 @@ async function overview(session: UiSession): Promise<Response> {
       const now = Date.now();
       const used = new Set(team.projects());
       const shown = live.filter(({ project }) => used.has(project)).map(({ project, title, lineage }) => {
-        team.forProject(project, lineage);
-        return { project, title, ...view(team, project, now) };
+        // One project's Keychain entry failing must not take the switches off the page.
+        try {
+          team.forProject(project, lineage);
+          return { project, title, unreadable: false, ...look(team, project, now), messages: messages(team, project, now) };
+        } catch (error) {
+          if (isDamaged(error)) throw error;
+          return { project, title, unreadable: true, team: null, requests: [], set_up_again: false, messages: [] };
+        }
       });
       return {
         ...team.switches(), set_up_again: false, names,
-        projects: shown.map(({ messages: _sent, handoffs: _on, paused: _held, ...rest }) => rest).filter((p) => p.requests.length > 0 || p.set_up_again || (p.team?.members.length ?? 0) > 0),
+        projects: shown.map(({ messages: _sent, ...rest }) => rest).filter((p) => p.unreadable || p.requests.length > 0 || p.set_up_again || (p.team?.members.length ?? 0) > 0),
         messages: shown.flatMap((p) => p.messages.map((m) => ({ ...m, project: p.project, title: p.title })))
           .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, SHOWN_MESSAGES),
       };
@@ -174,8 +180,13 @@ async function asking(session: UiSession): Promise<Response> {
     return reply(200, withFile(session, false, (team) => {
       const used = new Set(team.projects());
       return { asking: live.filter(({ project }) => used.has(project)).reduce((sum, { project, lineage }) => {
-        team.forProject(project, lineage);
-        return sum + team.requests(project, Date.now()).length;
+        try {
+          team.forProject(project, lineage);
+          return sum + team.look(project, Date.now()).requests.length;
+        } catch (error) {
+          if (isDamaged(error)) throw error;
+          return sum;
+        }
       }, 0) };
     }));
   } catch (error) {

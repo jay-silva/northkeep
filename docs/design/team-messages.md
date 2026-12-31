@@ -144,9 +144,9 @@ Notice on a handoff while the switch is on:
 
 ## Mac app
 
-A Messages page in the sidebar, with a count when a chat wants to join. From the top: the one handoff switch and Pause for every project, shown before any chat has joined; each project's chats, those asking to join first, with Let in, No and Remove; the line to paste into a new chat; and the latest 50 messages of all projects. It refreshes every 4 seconds while it is open, and the count every 15 seconds.
+A Messages page in the sidebar, with a count when a chat wants to join. From the top: the one handoff switch for every project, shown before any chat has joined, and one Pause once a chat has; each project's chats, those asking to join first, with Let in, No and Remove; the line to paste into a new chat; and the latest 50 messages of all projects. It refreshes every 4 seconds while it is open, and the count every 15 seconds.
 
-The switch and Pause are one record, `_all`, which no project can be named, in the same table and with the same Keychain stamp and two-step change as a team record. Never set, it means off and not paused. Set and then missing, edited or put back to an older one, it means off and paused until the user resumes with the passphrase. The same happens if the very first change to it is cut off half way. A new file starts it over, since it has no teams. Team membership stays per project, and so does the rule that handed-over work stays inside its project.
+The switch and Pause are one record, `_all`, which no project can be named, in the same table and with the same Keychain stamp and two-step change as a team record. Never set, it means off and not paused. Set and then missing, edited or put back to an older one, it means off and paused until the user resumes with the passphrase. The same happens if the very first change to it is cut off half way. So does a new or replaced file, because the Keychain still says the switch was set. Team membership stays per project, and so does the rule that handed-over work stays inside its project.
 
 The project page keeps a one-line Messages row (from the simpler-screens work), without the switch. It says what needs the user, such as "Astra is asking to join", or how many messages are unread. It opens in place and refreshes every 4 seconds. It shows the team (name, app, state, Remove), chats asking to join, a link to the Messages page, and the conversation with read state. The user cannot type a message there in this version. Every route needs the session token and an unlocked vault.
 
@@ -347,3 +347,12 @@ Accepted: a wake program still running when a sidecar is stopped can outlive it;
 ### Live test of the Antigravity add-on, 2026-12-30
 
 Installed from this code into the running app, with a throwaway vault: a chat asked to join, was let in, went idle, woke within 1 s of a message, read it and replied, and the reply was stored for the other member. Removing the add-on stopped both its programs. The test found two defects, both fixed: a `tools` setting that turned the tools off, and a send to a deleted chat that looked successful.
+
+### Review of the one switch, 2026-12-31 (new reviewer): NOT CLEARED, then rechecked
+
+| Finding | Answer |
+|---|---|
+| Kill shot. Moving the file away, letting a new one be made and putting an old copy back undid a confirmed Pause, because a new file cleared the switch's Keychain stamp | Nothing but the user's own change touches that stamp now. A new or replaced file starts off and paused |
+| One project's Keychain entry failing took the switch and Pause off the page for every project | That project says it cannot be shown; the rest stays |
+
+Also changed from its notes: a look at the page reads the Keychain once for each team and once for the switch, and a save answered after the vault locked draws nothing. Accepted: a wake already claimed when Pause lands still goes out, and the chat then finds its messages held.

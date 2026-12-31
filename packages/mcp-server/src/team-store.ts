@@ -371,8 +371,6 @@ export class TeamFile extends TeamPlain {
           reset = check !== undefined;
           db.exec('DELETE FROM policy; DELETE FROM requests; DELETE FROM wakes; DELETE FROM messages; DELETE FROM deliveries; DELETE FROM presence;');
           db.prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)').run('key_check', sealKeyCheck(key));
-          // A new file has no teams, so there is nothing an old Pause still holds back.
-          try { stamps.delete(ALL_TEAMS); } catch { /* It then starts paused. */ }
         }
         db.exec('COMMIT');
       } catch (err) {
@@ -568,9 +566,19 @@ export class TeamFile extends TeamPlain {
       : 'This chat is not on this project\'s team. If the user wants it to be, call team_join.');
   }
 
+  /** One project for a screen, with a single Keychain read. The switches are read apart, once for all. */
+  look(project: string, now: number): { members: TeamMember[] | null; requests: PendingRequest[]; set_up_again: boolean } {
+    const members = this.record(project)?.members ?? null;
+    return { members, requests: this.pending(project, now, () => members ?? []), set_up_again: members === null && this.hasRecord(project) };
+  }
+
   requests(project: string, now: number): PendingRequest[] {
+    return this.pending(project, now, () => this.record(project)?.members ?? []);
+  }
+
+  private pending(project: string, now: number, team: () => TeamMember[]): PendingRequest[] {
     const rows = this.db.prepare('SELECT * FROM requests WHERE project = ? AND asked_at > ? ORDER BY asked_at, rowid').all(project, now - TEAM_REQUEST_MS) as Array<{ id: string; asked_at: number; blob: Buffer }>;
-    const members = rows.length === 0 ? [] : this.record(project)?.members ?? [];
+    const members = rows.length === 0 ? [] : team();
     return rows.flatMap((row) => {
       const request = openTeamRow<TeamRequest>(row.blob, 'requests', row.id, project, this.key);
       if (request === null) return [];

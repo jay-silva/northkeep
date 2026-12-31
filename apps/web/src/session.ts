@@ -151,7 +151,8 @@ export class UiSession {
     if (held?.file === file) return held.value as T;
     const epoch = this.lockEpoch;
     const value = await this.withVault(read);
-    if (epoch === this.lockEpoch) this.fromVault.set(what, { file, value });
+    if (epoch !== this.lockEpoch) throw new LockedError();
+    this.fromVault.set(what, { file, value });
     return value;
   }
 

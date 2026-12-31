@@ -353,13 +353,32 @@ describe('an old or edited file cannot open a team', () => {
     }
   });
 
-  it('a new file starts with no old switch', () => {
-    home.setUp(team, { handoffs: true });
-    team.setPaused(true, T0);
+  it('a file swapped out and back cannot undo a Pause', () => {
+    home.setUp(team);
     team.close();
-    for (const side of ['', '-wal', '-shm']) fs.rmSync(`${home.file}${side}`, { force: true });
+    const old = fs.readFileSync(home.file);
+    const wipe = () => { for (const side of ['', '-wal', '-shm']) fs.rmSync(`${home.file}${side}`, { force: true }); };
+    const live = home.open();
+    live.setPaused(true, T0);
+    live.close();
+    wipe();
     const fresh = home.open();
-    expect([fresh.policy(P), fresh.switches()]).toEqual([null, { handoffs: false, paused: false }]);
+    expect([fresh.policy(P), fresh.switches()]).toEqual([null, { handoffs: false, paused: true }]);
+    fresh.close();
+    wipe();
+    fs.writeFileSync(home.file, old);
+    const back = home.open();
+    expect(back.policy(P)).toMatchObject({ handoffs: false, paused: true });
+    expect(back.policy(P)!.members).toHaveLength(2);
+    expect(back.setPaused(false, T0).paused).toBe(false);
+  });
+
+  it('one look at a project reads the Keychain once', () => {
+    home.setUp(team);
+    team.join(P, NEON, 'Neon', T0);
+    const start = home.stamps.calls;
+    expect(team.look(P, T0)).toMatchObject({ requests: [{ name: 'Neon' }], set_up_again: false });
+    expect(home.stamps.calls - start).toBe(1);
   });
 
   it('refuses one saved before the project was deleted and made again', () => {

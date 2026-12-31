@@ -3511,7 +3511,7 @@
 
   function showMessages(data) {
     const text = JSON.stringify(data);
-    if (text === messagesShown || !status.unlocked) return;
+    if (text === messagesShown || !status.unlocked || !$('unlockOverlay').hidden) return;
     messagesShown = text;
     showAsking(data.projects.reduce((sum, item) => sum + item.requests.length, 0));
     showMessagesNames(data.names);
@@ -3600,6 +3600,7 @@
       button.disabled = true;
       try { page.show(await save(action, json)); } catch (ex) { if (ex.message !== 'locked') { button.disabled = false; page.say(ex.message); } }
     };
+    if (data.unreadable) { out.push(el('p', 'muted', 'These chats can’t be shown right now. NorthKeep keeps trying.')); return out; }
     if (data.set_up_again) out.push(el('p', 'project-notice', 'This team has to be set up again. Ask each chat to join, then let them in here.'));
     if (asking.length) {
       const box = el('div', 'big-box team-asking');
