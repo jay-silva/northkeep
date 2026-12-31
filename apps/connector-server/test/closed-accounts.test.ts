@@ -120,7 +120,8 @@ const mcp = (token: string) =>
 describe('closing', () => {
   it('knows every table that names an account', async () => {
     const found = await rows(`SELECT table_name AS t FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'account_hash'`);
-    expect(found.map((r) => r.t).sort()).toEqual([...ACCOUNT_TABLES].sort());
+    // Hashes only, kept after an erase so a closed account's old credential cannot open a new one (ADR 0116).
+    expect(found.map((r) => r.t).sort()).toEqual([...ACCOUNT_TABLES, 'account_credentials'].sort());
   });
 
   it('works for an account never seen before, and keeps the first time when repeated', async () => {

@@ -1,5 +1,6 @@
 import { createConnectorServer } from './create-server.js';
 import { neon } from '@neondatabase/serverless';
+import { Accounts } from './accounts.js';
 import { ClosedAccounts } from './closed-accounts.js';
 import { NeonConnectorStorage } from './neon-storage.js';
 import { resolveDatabaseUrl } from './db-url.js';
@@ -15,11 +16,15 @@ const neonStorage = databaseUrl ? new NeonConnectorStorage(databaseUrl) : null;
 const storage: ConnectorStorage = neonStorage ?? missingDbStorage();
 const closed =
   databaseUrl && neonStorage ? new ClosedAccounts(neon(databaseUrl), () => neonStorage.ensureSchema()) : undefined;
+/** ADR 0116: turn on only once the apps that understand it are released. */
+const SWAPS_ON = false;
+const accounts =
+  databaseUrl && neonStorage ? new Accounts(neon(databaseUrl), () => neonStorage.ensureSchema(), SWAPS_ON) : undefined;
 
 // The Express app is the default export so Vercel's Node builder can adopt it as
 // the serverless entry (it resolves package.json "main" to this source file in a
 // pre-build pass). For self-hosting / local dev (no VERCEL env), we bind a port.
-const app = createConnectorServer(storage, { closed });
+const app = createConnectorServer(storage, { closed, accounts });
 export default app;
 
 if (!process.env.VERCEL) {

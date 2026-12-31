@@ -12,7 +12,7 @@ import {
   InvalidTokenError,
   InvalidTargetError,
 } from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import type { ConnectorStorage } from './storage.js';
+import type { ConnectorStorage, StoredOAuthCode, StoredOAuthToken } from './storage.js';
 import { ClientSecretBinder, clientSecretState, scrubForStorage, secretMatchesHash } from './client-secrets.js';
 import { CONSENT_PAGE_HEADERS, renderConsentPage } from './consent.js';
 import { sha256hex, randomToken } from './hash.js';
@@ -147,6 +147,7 @@ export class ConnectorOAuthProvider implements OAuthServerProvider {
     redirectUri: string;
     resource: string;
     dek: Uint8Array;
+    swaps?: number;
   }): Promise<string> {
     const audience = this.canonicalResource(args.resource);
     if (!audience) {
@@ -154,7 +155,7 @@ export class ConnectorOAuthProvider implements OAuthServerProvider {
     }
     const code = randomToken();
     const codeKek = await deriveKek(KEK_LABEL_AUTH_CODE, code, this.kekPepper);
-    await this.storage.putCode(sha256hex(code), {
+    const saved = await this.storage.putCode(sha256hex(code), {
       clientId: args.clientId,
       accountHash: args.accountHash,
       pkceChallenge: args.codeChallenge,
@@ -162,7 +163,9 @@ export class ConnectorOAuthProvider implements OAuthServerProvider {
       audience,
       expiresAt: Date.now() + CODE_TTL_MS,
       dekWrap: await wrapDek(args.dek, codeKek),
+      swaps: args.swaps ?? 0,
     });
+    if (!saved) throw new InvalidGrantError('This account changed while signing in');
     return code;
   }
 
@@ -204,7 +207,7 @@ export class ConnectorOAuthProvider implements OAuthServerProvider {
       }
       throw err;
     }
-    return this.issueTokenPair(client.client_id, rec.accountHash, dek, rec.audience);
+    return this.issueTokenPair(client.client_id, rec, dek);
   }
 
   async exchangeRefreshToken(
@@ -231,32 +234,36 @@ export class ConnectorOAuthProvider implements OAuthServerProvider {
       }
       throw err;
     }
-    return this.issueTokenPair(client.client_id, rec.accountHash, dek, rec.audience);
+    return this.issueTokenPair(client.client_id, rec, dek);
   }
 
-  private async issueTokenPair(clientId: string, accountHash: string, dek: Uint8Array, audience: string): Promise<OAuthTokens> {
+  private async issueTokenPair(clientId: string, from: StoredOAuthCode | StoredOAuthToken, dek: Uint8Array): Promise<OAuthTokens> {
     const nowSec = Math.floor(Date.now() / 1000);
     const accessToken = randomToken();
     const refreshToken = randomToken();
     const accessWrap = await wrapDek(dek, await deriveKek(KEK_LABEL_TOKEN, accessToken, this.kekPepper));
     const refreshWrap = await wrapDek(dek, await deriveKek(KEK_LABEL_TOKEN, refreshToken, this.kekPepper));
-    const tokenAudience = this.canonicalResource(audience) ?? audience.replace(/\/+$/, '');
-    await this.storage.putToken(sha256hex(accessToken), {
+    const { accountHash, swaps } = from;
+    const tokenAudience = this.canonicalResource(from.audience) ?? from.audience.replace(/\/+$/, '');
+    const access = await this.storage.putToken(sha256hex(accessToken), {
       clientId,
       accountHash,
       audience: tokenAudience,
       kind: 'access',
       expiresAt: nowSec + ACCESS_TTL_SEC,
       dekWrap: accessWrap,
+      swaps,
     });
-    await this.storage.putToken(sha256hex(refreshToken), {
+    const refresh = await this.storage.putToken(sha256hex(refreshToken), {
       clientId,
       accountHash,
       audience: tokenAudience,
       kind: 'refresh',
       expiresAt: nowSec + REFRESH_TTL_SEC,
       dekWrap: refreshWrap,
+      swaps,
     });
+    if (!access || !refresh) throw new InvalidGrantError('This account changed while signing in');
     return {
       access_token: accessToken,
       token_type: 'Bearer',

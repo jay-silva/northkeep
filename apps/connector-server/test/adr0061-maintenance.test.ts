@@ -28,6 +28,7 @@ for (const kind of ['memory', 'pglite'] as const) {
         expiresAt,
         dekWrap: '',
       });
+      await store.upsertAccount('a');
       await store.putCode('live', code(Date.now() + 300_000));
       await store.putCode('consumed', code(Date.now() + 300_000));
       await store.consumeCode('consumed');

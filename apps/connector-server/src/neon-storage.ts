@@ -1,3 +1,4 @@
+import { CREDENTIAL_SCHEMA, PASS_HISTORY_SCHEMA } from './accounts.js';
 import { CLOSED_SCHEMA } from './closed-accounts.js';
 import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
@@ -190,6 +191,15 @@ ON scope_tombstones (account_hash, scope)`,
 )`,
   // ADR 0107.
   CLOSED_SCHEMA,
+  // ADR 0116.
+  CREDENTIAL_SCHEMA,
+  PASS_HISTORY_SCHEMA,
+  `ALTER TABLE connector_accounts ADD COLUMN IF NOT EXISTS origin text`,
+  `ALTER TABLE connector_accounts ADD COLUMN IF NOT EXISTS swap_count integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE pairing_codes ADD COLUMN IF NOT EXISTS swap_count integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE oauth_codes ADD COLUMN IF NOT EXISTS swap_count integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE oauth_tokens ADD COLUMN IF NOT EXISTS swap_count integer NOT NULL DEFAULT 0`,
+  `CREATE INDEX IF NOT EXISTS connector_accounts_origin ON connector_accounts (origin)`,
 ];
 
 /** Human-readable schema (for self-hosters running psql by hand). */
@@ -312,16 +322,20 @@ export class NeonConnectorStorage implements ConnectorStorage {
     `;
   }
 
-  async putPairingCode(codeHash: string, accountHash: string, expiresAt: number, dekWrap: string): Promise<void> {
+  // ADR 0116: these three inserts run only while the account's swap count is the one
+  // the sign-in started under. FOR SHARE makes them wait for a swap in progress.
+  async putPairingCode(codeHash: string, accountHash: string, expiresAt: number, dekWrap: string, swaps = 0): Promise<boolean> {
     await this.ensureSchema();
-    await this.sql`
-      INSERT INTO pairing_codes (code_hash, account_hash, expires_at, dek_wrap)
-      VALUES (${codeHash}, ${accountHash}, ${new Date(expiresAt).toISOString()}, ${dekWrap})
-      ON CONFLICT (code_hash) DO NOTHING
+    const rows = await this.sql`
+      INSERT INTO pairing_codes (code_hash, account_hash, expires_at, dek_wrap, swap_count)
+      SELECT ${codeHash}, account_hash, ${new Date(expiresAt).toISOString()}::timestamptz, ${dekWrap}, swap_count
+      FROM connector_accounts WHERE account_hash = ${accountHash} AND swap_count = ${swaps} FOR SHARE
+      ON CONFLICT (code_hash) DO NOTHING RETURNING 1
     `;
+    return rows.length > 0;
   }
 
-  async consumePairingCode(codeHash: string): Promise<{ accountHash: string; dekWrap: string } | null> {
+  async consumePairingCode(codeHash: string): Promise<{ accountHash: string; dekWrap: string; swaps?: number } | null> {
     await this.ensureSchema();
     // Opportunistic GC of expired codes first: a stale unconsumed code must not
     // linger as a brute-force oracle (ADR 0020 crypto review). One statement.
@@ -332,11 +346,11 @@ export class NeonConnectorStorage implements ConnectorStorage {
     const rows = (await this.sql`
       DELETE FROM pairing_codes
       WHERE code_hash = ${codeHash} AND consumed = false AND expires_at > now()
-      RETURNING account_hash, dek_wrap
-    `) as unknown as Array<{ account_hash: string; dek_wrap: string | null }>;
+      RETURNING account_hash, dek_wrap, swap_count
+    `) as unknown as Array<{ account_hash: string; dek_wrap: string | null; swap_count: number | string }>;
     const row = rows[0];
     if (!row) return null;
-    return { accountHash: row.account_hash, dekWrap: row.dek_wrap ?? '' };
+    return { accountHash: row.account_hash, dekWrap: row.dek_wrap ?? '', swaps: Number(row.swap_count) };
   }
 
   async getClient(clientId: string): Promise<OAuthClientInformationFull | undefined> {
@@ -399,19 +413,21 @@ export class NeonConnectorStorage implements ConnectorStorage {
     return rows.length > 0;
   }
 
-  async putCode(codeHash: string, rec: StoredOAuthCode): Promise<void> {
+  async putCode(codeHash: string, rec: StoredOAuthCode): Promise<boolean> {
     await this.ensureSchema();
-    await this.sql`
-      INSERT INTO oauth_codes (code_hash, client_id, account_hash, pkce_challenge, redirect_uri, audience, expires_at, dek_wrap)
-      VALUES (${codeHash}, ${rec.clientId}, ${rec.accountHash}, ${rec.pkceChallenge}, ${rec.redirectUri}, ${rec.audience}, ${new Date(rec.expiresAt).toISOString()}, ${rec.dekWrap})
-      ON CONFLICT (code_hash) DO NOTHING
+    const rows = await this.sql`
+      INSERT INTO oauth_codes (code_hash, client_id, account_hash, pkce_challenge, redirect_uri, audience, expires_at, dek_wrap, swap_count)
+      SELECT ${codeHash}, ${rec.clientId}, account_hash, ${rec.pkceChallenge}, ${rec.redirectUri}, ${rec.audience}, ${new Date(rec.expiresAt).toISOString()}::timestamptz, ${rec.dekWrap}, swap_count
+      FROM connector_accounts WHERE account_hash = ${rec.accountHash} AND swap_count = ${rec.swaps ?? 0} FOR SHARE
+      ON CONFLICT (code_hash) DO NOTHING RETURNING 1
     `;
+    return rows.length > 0;
   }
 
   async getCode(codeHash: string): Promise<StoredOAuthCode | null> {
     await this.ensureSchema();
     const rows = (await this.sql`
-      SELECT client_id, account_hash, pkce_challenge, redirect_uri, audience, expires_at, dek_wrap
+      SELECT client_id, account_hash, pkce_challenge, redirect_uri, audience, expires_at, dek_wrap, swap_count
       FROM oauth_codes
       WHERE code_hash = ${codeHash} AND consumed = false AND expires_at > now()
     `) as unknown as Array<CodeSqlRow>;
@@ -423,24 +439,26 @@ export class NeonConnectorStorage implements ConnectorStorage {
     const rows = (await this.sql`
       UPDATE oauth_codes SET consumed = true
       WHERE code_hash = ${codeHash} AND consumed = false AND expires_at > now()
-      RETURNING client_id, account_hash, pkce_challenge, redirect_uri, audience, expires_at, dek_wrap
+      RETURNING client_id, account_hash, pkce_challenge, redirect_uri, audience, expires_at, dek_wrap, swap_count
     `) as unknown as Array<CodeSqlRow>;
     return rows[0] ? mapCodeRow(rows[0]) : null;
   }
 
-  async putToken(tokenHash: string, rec: StoredOAuthToken): Promise<void> {
+  async putToken(tokenHash: string, rec: StoredOAuthToken): Promise<boolean> {
     await this.ensureSchema();
-    await this.sql`
-      INSERT INTO oauth_tokens (token_hash, client_id, account_hash, audience, kind, expires_at, dek_wrap)
-      VALUES (${tokenHash}, ${rec.clientId}, ${rec.accountHash}, ${rec.audience}, ${rec.kind}, ${rec.expiresAt}, ${rec.dekWrap})
-      ON CONFLICT (token_hash) DO NOTHING
+    const rows = await this.sql`
+      INSERT INTO oauth_tokens (token_hash, client_id, account_hash, audience, kind, expires_at, dek_wrap, swap_count)
+      SELECT ${tokenHash}, ${rec.clientId}, account_hash, ${rec.audience}, ${rec.kind}, ${rec.expiresAt}::bigint, ${rec.dekWrap}, swap_count
+      FROM connector_accounts WHERE account_hash = ${rec.accountHash} AND swap_count = ${rec.swaps ?? 0} FOR SHARE
+      ON CONFLICT (token_hash) DO NOTHING RETURNING 1
     `;
+    return rows.length > 0;
   }
 
   async getToken(tokenHash: string): Promise<StoredOAuthToken | null> {
     await this.ensureSchema();
     const rows = (await this.sql`
-      SELECT client_id, account_hash, audience, kind, expires_at, dek_wrap
+      SELECT client_id, account_hash, audience, kind, expires_at, dek_wrap, swap_count
       FROM oauth_tokens WHERE token_hash = ${tokenHash}
     `) as unknown as Array<TokenSqlRow>;
     return rows[0] ? mapTokenRow(rows[0]) : null;
@@ -460,7 +478,7 @@ export class NeonConnectorStorage implements ConnectorStorage {
     const rows = (await this.sql`
       DELETE FROM oauth_tokens
       WHERE token_hash = ${tokenHash} AND kind = 'refresh' AND expires_at > ${nowSec}
-      RETURNING client_id, account_hash, audience, kind, expires_at, dek_wrap
+      RETURNING client_id, account_hash, audience, kind, expires_at, dek_wrap, swap_count
     `) as unknown as Array<TokenSqlRow>;
     return rows[0] ? mapTokenRow(rows[0]) : null;
   }
@@ -1234,6 +1252,7 @@ interface CodeSqlRow {
   audience: string;
   expires_at: string;
   dek_wrap: string | null;
+  swap_count: number | string;
 }
 
 function mapCodeRow(r: CodeSqlRow): StoredOAuthCode {
@@ -1245,6 +1264,7 @@ function mapCodeRow(r: CodeSqlRow): StoredOAuthCode {
     audience: r.audience,
     expiresAt: new Date(r.expires_at).getTime(),
     dekWrap: r.dek_wrap ?? '',
+    swaps: Number(r.swap_count ?? 0),
   };
 }
 
@@ -1255,6 +1275,7 @@ interface TokenSqlRow {
   kind: string;
   expires_at: number;
   dek_wrap: string | null;
+  swap_count: number | string;
 }
 
 function mapTokenRow(r: TokenSqlRow): StoredOAuthToken {
@@ -1265,5 +1286,6 @@ function mapTokenRow(r: TokenSqlRow): StoredOAuthToken {
     kind: r.kind === 'refresh' ? 'refresh' : 'access',
     expiresAt: Number(r.expires_at),
     dekWrap: r.dek_wrap ?? '',
+    swaps: Number(r.swap_count ?? 0),
   };
 }
