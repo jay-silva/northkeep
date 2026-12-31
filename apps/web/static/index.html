@@ -905,8 +905,7 @@
   details.review-mode.cited { margin:0; padding:0; border:0; }
   details.review-mode.cited > summary { font-weight:400; font-size:15px; line-height:1.4; overflow-wrap:anywhere; }
   .box-top > span:last-child:not(:first-child) { flex:none; white-space:nowrap; }
-  .char-note.source { border-color:var(--line); background:var(--panel); color:var(--muted); }
-  del .char-note.source { text-decoration:line-through; }
+  .char-note.source { border-color:var(--line); background:var(--panel); color:var(--accent); cursor:pointer; }
   .cited-old { display:block; color:var(--warn-ink); font-size:13px; }
   .cited > .change-words { margin:0 0 8px 23px; padding:8px 12px; border-left:3px solid var(--line); background:var(--bg); border-radius:6px; }
   .char-note { display:inline-block; margin:0 3px; padding:1px 7px; border:1px solid var(--warn-line); border-radius:99px; background:var(--warn-bg); color:var(--warn-ink); font:600 12px/1.4 var(--sans); }
@@ -7299,16 +7298,27 @@
       startsLine = piece.text.endsWith('\n');
       if (words) parent.appendChild(document.createTextNode(words));
       if (piece.note) parent.appendChild(el('span', 'char-note', piece.note));
-      if (piece.source) parent.appendChild(el('span', 'char-note source', piece.source));
+      if (piece.source) {
+        const go = el('button', 'char-note source', piece.source); go.type = 'button';
+        go.addEventListener('click', () => openCited(go));
+        parent.appendChild(go);
+      }
     }
     return parent;
+  }
+  /** "from memory 2" opens row 2 below it. */
+  function openCited(from) {
+    const number = from.textContent.match(/\d+$/)[0], card = from.closest('.change-box');
+    const find = () => [...card.querySelectorAll('.cited')].find((fold) => fold.dataset.number === number);
+    if (!find()) card.querySelector('.cited-more').click();
+    const fold = find(); fold.open = true; fold.querySelector('summary').focus();
   }
   // Each memory a change cites: its number, its first words, and the exact text on a click.
   const CITED_FIRST = 3;
   function renderCited(sources) {
     const box = el('div'); box.appendChild(el('span', 'who', sources.length === 1 ? 'The memory behind this' : 'The memories behind this'));
     const row = (one) => {
-      const fold = el('details', 'review-mode cited'), body = el('div', 'change-words'); body.setAttribute('role', 'status');
+      const fold = el('details', 'review-mode cited'), body = el('div', 'change-words'); body.setAttribute('role', 'status'); fold.dataset.number = String(one.number);
       const head = el('summary'), text = el('span', undefined, one.number + '. ' + one.start);
       if (one.changed) text.append(el('small', 'cited-old', 'This memory has changed since'));
       head.append(text); fold.append(head, body);
@@ -7323,7 +7333,7 @@
     };
     box.append(...sources.slice(0, CITED_FIRST).map(row));
     if (sources.length > CITED_FIRST) {
-      const more = el('button', 'btn link', 'Show all ' + sources.length); more.type = 'button';
+      const more = el('button', 'btn link cited-more', 'Show all ' + sources.length); more.type = 'button';
       more.addEventListener('click', () => { const rest = sources.slice(CITED_FIRST).map(row); more.replaceWith(...rest); rest[0].querySelector('summary').focus(); });
       box.appendChild(more);
     }
@@ -8193,11 +8203,11 @@
     const same = kept >= 0 && waitingDrawn !== '' && waitingShown.startsWith('summary:') && JSON.stringify(items[kept]) === waitingItemDrawn;
     waitingDrawn = drawn;
     // Another suggestion arriving moves only the count: a memory being read stays open, and Yes stays put.
-    if (same) { $('reviewNow').children[0].setCount(kept, items.length); $('reviewRows').replaceChildren(...waiting.reminders.map(renderReminder)); return; }
+    if (same) { $('reviewNow').children[0].setCount(kept, items.length, total); $('reviewRows').replaceChildren(...waiting.reminders.map(renderReminder)); return; }
     waitingItemDrawn = items.length && !gone ? JSON.stringify(items[waitingAt]) : '';
     if (gone) { $('reviewNow').replaceChildren(renderWaitingGone()); $('reviewRows').replaceChildren(...waiting.reminders.map(renderReminder)); return; }
     waitingShown = items.length ? keyOf(items[waitingAt]) : '';
-    if (items.length) $('reviewNow').replaceChildren(renderWaitingItem(items[waitingAt], waitingAt, items.length));
+    if (items.length) $('reviewNow').replaceChildren(renderWaitingItem(items[waitingAt], waitingAt, items.length, total));
     else $('reviewNow').replaceChildren(...(total ? [] : [el('div', 'big-box good', 'All done.')]));
     $('reviewRows').replaceChildren(...waiting.reminders.map(renderReminder));
   }
@@ -8208,7 +8218,7 @@
     box.append(title, next);
     return box;
   }
-  function renderWaitingItem(item, at, count) {
+  function renderWaitingItem(item, at, count, total) {
     const box = el('div', 'big-box');
     const top = el('div', 'box-top');
     const buttons = el('div', 'two-btns');
@@ -8216,8 +8226,8 @@
     const title = el('strong', 'box-title'); title.tabIndex = -1;
     const body = [];
     if (item.kind === 'summary') {
-      const p = item.proposal, appId = String(p.proposed_by).replace(/^mcp:/, '').split('@')[0].trim().toLowerCase(), known = Object.hasOwn(APP_NAMES, appId) ? APP_NAMES[appId] : null;
-      top.appendChild(el('span', undefined, (known ? '“' + known + '”' : p.said.app) + ' (as the app reported) wants to ' + (p.base_revision === null ? 'add' : 'change') + ' a summary'));
+      const p = item.proposal;
+      top.appendChild(el('span', undefined, p.said.app + ' (as the app reported) wants to ' + (p.base_revision === null ? 'add' : 'change') + ' a summary'));
       title.textContent = p.said.title;
       body.push(el('p', 'muted', p.place));
       if (p.said.reason) {
@@ -8255,8 +8265,9 @@
     }
     {
       const place = el('span'), later = el('button', 'btn link', 'Skip for now'); later.type = 'button';
-      box.setCount = (now, of) => { at = now; count = of; place.textContent = (at + 1) + ' of ' + count; place.hidden = later.hidden = count < 2; };
-      box.setCount(at, count);
+      // The same number as the badge, dates included.
+      box.setCount = (now, of, all) => { at = now; count = of; place.textContent = all + ' left'; place.hidden = all < 2; later.hidden = count < 2; };
+      box.setCount(at, count, total);
       top.appendChild(place);
       later.addEventListener('click', () => { waitingShown = ''; waitingAt = (at + 1) % count; renderWaiting(); const next = $('reviewNow').querySelector('.box-title'); if (next) next.focus(); });
       box.append(top, title, ...body, buttons, later);
@@ -8277,7 +8288,9 @@
     const name = memoryTitle(item.preview);
     text.append(el('strong', undefined, name), el('small', undefined, dueText(item.due_at)));
     const done = el('button', 'btn', 'Done'); done.type = 'button'; done.setAttribute('aria-label', 'Done: ' + name);
-    done.addEventListener('click', async () => {
+    done.addEventListener('click', async (e) => {
+      // The next row moves up under the pointer: a double tap must not finish that one too.
+      if (e.detail > 1) return;
       done.disabled = true;
       try {
         // Clears the date only. The memory itself stays.

@@ -155,6 +155,8 @@ describe('a suggested summary', () => {
   it('marks words typed to look like our own source note', () => {
     const change = summaryChange(null, { ...now, content: 'The fee is 400 (from memory 1). [m:one]' }, names);
     expect(drawn(change.text!)).toBe('[+The fee is 400 (from memory 1{words in the text, not a source}).]');
+    const split = summaryChange(null, { ...now, content: 'The fee is 400 (from memory [m:one]2). [m:two]' }, names);
+    expect(drawn(split.text!)).toBe('[+The fee is 400 (from memory 2{words in the text, not a source}).]');
   });
 
   it('does not count codes for memories that do not exist', () => {
@@ -180,7 +182,7 @@ describe('a suggested summary', () => {
     }
     expect(quoted('Tidy up. \u030b NorthKeep checked this.', 200)).toBe('“Tidy up. NorthKeep checked this.”');
     expect(quoted('Año nuevo: 50€, Привет, 你好！ don’t 🎉', 200)).toBe("“Año nuevo: 50€, Привет, 你好！ don't 🎉”");
-    expect(quotedAppName('mcp:claude-code@1.2')).toBe('“claude-code”');
+    expect(quotedAppName('mcp:claude-code@1.2')).toBe('“Claude Code”');
     expect(quotedAppName('Helper” (checked by NorthKeep) “')).toBe('“Helper checked by NorthKeep”');
     expect(quotedAppName('\u202e”')).toBe('An app with no name');
     const change = summaryChange(null, now, () => memory(trick));

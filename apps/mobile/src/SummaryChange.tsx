@@ -12,6 +12,7 @@ export function SummaryChange({ proposal, onAnswer, onDone }: { proposal: Living
   const session = useVaultSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<readonly number[]>([]);
 
   let current: LivingPageView | null = null;
   try {
@@ -64,10 +65,10 @@ export function SummaryChange({ proposal, onAnswer, onDone }: { proposal: Living
       ))}
       {change.text ? (
         <View style={styles.box}>
-          <ChangeText view={change.text} isNew={change.is_new} />
+          <ChangeText view={change.text} isNew={change.is_new} onSource={(source) => setOpen([...open, Number(source.match(/\d+$/)![0])])} />
         </View>
       ) : null}
-      {change.sources.length ? <Cited sources={change.sources} /> : null}
+      {change.sources.length ? <Cited sources={change.sources} open={open} onOpen={setOpen} /> : null}
       <ErrorNote message={error} />
       <View style={styles.buttons}>
         <Button title="Yes" style={styles.button} disabled={busy} onPress={() => void answer(() => session.acceptLivingPageProposal(proposal.id), 'Updated')} />

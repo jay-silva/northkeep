@@ -313,10 +313,15 @@ export function quoted(text: string, max: number): string {
   return `“${tameOneLine(plainOnly(text), max)}”`;
 }
 
+const KNOWN_APPS: Record<string, string> = {
+  'claude-code': 'Claude Code', 'claude-desktop': 'Claude', 'claude-ai': 'Claude', claude: 'Claude', cursor: 'Cursor', codex: 'Codex', chatgpt: 'ChatGPT', grok: 'Grok', gemini: 'Gemini',
+};
+
 /** The name an app gives itself, in plain letters because our own words follow it. */
 export function quotedAppName(name: string): string {
   const plain = tameOneLine(name.replace(/^mcp:/, '').split('@')[0]!.replace(/[^A-Za-z0-9 ._-]/g, ''), 40);
-  return plain === '' ? 'An app with no name' : `“${plain}”`;
+  const known = plain.toLowerCase();
+  return plain === '' ? 'An app with no name' : `“${Object.hasOwn(KNOWN_APPS, known) ? KNOWN_APPS[known] : plain}”`;
 }
 
 const PAGE_KINDS: Record<string, string> = { person: 'Person', org: 'Company', property: 'Property', topic: 'Topic' };
@@ -366,7 +371,7 @@ function firstWords(source: string): string {
 /** Words typed to look like our own "from memory 2", which would point at a row we never linked. */
 const TYPED_SOURCE = /(?:from|source)[^\p{L}\p{N}]{1,8}memory[^\p{L}\p{N}]{0,8}\p{N}+/giu;
 
-function typed(text: string): ShownText[] {
+function markTyped(text: string): ShownText[] {
   const out: ShownText[] = [];
   let from = 0;
   for (const match of text.matchAll(TYPED_SOURCE)) {
@@ -375,6 +380,19 @@ function typed(text: string): ShownText[] {
     from = to;
   }
   if (from < text.length) out.push({ text: text.slice(from) });
+  return out;
+}
+
+/** Joins neighbouring words first, since a code we do not draw could have split them. */
+function typed(list: ShownText[]): ShownText[] {
+  const out: ShownText[] = [];
+  let run = '';
+  const flush = (): void => { out.push(...markTyped(run)); run = ''; };
+  for (const piece of list) {
+    if (piece.note === undefined && piece.source === undefined) run += piece.text;
+    else { flush(); out.push(piece); }
+  }
+  flush();
   return out;
 }
 
@@ -398,7 +416,7 @@ export function summaryChange(current: SummarySide | null, next: SummarySide, so
     return one;
   };
   const sources = (list: ShownText[], changed: boolean, ends = true): ShownText[] =>
-    list.flatMap((piece, at) => {
+    typed(list.flatMap((piece, at) => {
       if (piece.note !== undefined) return [piece];
       const out: ShownText[] = [];
       const last = ends && at === list.length - 1;
@@ -408,7 +426,7 @@ export function summaryChange(current: SummarySide | null, next: SummarySide, so
         if (source === null) continue;
         const before = piece.text.slice(from, match.index);
         const shown = changed ? before : withoutCode(before, piece.text.slice(match.index + match[0].length), last);
-        if (shown) out.push(...typed(shown));
+        if (shown) out.push({ text: shown });
         if (changed || current === null) {
           const { number } = cite(match[1]!, source);
           if (changed) out.push({ text: '', source: `from memory ${number}` });
@@ -416,9 +434,9 @@ export function summaryChange(current: SummarySide | null, next: SummarySide, so
         from = match.index + match[0].length;
       }
       const rest = piece.text.slice(from);
-      if (rest) out.push(...typed(rest));
+      if (rest) out.push({ text: rest });
       return out;
-    });
+    }));
   const draw = (view: ChangeView): ChangeView =>
     view.mode === 'full'
       ? { ...view, before: sources(view.before, true), after: sources(view.after, true) }

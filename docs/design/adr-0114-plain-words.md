@@ -108,6 +108,8 @@ First review of that approach, 2026-12-30: CLEARED WITH WOUNDS. 19,931 random ed
 - An app could type "(from memory 1)" like our own note on the phone. Ours is now a filled label, and typed look-alikes are marked "words in the text, not a source".
 - Another suggestion arriving closed the memory being read. Now only the count moves.
 - Leaving a code out could join two words ("now [code]here" read "nowhere"). A space always stays.
+Recheck, same day: all five closed. Two new gaps, both fixed: a real code placed inside typed words hid them from the "not a source" mark, so words are now joined before the check; and the phone kept an old "has changed since" answer while a card stayed open, so it now reads it each time. Other phrasings, such as "see memory 2", are not marked; the filled label is what tells ours apart.
+First-time testers, same day: the job was done with one wrong turn, pressing "from memory 2" when it did nothing. It now opens that memory's row on both apps. "2 of 2" disagreed with the badge's 4; both apps now say how many are left.
 Accepted: when an app changes a fact but keeps its code, the code is not in the changed words, so that memory is not listed. KNOWN-LIMITS says so.
 
 ## Built iPhone pages, 2026-12-30: CLEARED WITH WOUNDS, fixed
