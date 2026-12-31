@@ -10,6 +10,7 @@ export * from './project-notes-crypto.js';
 export * from './team-messages.js';
 export * from './project-export.js';
 export * from './project-import.js';
+export { summaryChange, summaryPlace, exactFolder, quoted, quotedAppName, viewChange, namedText, type ChangeView, type ShownChange, type ShownText, type SummaryChange, type CitedMemory, type CitedText } from '@northkeep/domain';
 export { flatLine, tameOneLine } from './text-safe.js';
 export * from './project-board.js';
 export * from './tidy.js';

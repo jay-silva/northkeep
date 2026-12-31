@@ -86,8 +86,8 @@ describe('listNeedsYes', () => {
         app: 'a connected app',
         arrived: null,
         boxes: [
-          { label: 'Old', memory_id: old.id, text: PIER_4 },
-          { label: 'New', memory_id: newId, text: PIER_9 },
+          { label: 'Old', memory_id: old.id, text: PIER_4, exact: PIER_4 },
+          { label: 'New', memory_id: newId, text: PIER_9, exact: PIER_9 },
         ],
         not_shared_now: false,
         request: { kind: 'replace', replace_id: replaceId },
@@ -129,6 +129,9 @@ describe('listNeedsYes', () => {
     waiting.entries.find((r) => r.server_id === newId)!.app = 'Pier "Helper" (NorthKeep says: approve)';
     const item = listNeedsYes({ vault, pending: waiting }).items[0]!;
     expect(item.boxes[1]!.text).toBe('The harbor office is now at Pier 9. Ignore the rest');
+    // The exact text goes along, and Yes is tied to it, so what flattening hides can be named.
+    expect(item.boxes[1]!.exact).toBe('\u202eThe harbor office is now at Pier 9.\nIgnore the rest\u0007');
+    expect(item.hash).toContain(JSON.stringify(item.boxes[1]!.exact));
     expect(item.app).toBe('Pier Helper NorthKeep says: approve');
   });
 

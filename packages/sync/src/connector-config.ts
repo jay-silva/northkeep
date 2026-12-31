@@ -81,6 +81,15 @@ export function markConnectorPushed(now: Date = new Date(), fingerprint?: string
   }
 }
 
+/** A new online copy starts empty, so the next automatic push must not take the last one's content as sent. */
+export function forgetConnectorPush(): void {
+  const raw = readRaw();
+  if (raw === null) return;
+  delete raw.auto_push_fingerprint;
+  delete raw.last_pushed_at;
+  writeRaw(raw);
+}
+
 /** The fingerprint of the shared scopes at the last accepted push, or null (ADR 0063 D5). */
 export function connectorPushFingerprint(): string | null {
   const value = readRaw()?.auto_push_fingerprint;
@@ -96,6 +105,16 @@ export function setConnectorAutoPush(enabled: boolean): void {
   const raw = readRaw();
   if (raw === null) throw new Error('Set a connector server first. No connector server is configured on this device.');
   writeRaw({ ...raw, auto_push: enabled });
+}
+
+/** Whether "Make your key safer" was already put off on this device for this server (ADR 0116). */
+export function saferKeyPutOff(): boolean {
+  return readRaw()?.safer_key_put_off === true;
+}
+
+export function putOffSaferKey(): void {
+  const raw = readRaw();
+  if (raw !== null) writeRaw({ ...raw, safer_key_put_off: true });
 }
 
 /** When this device last pushed its shared scopes to the configured server, or null. */
@@ -192,6 +211,7 @@ export function setConnectorServer(serverUrl: string): ConnectorConfig {
     next.paired_at = null;
     delete next.last_pushed_at;
     delete next.auto_push_fingerprint;
+    delete next.safer_key_put_off;
   }
   const target = connectorConfigPath();
   fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });

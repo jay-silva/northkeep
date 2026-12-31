@@ -14,8 +14,13 @@ import {
   loadDeviceSecret,
   memzero,
   MEMORY_TYPES,
+  namedText,
   parseLivingPageKey,
+  quoted,
+  quotedAppName,
   SummaryTextError,
+  summaryChange,
+  summaryPlace,
   tameOneLine,
   writePlainSummary,
   type LivingPageKind,
@@ -48,10 +53,8 @@ import {
 import { LockedError, type UiSession } from './session.js';
 import {
   buildBrainConstellation,
-  computeLineDiff,
   computePageBacklinks,
   suggestInboxDestinations,
-  summarizeDiff,
 } from './editorialBrain.js';
 
 export interface SecondBrainApiResponse {
@@ -255,21 +258,30 @@ function parseCompiledSections(
   return { ...(title ? { title } : {}), ...(entityKind !== undefined ? { entityKind } : {}), sections };
 }
 
-function attachProposalDiff(vault: Vault, prop: LivingPageProposalView) {
-  let currentContent = '';
+/** What the person is asked to approve, worked out from both exact texts (ADR 0114 D7). */
+function withChange(vault: Vault, prop: LivingPageProposalView) {
+  let current = null;
   try {
-    currentContent = vault.getLivingPage({ key: prop.key, scope: prop.scope }).content;
+    current = vault.getLivingPage({ key: prop.key, scope: prop.scope });
   } catch (err) {
     if (!(err instanceof LivingPageError) || err.code !== 'not_found') throw err;
   }
-  const diff = computeLineDiff(currentContent, prop.content);
-  const diff_stats = summarizeDiff(diff);
+  const change = summaryChange(current, prop, (id) => vault.citedMemory(id));
+  return { ...prop, ...heading(prop), change };
+}
+
+/** `said` is the app's own words, already in quotes they cannot close. */
+function heading(prop: LivingPageProposalView) {
   return {
-    ...prop,
-    is_new_page: currentContent.length === 0,
-    diff,
-    diff_stats,
+    place: summaryPlace(prop.key, prop.scope),
+    said: { app: quotedAppName(prop.proposed_by), title: quoted(prop.title || prop.key, 200), reason: prop.summary ? quoted(prop.summary, 200) : null },
   };
+}
+
+/** Compares only the one on screen (`show`, else the first): a long queue must not stall every live update. */
+function proposalsToShow(vault: Vault, list: LivingPageProposalView[], show: string | null) {
+  const at = Math.max(0, list.findIndex((p) => p.id === show));
+  return list.map((p, i) => (i === at ? withChange(vault, p) : { ...p, ...heading(p), change: null }));
 }
 
 export async function handleSecondBrainApi(
@@ -330,7 +342,7 @@ export async function handleSecondBrainApi(
         }
         const backlinks = computePageBacklinks(vault, view.key, view.scope);
         const rawProp = vault.listLivingPageProposals({ key: view.key, scope: view.scope })[0] ?? null;
-        const pending_proposal = rawProp ? attachProposalDiff(vault, rawProp) : null;
+        const pending_proposal = rawProp ? withChange(vault, rawProp) : null;
         return { ...view, cited_memories, backlinks, pending_proposal };
       }),
     );
@@ -580,12 +592,19 @@ export async function handleSecondBrainApi(
     );
   }
 
+  // The exact words of one cited memory, opened from Review. Same unlocked session as every read here.
+  if (method === 'GET' && route === '/api/pages/proposals' && query.has('memory')) {
+    const id = query.get('memory')!;
+    const found = await session.withVault((vault) => vault.citedMemory(id));
+    return found ? ok({ pieces: namedText(found.content) }) : bad(404, 'This memory is no longer here.');
+  }
+
   if (method === 'GET' && route === '/api/pages/proposals') {
     const scope = query.get('scope')?.trim() || undefined;
     const key = query.get('key')?.trim() || undefined;
     return ok(
       await session.withVault((vault) => ({
-        proposals: vault.listLivingPageProposals({ scope, key }).map((p) => attachProposalDiff(vault, p)),
+        proposals: proposalsToShow(vault, vault.listLivingPageProposals({ scope, key }), query.get('show')),
       })),
     );
   }
@@ -1048,7 +1067,7 @@ export async function handleSecondBrainApi(
         includeInbox: true,
         includeInboxPreviews: true,
       });
-      const proposals = vault.listLivingPageProposals().map((p) => attachProposalDiff(vault, p));
+      const proposals = proposalsToShow(vault, vault.listLivingPageProposals(), query.get('show'));
       const dirtyPagesCount = vault.listLivingPages({ staleOnly: true, limit: 200 }).total;
       const activeProjects = listProjectViews(vault)
         .filter((p) => !p.conflict)

@@ -37,6 +37,7 @@ import {
 import {
   checkoutUrl,
   confirmPull,
+  connectorBearer,
   deriveConnectorToken,
   deriveSyncCreds,
   isV2MigratedVault,
@@ -95,6 +96,17 @@ import {
   type OversizeSharedEntry,
   UpgradeRequiredError,
   HostedDataDeletedError,
+  ConnectorMovedError,
+  closeOldConnector,
+  connectorStanding,
+  keyPage,
+  loadHostedRecord,
+  putOffSaferKey,
+  forgetConnectorPush,
+  saferKeyPutOff,
+  sameServer,
+  startAgainConnector,
+  swapConnector,
 } from '@northkeep/sync';
 import { handleHostedApi } from './hostedApi.js';
 import { handleSecondBrainApi, SecondBrainRequestError } from './secondBrainApi.js';
@@ -434,6 +446,8 @@ export async function handleApi(
     if (err instanceof UpgradeRequiredError)
       return { status: 426, body: { error: err.message, code: 'upgrade_required' } };
     if (err instanceof HostedDataDeletedError) return { status: 403, body: { error: err.message, code: 'deleted' } };
+    if (err instanceof Error && /HTTP 402 on account/.test(err.message)) return needsSubscription();
+    if (err instanceof ConnectorMovedError) return { status: 409, body: { error: err.message, code: 'moved' } };
     if (err instanceof SecondBrainRequestError) return bad(err.status, err.message);
     if (err instanceof LivingPageError) {
       if (err.code === 'not_found') return bad(404, err.message);
@@ -1185,17 +1199,76 @@ async function dispatch(
     try {
       deleted = await session.withVault(async (vault) => {
         foldSidecarScopesIntoVault(vault);
-        const res = await unshareScope({ server: config.server, deviceSecret, scope: targetScope });
+        const res = await unshareScope({ server: config.server, deviceSecret, bearer: await bearerFor(session, config.server, deviceSecret), scope: targetScope });
         serverDone = true;
         vault.setScopeShared(targetScope, false);
         vault.save();
         return res.deleted;
       });
     } catch (err) {
-      if (err instanceof LockedError) throw err;
+      if (err instanceof LockedError || err instanceof ConnectorMovedError) throw err;
       return bad(serverDone ? 500 : 502, serverDone ? UNSHARE_LOCAL_SAVE_FAILED_MESSAGE : UNSHARE_FAILED_MESSAGE);
     }
     return ok({ unshared: targetScope, deleted });
+  }
+
+  // ADR 0116. Where this vault stands with its online copy, and which of the four pages to show.
+  if (method === 'GET' && route === '/api/share/key') {
+    const config = loadConnectorConfig();
+    if (!config) return ok({ page: null });
+    if (!session.isUnlocked()) throw new LockedError();
+    const sharing = (await session.withVault((vault) => vault.sharedScopes())).length > 0;
+    // Nothing is asked of the server for someone who never shared, unless it has just refused them.
+    if (!sharing && !connectorPaired() && query.get('refused') !== '1') return ok({ page: null });
+    if (closedHere(config.server)) return ok({ page: null });
+    const standing = await connectorStanding({ server: config.server, deviceSecret: deviceSecretOrError(), masterKey: () => session.masterKeyCopy() });
+    const page = keyPage(standing, sharing);
+    // Another device may have moved to a new copy since the automatic push stopped.
+    if (standing.kind === 'ready') void session.connectorAutoPush.wake();
+    return ok(page === 'safer' ? { page, put_off: saferKeyPutOff() } : { page, ...(standing.kind === 'ready' ? { old_open: standing.old_open } : {}) });
+  }
+
+  if (method === 'POST' && route === '/api/share/key') {
+    const { action, url } = parseJson<{ action?: unknown; url?: unknown }>(body);
+    const config = loadConnectorConfig();
+    if (action === 'close_old') {
+      // Also offered after "Delete my online copy", which forgets the saved address.
+      const known = [...(config ? [config.server] : []), ...loadHostedRecord().closed.filter((c) => c.service === 'cloud').map((c) => c.url)];
+      const server = url === undefined ? known[0] : known.find((k) => typeof url === 'string' && sameServer({ service: 'cloud', url: k }, { service: 'cloud', url }));
+      if (server === undefined) return bad(404, 'That server is not on the list.');
+      if (!session.isUnlocked()) throw new LockedError();
+      return ok({ closed: await closeOldConnector({ server, deviceSecret: deviceSecretOrError(), masterKey: () => session.masterKeyCopy() }) });
+    }
+    if (!config) return bad(400, 'Set a connector server first.');
+    if (action === 'later') {
+      putOffSaferKey();
+      return ok({});
+    }
+    if (!session.isUnlocked()) throw new LockedError();
+    const deviceSecret = deviceSecretOrError();
+    const access = { server: config.server, deviceSecret, masterKey: () => session.masterKeyCopy() };
+    if (closedHere(config.server)) throw new HostedDataDeletedError();
+    if (action === 'safer') {
+      const result = await swapConnector(access);
+      session.connectorAutoPush.resume();
+      return ok({ page: result === 'done' ? 'done' : result === 'not_needed' ? null : 'moved' });
+    }
+    if (action === 'start_again') {
+      const entitlement = await maybeEntitlement(deviceSecret);
+      // First, so a new copy whose answer is lost is still filled by the next automatic push.
+      forgetConnectorPush();
+      session.connectorAutoPush.resume();
+      const { bearer, old_open } = await startAgainConnector({ ...access, ...(entitlement ? { entitlement } : {}) });
+      // Again: an automatic push may have met the old answer while the request was out.
+      session.connectorAutoPush.resume();
+      try {
+        const push = await manualPush(session, config.server, deviceSecret, bearer, entitlement);
+        return ok({ old_open, pushed: push?.pushed ?? 0 });
+      } catch (err) {
+        return ok({ old_open, pushed: 0, push_error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    return bad(400, 'action must be "safer", "later", "start_again" or "close_old".');
   }
 
   if (method === 'POST' && route === '/api/share/pair') {
@@ -1203,7 +1276,8 @@ async function dispatch(
     if (!config) return bad(400, 'Set a connector server first.');
     const deviceSecret = deviceSecretOrError();
     const entitlement = await maybeEntitlement(deviceSecret);
-    const code = await startPairing({ server: config.server, deviceSecret, entitlement });
+    const bearer = await bearerFor(session, config.server, deviceSecret, entitlement, true);
+    const code = await startPairing({ server: config.server, deviceSecret, bearer, entitlement });
     markConnectorPaired();
     return ok({ code, mcp_url: connectorMcpUrl(config.server), expires_in_seconds: 600 });
   }
@@ -1228,7 +1302,8 @@ async function dispatch(
     });
     if (before.length === 0 && !connectorPaired()) return bad(400, 'No scopes are shared yet.');
     const entitlement = await maybeEntitlement(deviceSecret);
-    const conn = { server: config.server, deviceSecret, ...(entitlement ? { entitlement } : {}) };
+    const bearer = await bearerFor(session, config.server, deviceSecret, entitlement, before.length > 0);
+    const conn = { server: config.server, deviceSecret, bearer, ...(entitlement ? { entitlement } : {}) };
     if (input.dry_run !== false) {
       const pending = await fetchPending({ ...conn, replaces: true, answers: true, tidies: true, pages: true });
       return ok(await session.withVault((vault) => {
@@ -1248,7 +1323,7 @@ async function dispatch(
     let pushError: string | null = null;
     let pushOversize: OversizeSharedEntry | null = null;
     try {
-      push = await manualPush(session, config.server, deviceSecret, entitlement, false, async () => {
+      push = await manualPush(session, config.server, deviceSecret, bearer, entitlement, false, async () => {
         await ackHeldAfterPush({ ...conn, held: down });
       });
       await ackTidiesAfterPush({ ...conn, held: down }).catch(() => 0);
@@ -1297,7 +1372,8 @@ async function dispatch(
     const shared = await session.withVault((vault) => vault.sharedScopes());
     if (shared.length === 0 && !connectorPaired()) return ok({ conflicts: [], local: {} });
     const entitlement = await maybeEntitlement(deviceSecret);
-    const pending = await fetchPending({ server: config.server, deviceSecret, ...(entitlement ? { entitlement } : {}), replaces: true, answers: true, tidies: true, pages: true });
+    const bearer = await bearerFor(session, config.server, deviceSecret, entitlement);
+    const pending = await fetchPending({ server: config.server, deviceSecret, bearer, ...(entitlement ? { entitlement } : {}), replaces: true, answers: true, tidies: true, pages: true });
     return ok(await session.withVault((vault) => {
       const conflicts = planDownSync({ vault, pending }).conflicts;
       const times = revisionTimes(vault, conflicts.map((c) => c.scope));
@@ -1353,6 +1429,7 @@ async function dispatch(
     const deviceSecret = deviceSecretOrError();
     await assertDeviceCanPush({ vaultPath: session.vaultPath, deviceSecret });
     const entitlement = await maybeEntitlement(deviceSecret);
+    const bearer = await bearerFor(session, config.server, deviceSecret, entitlement);
     const choice = input.choice;
     let resolved;
     try {
@@ -1360,6 +1437,7 @@ async function dispatch(
         resolveConflict({
           server: config.server,
           deviceSecret,
+          bearer,
           vault,
           ...(isPage ? { kind: 'page' as const, page: pageKey, ...(rawScope ? { scope: rawScope } : {}) } : { project: input.project as string }),
           choice,
@@ -1373,7 +1451,7 @@ async function dispatch(
       throw err;
     }
     try {
-      const push = await manualPush(session, config.server, deviceSecret, entitlement);
+      const push = await manualPush(session, config.server, deviceSecret, bearer, entitlement);
       return ok({ ...resolved, pushed: push?.pushed ?? 0 });
     } catch (err) {
       const oversize = err instanceof ConnectorOversizeError ? { push_oversize: err.entries[0] } : {};
@@ -1388,7 +1466,9 @@ async function dispatch(
     if (input.reset_order !== undefined && typeof input.reset_order !== 'boolean') return bad(400, 'reset_order must be true or false.');
     const deviceSecret = deviceSecretOrError();
     const entitlement = await maybeEntitlement(deviceSecret);
-    const push = await manualPush(session, config.server, deviceSecret, entitlement, input.reset_order === true);
+    if (!session.isUnlocked()) throw new LockedError();
+    const bearer = await bearerFor(session, config.server, deviceSecret, entitlement, true);
+    const push = await manualPush(session, config.server, deviceSecret, bearer, entitlement, input.reset_order === true);
     if (push === null) return bad(400, 'No scopes are shared yet.');
     return ok(push);
   }
@@ -2427,6 +2507,14 @@ async function shareScopes(session: UiSession, mark: (vault: Vault) => ShareMark
   if (!session.isUnlocked()) throw new LockedError();
   await assertDeviceCanPush({ vaultPath: session.vaultPath, deviceSecret });
   const entitlement = await maybeEntitlement(deviceSecret);
+  let bearer: string | null;
+  try {
+    bearer = await bearerFor(session, config.server, deviceSecret, entitlement, true);
+  } catch (err) {
+    if (err instanceof LockedError || err instanceof HostedDataDeletedError || err instanceof ConnectorMovedError) throw err;
+    const msg = err instanceof Error ? err.message : String(err);
+    return /HTTP 402/.test(msg) ? needsSubscription() : bad(400, msg);
+  }
   let marks: ShareMark[];
   try {
     marks = await session.withVault((vault) => {
@@ -2441,10 +2529,10 @@ async function shareScopes(session: UiSession, mark: (vault: Vault) => ShareMark
   }
   const added = marks.map((m) => m.scope);
   try {
-    const result = await manualPush(session, config.server, deviceSecret, entitlement);
+    const result = await manualPush(session, config.server, deviceSecret, bearer, entitlement);
     return ok({ shared: added, pushed: result?.pushed ?? 0, scopes: result?.scopes ?? [] });
   } catch (err) {
-    const undo = await marksToUndo({ server: config.server, deviceSecret, ...(entitlement ? { entitlement } : {}), error: err, added });
+    const undo = await marksToUndo({ server: config.server, deviceSecret, bearer, ...(entitlement ? { entitlement } : {}), error: err, added });
     if (undo.length > 0) {
       await session.withVault((vault) => {
         vault.undoShareMarks(marks.filter((m) => undo.includes(m.scope)));
@@ -2459,16 +2547,19 @@ async function shareScopes(session: UiSession, mark: (vault: Vault) => ShareMark
     if (err instanceof ConnectorPushBlockedError) throw err;
     const msg = err instanceof Error ? err.message : String(err);
     if (/HTTP 402/.test(msg)) {
-      return bad(402, `The connector server requires an active subscription to share. ${LAPSED_UNSHARE_HINT}`);
+      return needsSubscription();
     }
     return bad(400, msg);
   }
 }
 
+const needsSubscription = (): ApiResponse => bad(402, `The connector server requires an active subscription to share. ${LAPSED_UNSHARE_HINT}`);
+
 async function manualPush(
   session: UiSession,
   server: string,
   deviceSecret: Buffer,
+  bearer: string | null,
   entitlement: string | undefined,
   reset = false,
   onVaultLanded?: () => Promise<void>,
@@ -2478,6 +2569,7 @@ async function manualPush(
     const result = await manualConnectorPush({
       server,
       deviceSecret,
+      bearer,
       vaultPath: session.vaultPath,
       masterKey,
       withVault: (fn) => session.withVault(fn),
@@ -2491,6 +2583,16 @@ async function manualPush(
   } finally {
     memzero(masterKey);
   }
+}
+
+/** True when the person deleted the online copy from this device, so nothing offers a new one. */
+function closedHere(server: string): boolean {
+  return loadHostedRecord().closed.some((c) => sameServer(c, { service: 'cloud', url: server }));
+}
+
+/** The credential to use with this server now (ADR 0116). `open`: this work may start an online copy. */
+export function bearerFor(session: UiSession, server: string, deviceSecret: Buffer, entitlement?: string, open = false): Promise<string | null> {
+  return connectorBearer({ server, deviceSecret, masterKey: () => session.masterKeyCopy(), open, ...(entitlement ? { entitlement } : {}) });
 }
 
 async function maybeEntitlement(deviceSecret: Buffer): Promise<string | undefined> {

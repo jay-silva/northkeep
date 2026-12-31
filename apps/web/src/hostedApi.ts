@@ -4,9 +4,11 @@ import {
   NORTHKEEP_SERVERS,
   applyDownSync,
   closedLine,
+  connectorBearer,
   connectorConfigPath,
   deleteRemembered,
   deletionProgress,
+  deriveConnectorTokenV2,
   deriveSyncCreds,
   failedLine,
   fetchEntitlement,
@@ -84,6 +86,15 @@ function portsFor(session: UiSession): DeletionPorts {
   return {
     device: 'computer',
     deviceSecret: async () => loadDeviceSecret(),
+    cloudToken: async () => {
+      if (!session.isUnlocked()) return null;
+      const key = session.masterKeyCopy();
+      try {
+        return deriveConnectorTokenV2(key);
+      } finally {
+        key.fill(0);
+      }
+    },
     saved: async () => ({ cloud: loadConnectorConfig()?.server ?? null, sync: loadSyncConfig()?.serverUrl ?? null }),
     loadRecord: async () => loadHostedRecord(),
     saveRecord: async (record) => saveHostedRecord(record),
@@ -96,10 +107,12 @@ function portsFor(session: UiSession): DeletionPorts {
         const entitlement = sync
           ? await fetchEntitlement({ syncServer: sync.serverUrl, syncToken: deriveSyncCreds(deviceSecret).token }).catch(() => null)
           : null;
+        const bearer = await connectorBearer({ server: cloud.server, deviceSecret, masterKey: () => session.masterKeyCopy() });
         await session.withVault((vault) =>
           applyDownSync({
             server: cloud.server,
             deviceSecret,
+            bearer,
             vault,
             additiveOnly: true,
             ...(entitlement ? { entitlement } : {}),
@@ -162,6 +175,7 @@ function describe(r: CloseResult): Record<string, unknown> {
   return {
     name: serverName(r),
     outcome: r.outcome,
+    ...(r.outcome === 'closed' && r.other_open ? { other_open: r.other_open, url: r.url } : {}),
     ...(r.outcome === 'failed' ? { line: failedLine(r) } : {}),
     ...(r.outcome === 'waiting' ? { line: `${waitingWords(r.waiting)} your AI apps saved did not reach this device and will be erased.` } : {}),
   };

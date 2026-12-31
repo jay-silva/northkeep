@@ -80,7 +80,7 @@ import {
   type ShareDeps,
   type WithVault,
 } from './shareCmd.js';
-import { loadConnectorConfig, unshareScope } from '@northkeep/sync';
+import { connectorBearer, loadConnectorConfig, unshareScope } from '@northkeep/sync';
 import {
   projectsCompactCmd,
   projectsDeleteCmd,
@@ -1004,7 +1004,7 @@ projects
     const once: WithVault = async (fn) => (await deps.vaultRunner())(fn);
     try {
       const { saved } = await trackSaves(vaultPath, () =>
-        projectsDeleteCmd(slug, { yes }, { withVault: once, fail, ask: askOnTerminal, unshare: unshareOnConnector }),
+        projectsDeleteCmd(slug, { yes }, { withVault: once, fail, ask: askOnTerminal, unshare: (scope) => unshareOnConnector(scope, async () => (opened() ?? fail('Vault is locked.')).key()) }),
       );
       await autoPushAfterWrite({ vaultPath, masterKey: opened()?.keyForPush ?? null, saved });
     } finally {
@@ -1183,7 +1183,7 @@ brain
 
 brain
   .command('revoke <brain-id> <member-id>')
-  .description('Revoke a Shared Brain collaborator and rotate to a fresh epoch key')
+  .description('Take someone out of a Shared Brain and rotate its key. Any wrong member id lists the real ones and removes nobody')
   .option('--json', 'print the raw result as JSON')
   .action(async (brainId: string, memberId: string, options: { json?: boolean }) => {
     await brainRevokeCmd(brainId, memberId, options, withVault, fail);
@@ -1218,7 +1218,16 @@ share
   .command('remove <scope>')
   .description('Unshare a scope: delete all its memories from the connector server')
   .action(async (scope: string) => {
-    await shareRemoveCmd(scope, withVault, fail);
+    const { deps, opened } = mirrorDeps();
+    const vaultPath = vaultPathOpt();
+    const once: WithVault = async (fn) => (await deps.vaultRunner())(fn);
+    try {
+      const { saved } = await trackSaves(vaultPath, () => shareRemoveCmd(scope, { withVault: once, masterKey: async () => (opened() ?? fail('Vault is locked.')).key() }, fail));
+      await autoPushAfterWrite({ vaultPath, masterKey: opened()?.keyForPush ?? null, saved });
+    } finally {
+      opened()?.dispose();
+      opened()?.keyForPush?.fill(0);
+    }
   });
 
 share
@@ -1247,7 +1256,7 @@ share
   .command('code')
   .description('Get a pairing code to connect an AI app to your shared memories')
   .action(async () => {
-    await shareCodeCmd(fail);
+    await withShareDeps((deps) => shareCodeCmd(deps, fail));
   });
 
 share
@@ -1533,10 +1542,12 @@ async function askOnTerminal(question: string): Promise<string | null> {
   return process.stdin.isTTY ? promptLine(question) : null;
 }
 
-async function unshareOnConnector(scope: string): Promise<void> {
+async function unshareOnConnector(scope: string, masterKey: () => Promise<Buffer>): Promise<void> {
   const cfg = loadConnectorConfig();
   if (cfg === null) return;
-  await unshareScope({ server: cfg.server, deviceSecret: loadDeviceSecret(), scope });
+  const deviceSecret = loadDeviceSecret();
+  const bearer = await connectorBearer({ server: cfg.server, deviceSecret, masterKey });
+  await unshareScope({ server: cfg.server, deviceSecret, bearer, scope });
 }
 
 async function withShareDeps(fn: (deps: ShareDeps) => Promise<void>): Promise<void> {

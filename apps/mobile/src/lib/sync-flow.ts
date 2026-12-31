@@ -47,10 +47,8 @@ export function reduceSync(state: SyncState, event: SyncEvent): SyncState {
         version: event.version,
         detail: event.displacedOwnUpload
           ?
-            "This phone's earlier upload was replaced by the newer save; " +
-            'a copy is kept on this phone (.conflict.bak).'
-          : 'Another device had also changed this vault. Your edit was kept and pushed; ' +
-            "the other device's version was backed up on this phone (.conflict.bak).",
+            'A newer save replaced this one. This phone kept a copy.'
+          : 'Another device made changes too. Yours were kept, and this phone saved a copy of theirs.',
       };
     case 'error':
       return { ...state, status: 'error', detail: event.message, errorKind: event.kind };

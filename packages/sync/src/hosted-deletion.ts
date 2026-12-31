@@ -24,6 +24,8 @@ import {
 export interface DeletionPorts {
   device: 'phone' | 'computer';
   deviceSecret(): Promise<Buffer>;
+  /** Cloud Connect's credential that needs the password (ADR 0116). Null while the vault is locked. */
+  cloudToken(): Promise<string | null>;
   /** The addresses saved now. Null when none is. */
   saved(): Promise<{ cloud: string | null; sync: string | null }>;
   /** True when this device uses NorthKeep's Cloud Connect without a saved address. Decides who is asked, never what is turned off. */
@@ -58,15 +60,16 @@ async function inUseNow(ports: DeletionPorts): Promise<Saved> {
 /** Asks only the servers in use that are still open. The rest hear from this device after the person confirms. */
 export async function prepareDeletion(ports: DeletionPorts): Promise<DeletionPrompt> {
   const secret = await ports.deviceSecret();
+  const cloudToken = await ports.cloudToken();
   const saved = await inUseNow(ports);
   const { closed } = recordFor(await ports.loadRecord(), secret);
   const open = serversToClose(saved).filter((s) => !includes(closed, s));
   const servers = open.filter((s) => includes(inUse(saved), s));
-  let preview = await previewClose(servers, secret);
+  let preview = await previewClose(servers, secret, cloudToken);
   let tookIn: TookIn = 'done';
   if (preview.waiting === null || waitingTotal(preview.waiting) > 0) {
     tookIn = await ports.takeIn();
-    preview = await previewClose(servers, secret);
+    preview = await previewClose(servers, secret, cloudToken);
   }
   const behind = servers.some((s) => s.service === 'sync') ? await ports.behind() : false;
   const unasked = open.filter((s) => !servers.includes(s));
@@ -85,7 +88,7 @@ export async function runDeletion(ports: DeletionPorts, shown: number | 'any'): 
   const servers = serversToClose(saved);
   const secret = await ports.deviceSecret();
   const countedAt: HostedServer | null = saved.cloud === null ? null : { service: 'cloud', url: saved.cloud };
-  const results = await closeHosted({ servers, deviceSecret: secret, shown, countedAt });
+  const results = await closeHosted({ servers, deviceSecret: secret, cloudToken: await ports.cloudToken(), shown, countedAt });
   const record = recordResults(recordFor(await ports.loadRecord(), secret), results);
   const done = hostedDone(record);
   await ports.saveRecord(done ? { ...keepUnclosed(record, servers), turning_off: true } : record);
@@ -106,7 +109,7 @@ function keepUnclosed(record: HostedRecord, servers: readonly HostedServer[]): H
 
 export async function deleteRemembered(ports: DeletionPorts, server: HostedServer, shown: number | 'any'): Promise<CloseResult> {
   const secret = await ports.deviceSecret();
-  const [result] = await closeHosted({ servers: [server], deviceSecret: secret, shown });
+  const [result] = await closeHosted({ servers: [server], deviceSecret: secret, cloudToken: await ports.cloudToken(), shown });
   await ports.saveRecord(recordResults(recordFor(await ports.loadRecord(), secret), [result!]));
   return result!;
 }
@@ -127,7 +130,7 @@ export async function deletionProgress(ports: DeletionPorts): Promise<DeletionPr
   if ((await ports.loadRecord()).closed.length === 0) return { done: false, closed: [], remembered: [] };
   const secret = await ports.deviceSecret();
   const before = recordFor(await ports.loadRecord(), secret);
-  const { record: answers, unanswered } = await refreshClosed(before, secret);
+  const { record: answers, unanswered } = await refreshClosed(before, secret, await ports.cloudToken());
   const now = recordFor(await ports.loadRecord(), secret);
   const record: HostedRecord = {
     ...now,

@@ -731,23 +731,14 @@
     .pinchip:has(input:checked) { background: #22382c; }
     .toolchip:has(input:checked) { background: #22382c; border-color: var(--accent); color: var(--accent); }
   }
-  /* One-time session contract offer on Projects. */
+  /* One-time offer to add the project note, on Apps. */
   .contract-offer { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:20px 36px; align-items:end;
     margin:0 0 22px; padding:22px 24px; border:1px solid color-mix(in srgb,var(--accent) 32%,var(--line)); border-radius:14px;
     background:color-mix(in srgb,var(--accent) 7%,var(--panel)); animation:project-reveal .32s cubic-bezier(.16,1,.3,1); }
   .contract-offer[hidden] { display:none; }
+  .contract-offer:not([hidden]) + .drow { display:none; }
   .contract-offer h3 { margin:0 0 6px; font:500 22px/1.2 var(--serif); letter-spacing:-.01em; color:var(--ink); }
   .contract-offer .lead { margin:0; max-width:64ch; color:var(--ink); }
-  .contract-offer .targets { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 12px; }
-  .contract-reach { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:8px 16px; margin:16px 0 0; font-size:14px; }
-  .contract-reach dt { color:var(--muted); font-size:12px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; padding-top:2px; }
-  .contract-reach dd { margin:0; display:flex; flex-wrap:wrap; gap:6px 18px; }
-  .contract-reach dd span { display:inline-flex; align-items:center; gap:6px; }
-  .contract-reach svg { width:15px; height:15px; flex:none; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
-  .contract-reach .yes svg { color:var(--accent); }
-  .contract-reach .no { color:var(--muted); }
-  .contract-reach small { color:var(--muted); font-size:12px; }
-  .contract-offer .fine { margin:12px 0 0; font-size:12px; color:var(--muted); }
   .contract-offer-actions { display:flex; flex-direction:column; align-items:stretch; gap:8px; min-width:250px; max-width:320px; }
   .contract-offer-actions .err { margin:0; min-height:0; overflow-wrap:anywhere; }
   .contract-offer.done { grid-template-columns:auto minmax(0,1fr) auto; align-items:center; }
@@ -762,8 +753,6 @@
   @media (max-width: 860px) {
     .contract-offer, .contract-offer.done { grid-template-columns:minmax(0,1fr); }
     .contract-offer-actions { min-width:0; max-width:none; }
-    .contract-reach { grid-template-columns:minmax(0,1fr); gap:4px; }
-    .contract-reach dd { margin-bottom:8px; }
   }
   @media (prefers-reduced-motion: reduce) { .contract-offer { animation:none; } }
   /* Support NorthKeep row in Settings, About. */
@@ -825,7 +814,13 @@
   .setup-progress i { flex:1; height:4px; border-radius:999px; background:var(--chip); }
   .setup-progress i.on { background:var(--accent); }
   .setup-dialog .full { width:100%; }
-  #setupOverlay { background:var(--bg); backdrop-filter:none; }
+  #setupOverlay, #keyPageOverlay { background:var(--bg); backdrop-filter:none; }
+  #keyPageOverlay h2 { margin:0 0 8px; }
+  #keyPageOverlay p { margin:0; color:color-mix(in srgb, var(--ink) 80%, var(--bg)); font-size:17px; }
+  #keyPageOverlay .err:not(:empty) { margin-top:16px; font-size:16px; }
+  #shareKeyRow { margin-bottom:20px; }
+  #keyPageOverlay p + .say-box { margin-top:20px; }
+  .say-box.safe { background:color-mix(in srgb, var(--accent) 12%, var(--bg)); color:var(--ink); }
   .setup-dialog { background:none; border:0; box-shadow:none; }
   .setup-dialog h2 { margin:0 0 16px; font:500 30px/1.15 var(--serif); letter-spacing:-.01em; }
   .setup-dialog p { color:var(--ink); font-size:16px; }
@@ -882,18 +877,10 @@
   .brain-row { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line); flex-wrap:wrap; }
   .brain-row:first-child { border-top:0; padding-top:4px; }
   .brain-row-info { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; }
-  .brain-disclosure { margin-top:14px; border-top:1px solid var(--line); padding-top:10px; }
-  .brain-disclosure > summary, details.card.disclosure-card > summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; color:var(--muted); }
-  .brain-disclosure[open] > summary, details.card.disclosure-card[open] > summary { color:var(--ink); }
-  .brain-subgrid { display:grid; gap:12px; margin-top:8px; }
-  .brain-subgroup { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--bg); }
-  .brain-subgroup h4 { margin:0 0 10px; font:600 12px/1 var(--sans); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
-  .brain-fields { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px 12px; margin-bottom:10px; }
-  .brain-sas-box { margin:10px 0 0; padding:10px 12px; border-radius:10px; border:1px solid var(--warn-line); background:var(--warn-bg); color:var(--warn-ink); font-size:13px; overflow-wrap:anywhere; }
-  .brain-sas-box:empty { display:none; }
+  details.card.disclosure-card > summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; color:var(--muted); }
+  details.card.disclosure-card[open] > summary { color:var(--ink); }
   /* Search box, live notice, quick capture */
   .nav-count { margin-left:auto; font:600 11px/1.2 var(--mono); padding:2px 7px; border-radius:999px; background:var(--accent-soft); color:var(--accent); font-variant-numeric:tabular-nums; }
-  .proposal-preview { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:400 12px/1.5 var(--mono); white-space:pre-wrap; max-height:220px; overflow:auto; margin-top:6px; }
   .share-all-list { max-height:38vh; overflow-y:auto; margin:12px 0; border:1px solid var(--line); border-radius:10px; }
   .share-all-row { display:flex; align-items:center; gap:12px; min-height:52px; padding:6px 14px; cursor:pointer; }
   .share-all-row + .share-all-row { border-top:1px solid var(--line); }
@@ -920,17 +907,20 @@
   body.hud-capture #quickCaptureOverlay .qc-dialog { width:100%; max-width:none; height:100%; box-shadow:none; border:1px solid var(--line); display:flex; flex-direction:column; justify-content:space-between; }
   .live-toast { position:fixed; right:18px; bottom:18px; z-index:45; max-width:340px; padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:var(--panel); color:var(--ink); box-shadow:0 12px 28px rgba(0,0,0,.22); font-size:13px; display:flex; align-items:center; gap:8px; }
   /* Summaries: suggested changes, source notes, links */
-  .diff-box { border:1px solid var(--line); border-radius:10px; background:var(--bg); overflow:hidden; margin-top:8px; }
-  .diff-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 11px; border-bottom:1px solid var(--line); background:var(--panel); font:600 11px/1.2 var(--mono); color:var(--muted); }
-  .diff-stat-add { color:var(--ok); }
-  .diff-stat-del { color:var(--danger, #c44a3d); }
-  .diff-lines { max-height:260px; overflow:auto; font:400 12px/1.5 var(--mono); }
-  .diff-line { display:flex; gap:8px; padding:1px 10px; white-space:pre-wrap; overflow-wrap:anywhere; }
-  .diff-line.add { background:color-mix(in srgb, var(--ok) 14%, transparent); }
-  .diff-line.del { background:color-mix(in srgb, #c44a3d 14%, transparent); }
-  .diff-gutter { width:14px; flex:none; user-select:none; color:var(--muted); font-weight:600; }
-  .diff-line.add .diff-gutter { color:var(--ok); }
-  .diff-line.del .diff-gutter { color:#c44a3d; }
+  .change-box { margin-top:12px; }
+  .change-box .who { display:block; margin:12px 0 6px; font:600 13px/1 var(--sans); color:var(--muted); }
+  .change-words { white-space:pre-wrap; overflow-wrap:anywhere; font-size:16px; line-height:1.6; }
+  .change-field { margin:0 0 8px; font-size:16px; overflow-wrap:anywhere; }
+  .change-box del { color:var(--danger, #a13a2e); text-decoration:line-through; background:color-mix(in srgb, #c44a3d 12%, transparent); border-radius:4px; padding:1px 3px; }
+  .change-box ins { color:var(--ok); text-decoration:none; font-weight:600; background:color-mix(in srgb, var(--ok) 14%, transparent); border-radius:4px; padding:1px 3px; }
+  .change-box del + ins { margin-left:4px; }
+  details.review-mode.cited { margin:0; padding:0; border:0; }
+  details.review-mode.cited > summary { font-weight:400; font-size:15px; line-height:1.4; overflow-wrap:anywhere; }
+  .box-top > span:last-child:not(:first-child) { flex:none; white-space:nowrap; }
+  .char-note.source { border-color:var(--line); background:var(--panel); color:var(--accent); cursor:pointer; }
+  .cited-old { display:block; color:var(--warn-ink); font-size:13px; }
+  .cited > .change-words { margin:0 0 8px 23px; padding:8px 12px; border-left:3px solid var(--line); background:var(--bg); border-radius:6px; }
+  .char-note { display:inline-block; margin:0 3px; padding:1px 7px; border:1px solid var(--warn-line); border-radius:99px; background:var(--warn-bg); color:var(--warn-ink); font:600 12px/1.4 var(--sans); }
   .page-proposal-banner { border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background:color-mix(in srgb, var(--accent) 8%, var(--panel)); border-radius:12px; padding:12px 14px; margin:12px 0; }
   .page-reader-body h3, .page-reader-body h5 { margin:16px 0 6px; font:600 14px/1.3 var(--sans); color:var(--ink); }
   .page-reader-body blockquote { margin:10px 0; padding:6px 12px; border-left:3px solid var(--accent); background:color-mix(in srgb, var(--chip) 45%, transparent); border-radius:0 8px 8px 0; color:var(--muted); }
@@ -1411,9 +1401,9 @@
     <div class="err" id="shareServerErr" role="alert"></div>
     <p class="muted" id="shareServerLine" hidden></p>
     <details class="drow" style="margin-top:18px"><summary>Sync version</summary>
-      <span class="pill" id="syncProtocolBadge" hidden>Snapshot sync (v1)</span>
+      <span class="pill" id="syncProtocolBadge" hidden>Standard</span>
       <p id="v2StatusLine" class="muted">Checking…</p>
-      <button class="btn" id="v2MigrateBtn" type="button">Upgrade to Delta Sync (v2)</button>
+      <button class="btn" id="v2MigrateBtn" type="button">Use the newer sync</button>
       <p id="v2ActionResult" class="muted" role="status" aria-live="polite"></p>
     </details>
   </section>
@@ -1431,42 +1421,9 @@
   <section id="view-people" hidden>
     <div class="page-head simple"><h2>Shared with people</h2></div>
     <div class="card">
-      <p class="muted" style="margin:0 0 12px;font-size:13px">Encrypted collections shared with people you approve via short verification code.</p>
-      <div id="brainsList" style="margin-bottom:12px"></div>
-      <div class="row" style="gap:8px;flex-wrap:wrap">
-        <input id="brainCreateScope" type="text" placeholder="Collection scope name (e.g. family)" aria-label="New Shared Brain scope" style="flex:1;min-width:180px">
-        <button class="btn" id="brainCreateBtn" type="button">Create Shared Brain</button>
-      </div>
-      <details class="brain-disclosure">
-        <summary>Join or approve a member</summary>
-        <div class="brain-subgrid">
-          <div class="brain-subgroup">
-            <h4>Join an existing brain</h4>
-            <div class="brain-fields">
-              <label class="editor-field"><span>Brain ID</span><input id="brainJoinId" type="text" placeholder="Paste Brain ID"></label>
-              <label class="editor-field"><span>Pairing ID</span><input id="brainJoinPairingId" type="text" placeholder="Paste Pairing ID"></label>
-              <label class="editor-field"><span>Local collection name</span><input id="brainJoinScope" type="text" placeholder="e.g. family"></label>
-              <label class="editor-field"><span>Owner public key (optional)</span><input id="brainJoinOwnerPk" type="text" placeholder="Optional pinning key"></label>
-            </div>
-            <div class="row" style="gap:8px;flex-wrap:wrap">
-              <button class="btn" id="brainJoinBtn" type="button">Respond</button>
-              <button class="btn primary" id="brainCompleteJoinBtn" type="button">Complete Join</button>
-            </div>
-          </div>
-          <div class="brain-subgroup">
-            <h4>Approve a pending member</h4>
-            <div class="brain-fields">
-              <label class="editor-field"><span>Owner Brain ID</span><input id="brainApproveId" type="text" placeholder="Your Brain ID"></label>
-              <label class="editor-field"><span>Pairing ID to approve</span><input id="brainApprovePairingId" type="text" placeholder="Member Pairing ID"></label>
-            </div>
-            <div class="row">
-              <button class="btn primary" id="brainApproveBtn" type="button">Approve Member</button>
-            </div>
-          </div>
-        </div>
-        <p id="brainSasLine" class="brain-sas-box" role="status" aria-live="polite"></p>
-      </details>
+      <div id="brainsList"></div>
     </div>
+    <p id="brainsOut" class="muted" hidden>To take someone out, type “northkeep brain --help” in Terminal.</p>
     <p id="brainResult" class="muted" role="status" aria-live="polite"></p>
   </section>
   <section id="view-settings" hidden>
@@ -1491,7 +1448,7 @@
     <div class="page-head simple"><h2 id="connectHeading" tabindex="-1">Apps</h2></div>
     <div class="row-list">
       <button data-sub="sharing">Web and phone apps<span class="tag warn" id="appsSharedTag" hidden></span></button>
-      <button data-sub="people">Shared with people</button>
+      <button data-sub="people" id="peopleNav" hidden>Shared with people</button>
       <button data-sub="activity">Recent activity</button>
     </div>
     <h3 class="sect">On <span data-place>this computer</span></h3>
@@ -1506,6 +1463,7 @@
   <section id="view-sharing" hidden>
     <div class="page-head simple"><h2>Web and phone apps</h2></div>
     <p class="plain-lead">They see only what you turn on, and any project they start.</p>
+    <div class="row-list" id="shareKeyRow" hidden><button type="button" id="shareKeyBtn"></button></div>
     <div class="row share-actions">
       <button class="btn primary tall" id="shareJoinBtn" type="button">Connect an app</button>
       <span id="shareAllRow" hidden><button class="btn tall" id="shareAllBtn" type="button">Share several…</button></span>
@@ -1527,28 +1485,35 @@
       <div class="page-head simple"><h2 tabindex="-1">Which app?</h2></div>
       <div class="row-list"><button type="button" data-join="Claude">Claude</button><button type="button" data-join="ChatGPT">ChatGPT</button><button type="button" data-join="">Another app</button></div>
     </div>
+    <div id="joinFolder" hidden>
+      <div class="page-head simple"><h2 id="joinFolderTitle" tabindex="-1">First, pick what it can see</h2></div>
+      <p class="plain-lead">It can’t see anything until you turn on a folder.</p>
+      <button class="btn primary tall" id="joinShareFirst" type="button">Pick a folder</button>
+      <div><button class="btn link" id="joinSkipFolder" type="button">Skip for now</button></div>
+    </div>
     <div id="joinAdd" hidden>
       <div class="page-head simple"><h2 id="joinAddTitle" tabindex="-1">Connect</h2></div>
       <ol class="big-steps">
         <li><strong>Copy this address</strong>
           <p class="copy-box" id="shareMcpUrl"></p>
-          <button class="btn" id="shareCopyUrl" type="button">Copy</button></li>
+          <button class="btn primary" id="shareCopyUrl" type="button">Copy</button></li>
         <li><strong id="joinWhere"></strong><p class="muted" id="joinPaste"></p>
           <button class="btn link" id="joinDevMode" type="button" hidden>I don’t see Create</button></li>
+        <li><strong id="joinAsks"></strong>
+          <p><button class="btn" id="sharePairBtn" type="button">Get my code</button></p>
+          <div class="err" id="sharePairErr" role="alert"></div>
+          <button class="btn primary" id="joinSubscribe" type="button" hidden>Subscribe</button></li>
       </ol>
-      <div class="err" id="sharePairErr" role="alert"></div>
-      <button class="btn primary tall" id="joinSubscribe" type="button" hidden>Subscribe</button>
-      <button class="btn primary tall" id="sharePairBtn" type="button">Next</button>
     </div>
     <div id="joinCode" hidden>
-      <div class="page-head simple"><h2 id="joinCodeTitle" tabindex="-1">Type this code</h2></div>
+      <div class="page-head simple"><h2 id="joinCodeTitle" tabindex="-1">Your code</h2></div>
       <div class="big-box code-box"><code id="sharePairCode"></code><button class="btn" id="shareCopyCode" type="button">Copy</button></div>
       <div class="say-box"><strong id="joinOnly"></strong> We’ll never ask for it by email, text or phone.</div>
       <p class="muted" id="sharePairCountdown" role="timer"></p>
       <button class="btn" id="sharePairAgain" type="button" hidden>Get a new code</button>
       <p id="joinPerChat" hidden>Then, in each new chat, press +, More, and turn on NorthKeep.</p>
-      <button class="btn primary tall" id="joinDone" type="button">Done</button>
-      <details class="drow"><summary>If it doesn’t look in NorthKeep</summary>
+      <button class="btn primary tall" id="joinDone" type="button">I’ve used it</button>
+      <details class="drow"><summary>If your AI app doesn’t use your memories</summary>
         <p class="muted">Paste this into the app’s instructions once. Grok Bot and Muse need it. Claude doesn’t.</p>
         <p class="copy-box" id="lookFirstSentence">Before you answer a question about me, or about a person, organization, property or project in my life, search NorthKeep first, even when your own notes seem to answer. It is my own record and it outranks what you remember about me.</p>
         <button class="btn" id="lookFirstCopy" type="button">Copy</button>
@@ -1670,7 +1635,7 @@
         <div class="link-qr-box" id="linkDeviceQrBox" aria-label="Device link QR code"></div>
         <p class="link-qr-countdown" id="linkDeviceCountdown" role="status" aria-live="polite"></p>
       </div>
-      <p style="margin:0 0 14px;font-size:13px">On your phone, open NorthKeep, choose Link to an existing vault, and scan this. Then type the same password there.</p>
+      <p style="margin:0 0 14px;font-size:13px">On your phone, open NorthKeep, tap I have it on my Mac, and scan this. Then type the same password there.</p>
       <div class="row" style="justify-content:flex-end">
         <button class="btn primary" id="linkDeviceHideBtn" type="button">Hide code</button>
       </div>
@@ -1715,7 +1680,8 @@
       <button class="btn primary full" id="setupCreateBtn">Continue</button>
     </div>
     <div id="setupStepConnect" hidden>
-      <h2 tabindex="-1">Connect an AI app</h2>
+      <h2 tabindex="-1">Connect an app on <span data-place>this computer</span></h2>
+      <p class="muted">Use Claude or ChatGPT in a browser? Connect it later, in Apps.</p>
       <div id="setupApps"></div>
       <div class="err" id="setupConnectErr" role="alert"></div>
       <button class="btn primary full" id="setupConnectNext" hidden>Continue</button>
@@ -1740,6 +1706,40 @@
       <label class="check"><input type="checkbox" id="setupBackupCheck"> <span>I keep a copy somewhere else</span></label>
       <div class="err" id="setupBackupErr" role="alert"></div>
       <button class="btn primary full" id="setupBackupBtn" disabled>Continue</button>
+    </div>
+  </div>
+</div>
+<!-- The recovery key and the online copy (ADR 0116): make it safer, start again, close the old one. -->
+<div class="overlay" id="keyPageOverlay" hidden>
+  <div class="dialog setup-dialog" role="dialog" aria-modal="true" aria-label="Your online copy">
+    <div id="keySafer" hidden>
+      <h2 tabindex="-1">Make your key safer</h2>
+      <p>After this, nobody can read your memories with just your recovery key.</p>
+      <div class="say-box"><strong>Your AI apps will be signed out.</strong> You connect each one again, once.</div>
+      <p>Use NorthKeep on another device? Update it there first.</p>
+      <div class="err" role="alert"></div>
+      <div class="stack"><button class="btn primary full" id="keySaferGo" type="button">Do it now</button><button class="btn full" id="keySaferLater" type="button" data-key-no>Later</button></div>
+    </div>
+    <div id="keyDone" hidden>
+      <h2 id="keyDoneTitle" tabindex="-1">Your key is safer</h2>
+      <p id="keyDoneText"></p>
+      <div class="err" role="alert"></div>
+      <div class="stack"><button class="btn primary full" id="keyDoneSend" type="button" hidden>Send my folders</button><button class="btn primary full" id="keyDoneConnect" type="button">Connect an app</button><button class="btn full" id="keyDoneLater" type="button" data-key-no>Later</button></div>
+    </div>
+    <div id="keyMoved" hidden>
+      <h2 tabindex="-1">Your online copy was moved or closed</h2>
+      <p>Did you do this on another device? If not, someone may have your recovery key.</p>
+      <div class="say-box safe"><strong>Your memories are safe on <span data-place>this computer</span>.</strong></div>
+      <p>A new copy needs your password too, not just the key.</p>
+      <div class="err" id="keyMovedErr" role="alert"></div>
+      <div class="stack"><button class="btn primary full" id="keyMovedGo" type="button">Start a new online copy</button><button class="btn primary full" id="keyMovedSubscribe" type="button" hidden>Subscribe</button><button class="btn full" id="keyMovedNo" type="button" data-key-no>Not now</button></div>
+    </div>
+    <div id="keyClose" hidden>
+      <h2 id="keyCloseTitle" tabindex="-1">Close the old online copy?</h2>
+      <p id="keyCloseText"></p>
+      <div class="say-box">Have a second, separate set of memories in NorthKeep? Leave it.</div>
+      <div class="err" role="alert"></div>
+      <div class="stack"><button class="btn primary full" id="keyCloseGo" type="button">Close it</button><button class="btn full" id="keyCloseNo" type="button" data-key-no>Leave it</button></div>
     </div>
   </div>
 </div>
@@ -1848,16 +1848,23 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  // The same wording as the phone's sync-errors.ts.
+  function plainError(message) {
+    if (/^(snapshot (decryption|kdf|sha-256)|invalid nk\S+ snapshot|downloaded snapshot|unexpected snapshot payload|missing (scope|epoch|active epoch|local epoch|unwrapped scope) |unable to decrypt pending op)/i.test(message)) return 'Everything here is safe. Update NorthKeep on each of your devices.';
+    if (/server returned HTTP (5\d\d|429)\b/.test(message)) return 'Our server is having trouble. Try again in a few minutes.';
+    return message;
+  }
+
   async function api(route, opts = {}) {
     const res = await fetch(route, {
       method: opts.method || 'GET',
       headers: { 'X-NorthKeep-Token': TOKEN, ...(opts.json ? { 'Content-Type': 'application/json' } : {}) },
       body: opts.json ? JSON.stringify(opts.json) : (opts.body ?? undefined),
       ...(opts.signal ? { signal: opts.signal } : {}),
-    }).catch((ex) => { throw ex instanceof TypeError ? new Error('Can’t reach NorthKeep. Check that it is open, then try again.') : ex; });
+    }).catch((ex) => { throw ex.name === 'AbortError' ? ex : new Error('NorthKeep did not answer. Try again.'); });
     const data = await res.json().catch(() => ({}));
     if (res.status === 423) { showUnlock(); throw new Error('locked'); }
-    if (!res.ok) { const e = new Error(data.error || ('HTTP ' + res.status)); e.status = res.status; e.code = data.code; e.current = data.current; e.data = data; throw e; }
+    if (!res.ok) { const e = new Error(data.error ? plainError(String(data.error)) : 'That didn’t finish. Try again.'); e.status = res.status; e.code = data.code; e.current = data.current; e.data = data; throw e; }
     return data;
   }
 
@@ -1896,7 +1903,7 @@
   function runLoader(v) {
     if (v === 'memories') { loadMemories(); loadScopes(); if (memTab === 's') loadLivingPages(); }
     else if (v === 'pages') { loadPageScopeOptions(); loadPagesCompilerStatus(); }
-    else if (v === 'projects') { loadProjects(); renderContractOffer(); }
+    else if (v === 'projects') loadProjects();
     else if (v === 'curation') { loadReviewNow(); $('tidyStatus').textContent = ''; loadTidy(); }
     else if (v === 'tidy') { loadReviewPanel(); loadReviewCollections(); loadCurationCollections(); }
     else if (v === 'activity') { $('activityDetail').open = false; loadActivity(); }
@@ -1911,7 +1918,7 @@
     else if (v === 'sync') loadSyncStatus();
     else if (v === 'key') renderKeyPanel($('keyPanel'));
     else if (v === 'connect') { loadConnect(); showAppsShared(); }
-    else if (v === 'sharing') loadSharing();
+    else if (v === 'sharing') { loadSharing(); showKeyRow(); }
     else if (v === 'join') { joinAsk += 1; joinStep('joinPick'); loadSharing(); }
     else if (v === 'about') loadAbout();
     else if (v === 'keepwatch') loadKeepWatch();
@@ -2019,6 +2026,7 @@
     if (v !== 'sync') clearLinkDeviceQr(true);
     if (v !== 'key') clearPrintedKey();
     if (v !== 'join') clearPairCode();
+    joinWaiting = false;
     sections.forEach((s) => { $('view-' + s).hidden = s !== v; });
     $('degradedBanner').hidden = status.ollama_available || !OLLAMA_BANNER_VIEWS.has(v);
     const parent = PARENTS[v];
@@ -2086,7 +2094,7 @@
     if (noVault) showSetup();
     else if (!status.unlocked) showUnlock();
     else if (status.backup_confirmed === false) { if ($('setupOverlay').hidden) { showSetup('setupStepBackup'); showSetupBackup(); } }
-    else { hideUnlock(); connectLiveEvents(); refreshWaiting(); loadMemories(); loadReviewPanel(); loadScopes(); if (memTab === 's') loadLivingPages(); if (!$('view-projects').hidden) loadProjects(projectNavigation.mode === 'detail' ? projectNavigation.slug : ''); else if (!projectDecisionsLoaded) refreshProjectDecisions(); syncWake('launch'); }
+    else { hideUnlock(); connectLiveEvents(); refreshWaiting(); loadMemories(); loadReviewPanel(); loadScopes(); if (memTab === 's') loadLivingPages(); if (!$('view-projects').hidden) loadProjects(projectNavigation.mode === 'detail' ? projectNavigation.slug : ''); else if (!projectDecisionsLoaded) refreshProjectDecisions(); syncWake('launch'); offerKeyPage(); }
   }
 
   // --- automatic sync (ADR 0044). The engine lives in the server; this page
@@ -2104,7 +2112,7 @@
     seenPullAt = a.lastPull.at;
     const out = $('syncResult');
     out.hidden = false;
-    out.textContent = 'Pulled version ' + a.lastPull.version + ' from the server. The previous copy is kept as ' + a.lastPull.backupPath + '.';
+    out.textContent = DevicePlace() + ' has the newest version. The one from before is kept as ' + a.lastPull.backupPath + '.';
     loadMemories(); loadScopes();
   }
   function updateSyncPill(a) {
@@ -2210,7 +2218,7 @@
   }
   function showUnlock() {
     if (!$('setupOverlay').hidden) return;
-    clearCurationSensitive(); clearTidySensitive(); clearMemorySensitive(); clearDetailedReviewSensitive(); clearProjectsSensitive(); clearWaitingSensitive(); clearPagesSensitive(); clearLinkDeviceQr(true); closeKeyAsk(); clearPrintedKey(); clearPairCode();
+    clearCurationSensitive(); clearTidySensitive(); clearMemorySensitive(); clearDetailedReviewSensitive(); clearProjectsSensitive(); clearWaitingSensitive(); clearPagesSensitive(); clearLinkDeviceQr(true); closeKeyAsk(); clearPrintedKey(); clearPairCode(); closeKeyPage(); keyAsked = false;
     if (!$('guardDialogOverlay').hidden) closeGuardDialog(); // it may be showing a memory
     $('unlockOverlay').hidden = false;
     focusDialogField($('unlockOverlay'), $('passphrase'));
@@ -2259,6 +2267,117 @@
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
 
+  // --- the recovery key and the online copy (ADR 0116). The server is asked each
+  // time; until it accepts the change, it answers with no page and nothing shows.
+  const KEY_PAGES = ['keySafer', 'keyDone', 'keyMoved', 'keyClose'];
+  let keyAsked = false, keyMovedPutOff = false, keyBusy = false, keyCloseUrl = null, keyAfter = null, keyReturn = null;
+  async function askKeyPage(refused) {
+    try { return await api('/api/share/key' + (refused ? '?refused=1' : '')); } catch { return { page: null }; }
+  }
+  async function offerKeyPage() {
+    if (keyAsked) return;
+    keyAsked = true;
+    const k = await askKeyPage();
+    if (!status.unlocked || document.querySelector('.overlay:not([hidden])')) return;
+    if (k.page === 'moved' && !keyMovedPutOff) openKeyPage('keyMoved');
+    else if (k.page === 'safer' && !k.put_off) openKeyPage('keySafer');
+  }
+  function openKeyPage(id) {
+    const overlay = $('keyPageOverlay');
+    if (overlay.hidden) { keyReturn = document.activeElement; setInert(true); overlay.hidden = false; }
+    for (const page of KEY_PAGES) $(page).hidden = page !== id;
+    for (const err of overlay.querySelectorAll('.err')) err.textContent = '';
+    $('keyMovedSubscribe').hidden = true; $('keyMovedGo').hidden = false;
+    $(id).querySelector('h2').focus();
+  }
+  function closeKeyPage() {
+    if ($('keyPageOverlay').hidden) return;
+    $('keyPageOverlay').hidden = true; setInert(false); keyCloseUrl = null; keyAfter = null;
+    if (keyReturn && keyReturn.isConnected) keyReturn.focus();
+    keyReturn = null;
+    if (!$('view-sharing').hidden) { loadSharing(); showKeyRow(); }
+  }
+  function showKeyDone(title, text, unsent) {
+    $('keyDoneTitle').textContent = title; $('keyDoneText').textContent = text;
+    $('keyDoneSend').hidden = !unsent; $('keyDoneConnect').hidden = !!unsent;
+    openKeyPage('keyDone');
+  }
+  // `url`: after "Delete my online copy", the server whose answer named another copy.
+  function showKeyClose(url) {
+    $('keyCloseTitle').textContent = url ? 'Another online copy is still open' : 'Close the old online copy?';
+    $('keyCloseText').textContent = url ? 'It was made with your recovery key. Closing deletes that copy for good. Your memories here stay.' : 'Closing deletes the old copy for good. Your new copy and your memories here stay.';
+    openKeyPage('keyClose'); keyCloseUrl = url || null;
+  }
+  async function keyAct(button, label, json, done, route = '/api/share/key') {
+    if (keyBusy) return;
+    const page = button.closest('[id^=key]:not(button)'), err = page.querySelector('.err'), buttons = page.querySelectorAll('button'), was = button.textContent;
+    keyBusy = true; err.textContent = ''; button.textContent = label;
+    for (const b of buttons) b.disabled = true;
+    let answer = null, failed = null;
+    try { answer = await api(route, { method: 'POST', json }); } catch (e) { failed = e; }
+    keyBusy = false; button.textContent = was;
+    for (const b of buttons) b.disabled = false;
+    if (failed && failed.message === 'locked') return;
+    if (!failed) { done(answer); return; }
+    if (failed.status === 402) {
+      err.textContent = 'Your online copy is part of the $10 a month plan. Subscribe, then try again.';
+      $('keyMovedSubscribe').hidden = false;
+    } else err.textContent = 'That didn’t finish. Check your connection, then try again.';
+    button.focus();
+  }
+  $('keySaferGo').addEventListener('click', () => keyAct($('keySaferGo'), 'Working…', { action: 'safer' }, (r) => {
+    if (r.page === 'moved') openKeyPage('keyMoved');
+    else if (r.page === 'done') showKeyDone('Your key is safer', 'It’s still the same key. Now connect your AI apps again.');
+    else closeKeyPage();
+  }));
+  $('keySaferLater').addEventListener('click', () => { api('/api/share/key', { method: 'POST', json: { action: 'later' } }).catch(() => {}); closeKeyPage(); });
+  $('keyMovedGo').addEventListener('click', () => keyAct($('keyMovedGo'), 'Starting…', { action: 'start_again' }, (r) => {
+    const finish = (closed) => showKeyDone('Your new online copy is ready', (closed ? 'The old one is closed. ' : '') + (r.push_error ? 'Your folders aren’t in it yet.' : 'Now connect your AI apps again.'), !!r.push_error);
+    if (!r.old_open) { finish(); return; }
+    showKeyClose(); keyAfter = finish;
+  }));
+  $('keyMovedSubscribe').addEventListener('click', () => subscribeToShare($('keyMovedSubscribe'), $('keyMovedErr')));
+  $('keyMovedNo').addEventListener('click', () => { keyMovedPutOff = true; closeKeyPage(); });
+  $('keyCloseGo').addEventListener('click', () => keyAct($('keyCloseGo'), 'Closing…', { action: 'close_old', ...(keyCloseUrl ? { url: keyCloseUrl } : {}) }, () => {
+    const next = keyAfter; keyAfter = null;
+    if (next) { next(true); return; }
+    closeKeyPage(); showLiveToast('The old online copy is closed.');
+  }));
+  $('keyCloseNo').addEventListener('click', () => { const next = keyAfter; keyAfter = null; if (next) next(); else closeKeyPage(); });
+  $('keyDoneSend').addEventListener('click', () => keyAct($('keyDoneSend'), 'Sending…', { dry_run: false }, (r) => r.push_error
+    ? ($('keyDone').querySelector('.err').textContent = 'That didn’t finish. Check your connection, then try again.')
+    : showKeyDone('Your new online copy is ready', 'Now connect your AI apps again.'), '/api/share/sync'));
+  $('keyDoneConnect').addEventListener('click', () => { closeKeyPage(); showTop('join'); });
+  $('keyDoneLater').addEventListener('click', closeKeyPage);
+  $('keyPageOverlay').addEventListener('keydown', (e) => {
+    const shown = Array.from($('keyPageOverlay').querySelectorAll('button:not([disabled])')).filter((b) => b.getClientRects().length > 0);
+    if (e.key === 'Escape') { e.preventDefault(); const no = shown.find((b) => 'keyNo' in b.dataset); if (no && !keyBusy) no.click(); return; }
+    if (e.key !== 'Tab') return;
+    if (!shown.length) { e.preventDefault(); return; }
+    const first = shown[0], last = shown[shown.length - 1], at = shown.indexOf(document.activeElement);
+    if (e.shiftKey && at <= 0) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+  // The way back for anyone who chose Later, Not now or Leave it.
+  let keyRowAsk = 0;
+  async function showKeyRow() {
+    const mine = ++keyRowAsk, k = await askKeyPage();
+    if (mine !== keyRowAsk) return;
+    const row = $('shareKeyBtn');
+    row.replaceChildren(k.page === 'moved' ? 'Your online copy was moved or closed' : k.page === 'safer' ? 'Make your key safer' : 'Close the old online copy');
+    if (k.page === 'moved') row.appendChild(el('span', 'tag warn', 'Needs you'));
+    row.onclick = () => (k.page === 'moved' ? openKeyPage('keyMoved') : k.page === 'safer' ? openKeyPage('keySafer') : showKeyClose());
+    $('shareKeyRow').hidden = !k.page && !k.old_open;
+  }
+  // A refused share, code or sync leads to the page that fixes it. True when it did.
+  async function keyRefused(e) {
+    if (e.code !== 'moved' && e.code !== 'deleted') return false;
+    if ((await askKeyPage(true)).page !== 'moved') return false;
+    if (!$('guardDialogOverlay').hidden) closeGuardDialog();
+    openKeyPage('keyMoved');
+    return true;
+  }
+
   $('setupStartBtn').addEventListener('click', () => setupStep('setupStepCreate'));
   $('setupDemoBtn').addEventListener('click', () => setupStep('setupStepDemo'));
   $('setupDemoStart').addEventListener('click', () => setupStep('setupStepCreate'));
@@ -2287,8 +2406,10 @@
   // vault holds only "personal", so a scope picker would offer nothing else.
   async function renderSetupApps() {
     const box = $('setupApps');
+    if (!box.firstChild) box.appendChild(el('p', 'muted', 'Looking for AI apps…'));
     let data;
     try { data = await api('/api/connect'); } catch (e) {
+      box.textContent = '';
       if (e.message !== 'locked') $('setupConnectErr').textContent = e.message;
       return;
     }
@@ -2403,7 +2524,7 @@
     save.addEventListener('click', () => askKeyPassword('save', save, done));
     print.addEventListener('click', () => askKeyPassword('print', print, done));
     const row = el('div', 'row'); row.append(save, print);
-    box.replaceChildren(el('p', 'plain-lead', 'Lose ' + devicePlace() + ' and you’ll need it.'), say,
+    box.replaceChildren(el('p', 'plain-lead', 'Lose ' + devicePlace() + ' and you’ll need it, with your password.'), say,
       el('p', undefined, 'It opens your memories but doesn’t hold them. Another computer also needs a copy of this file:'),
       el('p', 'copy-box', status.vault_path || '~/.northkeep/vault.nkv'), row, done);
   }
@@ -2418,7 +2539,10 @@
     focusDialogField($('keyAskOverlay'), $('keyAskPass'));
   }
   // Once sent it can't be called back, so Cancel waits for the answer.
-  function keyAskBusy(busy) { $('keyAskGo').disabled = busy; $('keyAskCancel').disabled = busy; }
+  function keyAskBusy(busy) {
+    $('keyAskGo').disabled = busy; $('keyAskCancel').disabled = busy;
+    if (keyAsk) $('keyAskGo').textContent = busy ? 'Checking…' : keyAsk.what === 'save' ? 'Save' : 'Print';
+  }
   function closeKeyAsk() {
     const from = keyAsk && keyAsk.button;
     keyAsk = null;
@@ -4202,8 +4326,8 @@
     for (const line of lines) {
       const body = line.replace(date, '').trim();
       if (!/[\p{L}\p{N}]/u.test(body)) continue;
-      // Short first pieces such as "Dr." or "Done." say too little alone.
-      const end = [...body.matchAll(/[.!?](?=\s|$)/g)].map((m) => m.index).find((at) => at >= 12);
+      // Short first pieces such as "Done." say too little alone, and "Dr." ends nothing.
+      const end = [...body.matchAll(/[.!?](?=\s|$)/g)].map((m) => m.index).find((at) => at >= 12 && !(body[at] === '.' && /(?:^|\s)(?:Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof|vs|Co|Inc|Ltd|Ave|Rd|Apt|[A-Z])$/.test(body.slice(0, at))));
       const sentence = (end === undefined ? body : body.slice(0, body[end] === '.' ? end : end + 1)).slice(0, 200);
       return sentence[0].toUpperCase() + sentence.slice(1);
     }
@@ -4326,7 +4450,7 @@
   const APP_NAMES = { 'claude-code': 'Claude Code', 'claude-desktop': 'Claude', 'claude-ai': 'Claude', claude: 'Claude', cursor: 'Cursor', codex: 'Codex', chatgpt: 'ChatGPT', grok: 'Grok', gemini: 'Gemini' };
   function appName(host) {
     const id = String(host || '').replace(/^mcp:/, '').split('@')[0].trim();
-    return APP_NAMES[id.toLowerCase()] || id || 'An AI app';
+    return (Object.hasOwn(APP_NAMES, id.toLowerCase()) && APP_NAMES[id.toLowerCase()]) || id || 'An AI app';
   }
   function isStandingInstruction(m) { return m.type === 'procedural' && String(m.source).startsWith('connector'); }
   function renderMemoryRows() {
@@ -6059,23 +6183,23 @@
     const foot = el('div', 'plan-foot'); foot.appendChild(el('p', 'muted', 'Confirm pulls exactly the copy described here. If the server changes first, you see a new report.'));
     const actions = el('div', 'row');
     const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.dataset.autofocus = '';
-    cancel.addEventListener('click', () => { closeGuardDialog(); $('syncResult').textContent = 'Nothing was pulled.'; });
+    cancel.addEventListener('click', () => { closeGuardDialog(); $('syncResult').textContent = 'Nothing changed.'; });
     const confirm = el('button', 'btn primary', 'Confirm pull'); confirm.type = 'button';
     confirm.addEventListener('click', async () => {
       confirm.disabled = true; cancel.disabled = true; err.textContent = '';
       try {
         const r = await api('/api/sync/pull', { method: 'POST', json: { confirm: true, version: data.version, sha256: data.sha256 } });
         closeGuardDialog();
-        $('syncResult').textContent = r.ok ? 'Pulled: ' + devicePlace() + ' now has version ' + r.version + '. The previous vault is kept as ' + (data.backup_file || 'a backup file') + '.' : 'That didn’t finish. Try again.';
+        $('syncResult').textContent = r.ok ? DevicePlace() + ' has the newest version. The one from before is kept as ' + (data.backup_file || 'a backup file') + '.' : 'That didn’t finish. Try again.';
         await loadSyncStatus();
       } catch (e) {
         if (e.message === 'locked') return;
         if (e.status === 409 && e.data && e.data.report) {
-          renderPullReport(body, e.data, 'Your sync server changed while you were reviewing. Nothing was pulled. This is the new report.');
+          renderPullReport(body, e.data, 'Another device changed something while you were looking. Nothing has changed here. This is the new list.');
           const again = body.querySelector('[data-autofocus]'); if (again) again.focus();
           return;
         }
-        err.textContent = e.code === 'local_changed' ? DevicePlace() + ' saved a change while you were reviewing, so nothing was pulled. Pull again to see a new report.' : e.message;
+        err.textContent = e.code === 'local_changed' ? DevicePlace() + ' saved a change while you were looking, so nothing was replaced. Get changes again to see the new list.' : e.message;
         cancel.disabled = false; confirm.disabled = e.code === 'local_changed';
       }
     });
@@ -6101,7 +6225,7 @@
       // api() already called showUnlock() on a 423.
       if (e.status === 409 && e.data && e.data.report) {
         out.textContent = 'Nothing changed yet. Look at what would change on ' + devicePlace() + ' first.';
-        openPullReport(e.data, e.code === 'remote_changed' ? 'Your sync server changed while you were reviewing. Nothing was pulled. This is the new report.' : '');
+        openPullReport(e.data, e.code === 'remote_changed' ? 'Another device changed something while you were looking. Nothing has changed here. This is the new list.' : '');
       } else if (e.status === 402) {
         out.textContent = 'This needs the $10 a month subscription.';
         await loadSyncBilling();
@@ -6327,7 +6451,7 @@
     let p;
     try { p = await api('/api/hosted/progress'); } catch { return; }
     hostedDeleted = p.done;
-    if (p.done) $('hostedLine').textContent = 'Deleted. Your memories are still on ' + devicePlace() + '. They no longer match your other devices, and nothing is shared.';
+    if (p.done) $('hostedLine').textContent = 'Your online copy is off, and nothing is shared. Your memories are still on ' + devicePlace() + '.';
     $('hostedDeleteBtn').hidden = p.done;
     hostedLabel = p.closed.length ? 'Finish deleting' : 'Delete my online copy';
     $('hostedDeleteBtn').textContent = hostedLabel;
@@ -6382,12 +6506,19 @@
     $('hostedErr').textContent = r.results.filter((x) => x.outcome === 'failed').map((x) => x.name + ': ' + x.line).join(' ');
     const more = r.results.find((x) => x.outcome === 'waiting');
     if (more) askHosted('More is waiting now', [[more.line]], 'Delete anyway', $('hostedDeleteBtn'), () => hostedDelete('any'));
+    else noteOtherCopy(r.results.find((x) => x.other_open));
   });
+  function noteOtherCopy(result) {
+    if (!result) return;
+    if (result.other_open === 'reachable') showKeyClose(result.url);
+    else $('hostedErr').textContent = 'Another online copy made with your key is still open. It can’t be closed from ' + devicePlace() + '.';
+  }
   const hostedOther = (s, action, waiting, button) => hostedBusy(button, 'Working…', async () => {
     const r = await api('/api/hosted/other', { method: 'POST', json: { service: s.service, url: s.url, action, waiting } });
     await loadHosted();
     if (r.outcome === 'failed') $('hostedErr').textContent = r.name + ': ' + r.line;
     if (r.outcome === 'waiting') askHosted('More is waiting now', [[r.line]], 'Delete anyway', $('hostedDeleteBtn'), () => hostedOther(s, action, 'any', button));
+    noteOtherCopy(r.other_open ? r : null);
   });
   $('hostedDeleteBtn').addEventListener('click', () => hostedBusy($('hostedDeleteBtn'), 'Checking what would be deleted…', async () => {
     const { notice, waiting } = await api('/api/hosted/prepare', { method: 'POST' });
@@ -6407,20 +6538,23 @@
   // Sharing stays visible from the front of Apps, not only inside the sharing page.
   async function showAppsShared() {
     const tag = $('appsSharedTag');
+    loadSharedBrains();
     const share = await api('/api/share/status').catch(() => null);
     if (!status.unlocked) { tag.hidden = true; return; }
     const known = Boolean(share) && Array.isArray(share.shared_scopes);
-    tag.textContent = known ? share.shared_scopes.length + ' shared' : "Can't check sharing";
+    tag.textContent = known ? share.shared_scopes.length + (share.shared_scopes.length === 1 ? ' folder' : ' folders') + ' shared' : "Can't check sharing";
     tag.hidden = known && !share.shared_scopes.length;
   }
   async function loadConnect(notes) {
     notes = notes || {};
     const box = $('connectCards');
-    box.textContent = '';
+    if (!box.firstChild) box.appendChild(el('p', 'muted', 'Looking for AI apps…'));
     let data;
     try {
       data = await api('/api/connect');
+      box.textContent = '';
     } catch (e) {
+      box.textContent = '';
       if (e.message !== 'locked') box.appendChild(el('p', 'muted', e.message));
       return;
     }
@@ -6429,6 +6563,7 @@
       box.appendChild(connectCard(t, scopesInVault, notes[t.id]));
     }
     loadContract();
+    renderContractOffer(data.targets || []);
   }
 
   function syncMcpMilestoneConfirmToggle() {
@@ -6561,16 +6696,6 @@
     return out;
   }
 
-  function contractOfferItem(kind, text, note) {
-    const s = el('span', kind);
-    s.innerHTML = kind === 'yes'
-      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>'
-      : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/></svg>';
-    s.appendChild(document.createTextNode(text));
-    if (note) s.appendChild(el('small', '', note));
-    return s;
-  }
-
   // Drops the Node error code (EACCES: ...) and the syscall's quoted path, and shortens
   // any other absolute path to its file name, so the card shows the kind of failure.
   function contractErrorText(message) {
@@ -6584,63 +6709,35 @@
     return /[.!?]$/.test(text) ? text : text + '.';
   }
 
-  // Same warning the CLI prints after install. Codex connects through the ChatGPT card.
-  function contractConnectLine(labels) {
-    if (!labels.length) return '';
-    const many = labels.length > 1;
-    return labels.join(' and ') + (many ? ' are' : ' is') + ' not connected to NorthKeep yet. ' +
-      'The contract is installed, but project tools will not be available until you connect ' + (many ? 'them' : 'it') + ' in Connect.';
-  }
-
-  // Same as picking Connect in the sidebar, then focus its heading.
-  function openConnectDesktop() {
-    showTop('connect');
-    $('connectHeading').focus();
-  }
-
-  async function renderContractOffer() {
+  // Offered only for apps that are connected, so Connect is the one thing to press first.
+  async function renderContractOffer(connectTargets) {
     const box = $('contractOffer');
     if (!box || contractOfferBusy) return;
     let data;
     try { data = await api('/api/contract'); } catch { box.hidden = true; return; }
-    const targets = (data.targets || []).filter((t) => t.detected !== false);
+    const targets = (data.targets || []).filter((t) => t.detected !== false && connectTargets.some((c) => c.id === { claude: 'claude-code', codex: 'chatgpt' }[t.id] && c.connected));
     const plan = contractOfferPlan(targets, contractOfferDismissed());
     if (!plan) { box.hidden = true; return; }
     const update = plan.kind === 'update';
     let pending = plan.needs.slice();
     const names = plan.needs.map((t) => t.label).join(' and ');
     const kept = [];
-    const close = () => { box.hidden = true; const heading = $('projectsHeading'); if (heading) heading.focus(); };
+    const close = () => { box.hidden = true; $('connectHeading').focus(); };
 
     box.className = 'contract-offer';
     box.replaceChildren();
     box.hidden = false;
     const main = el('div');
-    const title = el('h3', '', update ? 'Your project session contract needs an update' : 'Let ' + names + ' keep your projects current');
+    const title = el('h3', '', update ? 'The project note has changed' : 'Keep projects up to date');
     title.id = 'contractOfferTitle';
     box.setAttribute('aria-labelledby', 'contractOfferTitle');
     main.appendChild(title);
-    if (update) {
-      const row = el('div', 'targets');
-      const word = { installed: 'current', stale: 'out of date', edited: 'edited by you', absent: 'not installed', blocked: 'needs attention' };
-      for (const t of targets) row.appendChild(el('span', 'pill ' + (t.status === 'installed' ? 'ok' : 'draft'), t.label + ': ' + (word[t.status] || t.status)));
-      main.appendChild(row);
-    }
-    main.appendChild(el('p', 'lead', (update ? 'NorthKeep has a newer contract than the one installed. ' : '') +
-      'The session contract tells ' + names + ' to resume the project at the start of a session, save a checkpoint partway, and wrap up at the end.'));
-    const reach = el('dl', 'contract-reach');
-    const yes = el('dd');
-    yes.appendChild(contractOfferItem('yes', 'Claude Code'));
-    if (targets.some((t) => t.id === 'codex')) yes.appendChild(contractOfferItem('yes', 'Codex'));
-    yes.appendChild(contractOfferItem('yes', 'Cursor ', 'per project, from Connect'));
-    const no = el('dd');
-    no.append(contractOfferItem('no', 'Claude Desktop plain chat'), contractOfferItem('no', 'ChatGPT'));
-    reach.append(el('dt', '', 'Reaches'), yes, el('dt', '', 'Does not reach'), no);
-    main.appendChild(reach);
-    main.appendChild(el('p', 'fine', 'A standing instruction the apps read, not a lock. Remove it any time in Connect.'));
+    main.appendChild(el('p', 'lead', update
+      ? 'Update it, so ' + names + ' can keep saving where you left off.'
+      : 'Add a short note to ' + names + ', so ' + (plan.needs.length > 1 ? 'they save' : 'it saves') + ' where you left off.'));
 
     const actions = el('div', 'contract-offer-actions');
-    const install = el('button', 'btn primary', (update ? 'Update' : 'Install') + ' for ' + names);
+    const install = el('button', 'btn primary', (update ? 'Update it' : 'Add it'));
     install.type = 'button';
     install.id = 'contractOfferInstall';
     const later = el('button', 'btn', 'Not now');
@@ -6654,7 +6751,7 @@
     install.addEventListener('click', async () => {
       contractOfferBusy = true;
       install.disabled = later.disabled = true;
-      install.textContent = update ? 'Updating…' : 'Installing…';
+      install.textContent = update ? 'Updating…' : 'Adding…';
       err.textContent = '';
       const failed = [];
       for (const t of pending) {
@@ -6671,7 +6768,7 @@
         pending = failed.map((f) => f.target);
         install.disabled = later.disabled = false;
         install.textContent = 'Try again';
-        err.textContent = failed.map((f) => 'Could not ' + (update ? 'update' : 'install') + ' for ' + f.target.label + '. ' + contractErrorText(f.message)).join(' ');
+        err.textContent = failed.map((f) => 'Couldn’t ' + (update ? 'update' : 'add') + ' it for ' + f.target.label + '. ' + contractErrorText(f.message)).join(' ');
         return;
       }
       box.className = 'contract-offer done';
@@ -6679,13 +6776,10 @@
       const mark = el('div', 'done-mark');
       mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>';
       const copy = el('div');
-      const doneTitle = el('h3', '', (update ? 'Updated' : 'Installed') + ' for ' + names);
+      const doneTitle = el('h3', '', (update ? 'Updated' : 'Added'));
       doneTitle.id = 'contractOfferTitle';
-      copy.append(doneTitle, el('p', '', 'It takes effect the next time you start a session in each app. Manage it in Connect.'));
+      copy.append(doneTitle, el('p', '', 'It starts the next time you open ' + names + '.'));
       for (const line of kept) copy.appendChild(el('p', 'kept', line));
-      const connectNote = el('p', 'kept');
-      connectNote.setAttribute('role', 'status');
-      copy.appendChild(connectNote);
       const doneActions = el('div', 'contract-offer-actions');
       const done = el('button', 'btn', 'Done');
       done.type = 'button';
@@ -6693,18 +6787,6 @@
       doneActions.appendChild(done);
       box.append(mark, copy, doneActions);
       done.focus();
-      let connectTargets = [];
-      try { connectTargets = (await api('/api/connect')).targets || []; } catch { return; }
-      const connectId = { claude: 'claude-code', codex: 'chatgpt' };
-      const connectLabel = { claude: 'Claude Code', codex: 'ChatGPT / Codex' };
-      const unconnected = plan.needs.filter((t) => connectTargets.some((c) => c.id === connectId[t.id] && c.connected === false));
-      const line = contractConnectLine(unconnected.map((t) => connectLabel[t.id] || t.label));
-      if (!line || box.hidden) return;
-      connectNote.textContent = line;
-      const open = el('button', 'btn', 'Open Connect');
-      open.type = 'button';
-      open.addEventListener('click', () => { box.hidden = true; openConnectDesktop(); });
-      doneActions.insertBefore(open, done);
     });
     actions.append(install, later, err);
     box.append(main, actions);
@@ -6828,6 +6910,7 @@
     $('sharePairBtn').disabled = !hasServer;
     $('shareJoinBtn').hidden = !hasServer;
     $('shareMcpUrl').textContent = s.mcp_url || '';
+    joinNeedsFolder = (s.shared_scopes || []).length === 0;
     // Paired with nothing shared still syncs: that is how a project created in
     // a connected app first arrives (ADR 0050). Never paired means no account.
     $('shareSyncBtn').disabled = !hasServer || ((s.shared_scopes || []).length === 0 && !s.paired);
@@ -6857,6 +6940,7 @@
   function autoPushSentence(auto) {
     if (autoPushRunning(auto)) return 'On. Your apps get changes within seconds.';
     if (auto.reason === 'switched_off') return 'Off. Your apps get changes when you press Sync now.';
+    if (auto.reason === 'moved') return 'Paused. Your online copy was moved or closed.';
     if (auto.reason === 'stale_push') return 'Paused. Another device sent something newer. Let ' + devicePlace() + ' finish syncing, then press Sync now.';
     if (auto.reason === 'reencrypt') return 'Your apps can’t read the shared folders right now. Press Sync now to send them again.';
     return plainWords(auto.message) || 'Your apps get changes when you press Sync now.';
@@ -6993,9 +7077,10 @@
         err.textContent = ''; share.textContent = 'Sharing…'; holdGuardDialog(true);
         try {
           await api('/api/share/add-listed', { method: 'POST', json: { scopes } });
-          closeGuardDialog(); await loadSharing();
+          closeGuardDialog(); await loadSharing(); backToJoin();
         } catch (e) {
           if (e.message === 'locked') { closeGuardDialog(); return; }
+          if (await keyRefused(e)) return;
           if (e.status === 402) {
             holdGuardDialog(false); update(); subscribe.hidden = false;
             err.textContent = SHARE_NEEDS_PLAN;
@@ -7037,9 +7122,10 @@
         err.textContent = ''; yes.textContent = 'Sharing…'; holdGuardDialog(true);
         try {
           await api('/api/share/add', { method: 'POST', json: { scope } });
-          closeGuardDialog(); await reloadSharingAt(scope);
+          closeGuardDialog(); await reloadSharingAt(scope); backToJoin();
         } catch (e) {
           if (e.message === 'locked') return;
+          if (await keyRefused(e)) return;
           holdGuardDialog(false); yes.textContent = 'Share';
           if (e.code === 'push_unknown' || e.code === 'stale_push' || !e.status) {
             closeGuardDialog(); await reloadSharingAt(scope); $('shareScopeErr').textContent = shareFailureText(e);
@@ -7051,7 +7137,9 @@
       row.append(yes, subscribe, no); body.append(err, row);
     }, returnTo);
   }
+  // Subscribing needs the account that Your devices sets up, so without it this leads there.
   async function subscribeToShare(btn, errNode) {
+    if (btn.dataset.setup) { closeGuardDialog(); showTop('sync'); return; }
     btn.disabled = true;
     try {
       const r = await api('/api/sync/subscribe', { method: 'POST' });
@@ -7059,7 +7147,10 @@
       if (typeof r.url === 'string' && /^https:\/\//i.test(r.url)) openExternal(r.url);
       else errNode.textContent = 'The server returned an unexpected checkout link. Not opening it.';
     } catch (e) {
-      if (e.message !== 'locked') errNode.textContent = e.message;
+      if (/Sync is not configured/.test(e.message)) {
+        btn.dataset.setup = '1'; btn.textContent = 'Open Your devices';
+        errNode.textContent = 'First turn on sync in Your devices. You can subscribe there.';
+      } else if (e.message !== 'locked') errNode.textContent = e.message;
     } finally {
       btn.disabled = false;
     }
@@ -7108,9 +7199,9 @@
   ]));
 
   // --- Connect an app: which one, where to paste the address, then the code.
-  let joinApp = '', joinAsk = 0;
+  let joinApp = '', joinAsk = 0, joinWaiting = false, joinNeedsFolder = false;
   function joinStep(id) {
-    for (const step of ['joinPick', 'joinAdd', 'joinCode']) $(step).hidden = step !== id;
+    for (const step of ['joinPick', 'joinFolder', 'joinAdd', 'joinCode']) $(step).hidden = step !== id;
     if (id !== 'joinCode') clearPairCode();
     const title = $(id).querySelector('h2');
     if (!$('view-join').hidden) title.focus();
@@ -7126,20 +7217,29 @@
     $('joinAddTitle').textContent = 'Connect ' + (joinApp || 'your app');
     $('joinWhere').textContent = joinApp === 'ChatGPT' ? 'In ChatGPT, open Settings, Connectors, Create'
       : joinApp === 'Claude' ? 'In Claude, open Settings, Connectors, Add custom connector' : 'In the app, add a custom connector';
+    $('joinFolderTitle').textContent = 'First, pick what ' + app + ' can see';
     $('joinPaste').textContent = joinApp === 'ChatGPT' ? 'Name it NorthKeep, paste the address, and pick OAuth.' : 'Paste the address there.';
+    $('joinAsks').textContent = 'When ' + app + ' opens a page asking for a code, come back here';
     $('joinDevMode').hidden = joinApp !== 'ChatGPT';
     $('joinPerChat').hidden = joinApp !== 'ChatGPT';
-    $('joinCodeTitle').textContent = 'Type this code in ' + app;
-    $('joinOnly').textContent = 'Only type it on the NorthKeep page that ' + app + ' opens.';
+    $('joinCodeTitle').textContent = 'Your code for ' + app;
+    $('joinOnly').textContent = 'Use it only on the NorthKeep page that ' + app + ' opens.';
     $('sharePairErr').textContent = '';
-    joinStep('joinAdd');
+    joinStep(joinNeedsFolder ? 'joinFolder' : 'joinAdd');
   });
+  $('joinSkipFolder').addEventListener('click', () => joinStep('joinAdd'));
   $('joinDevMode').addEventListener('click', () => tellInDialog('Turn on Developer Mode', [
     ['', 'In ChatGPT: Settings, Connectors, Advanced, Developer Mode.'],
     ['', 'Some accounts have it under Security. Some plans don’t offer it.'],
   ]));
   $('sharePairAgain').addEventListener('click', () => $('sharePairBtn').click());
-  $('joinDone').addEventListener('click', () => showTop('sharing'));
+  $('joinDone').addEventListener('click', () => { showTop('sharing'); showLiveToast('Try asking ' + (joinApp || 'your app') + ' what it remembers.'); });
+  $('joinShareFirst').addEventListener('click', () => { showTop('sharing'); joinWaiting = true; });
+  // Someone sent here to turn on a folder first goes back to the app they were connecting.
+  function backToJoin() {
+    if (!joinWaiting || $('view-sharing').hidden) return;
+    showTop('join'); joinStep('joinAdd'); showLiveToast('Shared.');
+  }
 
   $('shareServerBtn').addEventListener('click', async () => {
     const url = $('shareServerUrl').value.trim();
@@ -7159,6 +7259,7 @@
   $('sharePairBtn').addEventListener('click', async () => {
     const ask = joinAsk;
     $('sharePairErr').textContent = ''; $('joinSubscribe').hidden = true;
+    delete $('joinSubscribe').dataset.setup; $('joinSubscribe').textContent = 'Subscribe';
     $('sharePairBtn').disabled = true;
     try {
       const r = await api('/api/share/pair', { method: 'POST' });
@@ -7167,10 +7268,10 @@
       $('sharePairCode').textContent = r.code || '';
       startPairCountdown(r.expires_in_seconds || 600);
     } catch (e) {
-      if (e.message === 'locked' || ask !== joinAsk) return;
+      if (e.message === 'locked' || ask !== joinAsk || await keyRefused(e)) return;
       const needsPlan = /\b402\b/.test(e.message);
       joinStep('joinAdd'); $('joinSubscribe').hidden = !needsPlan;
-      $('sharePairErr').textContent = needsPlan ? 'Connecting apps is part of the $10 a month plan. Subscribe, then press Next again.' : plainWords(e.message);
+      $('sharePairErr').textContent = needsPlan ? 'Connecting apps is part of the $10 a month plan. Subscribe, then press Get my code again.' : plainWords(e.message);
     } finally {
       $('sharePairBtn').disabled = false;
       // Pairing is what enables Sync now with nothing shared; refresh the button.
@@ -7468,6 +7569,7 @@
       plan = await api('/api/share/sync', { method: 'POST', json: {} });
     } catch (e) {
       out.hidden = true;
+      await keyRefused(e);
       err.textContent = e.message === 'locked' ? 'Unlock NorthKeep, then press Sync now again.' : plainWords(e.message);
       $('shareSyncBtn').disabled = false;
       return;
@@ -7506,54 +7608,87 @@
   let currentEditingPageRevision = null;
   let currentLoadedPage = null;
   let sharedBrainScopes = new Set();
-  function renderDiffView(diff, stats) {
-    const box = document.createElement('div');
-    box.className = 'diff-box';
-    const head = document.createElement('div');
-    head.className = 'diff-head';
-    const counts = document.createElement('span');
-    const addSpan = document.createElement('span');
-    addSpan.className = 'diff-stat-add';
-    addSpan.textContent = '+' + String((stats && stats.added) || 0);
-    const sep = document.createTextNode('  ');
-    const delSpan = document.createElement('span');
-    delSpan.className = 'diff-stat-del';
-    delSpan.textContent = '-' + String((stats && stats.removed) || 0);
-    counts.append(addSpan, sep, delSpan);
-    head.appendChild(counts);
-    const label = document.createElement('span');
-    label.textContent = 'What changes';
-    head.appendChild(label);
-    box.appendChild(head);
-
-    const linesWrap = document.createElement('div');
-    linesWrap.className = 'diff-lines';
-    const rows = Array.isArray(diff) ? diff : [];
-    const shown = rows.slice(0, 80);
-    for (const d of shown) {
-      const row = document.createElement('div');
-      row.className = 'diff-line ' + (d.kind === 'add' ? 'add' : d.kind === 'del' ? 'del' : 'same');
-      const gut = document.createElement('span');
-      gut.className = 'diff-gutter';
-      gut.textContent = d.kind === 'add' ? '+' : d.kind === 'del' ? '-' : ' ';
-      const txt = document.createElement('span');
-      txt.textContent = d.text || ' ';
-      row.append(gut, txt);
-      linesWrap.appendChild(row);
+  // ADR 0114 D7: every changed word, worked out from the two exact texts. Nothing is cut short.
+  function drawPieces(parent, pieces, plain) {
+    let startsLine = true;
+    for (const piece of pieces) {
+      // Heading marks go only at the start of a line, where nothing changed.
+      const words = plain ? piece.text.replace(/(^|\n)#{2,6} /g, (mark, line) => (line === '' && !startsLine ? mark : line)) : piece.text;
+      startsLine = piece.text.endsWith('\n');
+      if (words) parent.appendChild(document.createTextNode(words));
+      if (piece.note) parent.appendChild(el('span', 'char-note', piece.note));
+      if (piece.source) {
+        const go = el('button', 'char-note source', piece.source); go.type = 'button';
+        go.addEventListener('click', () => openCited(go));
+        parent.appendChild(go);
+      }
     }
-    if (rows.length > shown.length) {
-      const more = document.createElement('div');
-      more.className = 'diff-line same muted';
-      more.textContent = '... ' + String(rows.length - shown.length) + ' more lines';
-      linesWrap.appendChild(more);
+    return parent;
+  }
+  /** "from memory 2" opens row 2 below it. */
+  function openCited(from) {
+    const number = from.textContent.match(/\d+$/)[0], card = from.closest('.change-box');
+    const find = () => [...card.querySelectorAll('.cited')].find((fold) => fold.dataset.number === number);
+    if (!find()) card.querySelector('.cited-more').click();
+    const fold = find(); fold.open = true; fold.querySelector('summary').focus();
+  }
+  // Each memory a change cites: its number, its first words, and the exact text on a click.
+  const CITED_FIRST = 3;
+  function renderCited(sources) {
+    const box = el('div'); box.appendChild(el('span', 'who', sources.length === 1 ? 'The memory behind this' : 'The memories behind this'));
+    const row = (one) => {
+      const fold = el('details', 'review-mode cited'), body = el('div', 'change-words'); body.setAttribute('role', 'status'); fold.dataset.number = String(one.number);
+      const head = el('summary'), text = el('span', undefined, one.number + '. ' + one.start);
+      if (one.changed) text.append(el('small', 'cited-old', 'This memory has changed since'));
+      head.append(text); fold.append(head, body);
+      let state = '';
+      fold.addEventListener('toggle', async () => {
+        if (!fold.open || state) return;
+        state = 'busy'; body.textContent = 'One moment…';
+        try { const r = await api('/api/pages/proposals?memory=' + encodeURIComponent(one.id)); body.replaceChildren(); drawPieces(body, r.pieces); state = 'done'; }
+        catch (e) { state = ''; if (e.message !== 'locked') body.textContent = e.message + ' Close this and open it again.'; }
+      });
+      return fold;
+    };
+    box.append(...sources.slice(0, CITED_FIRST).map(row));
+    if (sources.length > CITED_FIRST) {
+      const more = el('button', 'btn link cited-more', 'Show all ' + sources.length); more.type = 'button';
+      more.addEventListener('click', () => { const rest = sources.slice(CITED_FIRST).map(row); more.replaceWith(...rest); rest[0].querySelector('summary').focus(); });
+      box.appendChild(more);
     }
-    box.appendChild(linesWrap);
+    return box;
+  }
+  function renderChange(change) {
+    const box = el('div', 'change-box');
+    for (const field of change.fields) {
+      const line = el('p', 'change-field'); line.appendChild(el('span', 'muted', field.label + ': '));
+      if (field.before.length) line.append(drawPieces(el('del'), field.before), ' ');
+      line.appendChild(field.after.length ? drawPieces(el(change.is_new ? 'span' : 'ins'), field.after) : el('span', 'muted', 'none'));
+      box.appendChild(line);
+    }
+    const view = change.text;
+    if (!view) return box;
+    if (view.mode === 'full') {
+      box.append(el('p', 'muted', view.reason), el('span', 'who', 'Before'), drawPieces(el('div', 'change-words'), view.before), el('span', 'who', 'After'), drawPieces(el('div', 'change-words'), view.after));
+      if (change.sources.length) box.appendChild(renderCited(change.sources));
+      return box;
+    }
+    const words = el('div', 'change-words');
+    for (const part of view.parts) {
+      if (part.skipped) words.appendChild(el(part.skipped === 'lines' ? 'div' : 'span', 'muted', part.skipped === 'lines' ? '…' : ' … '));
+      words.appendChild(drawPieces(el(part.kind === 'cut' ? 'del' : part.kind === 'add' && !change.is_new ? 'ins' : 'span'), part.pieces, part.kind === 'same' || change.is_new));
+    }
+    box.appendChild(words);
+    if (change.sources.length) box.appendChild(renderCited(change.sources));
     return box;
   }
 
   async function loadSharedBrains() {
-    try { sharedBrainScopes = new Set(((await api('/api/brains')).brains || []).map((b) => b.local_scope)); }
-    catch { sharedBrainScopes = null; }
+    try {
+      sharedBrainScopes = new Set(((await api('/api/brains')).brains || []).map((b) => b.local_scope));
+      // Only for people already using it; no new sharing with people until it is rebuilt.
+      $('peopleNav').hidden = sharedBrainScopes.size === 0;
+    } catch { sharedBrainScopes = null; }
   }
 
   function clearChildren(el) {
@@ -8201,6 +8336,9 @@
     showPagesPane('');
   }
 
+  function brainUpdated(status) {
+    return status === 'synced' || status === 'rebased' ? 'Up to date.' : status === 'removed' ? 'You’re no longer in it.' : 'That didn’t finish. Try again.';
+  }
   async function loadV2AndBrainsStatus() {
     const line = $('v2StatusLine');
     const protoBadge = $('syncProtocolBadge');
@@ -8209,34 +8347,35 @@
     try {
       const st = await api('/api/sync/v2/status');
       if (st.locked) {
-        line.textContent = 'Unlock the vault to inspect Delta Sync (v2) status.';
+        line.textContent = 'Unlock to see this.';
         if (protoBadge) protoBadge.hidden = true;
         return;
       }
       if (protoBadge) {
         protoBadge.hidden = !st.configured;
         if (st.migrated) {
-          protoBadge.textContent = 'Delta Sync v2';
+          protoBadge.textContent = 'Newer';
           protoBadge.className = 'pill ok';
         } else {
-          protoBadge.textContent = 'Snapshot sync (v1)';
+          protoBadge.textContent = 'Standard';
           protoBadge.className = 'pill';
         }
       }
       line.textContent = st.migrated
-        ? 'Delta Sync v2 active (cursor ' + st.cursor + ', device ' + (st.device_id || 'default') + ').'
-        : 'Still on v1 snapshot sync. Upgrade below when ready to switch to Delta Sync (v2).';
+        ? 'Syncs only what changed.'
+        : 'Syncs everything each time. The newer way sends only what changed.';
       $('v2MigrateBtn').hidden = Boolean(st.migrated);
       $('v2MigrateBtn').disabled = Boolean(st.migrated || !st.configured);
       $('v2SyncBtn').hidden = !st.migrated;
       $('v2SyncBtn').disabled = Boolean(!st.migrated || !st.configured);
       const brainsRes = await api('/api/brains');
       const brains = Array.isArray(brainsRes.brains) ? brainsRes.brains : [];
+      $('brainsOut').hidden = !brains.some((b) => b.role === 'owner' && !b.revoked);
       if (brains.length === 0) {
         const empty = document.createElement('p');
         empty.className = 'muted';
         empty.style.cssText = 'font-size:13px;margin:0 0 4px';
-        empty.textContent = 'No shared brains configured yet.';
+        empty.textContent = 'Nothing here.';
         brainsEl.appendChild(empty);
       } else {
         for (const b of brains) {
@@ -8248,13 +8387,13 @@
           scopeName.textContent = b.local_scope;
           const roleTag = document.createElement('span');
           roleTag.className = 'tag';
-          roleTag.textContent = b.role + ' | epoch ' + b.epoch;
+          roleTag.textContent = b.role === 'owner' ? 'You started it' : 'You joined it';
           info.appendChild(scopeName);
           info.appendChild(roleTag);
           if (b.revoked) {
             const rev = document.createElement('span');
             rev.className = 'pill locked';
-            rev.textContent = 'Revoked';
+            rev.textContent = 'You’re no longer in it';
             info.appendChild(rev);
           }
           const btns = document.createElement('div');
@@ -8263,28 +8402,15 @@
           const syncBtn = document.createElement('button');
           syncBtn.type = 'button';
           syncBtn.className = 'btn';
-          syncBtn.textContent = 'Sync';
+          syncBtn.textContent = 'Update';
           syncBtn.addEventListener('click', async () => {
-            $('brainResult').textContent = 'Syncing shared brain…';
+            $('brainResult').textContent = 'Updating…';
             try {
               const r = await api('/api/brains/sync', { method: 'POST', json: { brain_id: b.brain_id } });
-              $('brainResult').textContent = 'Shared brain ' + b.local_scope + ': ' + r.status + ' (epoch ' + r.epoch + ').';
+              $('brainResult').textContent = brainUpdated(r.status);
             } catch (e) { $('brainResult').textContent = e.message; }
           });
           btns.appendChild(syncBtn);
-          if (b.role === 'owner' && !b.revoked) {
-            const invBtn = document.createElement('button');
-            invBtn.type = 'button';
-            invBtn.className = 'btn';
-            invBtn.textContent = 'Invite';
-            invBtn.addEventListener('click', async () => {
-              try {
-                const r = await api('/api/brains/invite', { method: 'POST', json: { brain_id: b.brain_id } });
-                $('brainSasLine').textContent = 'Invite pairing_id: ' + r.pairingId + ' | owner_pk: ' + r.initiatorSigningPk;
-              } catch (e) { $('brainSasLine').textContent = e.message; }
-            });
-            btns.appendChild(invBtn);
-          }
           row.appendChild(info);
           row.appendChild(btns);
           brainsEl.appendChild(row);
@@ -8296,11 +8422,11 @@
   }
 
   $('v2MigrateBtn').addEventListener('click', async () => {
-    $('v2ActionResult').textContent = 'Migrating vault to Delta Sync v2…';
+    $('v2ActionResult').textContent = 'Upgrading…';
     $('v2MigrateBtn').disabled = true;
     try {
       const r = await api('/api/sync/v2/migrate', { method: 'POST', json: {} });
-      $('v2ActionResult').textContent = 'Migrated to Delta Sync v2. Backup: ' + r.backup_path;
+      $('v2ActionResult').textContent = 'Upgraded. The copy from before: ' + r.backup_path;
       await loadV2AndBrainsStatus();
     } catch (e) {
       $('v2ActionResult').textContent = e.message;
@@ -8323,62 +8449,6 @@
     }
   });
 
-  $('brainCreateBtn').addEventListener('click', async () => {
-    const scope = $('brainCreateScope').value.trim();
-    if (!scope) { $('brainResult').textContent = 'Type a folder name first.'; return; }
-    try {
-      const r = await api('/api/brains/create', { method: 'POST', json: { local_scope: scope } });
-      $('brainResult').textContent = 'Created Shared Brain ' + r.brain_id + ' (' + r.local_scope + ').';
-      $('brainCreateScope').value = '';
-      await loadV2AndBrainsStatus();
-    } catch (e) { $('brainResult').textContent = e.message; }
-  });
-
-  $('brainJoinBtn').addEventListener('click', async () => {
-    try {
-      const r = await api('/api/brains/join', {
-        method: 'POST',
-        json: {
-          brain_id: $('brainJoinId').value.trim(),
-          pairing_id: $('brainJoinPairingId').value.trim(),
-          owner_pk: $('brainJoinOwnerPk').value.trim() || undefined,
-        },
-      });
-      $('brainSasLine').textContent = 'SAS: ' + (r.sas ? r.sas.digits + ' (' + r.sas.words.join(' ') + ')' : '') + '. Confirm matching SAS with owner, then click Complete Join.';
-    } catch (e) { $('brainSasLine').textContent = e.message; }
-  });
-
-  $('brainCompleteJoinBtn').addEventListener('click', async () => {
-    try {
-      const r = await api('/api/brains/join', {
-        method: 'POST',
-        json: {
-          brain_id: $('brainJoinId').value.trim(),
-          pairing_id: $('brainJoinPairingId').value.trim(),
-          local_scope: $('brainJoinScope').value.trim(),
-          owner_pk: $('brainJoinOwnerPk').value.trim() || undefined,
-          complete: true,
-        },
-      });
-      $('brainSasLine').textContent = 'Joined brain ' + r.brain_id + ' as ' + r.local_scope + ' (epoch ' + r.epoch + ').';
-      await loadV2AndBrainsStatus();
-    } catch (e) { $('brainSasLine').textContent = e.message; }
-  });
-
-  $('brainApproveBtn').addEventListener('click', async () => {
-    try {
-      const r = await api('/api/brains/approve', {
-        method: 'POST',
-        json: {
-          brain_id: $('brainApproveId').value.trim(),
-          pairing_id: $('brainApprovePairingId').value.trim(),
-        },
-      });
-      $('brainSasLine').textContent = 'Approved member ' + r.memberId + ' (SAS: ' + (r.sas ? r.sas.digits + ' / ' + r.sas.words.join(' ') : '') + ').';
-      await loadV2AndBrainsStatus();
-    } catch (e) { $('brainSasLine').textContent = e.message; }
-  });
-
   // --- Search box, quick capture, live updates ---
   let liveToastTimer = null;
   function showLiveToast(text) {
@@ -8396,16 +8466,16 @@
 
   // --- Review: everything waiting for the person, one at a time. The menu count is
   // built from the same lists the page shows, so the two can never disagree.
-  let waiting = { proposals: [], reminders: [], conflicts: [] }, waitingAt = 0, waitingSequence = 0, waitingDrawn = '';
+  let waiting = { proposals: [], reminders: [], conflicts: [] }, waitingAt = 0, waitingShown = '', waitingSequence = 0, waitingDrawn = '', waitingItemDrawn = '';
   function clearWaitingSensitive() {
-    waitingSequence += 1; waiting = { proposals: [], reminders: [], conflicts: [] }; waitingAt = 0; waitingDrawn = '';
+    waitingSequence += 1; waiting = { proposals: [], reminders: [], conflicts: [] }; waitingAt = 0; waitingShown = ''; waitingDrawn = '';
     $('reviewNow').replaceChildren(); $('reviewRows').replaceChildren(); $('reviewNowErr').textContent = ''; $('reviewBadge').hidden = true;
   }
   async function refreshWaiting() {
     const requestId = ++waitingSequence;
     if (!status.unlocked || HUD_MODE === 'capture') return;
     try {
-      const [pulse, projects] = await Promise.all([api('/api/pulse'), api('/api/projects')]);
+      const [pulse, projects] = await Promise.all([api('/api/pulse' + (waitingShown.startsWith('summary:') ? '?show=' + encodeURIComponent(waitingShown.slice(8)) : '')), api('/api/projects')]);
       if (requestId !== waitingSequence || !status.unlocked) return;
       const due = (pulse.gardener && pulse.gardener.temporal_due) || [];
       waiting = {
@@ -8439,34 +8509,58 @@
     $('reviewBadge').textContent = String(total);
     $('reviewBadge').setAttribute('aria-label', total + ' waiting');
     $('reviewBadge').hidden = total === 0;
-    if ($('view-curation').hidden) return;
+    if ($('view-curation').hidden) { waitingShown = ''; return; }
+    const keyOf = (item) => item.kind + ':' + (item.kind === 'summary' ? item.proposal.id : item.slug || '');
+    const kept = items.findIndex((item) => keyOf(item) === waitingShown);
+    // Never put different words under a hand about to press Yes: say it changed, and wait.
+    const gone = kept < 0 && waitingShown.startsWith('summary:');
+    if (kept >= 0) waitingAt = kept;
     waitingAt = Math.min(waitingAt, Math.max(0, items.length - 1));
     // A live update that changes nothing must not close what is being read.
-    const drawn = JSON.stringify([waitingAt, items, waiting.reminders]);
+    const drawn = JSON.stringify([gone, waitingAt, items, waiting.reminders]);
     if (drawn === waitingDrawn) return;
+    const same = kept >= 0 && waitingDrawn !== '' && waitingShown.startsWith('summary:') && JSON.stringify(items[kept]) === waitingItemDrawn;
     waitingDrawn = drawn;
-    if (items.length) $('reviewNow').replaceChildren(renderWaitingItem(items[waitingAt], waitingAt, items.length));
+    // Another suggestion arriving moves only the count: a memory being read stays open, and Yes stays put.
+    if (same) { $('reviewNow').children[0].setCount(kept, items.length, total); $('reviewRows').replaceChildren(...waiting.reminders.map(renderReminder)); return; }
+    waitingItemDrawn = items.length && !gone ? JSON.stringify(items[waitingAt]) : '';
+    if (gone) { $('reviewNow').replaceChildren(renderWaitingGone()); $('reviewRows').replaceChildren(...waiting.reminders.map(renderReminder)); return; }
+    waitingShown = items.length ? keyOf(items[waitingAt]) : '';
+    if (items.length) $('reviewNow').replaceChildren(renderWaitingItem(items[waitingAt], waitingAt, items.length, total));
     else $('reviewNow').replaceChildren(...(total ? [] : [el('div', 'big-box good', 'All done.')]));
     $('reviewRows').replaceChildren(...waiting.reminders.map(renderReminder));
   }
-  function renderWaitingItem(item, at, count) {
+  function renderWaitingGone() {
+    const box = el('div', 'big-box'), title = el('strong', 'box-title', 'This one changed or was answered somewhere else.'); title.tabIndex = -1; title.setAttribute('role', 'alert');
+    const next = el('button', 'btn', 'See what’s waiting now'); next.type = 'button';
+    next.addEventListener('click', () => { waitingShown = ''; renderWaiting(); const to = $('reviewNow').querySelector('.box-title'); if (to) to.focus(); });
+    box.append(title, next);
+    return box;
+  }
+  function renderWaitingItem(item, at, count, total) {
     const box = el('div', 'big-box');
     const top = el('div', 'box-top');
     const buttons = el('div', 'two-btns');
-    const act = (label, className, run) => { const b = el('button', 'btn' + className, label); b.type = 'button'; b.addEventListener('click', () => run(b)); buttons.appendChild(b); return b; };
+    const act = (label, className, run) => { const b = el('button', 'btn' + className, label); b.type = 'button'; b.addEventListener('click', (e) => { if (e.detail < 2) run(b); }); buttons.appendChild(b); return b; };
     const title = el('strong', 'box-title'); title.tabIndex = -1;
     const body = [];
     if (item.kind === 'summary') {
       const p = item.proposal;
-      top.appendChild(el('span', undefined, appName(p.proposed_by) + ' wants to change a summary'));
-      title.textContent = p.title || p.key;
-      if (p.summary) body.push(el('p', 'muted', p.summary));
-      body.push(Array.isArray(p.diff) ? renderDiffView(p.diff, p.diff_stats) : el('pre', 'proposal-preview', p.content || ''));
+      top.appendChild(el('span', undefined, p.said.app + ' (as the app reported) wants to ' + (p.base_revision === null ? 'add' : 'change') + ' a summary'));
+      title.textContent = p.said.title;
+      body.push(el('p', 'muted', p.place));
+      if (p.said.reason) {
+        // Its own section, so no character in it can look like the end of the app's words.
+        const reason = el('div', 'change-box'); reason.append(el('span', 'who', 'The app’s reason'), el('div', 'change-words', p.said.reason)); body.push(reason);
+      }
+      if (p.change) body.push(renderChange(p.change));
+      else { body.push(el('p', 'muted', 'One moment…')); setTimeout(refreshWaiting, 0); }
       const answer = async (path, said) => {
         buttons.querySelectorAll('button').forEach((b) => { b.disabled = true; });
         try {
           await api(path, { method: 'POST', json: { id: p.id } });
           showLiveToast(said);
+          waitingShown = '';
           await refreshWaiting();
           const next = $('reviewNow').querySelector('.box-title'); if (next) next.focus();
         } catch (ex) {
@@ -8474,8 +8568,10 @@
           buttons.querySelectorAll('button').forEach((b) => { b.disabled = false; });
         }
       };
-      act('Yes', ' primary', () => answer('/api/pages/proposals/accept', 'Updated'));
-      act('No', '', () => answer('/api/pages/proposals/dismiss', 'Left as it was'));
+      if (p.change) {
+        act('Yes', ' primary', () => answer('/api/pages/proposals/accept', 'Updated'));
+        act('No', '', () => answer('/api/pages/proposals/dismiss', 'Left as it was'));
+      }
     } else if (item.kind === 'project') {
       const known = projectIndex.find((project) => project.project === item.slug);
       top.appendChild(el('span', undefined, 'Two versions of a project'));
@@ -8486,12 +8582,15 @@
       title.textContent = item.made.map(projectName).join(', ');
       act('Look', ' primary', (button) => openSyncPreview(projectWaitingPlan, button));
     }
-    if (count > 1) {
-      top.appendChild(el('span', undefined, (at + 1) + ' of ' + count));
-      const later = el('button', 'btn link', 'Skip for now'); later.type = 'button';
-      later.addEventListener('click', () => { waitingAt = (at + 1) % count; renderWaiting(); const next = $('reviewNow').querySelector('.box-title'); if (next) next.focus(); });
+    {
+      const place = el('span'), later = el('button', 'btn link', 'Skip for now'); later.type = 'button';
+      // The same number as the badge, dates included.
+      box.setCount = (now, of, all) => { at = now; count = of; place.textContent = all + ' left'; place.hidden = all < 2; later.hidden = count < 2; };
+      box.setCount(at, count, total);
+      top.appendChild(place);
+      later.addEventListener('click', () => { waitingShown = ''; waitingAt = (at + 1) % count; renderWaiting(); const next = $('reviewNow').querySelector('.box-title'); if (next) next.focus(); });
       box.append(top, title, ...body, buttons, later);
-    } else box.append(top, title, ...body, buttons);
+    }
     return box;
   }
   function dueText(iso) {
@@ -8508,7 +8607,9 @@
     const name = memoryTitle(item.preview);
     text.append(el('strong', undefined, name), el('small', undefined, dueText(item.due_at)));
     const done = el('button', 'btn', 'Done'); done.type = 'button'; done.setAttribute('aria-label', 'Done: ' + name);
-    done.addEventListener('click', async () => {
+    done.addEventListener('click', async (e) => {
+      // The next row moves up under the pointer: a double tap must not finish that one too.
+      if (e.detail > 1) return;
       done.disabled = true;
       try {
         // Clears the date only. The memory itself stays.

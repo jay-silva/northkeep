@@ -28,6 +28,7 @@ describe('one line for a memory', () => {
     ['## Notes\n- text', 'Notes'],
     ['**Bold** and `code` and [a link](https://example.com)', 'Bold and code and a link'],
     ['Dr. Example moved offices. Call first.', 'Dr. Example moved offices'],
+    ['My dentist is Dr. Lane on Main Street. Call first.', 'My dentist is Dr. Lane on Main Street'],
     ['Is the gate locked at night? Yes.', 'Is the gate locked at night?'],
     ['', 'Untitled'],
   ])('%s', (text, title) => expect(memoryTitle(text)).toBe(title));

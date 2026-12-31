@@ -271,7 +271,7 @@ describe('ADR 0063 D5: automatic push to Cloud Connect', () => {
     expect(conn.requests()).toEqual([]);
   });
 
-  it('nothing changed on an in-sync device: reads the manifest once and pushes nothing', async () => {
+  it('nothing changed on an in-sync device: reads the account and the manifest once and pushes nothing', async () => {
     await setup();
     const cap = new ConnectorAutoPush({ vaultPath: vaultPath(homeA), getMasterKey: () => keyFor(homeA), loadDeviceSecret: () => Buffer.from(deviceSecret), allowAnyVault: true });
     stops.push(() => cap.stop());
@@ -280,7 +280,7 @@ describe('ADR 0063 D5: automatic push to Cloud Connect', () => {
     const before = conn.requests().length;
     const status = await cap.runOnce();
     expect([status.phase, status.reason]).toEqual(['idle', null]);
-    expect(conn.requests().slice(before)).toEqual(['GET /client/manifest']);
+    expect(conn.requests().slice(before)).toEqual(['GET /client/account', 'GET /client/manifest']);
     expect(pushedToConnector()).toHaveLength(1);
   });
 

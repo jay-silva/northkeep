@@ -7,12 +7,11 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { assertSyncUrl } from '@northkeep/sync';
 import { loadDeviceSecretHex, loadSyncServerUrl, saveSyncServerUrl } from '../src/lib/secure-store';
 import {
@@ -32,7 +31,7 @@ import {
   buildSupportMailto,
 } from '../src/lib/sync-support-mail';
 import { syncAllowlistHash, useVaultSession } from '../src/lib/vault-session';
-import { Button, ErrorNote, FieldLabel, colors, type } from '../src/ui';
+import { Button, ErrorNote, colors, type } from '../src/ui';
 
 export default function SyncSetup() {
   const session = useVaultSession();
@@ -92,30 +91,22 @@ export default function SyncSetup() {
       style={styles.screen}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <Stack.Screen options={{ headerBackVisible: !fromOnboarding, gestureEnabled: !fromOnboarding }} />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>Turn on sync</Text>
+        <Text accessibilityRole="header" style={styles.title}>Same memories everywhere</Text>
         <Text style={styles.body}>
-          Sync keeps an end-to-end encrypted copy of your vault on your account. The server stores
-          only ciphertext; it cannot read your memories. With sync on, losing this phone no longer
-          means losing your vault.
+          Keeps your phone and Mac the same, and keeps a copy if you lose this phone. We can’t read this copy.
         </Text>
+        <Text style={styles.body}>It’s part of the subscription. Everything on this phone is free.</Text>
 
         {!enabled ? (
           <>
-            <FieldLabel>Sync server</FieldLabel>
-            <TextInput
-              style={styles.input}
-              value={serverUrl}
-              onChangeText={setServerUrl}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              placeholder={DEFAULT_SYNC_SERVER_URL}
-              placeholderTextColor={colors.muted}
-            />
+            {serverUrl === DEFAULT_SYNC_SERVER_URL ? null : (
+              <Text style={styles.body}>Your server: {serverUrl}</Text>
+            )}
             <ErrorNote message={error} />
             <Button
-              title="Turn on sync"
+              title="Turn on"
               onPress={() => void onEnable()}
               busy={busy}
               disabled={serverUrl.trim().length === 0}
@@ -126,12 +117,12 @@ export default function SyncSetup() {
         {outcome?.kind === 'enabled' ? (
           <View style={styles.outcomeCard}>
             <Text style={styles.successText}>
-              Sync is on. Your vault is backed up to your account (version {outcome.version}).
+              It’s on. Your memories have a copy online.
             </Text>
             {outcome.recoveredConflict ? (
               <Text style={styles.outcomeDetail}>
-                Your account already had a vault from another device. This phone's version is now
-                live; the other version was backed up on this phone.
+                There was already a copy from another device. This phone’s version is used now. The other one is kept
+                on this phone as a backup.
               </Text>
             ) : null}
             <Button title="Done" onPress={onDone} style={styles.stackedButton} />
@@ -160,15 +151,14 @@ export default function SyncSetup() {
           <>
             <ErrorNote message={outcome.message} />
             <Text style={styles.footnote}>
-              Nothing was lost. Your vault is safe on this phone, and sync will also retry after
-              your next edit.
+              Nothing was lost. It tries again after your next change.
             </Text>
           </>
         ) : null}
 
         {!enabled && fromOnboarding ? (
           <Button
-            title="Skip for now"
+            title="Later"
             kind="secondary"
             onPress={() => router.replace('/memories')}
             style={styles.stackedButton}
@@ -225,13 +215,13 @@ function SyncBlockedCard({
       {accountId ? (
         <>
           <Text style={styles.outcomeDetail}>
-            Your account id (safe to share; it reveals nothing about your vault):
+            Your help code. Safe to share. It shows nothing from your memories.
           </Text>
           <Text style={styles.accountId} selectable>
             {accountId}
           </Text>
           <Button
-            title={copied ? 'Copied' : 'Copy my account id'}
+            title={copied ? 'Copied' : 'Copy help code'}
             kind="secondary"
             onPress={() => void onCopy()}
             style={styles.stackedButton}
@@ -274,16 +264,6 @@ const styles = StyleSheet.create({
   content: { padding: 20, paddingBottom: 48 },
   title: { ...type.title, color: colors.text, marginBottom: 8 },
   body: { ...type.subhead, color: colors.muted, marginBottom: 8 },
-  input: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 10,
-    color: colors.text,
-    padding: 12,
-    ...type.body,
-    marginBottom: 12,
-  },
   outcomeCard: {
     backgroundColor: colors.card,
     borderColor: colors.border,

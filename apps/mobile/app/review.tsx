@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, router } from 'expo-router';
 import type { GardenerTemporalItem, LivingPageProposalView } from '@northkeep/core';
+import { namedText, viewChange } from '@northkeep/core';
 import { boxWindows, needsShowAll, type AcceptedLine, type NeedsYesItem } from '@northkeep/sync';
 import type { ReviewResult, ReviewView } from '../src/lib/review-flow';
 import {
@@ -38,6 +39,8 @@ import { memoryTitle } from '../src/lib/memory-view';
 import { showToast } from '../src/lib/toast';
 import { classifyConnectorError } from '../src/lib/connect-flow';
 import { useVaultSession } from '../src/lib/vault-session';
+import { ChangeText, Pieces } from '../src/ChangeText';
+import { keepPlace, spoken } from '../src/lib/change-words';
 import { SummaryChange } from '../src/SummaryChange';
 import { Expand, SyncNotice, TextLink } from '../src/simple';
 import { Button, ErrorNote, colors, type, useAnnounce } from '../src/ui';
@@ -58,6 +61,8 @@ export default function Review() {
   const [since, setSince] = useState(0);
   // Items put off for this visit go to the back of the line, never out of it.
   const [skipped, setSkipped] = useState<string[]>([]);
+  const shown = useRef<string | null>(null);
+  const answered = useRef(new Set<string>()).current;
   useAnnounce(notice);
   const scroll = useRef<ScrollView>(null);
   // The message sits at the top; someone pressing Undo is further down.
@@ -102,15 +107,20 @@ export default function Review() {
   }
 
   async function act(id: string, run: () => Promise<ReviewResult | void>) {
+    answered.add(id);
     setBusyId(id);
     setError(null);
     setNotice(null);
     try {
       const result = await run();
-      if (result && result.kind !== 'done') setNotice(result.message);
+      if (result && result.kind !== 'done') {
+        answered.delete(id);
+        setNotice(result.message);
+      }
       else if (result && result.note) setNotice(result.note);
       await refresh();
     } catch (err) {
+      answered.delete(id);
       setError(classifyConnectorError(err).message);
     } finally {
       setBusyId(null);
@@ -134,12 +144,14 @@ export default function Review() {
   }
 
   async function onReminderDone(id: string) {
+    answered.add(id);
     setBusyId(id);
     setError(null);
     try {
       await session.editMemory(id, { dueAt: null });
       showToast('Done');
     } catch (err) {
+      answered.delete(id);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyId(null);
@@ -147,7 +159,8 @@ export default function Review() {
   }
 
   const now = new Date();
-  const current = queue[0];
+  const { current, gone } = keepPlace(queue, shown.current, answered);
+  if (!gone) shown.current = current?.id ?? null;
   const nothingWaits = view !== null && queue.length === 0 && view.items.length === 0 && view.hidden === 0 && view.waiting_on_mac === 0;
   const macLine = waitingOnMacLine(view?.waiting_on_mac ?? 0);
   const laterLine = hiddenLine(view?.hidden ?? 0);
@@ -156,7 +169,8 @@ export default function Review() {
   function renderChange(item: NeedsYesItem) {
     const isOpen = opened[item.id] === true;
     const windows = boxWindows(item.boxes.map((b) => b.text));
-    const cut = needsShowAll(item);
+    const replace = item.kind === 'replace';
+    const cut = !replace && needsShowAll(item);
     const labels = buttonLabels(item.kind);
     const busy = busyId === item.id;
     return (
@@ -165,14 +179,20 @@ export default function Review() {
         {sourceLines(item).map((line) => (
           <Text key={line} style={styles.small}>{line}</Text>
         ))}
-        {item.boxes.map((box, i) => {
+        {replace ? (
+          <View style={styles.box}>
+            <ChangeText view={viewChange(item.boxes[0]!.exact ?? item.boxes[0]!.text, item.boxes[1]!.exact ?? item.boxes[1]!.text)} />
+          </View>
+        ) : null}
+        {replace ? <TextLink title={isOpen ? 'Hide the full text' : 'See both in full'} onPress={() => setOpened((o) => ({ ...o, [item.id]: !isOpen }))} /> : null}
+        {(replace && !isOpen ? [] : item.boxes).map((box, i) => {
           const w = windows[i]!;
-          const shown = isOpen || !cut ? box.text : `${w.cut_start ? '… ' : ''}${w.text}${w.cut_end ? ' …' : ''}`;
+          const text = isOpen || !cut ? box.text : `${w.cut_start ? '… ' : ''}${w.text}${w.cut_end ? ' …' : ''}`;
           return (
             <View key={box.label} style={styles.boxWrap}>
               <Text style={styles.boxLabel}>{box.label}</Text>
-              <View style={styles.box} accessible accessibilityLabel={`${box.label}: ${shown}`}>
-                <Text style={styles.boxText}>{shown}</Text>
+              <View style={styles.box} accessible accessibilityLabel={`${box.label}: ${replace ? spoken(namedText(box.exact ?? box.text)) : text}`}>
+                <Text style={styles.boxText}>{replace ? <Pieces pieces={namedText(box.exact ?? box.text)} /> : text}</Text>
               </View>
             </View>
           );
@@ -258,12 +278,29 @@ export default function Review() {
       <View style={styles.section}>
         {queue.length > 1 ? <Text style={styles.small}>{queue.length} left</Text> : null}
         {view === null && error === null && !current ? <Text style={styles.small}>Checking…</Text> : null}
-        {nothingWaits && error === null ? <Text style={styles.done}>{REVIEW_ALL_DONE}</Text> : null}
+        {nothingWaits && !gone && error === null ? <Text style={styles.done}>{REVIEW_ALL_DONE}</Text> : null}
+        {gone ? (
+          <View style={styles.card} accessibilityRole="alert">
+            <Text style={styles.cardTitle}>This one changed or was answered somewhere else.</Text>
+            <Button
+              title="See what’s waiting now"
+              kind="secondary"
+              onPress={() => {
+                shown.current = null;
+                setSkipped((ids) => [...ids]);
+              }}
+            />
+          </View>
+        ) : null}
         {current?.kind === 'change' ? renderChange(current.item) : null}
-        {current?.kind === 'summary' ? <SummaryChange key={current.id} proposal={current.proposal} /> : null}
+        <StartAtTop key={`top-${current?.id}`} scroll={scroll} />
+        {current?.kind === 'summary' ? <SummaryChange key={current.id} proposal={current.proposal} onAnswer={(worked) => (worked ? answered.add(current.id) : answered.delete(current.id))} /> : null}
         {current?.kind === 'reminder' ? renderReminder(current.id, current.reminder) : null}
         {current && current.kind !== 'change' && queue.length > 1 ? (
-          <TextLink title="Skip for now" onPress={() => setSkipped((ids) => [...ids, current.id])} />
+          <TextLink title="Skip for now" onPress={() => {
+            shown.current = null;
+            setSkipped((ids) => [...ids, current.id]);
+          }} />
         ) : null}
         {laterLine ? <Text style={styles.small}>{laterLine}</Text> : null}
         {macLine ? <Text style={styles.small}>{macLine}</Text> : null}
@@ -309,6 +346,12 @@ export default function Review() {
       <Text style={styles.small}>{checkedLine(view?.checked_at ?? null)}</Text>
     </ScrollView>
   );
+}
+
+/** Each new card starts at its heading, not where the last card's buttons were. */
+function StartAtTop({ scroll }: { scroll: React.RefObject<ScrollView | null> }) {
+  useEffect(() => scroll.current?.scrollTo({ y: 0, animated: false }), [scroll]);
+  return null;
 }
 
 const styles = StyleSheet.create({

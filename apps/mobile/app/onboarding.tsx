@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, ErrorNote, colors, type } from '../src/ui';
+import { TextLink } from '../src/simple';
+import { Button, ErrorNote, colors, type, weight } from '../src/ui';
 import { useVaultSession } from '../src/lib/vault-session';
 import { importVaultFile } from '../src/lib/import-vault';
 
@@ -20,12 +21,12 @@ export default function Onboarding() {
       const result = await importVaultFile({ afterInstall: session.reopenAfterImport });
       if (result.ok) {
         Alert.alert(
-          'Vault file imported',
-          'Now link this phone to your Mac so it has the device secret, then unlock with your passphrase.',
-          [{ text: 'Link now', onPress: () => router.push('/device-link') }],
+          'Your copy is here',
+          'It needs your recovery key to open. Scan the code on your Mac, or paste the key.',
+          [{ text: 'Next', onPress: () => router.push('/device-link') }],
         );
       } else if (result.reason === 'not-a-vault') {
-        setError('That file is not a NorthKeep vault (.nkv).');
+        setError('That isn’t a NorthKeep file. Its name ends in .nkv.');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -52,79 +53,23 @@ export default function Onboarding() {
       style={styles.screen}
       contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + 24, 72) }]}
     >
-      <Text style={styles.title}>NorthKeep</Text>
-      <Text style={styles.tagline}>Your memory. Your keys. Now in your pocket.</Text>
-      <Text style={styles.body}>
-        Your vault stays encrypted until you unlock it, right here on this phone. Nothing is
-        readable without secrets that only you hold. You can bring a vault over from your Mac, or
-        start a brand-new one right here.
-      </Text>
-
+      <Text style={styles.brand}>NorthKeep</Text>
+      <Text accessibilityRole="header" style={styles.title}>One memory for all your AI apps</Text>
       <ErrorNote message={error} />
-
-      <View style={styles.option}>
-        <Text style={styles.optionTitle}>Start fresh on this phone</Text>
-        <Text style={styles.optionBody}>
-          Create a brand-new vault here. No Mac needed. You choose a passphrase, and this phone
-          generates the second secret and keeps it safe. Back it up later by turning on sync.
-        </Text>
-        <Button title="Start fresh on this phone" onPress={() => router.push('/create-vault')} />
+      <View style={styles.choices}>
+        <Button title="Get started" onPress={() => router.push('/create-vault')} />
+        <Button title="I have it on my Mac" kind="secondary" onPress={() => router.push('/device-link')} />
+        <Button title="Try a sample" kind="secondary" onPress={() => void onTryDemo()} busy={startingDemo} />
       </View>
-
-      <View style={styles.option}>
-        <Text style={styles.optionTitle}>Already have NorthKeep on a Mac?</Text>
-        <Text style={styles.optionBody}>
-          Link this phone to the Mac that holds your vault. In NorthKeep on your Mac, choose Link
-          mobile device, then scan the code.
-        </Text>
-        <Button title="Link my Mac" kind="secondary" onPress={() => router.push('/device-link')} />
-      </View>
-
-      <View style={styles.option}>
-        <Text style={styles.optionTitle}>Just looking?</Text>
-        <Text style={styles.optionBody}>
-          Try a demo with made-up sample memories. No passphrase, no account, nothing leaves this
-          phone. You can start your own vault anytime.
-        </Text>
-        <Button
-          title="Try a demo"
-          kind="secondary"
-          onPress={() => void onTryDemo()}
-          busy={startingDemo}
-        />
-      </View>
-
-      <Button
-        title="Import a vault file instead"
-        kind="secondary"
-        onPress={() => void onImport()}
-        busy={importing}
-        style={styles.importButton}
-      />
-      <Text style={styles.footnote}>
-        A vault file alone is not enough to read anything. You will still link this phone and enter
-        your passphrase.
-      </Text>
+      <TextLink title={importing ? 'Opening…' : 'Open a saved copy'} onPress={() => !importing && void onImport()} />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 24, paddingTop: 72, paddingBottom: 48 },
-  title: { color: colors.text, fontSize: 40, lineHeight: 46, fontWeight: '700' },
-  tagline: { ...type.callout, color: colors.accent, marginTop: 8, marginBottom: 20 },
-  body: { ...type.body, color: colors.text, lineHeight: 22, marginBottom: 8 },
-  option: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 16,
-    marginTop: 16,
-  },
-  optionTitle: { ...type.headline, color: colors.text, marginBottom: 6 },
-  optionBody: { ...type.subhead, color: colors.muted, marginBottom: 14 },
-  importButton: { marginTop: 24 },
-  footnote: { ...type.footnote, color: colors.muted, marginTop: 16 },
+  content: { flexGrow: 1, padding: 24, paddingBottom: 48, gap: 16 },
+  brand: { ...type.headline, color: colors.accent },
+  title: { color: colors.text, fontSize: 34, lineHeight: 41, fontWeight: weight.bold },
+  choices: { gap: 12, marginTop: 16 },
 });

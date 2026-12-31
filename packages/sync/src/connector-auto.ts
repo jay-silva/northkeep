@@ -1,10 +1,11 @@
+import { connectorBearer } from './connector-access.js';
 import { thisDevicePhrase, loadDeviceSecret as coreLoadDeviceSecret, memzero, Vault, withFileLock } from '@northkeep/core';
 import { PAUSE_RETRY_MS, type AutoSyncClock, type AutoSyncStatus } from './auto.js';
 import { isAutoSyncVault, syncState } from './client.js';
 import { loadSyncConfig } from './config.js';
 import { ConnectorStalePushError, ConnectorTombstoneError, fetchEntitlement, getConnectorManifest } from './connector-client.js';
 import { deriveSyncCreds } from './creds.js';
-import { HostedDataDeletedError, hostedDataDeletedMessage } from './hosted-account.js';
+import { HostedDataDeletedError, ConnectorMovedError, hostedDataDeletedMessage } from './hosted-account.js';
 import { connectorAutoPushEnabled, connectorLastPushedAt, connectorPushFingerprint, loadConnectorConfig } from './connector-config.js';
 import { connectorHoldsSnapshot, pushSnapshot, snapshotSharedScopes, vaultStampFor, type SharedSnapshot } from './connector-push.js';
 
@@ -23,6 +24,7 @@ export type ConnectorAutoPushReason =
   | 'tombstone_off'
   | 'subscription'
   | 'deleted'
+  | 'moved'
   | 'reencrypt'
   | 'tombstone'
   | 'stale_push'
@@ -63,6 +65,7 @@ export function connectorAutoPushMessage(reason: ConnectorAutoPushReason): strin
     case 'tombstone_off': return 'Cloud Connect is not refusing pushes to unshared scopes, so automatic push is off. You can still push by hand.';
     case 'subscription': return 'Cloud Connect needs an active subscription, so automatic updates are paused.';
     case 'deleted': return hostedDataDeletedMessage();
+    case 'moved': return new ConnectorMovedError().message;
     case 'reencrypt': return 'Cloud Connect cannot read this account\'s shared data. Run "northkeep share push" to re-encrypt it.';
     case 'tombstone': return 'Cloud Connect refused a scope you unshared elsewhere. Re-share it deliberately if you want it back.';
     case 'stale_push':
@@ -74,7 +77,11 @@ export function connectorAutoPushMessage(reason: ConnectorAutoPushReason): strin
   }
 }
 
-const STICKY: ReadonlySet<ConnectorAutoPushReason> = new Set(['subscription', 'deleted', 'reencrypt', 'tombstone', 'stale_push']);
+const STICKY: ReadonlySet<ConnectorAutoPushReason> = new Set(['subscription', 'deleted', 'moved', 'reencrypt', 'tombstone', 'stale_push']);
+
+/** Another device may have started a new online copy since (ADR 0116), so these are asked about again. */
+const RECOVERABLE: ReadonlySet<ConnectorAutoPushReason> = new Set(['deleted', 'moved']);
+const RETRIED: ReadonlySet<ConnectorAutoPushReason> = new Set([...RECOVERABLE, 'subscription']);
 
 export interface ConnectorAutoPushOptions {
   vaultPath: string;
@@ -146,6 +153,7 @@ export class ConnectorAutoPush {
 
   /** Launch or unlock: run once now. */
   wake(): Promise<void> {
+    if (this.sticky !== null && RECOVERABLE.has(this.sticky.reason)) this.sticky = null;
     return this.enqueue(() => this.run());
   }
 
@@ -216,7 +224,7 @@ export class ConnectorAutoPush {
     if (changed) this.opts.onEvent?.({ type: 'paused', reason, message: this.message! });
   }
 
-  private async run(): Promise<void> {
+  private async run(again = false): Promise<void> {
     if (this.stopped) return;
     const connector = loadConnectorConfig();
     if (connector === null || !connectorAutoPushEnabled() || !this.eligible) {
@@ -224,7 +232,7 @@ export class ConnectorAutoPush {
       return;
     }
     if (this.sticky !== null) {
-      const expired = this.sticky.reason === 'subscription' && this.clock.now() - this.sticky.at >= (this.opts.pauseRetryMs ?? PAUSE_RETRY_MS);
+      const expired = RETRIED.has(this.sticky.reason) && this.clock.now() - this.sticky.at >= (this.opts.pauseRetryMs ?? PAUSE_RETRY_MS);
       if (!expired) return;
       this.sticky = null;
     }
@@ -233,6 +241,8 @@ export class ConnectorAutoPush {
       this.set('pending', 'locked');
       return;
     }
+    let movedMidway = false;
+    let asked = false;
     try {
       const gate = await this.snapshot(key);
       if (gate.scopes.length === 0) {
@@ -264,7 +274,11 @@ export class ConnectorAutoPush {
         vaultStamp = vaultStampFor(sync.serverUrl, s.protocol, s.remoteVersion);
       }
       const entitlement = await (this.opts.entitlement ?? bestEffortEntitlement)(deviceSecret);
-      const manifest = await getConnectorManifest({ server: connector.server, deviceSecret, ...(entitlement ? { entitlement } : {}) });
+      const bearer = await connectorBearer({
+        server: connector.server, deviceSecret, masterKey: () => Buffer.from(key), open: true, ...(entitlement ? { entitlement } : {}),
+      });
+      asked = true;
+      const manifest = await getConnectorManifest({ server: connector.server, deviceSecret, bearer, ...(entitlement ? { entitlement } : {}) });
       if (!manifest.tombstone_enforce) return this.pause('tombstone_off');
 
       const snapshot = await this.snapshot(key);
@@ -278,7 +292,7 @@ export class ConnectorAutoPush {
       }
       this.set('pushing', null);
       try {
-        await pushSnapshot({ server: connector.server, deviceSecret, snapshot, ...(entitlement ? { entitlement } : {}), ...(vaultStamp ? { vaultStamp } : {}) });
+        await pushSnapshot({ server: connector.server, deviceSecret, bearer, snapshot, ...(entitlement ? { entitlement } : {}), ...(vaultStamp ? { vaultStamp } : {}) });
       } catch (err) {
         if (err instanceof ConnectorTombstoneError && !(await this.stillShared(key, err.scopes))) {
           this.set('idle', null);
@@ -292,7 +306,13 @@ export class ConnectorAutoPush {
     } catch (err) {
       if (err instanceof ConnectorStalePushError) return this.pause('stale_push');
       if (err instanceof ConnectorTombstoneError) return this.pause('tombstone', err.message);
+      // The credential was right a moment ago: a swap or a new copy got in between, so choose again once.
+      if (asked && !again && (err instanceof ConnectorMovedError || err instanceof HostedDataDeletedError)) {
+        movedMidway = true;
+        return;
+      }
       if (err instanceof HostedDataDeletedError) return this.pause('deleted');
+      if (err instanceof ConnectorMovedError) return this.pause('moved', err.message);
       const message = err instanceof Error ? err.message : String(err);
       if (/HTTP 402/.test(message)) return this.pause('subscription');
       if (/\(409\)/.test(message)) return this.pause('reencrypt');
@@ -300,6 +320,7 @@ export class ConnectorAutoPush {
       this.opts.onEvent?.({ type: 'error', message });
     } finally {
       memzero(key);
+      if (movedMidway) await this.run(true);
     }
   }
 

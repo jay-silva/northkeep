@@ -74,6 +74,7 @@ export default function DeleteHosted() {
       const more = results.find((r) => r.outcome === 'waiting');
       await load();
       if (more) askAgain(more, () => deleteAll('any'));
+      else noteOther(results);
     });
 
   const deleteOne = (server: HostedServer, shown: number | 'any') =>
@@ -82,7 +83,15 @@ export default function DeleteHosted() {
       setFailed((all) => [...all.filter((f) => key(f) !== key(server)), ...(result.outcome === 'failed' ? [result] : [])]);
       await load();
       if (result.outcome === 'waiting') askAgain(result, () => deleteOne(server, 'any'));
+      else noteOther([result]);
     });
+
+  const noteOther = (results: Array<HostedServer & CloseResult>) => {
+    const other = results.find((r) => r.outcome === 'closed' && r.other_open !== undefined);
+    if (other?.outcome !== 'closed') return;
+    if (other.other_open === 'reachable') router.push(`/safer-key?page=close&server=${encodeURIComponent(other.url)}`);
+    else setError('Another online copy made with your key is still open. It can’t be closed from this phone.');
+  };
 
   const askAgain = (result: Extract<CloseResult, { outcome: 'waiting' }>, go: () => void) =>
     confirm(
@@ -96,7 +105,7 @@ export default function DeleteHosted() {
     return (
       <View style={[styles.screen, styles.content]}>
         <Text style={styles.body}>
-          {isDemo ? 'The demo vault has no hosted data.' : 'Unlock your vault to delete its hosted data.'}
+          {isDemo ? 'The sample has no online copy.' : 'Unlock NorthKeep first.'}
         </Text>
       </View>
     );
@@ -104,14 +113,16 @@ export default function DeleteHosted() {
 
   return (
     <ScrollView ref={page} style={styles.screen} contentContainerStyle={styles.content}>
-      <Text accessibilityRole="header" style={styles.title}>Delete my hosted data</Text>
+      <Text style={styles.body}>
+        This deletes your online copy, what you share with web apps, and their sign-ins. What’s on your devices stays.
+      </Text>
       <ErrorNote message={error} />
 
       {progress !== null && progress.closed.length > 0 ? (
         <>
           {progress.done ? (
             <Text style={styles.body}>
-              Syncing and sharing are off. Your vault is still on this phone.
+              Your online copy is off, and nothing is shared. Your memories are still on this phone.
             </Text>
           ) : null}
           <SectionCard style={styles.pad}>
@@ -132,13 +143,9 @@ export default function DeleteHosted() {
 
       {prompt !== null ? (
         <>
-          <FieldLabel>What goes</FieldLabel>
-          <Lines items={prompt.notice.goes} />
-          <FieldLabel>What stays</FieldLabel>
-          <Lines items={prompt.notice.stays} />
           <FieldLabel>Before you go on</FieldLabel>
           <Lines items={prompt.notice.warnings} />
-          <FieldLabel>Where it is deleted</FieldLabel>
+          <FieldLabel>Deleted from</FieldLabel>
           <Lines items={prompt.notice.closes} />
         </>
       ) : null}
@@ -147,7 +154,7 @@ export default function DeleteHosted() {
         error === null ? (
           <View style={styles.wait}>
             <ActivityIndicator color={colors.text} />
-            <Text style={styles.detail}>Checking for anything your AI apps saved that is not on this phone yet.</Text>
+            <Text style={styles.detail}>Checking for anything your AI apps just saved…</Text>
           </View>
         ) : (
           <Button title="Try again" kind="secondary" onPress={() => void act('load', load)} style={styles.button} />
@@ -156,14 +163,14 @@ export default function DeleteHosted() {
 
       {prompt !== null ? (
         <Button
-          title={failed.length > 0 ? 'Try again' : 'Delete my hosted data'}
+          title={failed.length > 0 ? 'Try again' : 'Delete my online copy'}
           kind="danger"
           busy={busy === 'delete'}
           disabled={busy !== null}
           onPress={() =>
             confirm(
-              'Delete your hosted data?',
-              'Syncing stops on all your devices, and this cannot be undone.',
+              'Delete your online copy?',
+              'Your devices stop matching, and web apps lose access. This can’t be undone.',
               'Delete',
               () => deleteAll(prompt.waiting),
             )
@@ -176,8 +183,7 @@ export default function DeleteHosted() {
         <>
           <FieldLabel>Other servers you used</FieldLabel>
           <Text style={styles.body}>
-            These may still hold your data. Only choose a server you still trust, because asking it sends it this
-            vault&apos;s sign-in.
+            These may still have your data. Only pick one you still trust, because asking it sends it your sign-in.
           </Text>
           {progress.remembered.map((s) => (
             <SectionCard key={key(s)} style={styles.pad}>
@@ -216,7 +222,7 @@ export default function DeleteHosted() {
             <NavRow
               icon="card-outline"
               title="Subscription"
-              subtitle="Deleting your data does not cancel it"
+              subtitle="Deleting doesn’t cancel it"
               onPress={() => router.push('/subscription')}
               isLast
             />

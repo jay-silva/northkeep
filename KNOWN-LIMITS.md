@@ -34,7 +34,9 @@ The Review tab lists what an AI app on Cloud Connect asked to change in a memory
 - **No cannot be undone, and a deletion you said Yes to cannot be undone.** The app can ask again after a No.
 - **Changes to projects still wait for your Mac.** The tab only counts them.
 - **Not now and the list of your Yes answers live on that phone only.** They are not synced, another phone does not show them, and they are lost if the app is deleted. Undo is offered only on the phone that said Yes.
-- **Text an AI app wrote is shown as one line.** Line breaks become spaces and characters that cannot be drawn are removed, so the layout of the saved memory is not what you see there. A text longer than 280 characters must be opened with Show all before Yes is enabled.
+- **Text an AI app wrote is shown as one line.** Line breaks become spaces and characters that cannot be drawn are removed, so the layout of the saved memory is not what you see there. A memory to forget, or a reported answer, longer than 280 characters must be opened with Show all before Yes is enabled. A replacement shows only the changed words, worked out on the phone from the two exact texts, and See both in full shows the rest.
+- **Changed words name hidden characters, not every trick.** Review on the Mac and the iPhone names invisible characters and the common look-alike letters where they are. The list of look-alikes is not complete, so an unusual letter outside it can still pass. Text that mixes in a right-to-left alphabet, such as Hebrew or Arabic, is drawn in that alphabet's order, so numbers beside it can appear in a different order from the one saved, and nothing marks it. When a change is only in spacing or in characters that look the same, or most of the words changed, both full versions are shown instead.
+- **A change lists only the memories in its changed words.** When an app changes a fact but leaves its source code as it was, Review shows the changed words but does not list that memory. Open the summary to see its sources.
 - **Answers you give an AI app in chat are listed here too, with their own limits.** See the next section.
 
 ## Answers an AI app reports (ADR 0092), Mac and phone 0.31.0
@@ -1574,6 +1576,7 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   - `vault.nkv.bak` (and mobile `.auto-pull.bak` / `.pre-import.bak`) retention rules in `SPEC/security-model.md` still apply to the vault itself; `index.nkx` keeps no `.bak` copy.
 
 - **Encrypted Op-Log Sync & Shared Brains (ADR 0103):**
+  - The Mac and iPhone apps no longer offer sharing with other people. It is out until it is rebuilt. Someone already in a shared folder still sees it, but nobody can start, join or invite from the apps. The person who started a folder can still take someone out with `northkeep brain revoke`; someone who joined one has no way to leave it yet.
   - Shared Brains are never auto-pushed to Cloud Connect; `Vault.rescope()` refuses crossing personal and Shared Brain trust boundaries directly (explicit user confirmation is required to copy/move items).
   - Revoking a Shared Brain member stops them from decrypting `epoch + 1` ops and snapshots, but cannot claw back plaintext they already decrypted while active (or cached inside their local vault).
   - The sync server still learns metadata: opaque `target_id` / `scope_id` hashes, active member `token_hash` values, `epoch` numbers, `server_seq` cursors, ciphertext byte sizes, timestamps, and the owner billing link for Shared Brains.

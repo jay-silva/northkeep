@@ -36,42 +36,38 @@ import {
   connectorMcpUrl,
   ConnectorPushUnknownError,
   ConnectorStalePushError,
-  holdMessage,
   LAPSED_UNSHARE_HINT,
   UNSHARE_FAILED_MESSAGE,
   UNSHARE_LOCAL_SAVE_FAILED_MESSAGE,
   type VaultStamp,
 } from '@northkeep/sync';
+import { folderName } from './memory-view';
 import { classifySyncError, type SyncErrorKind } from './sync-errors';
 
 export const DEFAULT_CONNECTOR_SERVER_URL = 'https://northkeep-connector-server.vercel.app';
 
 export const PAIRING_CODE_TTL_SECONDS = 600;
 
-export const CONNECTOR_SUBSCRIPTION_MESSAGE = 'Cloud Connect requires a NorthKeep subscription.';
-
-export const CONNECTOR_SUBSCRIPTION_HINT =
-  'See Subscription in Settings. Already subscribed? Cloud Connect turns on by itself once your subscription is active.';
+export const CONNECTOR_SUBSCRIPTION_MESSAGE = 'Sharing with web and phone apps is part of the NorthKeep subscription.';
 
 export const CONNECTOR_NETWORK_MESSAGE =
-  'Could not reach NorthKeep’s server. Check your connection and try again.';
+  'We couldn’t reach our server. Check your connection and try again.';
 
-export const NOTHING_SHARED_MESSAGE = 'No scopes are shared yet. Share a scope first.';
+export const NOTHING_SHARED_MESSAGE = 'Nothing is shared yet. Share a folder first.';
 
 export const PHONE_NOT_IN_SYNC_MESSAGE =
-  'This phone is not in sync with your other devices yet, so nothing was shared. Let sync finish, then share again.';
+  'This phone doesn’t match your other devices yet, so nothing was shared. Wait a minute, then share again.';
 
 export const PHONE_STALE_PUSH_MESSAGE =
-  'Another device pushed a newer copy to Cloud Connect. Let this phone finish syncing, then share again.';
+  'Another device just sent a newer copy. Wait a minute, then share again.';
 
 /** The same 428 while sharing: the marks were kept, and the button to finish is on this screen. */
 export const PHONE_SHARE_STALE_MESSAGE =
-  'Another device pushed a newer copy to Cloud Connect. These scopes stay marked Shared. Let this phone finish syncing, then tap Send again.';
+  'Another device just sent a newer copy. Wait a minute, then tap Send again. It stays marked Shared.';
 
 /** The push went out and no answer proved what Cloud Connect stored (ADR 0111 D5). */
 export const PHONE_PUSH_UNKNOWN_MESSAGE =
-  'NorthKeep could not confirm that Cloud Connect received this. These scopes stay marked Shared, because a copy may be there. ' +
-  'Tap Send again to finish, or turn sharing off to delete it.';
+  'We couldn’t tell if that went through. It’s marked Shared, because a copy may be there.';
 
 /** Nothing was sent: this phone may not hold the newest vault. */
 export class PhoneNotInSyncError extends Error {
@@ -84,6 +80,12 @@ export class PhoneNotInSyncError extends Error {
 export function vaultServerHashForPhone(syncServerUrl: string): string {
   const normalized = new URL(syncServerUrl).toString().replace(/\/$/, '');
   return bytesToHex(sha256(utf8ToBytes(normalized))).slice(0, 16);
+}
+
+/** The stamp once a vault syncs by changes: the mark keeps the two kinds of version number apart, as on the Mac. */
+export function phoneVaultStampV2(syncServerUrl: string, latestSeq: number): VaultStamp {
+  const normalized = new URL(syncServerUrl).toString().replace(/\/$/, '');
+  return { server: bytesToHex(sha256(utf8ToBytes(`${normalized}#v2`))).slice(0, 16), version: latestSeq };
 }
 
 export function phoneVaultStamp(input: {
@@ -99,7 +101,7 @@ export function phoneVaultStamp(input: {
 }
 
 export const CONNECTOR_PRIVATE_BETA_MESSAGE =
-  "This connector server is in private beta. Your account isn't enabled yet.";
+  "This server only takes accounts its owner has turned on, and yours isn't one yet.";
 
 export function shareIdFromConnectorToken(connectorToken: string): string {
   return allowlistHashFromToken(connectorToken);
@@ -113,13 +115,9 @@ export function mcpUrlFor(server: string): string {
   return connectorMcpUrl(server);
 }
 
-export function formatPairingCountdown(secondsLeft: number): string {
-  const s = Math.max(0, Math.floor(secondsLeft));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
-function heldSlug(scope: string): string {
-  return scope.startsWith('project:') ? scope.slice('project:'.length) : scope;
+export function pairingTimeLeft(secondsLeft: number): string {
+  if (secondsLeft <= 0) return 'This code ran out.';
+  return secondsLeft > 60 ? `Good for ${Math.ceil(secondsLeft / 60)} minutes.` : `Good for ${secondsLeft} seconds.`;
 }
 
 export interface ScopeRow {
@@ -153,7 +151,7 @@ export function classifyConnectorError(err: unknown): ConnectorFailure {
     return {
       kind: 'failed',
       errorKind: friendly.kind,
-      message: `${CONNECTOR_SUBSCRIPTION_MESSAGE} ${CONNECTOR_SUBSCRIPTION_HINT} ${LAPSED_UNSHARE_HINT}`,
+      message: `${CONNECTOR_SUBSCRIPTION_MESSAGE} ${LAPSED_UNSHARE_HINT}`,
     };
   }
   if (friendly.kind === 'network') {
@@ -163,6 +161,27 @@ export function classifyConnectorError(err: unknown): ConnectorFailure {
     return { kind: 'failed', errorKind: friendly.kind, message: CONNECTOR_PRIVATE_BETA_MESSAGE };
   }
   return { kind: 'failed', errorKind: friendly.kind, message: friendly.message };
+}
+
+export type KeyStep = 'safer' | 'done' | 'moved' | 'close' | 'new' | 'empty';
+
+/** After "Start a new online copy": offer to close the old one first, then say how the new one stands. */
+export function afterStartAgain(r: { old_open: boolean; sent: boolean }): { step: KeyStep; then: KeyStep | null } {
+  const ready = r.sent ? 'new' : 'empty';
+  return r.old_open ? { step: 'close', then: ready } : { step: ready, then: null };
+}
+
+/** Which way back the sharing page offers. Unsent folders come before the old copy: until they go up, apps find nothing. */
+export type KeyRow = 'safer' | 'moved' | 'unsent' | 'old';
+export function keyRow(page: 'safer' | 'moved' | null, at: { ready: boolean; sharing: boolean; unsent: boolean; old_open: boolean }): KeyRow | null {
+  if (page !== null || !at.ready) return page;
+  return at.sharing && at.unsent ? 'unsent' : at.old_open ? 'old' : null;
+}
+
+/** True when a refused share, code or sync means the online copy was moved or closed. */
+export async function isMovedAway(failure: Pick<ConnectorFailure, 'errorKind'>, page: (refused: boolean) => Promise<string | null>): Promise<boolean> {
+  if (failure.errorKind !== 'moved' && failure.errorKind !== 'deleted') return false;
+  return (await page(true).catch(() => null)) === 'moved';
 }
 
 export interface SharedScopeStore {
@@ -203,9 +222,9 @@ export interface ShareScopesPorts {
 
 /**
  * Share scopes, AFTER the screen's loud confirmation (ADR 0063 D5, ADR 0111).
- * The phone must already hold exactly the sync server's copy: it never pushes
- * its vault first, because its last-writer-wins push could displace a newer
- * Mac vault and then be stamped as the newest. A refused push takes back only
+ * The phone must hold exactly the sync server's copy. Whole-vault sync never
+ * pushes first, because its last-writer-wins push could displace a newer Mac
+ * vault; sync by changes merges, so there the stamp catches up first. A refused push takes back only
  * this call's own marks; an unknown result keeps them, because an unmarked
  * scope is never cleaned up on the server.
  */
@@ -345,12 +364,13 @@ export interface SyncOutcomeView {
   setSharedScopes(scopes: string[]): void;
   setSyncResult(text: string | null): void;
   setSyncError(failure: ConnectorFailure | null): void;
+  label?(scope: string): string;
 }
 
 export async function applySyncOutcome(outcome: ConnectorSyncOutcome, view: SyncOutcomeView): Promise<void> {
   if (outcome.kind === 'synced') {
     view.setSharedScopes(await view.reloadShared());
-    view.setSyncResult(connectorSyncSummary(outcome));
+    view.setSyncResult(connectorSyncSummary(outcome, view.label));
   } else if (outcome.kind === 'nothing-shared') {
     view.setSyncResult(outcome.message);
   } else {
@@ -358,8 +378,12 @@ export async function applySyncOutcome(outcome: ConnectorSyncOutcome, view: Sync
   }
 }
 
-export function newlySharedMessage(scope: string): string {
-  return `"${scope}" came from a connected app and is now marked Shared. Later edits to it are pushed; unshare it to stop.`;
+export function newlySharedMessage(scope: string, label: (scope: string) => string = folderName): string {
+  return `${label(scope)} came from a connected app, so it is shared. You can turn that off above.`;
+}
+
+export function heldMessage(name: string): string {
+  return `A connected app wrote to ${name}, which is private here. Share it to let that in. The app's version can replace yours, and yours stays in history.`;
 }
 
 export function connectorSyncSummary(
@@ -373,24 +397,25 @@ export function connectorSyncSummary(
     deferred?: number;
     conflicts?: readonly unknown[];
   },
+  label: (scope: string) => string = folderName,
 ): string {
   const memories = (n: number) => (n === 1 ? '1 new memory' : `${n} new memories`);
   const parts: string[] = [];
   parts.push(
     r.added === 0
       ? 'No new memories from your AI apps.'
-      : `${memories(r.added)} from your AI apps came into your vault.`,
+      : `${memories(r.added)} from your AI apps came in.`,
   );
   if (r.forgotten > 0) {
-    parts.push(r.forgotten === 1 ? '1 forget was applied.' : `${r.forgotten} forgets were applied.`);
+    parts.push(r.forgotten === 1 ? '1 was deleted.' : `${r.forgotten} were deleted.`);
   }
   if (r.deduped > 0) {
     parts.push(
-      r.deduped === 1 ? '1 was already in your vault.' : `${r.deduped} were already in your vault.`,
+      r.deduped === 1 ? '1 was already here.' : `${r.deduped} were already here.`,
     );
   }
-  for (const scope of r.newlyShared ?? []) parts.push(newlySharedMessage(scope));
-  for (const scope of r.held_scopes ?? []) parts.push(holdMessage(heldSlug(scope)));
+  for (const scope of r.newlyShared ?? []) parts.push(newlySharedMessage(scope, label));
+  for (const scope of r.held_scopes ?? []) parts.push(heldMessage(label(scope)));
   const forMac = (r.deferred ?? 0) + (r.conflicts?.length ?? 0);
   if (forMac > 0) {
     parts.push(

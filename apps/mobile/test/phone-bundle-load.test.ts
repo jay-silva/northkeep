@@ -119,6 +119,7 @@ describe('NorthKeep packages load on the phone', () => {
     const ports: Parameters<typeof sync.prepareDeletion>[0] = {
       device: 'phone',
       deviceSecret: async () => Buffer.alloc(32, 7),
+      cloudToken: async () => null,
       saved: async () => ({ cloud: sync.NORTHKEEP_SERVERS[0]!.url, sync: sync.NORTHKEEP_SERVERS[1]!.url }),
       loadRecord: async () => record,
       saveRecord: async (next) => { record = next; },

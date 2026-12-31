@@ -3,6 +3,7 @@ export type SyncErrorKind =
   | 'upgrade-required'
   | 'not-enabled'
   | 'deleted'
+  | 'moved'
   | 'network'
   | 'redirect-refused'
   | 'other';
@@ -12,24 +13,34 @@ export interface UserFacingSyncError {
   message: string;
 }
 
-export const SUBSCRIPTION_REQUIRED_MESSAGE = 'Sync requires a NorthKeep subscription.';
+export const SUBSCRIPTION_REQUIRED_MESSAGE = 'Matching your devices is part of the NorthKeep subscription.';
 
 /** Activation guidance shown with the message above. No link, no price, no purchase verb. */
 export const SUBSCRIPTION_ACTIVATION_HINT =
-  'Already subscribed? Sync activates automatically once your subscription is active. Pull to refresh to check again.';
+  'Already subscribed? It turns on by itself once your subscription is active. Pull down on Memories to check again.';
 
 export const PRIVATE_BETA_MESSAGE =
-  "This sync server is in private beta. Your account isn't enabled yet.";
+  "This server only takes accounts its owner has turned on, and yours isn't one yet.";
 
 export const UPGRADE_REQUIRED_MESSAGE =
-  'This account now uses Delta Sync (v2). Update NorthKeep on this phone to continue syncing. Your local vault remains safe on this device.';
+  'Update NorthKeep on this phone to keep your devices the same. Your memories here are safe.';
 
 export const NETWORK_FAILURE_MESSAGE =
-  'Could not reach the sync server. Check your connection and try again.';
+  'We couldn’t reach our server. Check your connection and try again.';
 
 export const REDIRECT_REFUSED_MESSAGE =
-  'The sync server address redirected somewhere else, so NorthKeep stopped rather than send your credentials on. ' +
-  'If you are on shared wifi, sign in to that network and try again; otherwise check the server address.';
+  'Something on this network sent NorthKeep to a different address, so it stopped. ' +
+  'On shared Wi-Fi, sign in to that network and try again. Otherwise check the server address in Advanced.';
+
+export const UNREADABLE_COPY_MESSAGE =
+  'Everything here is safe. Update NorthKeep on each of your devices.';
+
+export const SERVER_TROUBLE_MESSAGE =
+  'Our server is having trouble. Try again in a few minutes.';
+
+/** Failures to open a downloaded copy. Matched by words, because other VaultAuthErrors carry advice worth showing. */
+const UNREADABLE_COPY =
+  /^(snapshot (decryption|kdf|sha-256)|invalid nk\S+ snapshot|downloaded snapshot|unexpected snapshot payload|missing (scope|epoch|active epoch|local epoch|unwrapped scope) |unable to decrypt pending op)/i;
 
 /**
  * Dignified sync-paywall copy (Wave 2). Shown on the subscription-required and
@@ -39,23 +50,23 @@ export const REDIRECT_REFUSED_MESSAGE =
  * the sync-errors test covers them verbatim.
  */
 
-export const SYNC_OFF_DELETED = 'Sync is off, because you deleted your hosted data.';
-export const SYNC_NO_SECRET = 'Saved on this phone, but not sent to your other devices: this phone could not read its recovery secret.';
+export const SYNC_OFF_DELETED = 'Off for good, because you deleted your online copy.';
+export const SYNC_NO_SECRET = 'Saved here, but not sent to your other devices. This phone couldn’t read its recovery key.';
 
 export const SYNC_LOCAL_SAFE_REASSURANCE =
-  'Your vault is already safe on this phone. Sync is the one paid piece, and nothing you saved is lost.';
+  'Everything you saved is still on this phone.';
 
 export const SYNC_MANAGED_OUTSIDE_APP =
-  'This server only takes accounts its owner has turned on, so it cannot be turned on from here.';
+  'Only its owner can turn yours on.';
 
 export const SYNC_SUPPORT_NEXT_STEP =
-  'To get sync activated, send your account id to support. It is safe to share and reveals nothing about your vault.';
+  'Send your help code to support and we’ll turn it on.';
 
 export const SYNC_TURN_ON_LATER =
-  'You can turn this on later. Your local vault keeps working exactly as it does now.';
+  'You can do this later. This phone keeps working as it does now.';
 
 export const SYNC_SUBSCRIPTION_RECHECK =
-  'Already subscribed? Sync activates automatically once your subscription is active. Tap "Turn on sync" again to check.';
+  'Already subscribed? Tap Turn on again to check.';
 
 function messageOf(err: unknown): string {
   if (err instanceof Error) return err.message;
@@ -99,6 +110,7 @@ export function classifySyncError(err: unknown): UserFacingSyncError {
     return { kind: 'upgrade-required', message: UPGRADE_REQUIRED_MESSAGE };
   }
   if (err instanceof Error && err.name === 'HostedDataDeletedError') return { kind: 'deleted', message: msg };
+  if (err instanceof Error && err.name === 'ConnectorMovedError') return { kind: 'moved', message: msg };
   if (/\bHTTP 403\b/.test(msg)) {
     return { kind: 'not-enabled', message: PRIVATE_BETA_MESSAGE };
   }
@@ -111,6 +123,8 @@ export function classifySyncError(err: unknown): UserFacingSyncError {
   if (isTransportFailure(err, msg)) {
     return { kind: 'network', message: NETWORK_FAILURE_MESSAGE };
   }
+  if (UNREADABLE_COPY.test(msg)) return { kind: 'other', message: UNREADABLE_COPY_MESSAGE };
+  if (/\bHTTP (5\d\d|429)\b/.test(msg)) return { kind: 'other', message: SERVER_TROUBLE_MESSAGE };
   return { kind: 'other', message: msg };
 }
 

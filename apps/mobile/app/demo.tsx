@@ -23,14 +23,12 @@ export default function Demo() {
 
   return (
     <View style={styles.screen}>
-      <Stack.Screen options={{ title: 'Demo', headerBackVisible: false }} />
+      <Stack.Screen options={{ title: 'Sample', headerBackVisible: false }} />
 
       <View style={[styles.banner, bleed]}>
-        <Text style={styles.bannerTitle}>This is a demo</Text>
+        <Text style={styles.bannerTitle}>Just a sample</Text>
         <Text style={styles.bannerBody}>
-          These memories are made up, just to show how NorthKeep looks. Nothing here is real and
-          nothing leaves this phone. Start your own vault to keep real memories, encrypted and
-          yours.
+          None of this is real, and it stays on this phone.
         </Text>
       </View>
 
@@ -42,12 +40,12 @@ export default function Demo() {
         ListFooterComponent={
           <View style={styles.footer}>
             <Button
-              title="Start my own vault"
+              title="Start my own"
               onPress={() => router.replace('/create-vault')}
               style={styles.footerButton}
             />
             <Button
-              title="Link my Mac instead"
+              title="I have it on my Mac"
               kind="secondary"
               onPress={() => router.replace('/device-link')}
               style={styles.footerButton}
@@ -68,10 +66,6 @@ export default function Demo() {
 function DemoCard({ entry }: { entry: MemoryEntry }) {
   return (
     <View style={styles.card}>
-      <View style={styles.cardMeta}>
-        <Text style={styles.badge}>{entry.type}</Text>
-        <Text style={styles.scope}>{entry.scope}</Text>
-      </View>
       <Text style={styles.cardContent}>{entry.content}</Text>
     </View>
   );
@@ -95,15 +89,6 @@ const styles = StyleSheet.create({
     padding: 14,
     marginVertical: 6,
   },
-  cardMeta: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
-  badge: {
-    color: colors.accent,
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  scope: { color: colors.muted, fontSize: 12 },
   cardContent: { color: colors.text, fontSize: 15, lineHeight: 21 },
   footer: { marginTop: 16, gap: 12 },
   footerButton: { marginTop: 0 },

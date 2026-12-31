@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { activeClaims, getProjectView, listProjectOverview, loadDeviceSecret, memzero, MilestoneError, northkeepHome, NOTES_NOTICE, threadsOf, type NoteView, type ThreadView, PROJECT_REVISION_SUMMARY_LIMIT, ProjectHandoffError, projectScope, readProjectProvenance, type ProjectCheckpointRequest, type ProjectUpdateRequest, type ProjectView, type Vault } from '@northkeep/core';
 import { confirmPassInDocument } from '@northkeep/core/project-milestones-owner';
-import { loadConnectorConfig, unshareScope } from '@northkeep/sync';
+import { connectorBearer, loadConnectorConfig, unshareScope } from '@northkeep/sync';
 import { NotesFile, NotesKeyMismatchError, forgetTeam, notesFilePath, readMirrorSummary } from '@northkeep/mcp-server';
 import type { UiSession } from './session.js';
 import { handleTeamApi } from './teamApi.js';
@@ -196,7 +196,9 @@ export async function handleProjectsApi(session: UiSession, method: string, rout
       const connector = loadConnectorConfig();
       if (shared && connector) {
         try {
-          await unshareScope({ server: connector.server, deviceSecret: loadDeviceSecret(), scope });
+          const deviceSecret = loadDeviceSecret();
+          const bearer = await connectorBearer({ server: connector.server, deviceSecret, masterKey: () => session.masterKeyCopy() });
+          await unshareScope({ server: connector.server, deviceSecret, bearer, scope });
         } catch {
           return reply(502, { error: `Could not delete project ${project} from Cloud Connect, so nothing was deleted. Try again.`, code: 'unshare_failed' });
         }

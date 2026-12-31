@@ -138,6 +138,7 @@ export function connectorHoldsSnapshot(snapshot: SharedSnapshot, held: ManifestE
 export async function pushSnapshot(opts: {
   server: string;
   deviceSecret: Buffer;
+  bearer?: string | null;
   entitlement?: string;
   snapshot: SharedSnapshot;
   vaultStamp?: VaultStamp;
@@ -146,6 +147,7 @@ export async function pushSnapshot(opts: {
   const result = await pushSharedScopes({
     server: opts.server,
     deviceSecret: opts.deviceSecret,
+    ...(opts.bearer !== undefined ? { bearer: opts.bearer } : {}),
     scopes: opts.snapshot.scopes,
     vault: opts.snapshot.source,
     ...(opts.entitlement ? { entitlement: opts.entitlement } : {}),
@@ -164,6 +166,7 @@ export async function pushSnapshot(opts: {
 export async function manualConnectorPush(opts: {
   server: string;
   deviceSecret: Buffer;
+  bearer?: string | null;
   vaultPath: string;
   masterKey: Buffer;
   entitlement?: string;

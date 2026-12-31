@@ -70,6 +70,7 @@ describe('closing', () => {
     const results = await closeHosted({ servers: serversToClose({ cloud: null, sync: null }), deviceSecret: secret, shown: 0 });
     expect(results.map((r) => [r.service, r.outcome])).toEqual([['cloud', 'closed'], ['sync', 'closed']]);
     expect(hosted.requests).toEqual([
+      'GET https://northkeep-connector-server.vercel.app/client/account',
       'DELETE https://northkeep-connector-server.vercel.app/client/account?waiting=0',
       'DELETE https://northkeep-sync-server.vercel.app/api/account',
     ]);
@@ -121,6 +122,7 @@ describe('closing', () => {
     const ports: DeletionPorts = {
       device: 'computer',
       deviceSecret: async () => secret,
+      cloudToken: async () => null,
       saved: async () => (off > 0 ? { cloud: null, sync: null } : { cloud: CLOUD.url, sync: SYNC.url }),
       loadRecord: async () => record,
       saveRecord: async (next) => void (record = next),
@@ -154,6 +156,7 @@ describe('closing', () => {
     const ports: DeletionPorts = {
       device: 'phone',
       deviceSecret: async () => secret,
+      cloudToken: async () => null,
       saved: async () => ({ cloud: null, sync: null }),
       usesDefaultCloud: async () => shares,
       loadRecord: async () => record,
@@ -237,15 +240,15 @@ describe('what the person reads', () => {
 
   it('says so when it could not check, instead of staying quiet', () => {
     const t = text({ waiting: null, brains_owned: null }, { behind: null });
-    expect(t).toContain('We could not check whether your AI apps saved anything');
-    expect(t).toContain('We could not check whether you own any shared brains');
-    expect(t).toContain('has the newest copy');
+    expect(t).toContain('We couldn’t check for new notes from your AI apps');
+    expect(t).toContain('We couldn’t check whether you share brains with people');
+    expect(t).toContain('has your newest memories');
   });
 
   it('warns about a new vault only on a computer, where it keeps the same identity', () => {
-    expect(text({}, { device: 'computer' })).toContain('even with a new vault');
-    expect(text({})).not.toContain('even with a new vault');
-    expect(text({ brains_owned: 2 })).toContain('You own 2 shared brains. They will end for every member.');
+    expect(text({}, { device: 'computer' })).toContain('even if you start over');
+    expect(text({})).not.toContain('even if you start over');
+    expect(text({ brains_owned: 2 })).toContain('You own 2 shared brains. They will end for everyone in them.');
   });
 
   it('shows progress with the day when it did not start today', () => {

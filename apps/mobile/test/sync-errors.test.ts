@@ -131,7 +131,7 @@ describe('classifySyncError: other kinds', () => {
       const result = classifySyncError(new Error(message));
       expect(result.kind).toBe('redirect-refused');
       expect(result.message).not.toBe(NETWORK_FAILURE_MESSAGE);
-      expect(result.message).toMatch(/redirected somewhere else/i);
+      expect(result.message).toMatch(/sent NorthKeep to a different address/i);
     }
   });
 
@@ -147,6 +147,16 @@ describe('classifySyncError: other kinds', () => {
     const message =
       'Vault is 5.0 MB, over the 4 MB sync limit.';
     expect(classifySyncError(new Error(message))).toEqual({ kind: 'other', message });
+  });
+
+  it('says what happened when a copy cannot be read or the server fails', () => {
+    for (const m of ['Snapshot decryption failed.', 'Downloaded snapshot SHA-256 mismatch.', 'Invalid NKV2 snapshot magic header.', 'Missing scope key for scope abc epoch 2.']) {
+      expect(classifySyncError(new Error(m)).message).toMatch(/Update NorthKeep on each of your devices/);
+    }
+    expect(classifySyncError(new Error('Sync server returned HTTP 503 on push.')).message).toMatch(/^Our server is having trouble/);
+    expect(classifySyncError(new Error('Sync server returned HTTP 402 on push.')).kind).toBe('subscription-required');
+    const advice = 'Only the Shared Brain owner can approve members.';
+    expect(classifySyncError(new Error(advice)).message).toBe(advice);
   });
 
   it('stringifies non-Error throwables', () => {
