@@ -12,8 +12,8 @@ import { connectMcpApp, freePort, nowSec, pgliteAsNeon } from './adr0061-support
 /** ADR 0116: connecting takes the password as well as the recovery key. */
 
 const OLD = 'old-credential-from-the-key-aaaa';
-const NEW = 'new-credential-needs-password-bbbb';
-const OTHER = 'new-credential-of-another-vault-cc';
+const NEW = `nk2_${'b'.repeat(43)}`;
+const OTHER = `nk2_${'c'.repeat(43)}`;
 const SECRET = 'adr0116-entitlement-secret-012345';
 const O = sha256hex(OLD);
 const ENV = ['CONNECTOR_KEK_PEPPER', 'NORTHKEEP_CONNECTOR_OPEN', 'CONNECTOR_ENTITLEMENT_SECRET', 'NORTHKEEP_CONNECTOR_ALLOWED_TOKEN_HASHES', 'NORTHKEEP_REVIEWER_SEED_SECRET', 'NORTHKEEP_CONNECTOR_RATE_LIMIT', 'PUBLIC_URL'];
@@ -77,6 +77,34 @@ const pass = (nonce: string) => {
   return { 'x-nb-entitlement': `${Buffer.from(body).toString('base64url')}.${crypto.createHmac('sha256', SECRET).update(body).digest('hex')}` };
 };
 
+describe('the recovery key\'s credential passed off as one that needs the password', () => {
+  const Z = 'made-up-by-whoever-found-the-key-zz';
+
+  it('is refused by create, before and after a deletion, and by swap', async () => {
+    expect((await create(OLD, Z)).status).toBe(400);
+    await push(OLD);
+    await close(OLD);
+    expect((await create(OLD, Z, { confirmed: true })).status).toBe(400);
+    expect((await push(OLD)).body.deleted).toBe(true);
+    await push(Z);
+    expect((await swap(Z, OLD)).status).toBe(400);
+    expect((await create(NEW, OTHER)).status).toBe(400);
+  });
+
+  it('nothing but create opens an account for one that needs the password', async () => {
+    expect((await push(NEW)).status).toBe(404);
+    expect((await pair(NEW))).toBe(undefined);
+    expect(await accounts()).toEqual([]);
+  });
+});
+
+it('a swap repeated after the copy was deleted says deleted', async () => {
+  await push(OLD);
+  await swap();
+  await close(NEW);
+  expect((await swap()).body.deleted).toBe(true);
+});
+
 describe('swapping', () => {
   it('moves the account to the new credential and keeps what was shared', async () => {
     await push(OLD);
@@ -97,6 +125,7 @@ describe('swapping', () => {
     const answers: Record<string, unknown> = {};
     for (const [method, path] of device) {
       if (method === 'DELETE' && path === '/client/account') continue;
+      if (path === '/client/account/create') continue; // refused for its shape, tested below
       const res = await call(OLD, method, path, method === 'GET' ? undefined : { new: NEW, old: OTHER });
       answers[`${method} ${path}`] = res.body.moved === true ? res.status : 'allowed';
     }
@@ -124,7 +153,7 @@ describe('swapping', () => {
     await swap();
     expect((await swap()).body).toEqual({ ok: true });
     expect(await swap(OLD, OTHER)).toMatchObject({ status: 409, body: { moved_elsewhere: true } });
-    expect((await swap(NEW, OLD)).body.moved_elsewhere).toBe(true);
+    expect((await swap(NEW, OLD)).status).toBe(400);
     await push('someone-elses-old-credential-dddd');
     expect((await swap('someone-elses-old-credential-dddd', NEW)).body.moved_elsewhere).toBe(true);
     expect((await accounts()).map((a) => a.swap_count)).toEqual([1, 0]);

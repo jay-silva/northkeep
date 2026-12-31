@@ -45,6 +45,13 @@ export class MovedError extends Error {
 type Sql = NeonQueryFunction<false, false>;
 const READ_COMMITTED = { isolationLevel: 'ReadCommitted' } as const;
 
+/**
+ * What a credential that needs the password looks like. Its own shape, so the
+ * recovery key's credential can never be passed off as one. 43 characters keep it
+ * under the 64 bytes the key derivation takes.
+ */
+export const isPasswordCredential = (token: string): boolean => /^nk2_[A-Za-z0-9_-]{43}$/.test(token);
+
 export class Accounts {
   private seeded: Promise<unknown> | null = null;
 
@@ -225,7 +232,7 @@ export class Accounts {
   private async settled(cur: AccountRef, newHash: string): Promise<SwapAnswer | null> {
     const next = await this.resolve(newHash);
     // Also true when another device's swap finished between the two reads.
-    if (next.role === 'full' && next.id === cur.id) return 'again';
+    if (next.role === 'full' && next.id === cur.id) return (await this.isClosed(cur.id)) ? 'deleted' : 'again';
     if (cur.role === 'close') return 'moved_elsewhere';
     if (await this.isClosed(cur.id)) return 'deleted';
     return next.known ? 'new_in_use' : null;
