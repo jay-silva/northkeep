@@ -1,4 +1,4 @@
-import { MovedError, type AccountRef, type Accounts } from './accounts.js';
+import { MovedError, isPasswordCredential, type AccountRef, type Accounts } from './accounts.js';
 import { OLD_PROBE_TOKEN, waitingTotal, type ClosedAccounts } from './closed-accounts.js';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { createOAuthMetadata, mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
@@ -298,6 +298,11 @@ export function createConnectorServer(
         return;
       }
       if (ref.role !== 'full') return denyMoved(res);
+      // Only create and swap make an account for one of these. Opened on first use, its origin would be wrong.
+      if (!ref.known && isPasswordCredential(token)) {
+        res.status(404).json({ error: 'There is no online copy for this vault yet.', known: false });
+        return;
+      }
       next();
     })().catch(next);
   });
@@ -343,7 +348,7 @@ export function createConnectorServer(
     /** The second credential in the body, or null after answering. */
     const other = (req: Request, res: Response, field: 'old' | 'new', device: Device): string | null => {
       const value = ((req.body ?? {}) as Record<string, unknown>)[field];
-      if (typeof value !== 'string' || value.length < MIN_CREDENTIAL_LENGTH || value.length > 512 || value === device.token || value === OLD_PROBE_TOKEN || device.token === OLD_PROBE_TOKEN) {
+      if (typeof value !== 'string' || value.length < MIN_CREDENTIAL_LENGTH || value.length > 512 || value === OLD_PROBE_TOKEN || device.token === OLD_PROBE_TOKEN || isPasswordCredential(value) !== (field === 'new') || isPasswordCredential(device.token) !== (field === 'old')) {
         res.status(400).json({ error: `Provide the ${field} credential.` });
         return null;
       }

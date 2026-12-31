@@ -77,7 +77,8 @@ describe.skipIf(!URL_)('ADR 0116 on real Postgres', () => {
   });
   const fresh = () => {
     n += 1;
-    [OLD, NEW, NEW2] = ['old', 'new', 'two'].map((w) => `${w}-credential-of-round-${String(n).padStart(6, '0')}`) as [string, string, string];
+    OLD = `old-credential-of-round-${String(n).padStart(6, '0')}`;
+    [NEW, NEW2] = ['a', 'b'].map((w) => `nk2_${w}${String(n).padStart(42, '0')}`) as [string, string];
   };
   beforeEach(fresh);
 
