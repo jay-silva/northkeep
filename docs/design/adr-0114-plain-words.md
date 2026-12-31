@@ -61,7 +61,57 @@ All five key wounds are closed, with no regression. Every D2 line shows without 
 - In Share several, a private folder could show the same name as one already shared. Names are now compared with every folder, and a name made only of dashes shows as it is.
 - "We'll never ask you for it" was untrue on the page that asks for the code. It now says we never ask by email, text or phone.
 Also taken in: real names are left alone when words are swapped, a missing plan offers Subscribe, a late code cannot appear under another app, and the server's view of sizes is stated.
+Second recheck, same day: all three closed. One low wound, fixed: Subscribe did nothing for someone who had not set up Your devices. It now says so and opens that page.
 Accepted: a code or printed key stays on the page until its next request when another app locks the vault.
+
+## Built Review screen, 2026-12-30: CLEARED WITH WOUNDS, fixed
+A fresh reviewer attacked the changed-words view through a real app connection, the Mac page and the phone's shared code. Yes never saved text other than what was on screen. Seven wounds, each now fixed with a test:
+- A joiner or emoji mark after a digit was not named. They now pass only inside a real emoji.
+- Strike marks on each letter made added words look removed. A mark drawn over a letter is now named and not drawn.
+- An app's words could close their quotes and pose as NorthKeep's. Its name, title, reason and source names now sit in quotes they cannot close.
+- Two memories that start the same drew the same source note. The words that set them apart now follow, with a number.
+- The card did not say reliably where the text goes. It now names the summary and folder from the address, on every card, with the folder's full name when another could be drawn the same.
+- A replacement suggestion could appear under the pointer. The one being read keeps its place; if it goes, the card says so and waits.
+- Many waiting suggestions stalled the Mac. Only the one on screen is compared.
+Recheck by the same reviewer: four closed, two reopened with other characters, three smaller problems. Each now fixed:
+- Other quote look-alikes still closed the quotes. Only letters, digits, emoji and everyday punctuation now pass, so there is no list of quote marks to miss one from. The app's reason also has a box of its own, and an app's name is plain letters.
+- A hidden character made two memories look like the same source. Names are now compared as drawn, and each gets the words only it has and its number.
+- Hundreds of long sources stalled the Mac. They are now sorted once instead of compared in pairs.
+- On the phone, a Yes that failed let the next suggestion take the card's place. A failed answer no longer counts as an answer.
+- The card that says a suggestion changed also said nothing was saved, which was wrong when another device had said Yes. It no longer says so.
+
+Second recheck by the same reviewer: three closed, two still open for one unusual kind of text each. Both fixed, with tests:
+- A hidden character between a letter and its accent still made two memories look like the same source. Names are now made plain again until nothing changes, and only then compared.
+- A few characters grow up to eighteenfold when made plain, and a memory full of them still stalled the Mac. At most 20,000 characters of a source, and a million across one change, are now read.
+Also taken in: three more letters that draw like a quote mark, and an app that calls itself a built-in word such as "constructor".
+Accepted: other rare letters may still resemble a quote mark. The real closing mark always follows, and the app's reason has a section of its own.
+Third recheck by the same reviewer: both closed, with two new ones in the same code:
+- An accented letter from another alphabet, such as ё for ë, still made two sources look like one. Looking for look-alikes always leaves one more, so the approach changed: whenever a change cites more than one memory, each name carries its own number. The words that differ still follow when two start alike.
+- Codes for memories that do not exist shortened how much of a real one was read, without saying so. They no longer count, and a source that was cut always ends in "…".
+Accepted: two sources alike for as far as they are read are told apart by number only.
+
+Accepted: letters with more than three marks of their own, such as fully pointed Hebrew, are named as marked, and an invisible mark between two emoji is not named.
+Accepted: numbers beside right-to-left letters can appear in another order (KNOWN-LIMITS.md).
+
+Fourth recheck by the same reviewer: numbers held, with three new faults in the names themselves. A name built from characters that grow could be cut without "…", a run of loose marks took up to ten seconds, and two sources could still differ in words the name left out.
+
+### Sources, a different approach, 2026-12-30
+Four rounds each found another way to make two names mislead, so NorthKeep no longer tries to tell sources apart by name. Jay agreed to one more round.
+- In the changed words a source is only a number: "from memory 2".
+- Under them, each cited memory is a row with its number and first words, read from its first 192 characters. "…" follows whenever that is not the whole memory.
+- A tap opens the exact text, with hidden and look-alike characters named, as in the change itself.
+- A change lists only the memories in its changed words. A new summary lists all of them, three at first with "Show all".
+
+First review of that approach, 2026-12-30: CLEARED WITH WOUNDS. 19,931 random edits kept numbers and rows matched. Five wounds, each fixed:
+- On the Mac, showing both full versions dropped the list of memories. It now shows there too.
+- An older version of a memory looked current on the Mac and was a bare code on the phone. Both apps now use one lookup, and the row says "This memory has changed since". A move to another folder alone does not count.
+- An app could type "(from memory 1)" like our own note on the phone. Ours is now a filled label, and typed look-alikes are marked "words in the text, not a source".
+- Another suggestion arriving closed the memory being read. Now only the count moves.
+- Leaving a code out could join two words ("now [code]here" read "nowhere"). A space always stays.
+Recheck, same day: all five closed. Two new gaps, both fixed: a real code placed inside typed words hid them from the "not a source" mark, so words are now joined before the check; and the phone kept an old "has changed since" answer while a card stayed open, so it now reads it each time. Other phrasings, such as "see memory 2", are not marked; the filled label is what tells ours apart.
+Second recheck, same day: CLEARED, no findings. Noted: on the phone a source label opens its row without scrolling to it, and VoiceOver uses the rows rather than the labels.
+First-time testers, same day: the job was done with one wrong turn, pressing "from memory 2" when it did nothing. It now opens that memory's row on both apps. "2 of 2" disagreed with the badge's 4; both apps now say how many are left.
+Accepted: when an app changes a fact but keeps its code, the code is not in the changed words, so that memory is not listed. KNOWN-LIMITS says so.
 
 ## Built iPhone pages, 2026-12-30: CLEARED WITH WOUNDS, fixed
 A fresh reviewer attacked the iPhone setup, key, sharing and connecting pages. The share stamp matched the Mac's through three rounds of both devices syncing, the key stayed hidden unless the phone's own check passed, and no warning was lost. Four wounds and a scar, each fixed:

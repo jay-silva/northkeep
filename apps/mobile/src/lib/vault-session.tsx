@@ -23,6 +23,7 @@ import {
   type GardenerTemporalItem,
   type LivingPageProposalView,
   type LivingPageView,
+  type CitedText,
   type MemoryEntry,
   type ProjectView,
   type RememberInput,
@@ -189,6 +190,8 @@ export interface VaultSession {
   deletionPorts: DeletionPorts;
   signOutWipe(): Promise<void>;
   getMemory(id: string): MemoryEntry | undefined;
+  /** The memory a summary cites, even an older version. */
+  citedMemory(id: string): CitedText;
   connectorShareStamp(): Promise<VaultStamp | undefined>;
   /** ADR 0111: what the Share all list offers; null while locked. */
   connectorShareable(): ShareableScopes | null;
@@ -1584,6 +1587,8 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     [entries],
   );
 
+  const citedMemory = useCallback((id: string) => vaultRef.current?.citedMemory(id) ?? null, []);
+
   const retrieve = useCallback((query: string, options?: RetrieveOptions): ScoredEntry[] => {
     const vault = vaultRef.current;
     if (!vault) return [];
@@ -1727,6 +1732,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       deletionPorts,
       signOutWipe,
       getMemory,
+      citedMemory,
       connectorShareStamp,
       connectorShareable,
       connectorMarkShared,
@@ -1781,6 +1787,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       deletionPorts,
       signOutWipe,
       getMemory,
+      citedMemory,
       connectorShareStamp,
       connectorShareable,
       connectorMarkShared,

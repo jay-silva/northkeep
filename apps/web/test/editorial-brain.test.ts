@@ -7,11 +7,9 @@ import { KDF_INTERACTIVE, Vault, ensureDeviceSecret } from '@northkeep/core';
 import { handleApi } from '../src/api.js';
 import {
   buildBrainConstellation,
-  computeLineDiff,
   computePageBacklinks,
   extractWikilinks,
   suggestInboxDestinations,
-  summarizeDiff,
 } from '../src/editorialBrain.js';
 import { UiSession } from '../src/session.js';
 
@@ -42,22 +40,6 @@ describe('editorial brain engine, API enrichment, and Mac UI checks', () => {
     if (prevHome === undefined) delete process.env.NORTHKEEP_HOME;
     else process.env.NORTHKEEP_HOME = prevHome;
     fs.rmSync(tmpDir, { recursive: true, force: true });
-  });
-
-  it('computes accurate unified line diffs and summary statistics', () => {
-    const before = ['## Summary', '- Old claim [m:1]', '- Shared line'].join('\n');
-    const after = ['## Summary', '- Updated claim [m:1]', '- Shared line', '- Added detail [m:2]'].join('\n');
-    const diff = computeLineDiff(before, after);
-    const stats = summarizeDiff(diff);
-
-    expect(stats).toEqual({ added: 2, removed: 1, unchanged: 2 });
-    expect(diff.some((d) => d.kind === 'del' && d.text.includes('Old claim'))).toBe(true);
-    expect(diff.some((d) => d.kind === 'add' && d.text.includes('Updated claim'))).toBe(true);
-    expect(diff.some((d) => d.kind === 'add' && d.text.includes('Added detail'))).toBe(true);
-
-    const emptyDiff = computeLineDiff('', after);
-    expect(emptyDiff.every((d) => d.kind === 'add')).toBe(true);
-    expect(summarizeDiff(emptyDiff).added).toBe(4);
   });
 
   it('extracts normalized deduplicated wikilinks with optional aliases', () => {
@@ -165,12 +147,13 @@ describe('editorial brain engine, API enrichment, and Mac UI checks', () => {
     expect(getRes.status).toBe(200);
     const getBody = getRes.body as {
       backlinks: Array<{ kind: string; id: string }>;
-      pending_proposal: { diff: Array<{ kind: string }>; diff_stats: { added: number } } | null;
+      pending_proposal: { change: { is_new: boolean; text: { parts: Array<{ kind: string }> } } } | null;
       cited_memories: Record<string, { source?: string }>;
     };
     expect(getBody.backlinks.some((b) => b.id === 'me')).toBe(true);
     expect(getBody.pending_proposal).not.toBeNull();
-    expect(getBody.pending_proposal!.diff_stats.added).toBeGreaterThanOrEqual(1);
+    expect(getBody.pending_proposal!.change.is_new).toBe(false);
+    expect(getBody.pending_proposal!.change.text.parts.some((part) => part.kind === 'add')).toBe(true);
     expect(getBody.cited_memories[seeded.mPersonal.id]?.source).toBe('test');
 
     const gardenerRes = await handleApi(session, 'GET', '/api/gardener', new URLSearchParams(), Buffer.alloc(0));
@@ -186,8 +169,33 @@ describe('editorial brain engine, API enrichment, and Mac UI checks', () => {
 
     const pulseRes = await handleApi(session, 'GET', '/api/pulse', new URLSearchParams(), Buffer.alloc(0));
     expect(pulseRes.status).toBe(200);
-    const pBody = pulseRes.body as { proposals: Array<{ diff?: unknown[] }> };
-    expect(pBody.proposals[0]?.diff?.length).toBeGreaterThan(0);
+    const pBody = pulseRes.body as { proposals: Array<{ change: { text: unknown } }> };
+    expect(pBody.proposals[0]?.change.text).not.toBeNull();
+
+    // Only the suggestion on screen is compared, so a long queue cannot stall live updates.
+    const newest = await session.withVault((vault) => { const made = vault.proposeLivingPageRefresh({
+      key: 'topic:tea', scope: 'personal', title: 'Tea', content: `## Summary\n- Morning tea [m:${seeded.mPersonal.id}]\n`, summary: 'New', expectedRevision: null, proposedBy: 'claude-desktop',
+    }); vault.save(); return made; });
+    const listed = async (show: string) => ((await handleApi(session, 'GET', '/api/pulse', new URLSearchParams({ show }), Buffer.alloc(0))).body as { proposals: Array<{ id: string; change: unknown }> }).proposals.filter((p) => p.change !== null).map((p) => p.id);
+    expect(await listed(newest.id)).toEqual([newest.id]);
+    expect(await listed('unknown')).toHaveLength(1);
+
+    // A cited memory opens with its exact words, hidden characters named, and nothing for an unknown id.
+    const odd = await session.withVault((vault) => { const made = vault.remember({ content: 'Tea\u200b at four.', type: 'semantic', scope: 'personal', source: 'test' }); vault.save(); return made; });
+    const opened = (id: string) => handleApi(session, 'GET', '/api/pages/proposals', new URLSearchParams({ memory: id }), Buffer.alloc(0));
+    expect((await opened(odd.id)).body).toEqual({ pieces: [{ text: 'Tea' }, { text: '', note: 'hidden character' }, { text: ' at four.' }] });
+    expect((await opened('nobody')).status).toBe(404);
+    // An older version is still readable but says so; a move alone is no change; a summary is not a memory.
+    const about = await session.withVault((vault) => {
+      const old = vault.remember({ content: 'The gate code is 1111.', type: 'semantic', scope: 'personal', source: 'test' });
+      const moved = vault.remember({ content: 'Bins go out on Monday.', type: 'semantic', scope: 'personal', source: 'test' });
+      vault.replaceMemory(old.id, { content: 'The gate code is 2222.', type: 'semantic' }, { actor: 'owner' });
+      vault.editMemory(moved.id, { scope: 'work' }, { actor: 'owner' });
+      return [old.id, moved.id, newest.id].map((id) => vault.citedMemory(id));
+    });
+    expect(about).toEqual([{ content: 'The gate code is 1111.', changed: true }, { content: 'Bins go out on Monday.', changed: false }, null]);
+    session.lock();
+    expect((await opened(odd.id)).status).not.toBe(200);
   });
 
   it('keeps source notes, links between summaries, and suggested changes on a summary', () => {
