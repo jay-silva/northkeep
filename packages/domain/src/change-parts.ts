@@ -287,8 +287,8 @@ export interface SummaryChange {
   is_new: boolean;
   /** Title and kind, when they change. */
   fields: Array<{ label: 'Title' | 'Kind'; before: ShownText[]; after: ShownText[] }>;
-  /** Names of the memories a new summary cites, already in quotes. A change marks its sources in place instead. */
-  sources: string[];
+  /** The memories this cites, numbered in reading order. For a change, only those in the changed words. */
+  sources: CitedMemory[];
   /** Null when the text itself stays the same. */
   text: ChangeView | null;
 }
@@ -335,82 +335,26 @@ export function exactFolder(scope: string): string {
   return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(scope) && scope !== 'ai-notes' ? name : `${name} (${tameOneLine(scope, 200)})`;
 }
 
-const SOURCE_NAME_MAX = 60;
-
-/** How much is read of one source, and of all in one change. Some characters grow eighteenfold when made plain. */
-const SOURCE_READ_MAX = 20_000;
-const SOURCES_READ_MAX = 1_000_000;
-
-/** Made plain until nothing more changes: taking out a hidden character can join a letter to its accent. */
-function sourceWords(source: string, max: number): string {
-  let text = source.slice(0, max);
-  for (let pass = 0; pass < 4; pass += 1) {
-    const next = plainOnly(text.normalize('NFKC').slice(0, max));
-    if (next === text) break;
-    text = next;
-  }
-  return text || 'no words that can be shown';
+/** One memory a change cites. `start` is only its first words: a tap must open the exact text. */
+export interface CitedMemory {
+  id: string;
+  number: number;
+  start: string;
 }
 
-const LOOKALIKES = new RegExp(`[${[...LOOKS_LIKE.keys()].join('')}]`, 'gu');
+const START_MAX = 48;
 
-/** Letters without their accents, in one alphabet, to notice sources a person could mix up. */
-const roughly = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').replace(LOOKALIKES, (c) => LOOKS_LIKE.get(c)!);
-
-/**
- * With more than one source each has its number, so no two names can be the same,
- * whatever their letters look like. Those that start alike also get the words that differ.
- */
-function sourceNames(ids: Iterable<string>, sourceText: (id: string) => string | null): Map<string, string> {
-  const found = [...new Set(ids)].flatMap((id) => {
-    const source = sourceText(id);
-    return source === null ? [] : [{ id, source }];
-  });
-  const max = Math.min(SOURCE_READ_MAX, Math.floor(SOURCES_READ_MAX / found.length));
-  const list = found.map(({ source }, at) => {
-    const text = sourceWords(source, max);
-    return { at, text, more: text.length > SOURCE_NAME_MAX || source.length > max, rough: roughly(text), apart: 0 };
-  });
-  const groups = new Map<string, typeof list>();
-  for (const one of list) {
-    const start = one.rough.slice(0, SOURCE_NAME_MAX / 2);
-    const group = groups.get(start);
-    if (group) group.push(one);
-    else groups.set(start, [one]);
+/** The first few words, from a short piece of the text so an odd memory cannot be slow. */
+function firstWords(source: string): string {
+  const plain = plainOnly(source.slice(0, START_MAX * 4));
+  const letters = [...plain];
+  let start = plain;
+  if (letters.length > START_MAX) {
+    const cut = letters.slice(0, START_MAX).join('');
+    start = cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut;
   }
-  for (const group of groups.values()) {
-    // Sorted, the longest start a text shares with any other is one it shares with a neighbour.
-    group.sort((x, y) => (x.rough < y.rough ? -1 : x.rough > y.rough ? 1 : 0));
-    for (let i = 1; i < group.length; i += 1) {
-      const shared = sharedStart(group[i - 1]!.rough, group[i]!.rough);
-      group[i - 1]!.apart = Math.max(group[i - 1]!.apart, shared);
-      group[i]!.apart = shared;
-    }
-  }
-  return new Map(list.map(({ at, text, more, rough, apart }) => {
-    let name = quoted(text, SOURCE_NAME_MAX) + (more ? ' …' : '');
-    if (apart > SOURCE_NAME_MAX / 2 && apart < rough.length) name += ` ${quoted(text.slice(Math.max(0, roughIndex(text, apart) - 10)), SOURCE_NAME_MAX)}`;
-    if (list.length > 1) name += ` (memory ${at + 1} of ${list.length})`;
-    return [found[at]!.id, name];
-  }));
-}
-
-/** Where in `text` the letter at `at` of its rough form sits. */
-function roughIndex(text: string, at: number): number {
-  let seen = 0;
-  let index = 0;
-  for (const c of text) {
-    if (seen >= at) break;
-    seen += roughly(c).length;
-    index += c.length;
-  }
-  return index;
-}
-
-function sharedStart(a: string, b: string): number {
-  let at = 0;
-  while (at < a.length && at < b.length && a.charCodeAt(at) === b.charCodeAt(at)) at += 1;
-  return at;
+  if (start === '') return 'Open to see it';
+  return `“${start}${start.length < source.length ? '…' : ''}”`;
 }
 
 /**
@@ -418,22 +362,28 @@ function sharedStart(a: string, b: string): number {
  * a code for anything else stays as written, because an app can put words in one.
  */
 export function summaryChange(current: SummarySide | null, next: SummarySide, sourceText: (id: string) => string | null): SummaryChange {
-  const ids = `${current?.content ?? ''}\n${next.content}`.matchAll(SOURCE);
-  const names = sourceNames([...ids].map((m) => m[1]!), sourceText);
-  const cited = new Set<string>();
+  // A number and a tap, never a clever name: two texts can always be made to look alike.
+  const cited = new Map<string, CitedMemory>();
+  const cite = (id: string, source: string): CitedMemory => {
+    const one = cited.get(id) ?? { id, number: cited.size + 1, start: firstWords(source) };
+    cited.set(id, one);
+    return one;
+  };
   const sources = (list: ShownText[], changed: boolean): ShownText[] =>
     list.flatMap((piece) => {
       if (piece.note !== undefined) return [piece];
       const out: ShownText[] = [];
       let from = 0;
       for (const match of piece.text.matchAll(SOURCE)) {
-        const name = names.get(match[1]!);
-        if (name === undefined) continue;
-        cited.add(name);
+        const source = sourceText(match[1]!);
+        if (source === null) continue;
         const before = piece.text.slice(from, match.index);
         const shown = changed ? before : before.replace(/ $/, '');
         if (shown) out.push({ text: shown });
-        if (changed) out.push({ text: '', note: `from ${name}` });
+        if (changed || current === null) {
+          const { number } = cite(match[1]!, source);
+          if (changed) out.push({ text: '', note: `from memory ${number}` });
+        }
         from = match.index + match[0].length;
       }
       const rest = piece.text.slice(from);
@@ -455,5 +405,5 @@ export function summaryChange(current: SummarySide | null, next: SummarySide, so
     current === null
       ? { mode: 'words', parts: [{ kind: 'add', pieces: sources(namedText(next.content), false) }] }
       : current.content === next.content ? null : draw(viewChange(current.content, next.content));
-  return { is_new: current === null, fields, sources: current === null ? [...cited] : [], text };
+  return { is_new: current === null, fields, sources: [...cited.values()], text };
 }

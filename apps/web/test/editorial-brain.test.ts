@@ -179,6 +179,14 @@ describe('editorial brain engine, API enrichment, and Mac UI checks', () => {
     const listed = async (show: string) => ((await handleApi(session, 'GET', '/api/pulse', new URLSearchParams({ show }), Buffer.alloc(0))).body as { proposals: Array<{ id: string; change: unknown }> }).proposals.filter((p) => p.change !== null).map((p) => p.id);
     expect(await listed(newest.id)).toEqual([newest.id]);
     expect(await listed('unknown')).toHaveLength(1);
+
+    // A cited memory opens with its exact words, hidden characters named, and nothing for an unknown id.
+    const odd = await session.withVault((vault) => { const made = vault.remember({ content: 'Tea\u200b at four.', type: 'semantic', scope: 'personal', source: 'test' }); vault.save(); return made; });
+    const opened = (id: string) => handleApi(session, 'GET', '/api/pages/proposals', new URLSearchParams({ memory: id }), Buffer.alloc(0));
+    expect((await opened(odd.id)).body).toEqual({ pieces: [{ text: 'Tea' }, { text: '', note: 'hidden character' }, { text: ' at four.' }] });
+    expect((await opened('nobody')).status).toBe(404);
+    session.lock();
+    expect((await opened(odd.id)).status).not.toBe(200);
   });
 
   it('keeps source notes, links between summaries, and suggested changes on a summary', () => {

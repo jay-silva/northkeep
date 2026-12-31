@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { LivingPageError, quoted, quotedAppName, summaryChange, summaryPlace, type LivingPageProposalView, type LivingPageView } from '@northkeep/core';
 import { ChangeText, Pieces } from './ChangeText';
+import { Cited } from './Cited';
 import { showToast } from './lib/toast';
 import { useVaultSession } from './lib/vault-session';
 import { Button, ErrorNote, colors, type } from './ui';
@@ -66,7 +67,7 @@ export function SummaryChange({ proposal, onAnswer, onDone }: { proposal: Living
           <ChangeText view={change.text} isNew={change.is_new} />
         </View>
       ) : null}
-      {change.sources.length ? <Text style={styles.small}>From: {change.sources.join(', ')}</Text> : null}
+      {change.sources.length ? <Cited sources={change.sources} /> : null}
       <ErrorNote message={error} />
       <View style={styles.buttons}>
         <Button title="Yes" style={styles.button} disabled={busy} onPress={() => void answer(() => session.acceptLivingPageProposal(proposal.id), 'Updated')} />
