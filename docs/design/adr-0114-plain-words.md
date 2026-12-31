@@ -71,3 +71,4 @@ A fresh reviewer attacked the iPhone setup, key, sharing and connecting pages. T
 - Opening a saved copy while locked said "Your copy is open." It now goes to the password page.
 - Send again vanished after a failed retry. It stays.
 Accepted: a phone with no saved server looks for the online copy on ours when the person taps Get my memories. Someone running their own server sets it first in Settings, Advanced, Server addresses.
+Recheck, same day: four closed, one open. The command the apps now point to could not be finished, because nothing listed the member ids, and a wrong id was reported as success while nobody was removed. The list now shows full folder ids, and a wrong id removes nobody, says so, and lists the ids that are there. An end-to-end test covers it.
