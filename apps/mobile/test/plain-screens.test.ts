@@ -50,7 +50,7 @@ describe('the lines that protect people stay on the iPhone screens (ADR 0114 D2 
 describe('the way in and out of connecting an app', () => {
   it('goes from the connect steps to the folders and straight back once one is shared', () => {
     expect(words('sharing/pair.tsx')).toContain("router.push('/sharing/scopes?then=connect')");
-    expect(words('sharing/scopes.tsx')).toMatch(/if \(connecting && outcome\.scopes\.length > 0\) \{ showToast\('Shared\.'\); router\.back\(\); return; \}/);
+    expect(words('sharing/scopes.tsx')).toMatch(/if \(connecting\) \{ showToast\('Shared\.'\); router\.back\(\); return; \}/);
   });
 
   it('offers sharing with people only to someone already doing it', () => {

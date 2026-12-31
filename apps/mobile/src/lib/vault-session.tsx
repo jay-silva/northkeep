@@ -72,7 +72,7 @@ import {
   type VaultStamp,
 } from '@northkeep/sync';
 import { setAppBadge } from './app-badge';
-import { DEFAULT_CONNECTOR_SERVER_URL, allowlistHashFromToken, phoneVaultStamp, vaultServerHashForPhone } from './connect-flow';
+import { DEFAULT_CONNECTOR_SERVER_URL, allowlistHashFromToken, phoneVaultStamp, PhoneNotInSyncError, phoneVaultStampV2, vaultServerHashForPhone } from './connect-flow';
 import {
   noReview,
   notNowReview,
@@ -1144,13 +1144,19 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     try {
       const syncServerUrl = await loadSyncServerUrl();
       if (!syncServerUrl) return phoneVaultStamp({ syncServerUrl: null, status: null, localSha: null });
+      // This kind of sync merges changes, so catching up first can't displace a newer Mac.
+      if (isVaultOnV2(vaultRef.current)) {
+        const event = await runPushSequence(syncServerUrl, secret.toString('hex'));
+        if (event.type !== 'synced') throw new PhoneNotInSyncError();
+        return phoneVaultStampV2(syncServerUrl, event.version);
+      }
       const status = await fetchRemoteStatus({ serverUrl: syncServerUrl, deviceSecretHex: secret.toString('hex') });
       const localSha = await vaultGate.run(() => hashVaultFile(vaultPath()));
       return phoneVaultStamp({ syncServerUrl, status, localSha });
     } finally {
       memzero(secret);
     }
-  }, [connectorContext]);
+  }, [connectorContext, runPushSequence]);
 
   const connectorPushScopes = useCallback(
     async (scopes: string[], vaultStamp: VaultStamp | undefined): Promise<{ pushed: number }> => {
@@ -1441,7 +1447,11 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         const scopes = await vaultGate.run(() => openVault().sharedScopes());
         if (scopes.length === 0) return;
         const syncServerUrl = await loadSyncServerUrl();
-        const stamp = vaultVersion !== null && syncServerUrl ? { server: vaultServerHashForPhone(syncServerUrl), version: vaultVersion } : undefined;
+        const v2 = vaultRef.current !== null && isVaultOnV2(vaultRef.current);
+        const stamp =
+          vaultVersion === null || !syncServerUrl ? undefined
+          : v2 ? phoneVaultStampV2(syncServerUrl, vaultVersion)
+          : { server: vaultServerHashForPhone(syncServerUrl), version: vaultVersion };
         await connectorPushScopes(scopes, stamp);
       },
       setBadge: async (count) => setReviewCount(count),

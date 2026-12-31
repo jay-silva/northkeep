@@ -50,9 +50,6 @@ export const PAIRING_CODE_TTL_SECONDS = 600;
 
 export const CONNECTOR_SUBSCRIPTION_MESSAGE = 'Sharing with web and phone apps is part of the NorthKeep subscription.';
 
-export const CONNECTOR_SUBSCRIPTION_HINT =
-  'Already subscribed? It turns on by itself once your subscription is active.';
-
 export const CONNECTOR_NETWORK_MESSAGE =
   'We couldn’t reach our server. Check your connection and try again.';
 
@@ -66,12 +63,11 @@ export const PHONE_STALE_PUSH_MESSAGE =
 
 /** The same 428 while sharing: the marks were kept, and the button to finish is on this screen. */
 export const PHONE_SHARE_STALE_MESSAGE =
-  'Another device just sent a newer copy. These folders stay marked Shared. Wait a minute, then open Updates and tap Send again.';
+  'Another device just sent a newer copy. Wait a minute, then tap Send again. It stays marked Shared.';
 
 /** The push went out and no answer proved what Cloud Connect stored (ADR 0111 D5). */
 export const PHONE_PUSH_UNKNOWN_MESSAGE =
-  'We couldn’t tell if our server got this. These folders stay marked Shared, because a copy may be there. ' +
-  'Open Updates and tap Send again, or stop sharing to delete it.';
+  'We couldn’t tell if that went through. It’s marked Shared, because a copy may be there.';
 
 /** Nothing was sent: this phone may not hold the newest vault. */
 export class PhoneNotInSyncError extends Error {
@@ -84,6 +80,12 @@ export class PhoneNotInSyncError extends Error {
 export function vaultServerHashForPhone(syncServerUrl: string): string {
   const normalized = new URL(syncServerUrl).toString().replace(/\/$/, '');
   return bytesToHex(sha256(utf8ToBytes(normalized))).slice(0, 16);
+}
+
+/** The stamp once a vault syncs by changes: the mark keeps the two kinds of version number apart, as on the Mac. */
+export function phoneVaultStampV2(syncServerUrl: string, latestSeq: number): VaultStamp {
+  const normalized = new URL(syncServerUrl).toString().replace(/\/$/, '');
+  return { server: bytesToHex(sha256(utf8ToBytes(`${normalized}#v2`))).slice(0, 16), version: latestSeq };
 }
 
 export function phoneVaultStamp(input: {
@@ -149,7 +151,7 @@ export function classifyConnectorError(err: unknown): ConnectorFailure {
     return {
       kind: 'failed',
       errorKind: friendly.kind,
-      message: `${CONNECTOR_SUBSCRIPTION_MESSAGE} ${CONNECTOR_SUBSCRIPTION_HINT} ${LAPSED_UNSHARE_HINT}`,
+      message: `${CONNECTOR_SUBSCRIPTION_MESSAGE} ${LAPSED_UNSHARE_HINT}`,
     };
   }
   if (friendly.kind === 'network') {
@@ -199,9 +201,9 @@ export interface ShareScopesPorts {
 
 /**
  * Share scopes, AFTER the screen's loud confirmation (ADR 0063 D5, ADR 0111).
- * The phone must already hold exactly the sync server's copy: it never pushes
- * its vault first, because its last-writer-wins push could displace a newer
- * Mac vault and then be stamped as the newest. A refused push takes back only
+ * The phone must hold exactly the sync server's copy. Whole-vault sync never
+ * pushes first, because its last-writer-wins push could displace a newer Mac
+ * vault; sync by changes merges, so there the stamp catches up first. A refused push takes back only
  * this call's own marks; an unknown result keeps them, because an unmarked
  * scope is never cleaned up on the server.
  */

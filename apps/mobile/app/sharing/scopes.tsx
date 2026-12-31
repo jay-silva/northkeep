@@ -42,6 +42,7 @@ export default function ManageScopes() {
   // can never re-upload a scope an unshare is revoking (see the file header).
   const [connectorBusy, setConnectorBusy] = useState<'share' | 'unshare' | 'sync' | null>(null);
   const [scopeError, setScopeError] = useState<ConnectorFailure | null>(null);
+  const [unsure, setUnsure] = useState(false);
   const [scopeNotice, setScopeNotice] = useState<string | null>(null);
 
   const [syncResult, setSyncResult] = useState<string | null>(null);
@@ -81,6 +82,7 @@ export default function ManageScopes() {
       });
       setSharedScopes(await store.load());
       setShareAll(null);
+      setUnsure(outcome.kind === 'kept');
       if (outcome.kind === 'failed') {
         setScopeError(outcome);
         return;
@@ -90,7 +92,7 @@ export default function ManageScopes() {
         setScopeError({ kind: 'failed', errorKind: 'network', message: outcome.message });
         return;
       }
-      if (connecting && outcome.scopes.length > 0) {
+      if (connecting) {
         showToast('Shared.');
         router.back();
         return;
@@ -130,6 +132,7 @@ export default function ManageScopes() {
   function onConfirmUnshare(scope: string) {
     if (connectorBusy) return;
     setConnectorBusy('unshare');
+    setUnsure(false);
     setScopeError(null);
     setScopeNotice(null);
     void (async () => {
@@ -206,6 +209,7 @@ export default function ManageScopes() {
         <Text style={styles.lead}>They see only what you turn on, and any project they start.</Text>
         {connecting ? null : <Button title="Connect an app" onPress={() => router.push('/sharing/pair')} />}
         {scopeError && !pendingShare ? problem(scopeError) : null}
+        {unsure ? <Button title="Send again" onPress={() => share(() => [])} busy={connectorBusy === 'share'} disabled={busy} /> : null}
         {scopeNotice ? <Text style={styles.notice}>{scopeNotice}</Text> : null}
         <View>
           {rows.length === 0 ? <Text style={styles.muted}>No folders yet. Add a memory first.</Text> : null}

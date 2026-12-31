@@ -14,7 +14,6 @@ import { ShareListChangedError } from '@northkeep/core';
 import {
   CONNECTOR_NETWORK_MESSAGE,
   CONNECTOR_PRIVATE_BETA_MESSAGE,
-  CONNECTOR_SUBSCRIPTION_HINT,
   CONNECTOR_SUBSCRIPTION_MESSAGE,
   DEFAULT_CONNECTOR_SERVER_URL,
   NOTHING_SHARED_MESSAGE,
@@ -30,6 +29,7 @@ import {
   heldMessage,
   newlySharedMessage,
   phoneVaultStamp,
+  phoneVaultStampV2,
   runConnectorSyncNow,
   runShareScopes,
   runUnshareScope,
@@ -198,7 +198,6 @@ describe('runShareScopes', () => {
     if (outcome.kind === 'failed') {
       expect(outcome.errorKind).toBe('subscription-required');
       expect(outcome.message).toContain(CONNECTOR_SUBSCRIPTION_MESSAGE);
-      expect(outcome.message).toContain(CONNECTOR_SUBSCRIPTION_HINT);
       expectSteeringClean(outcome.message);
     }
     expect(saves).toEqual([['conversations', 'work'], ['work']]);
@@ -258,7 +257,8 @@ describe('ADR 0111: Share all on the phone', () => {
     expect(await runShareScopes(ports)).toEqual({ kind: 'kept', message: PHONE_PUSH_UNKNOWN_MESSAGE });
     expect(get()).toEqual(['a', 'b', 'work']);
     expect(steps).toEqual(['stamp', 'mark', 'vault push']);
-    expect(PHONE_PUSH_UNKNOWN_MESSAGE).toContain('Send again');
+    expect(PHONE_PUSH_UNKNOWN_MESSAGE).toContain('marked Shared');
+    expect(readFileSync(fileURLToPath(new URL('../app/sharing/scopes.tsx', import.meta.url).href), 'utf8')).toMatch(/\{unsure \? <Button title="Send again"/);
     expectSteeringClean(PHONE_PUSH_UNKNOWN_MESSAGE);
   });
 
@@ -285,7 +285,7 @@ describe('ADR 0111: Share all on the phone', () => {
     });
     expect(await runShareScopes(ports)).toEqual({ kind: 'kept', message: PHONE_SHARE_STALE_MESSAGE });
     expect(get()).toEqual(['a']);
-    expect(PHONE_SHARE_STALE_MESSAGE).toContain('stay marked Shared');
+    expect(PHONE_SHARE_STALE_MESSAGE).toContain('stays marked Shared');
   });
 
   it('a refused push still takes its marks back when Cloud Connect cannot be asked', async () => {
@@ -562,6 +562,18 @@ describe('phoneVaultStamp (ADR 0063 D5 on the phone)', () => {
     });
   });
 
+  it('marks the version of a vault that syncs by changes the way the Mac does', () => {
+    expect(phoneVaultStampV2('https://sync.example.test/', 41)).toEqual({ server: vaultServerHash(`${SERVER}#v2`), version: 41 });
+    expect(phoneVaultStampV2(SERVER, 41).server).not.toBe(vaultServerHashForPhone(SERVER));
+  });
+
+  it('catches such a vault up before stamping, instead of asking the old sync route that refuses it', () => {
+    const src = readFileSync(fileURLToPath(new URL('../src/lib/vault-session.tsx', import.meta.url).href), 'utf8');
+    const stamp = src.slice(src.indexOf('const connectorShareStamp = '), src.indexOf('const connectorPushScopes = '));
+    expect(stamp.indexOf('isVaultOnV2(vaultRef.current)')).toBeGreaterThan(0);
+    expect(stamp.indexOf('phoneVaultStampV2(')).toBeLessThan(stamp.indexOf('fetchRemoteStatus('));
+  });
+
   it('sends no stamp with no sync server, like a desktop with no vault sync', () => {
     expect(phoneVaultStamp({ syncServerUrl: null, status: null, localSha: null })).toBeUndefined();
   });
@@ -785,7 +797,6 @@ describe('the user-facing copy stays steering-clean and em-dash-free', () => {
   it('audits every exported string', () => {
     for (const s of [
       CONNECTOR_SUBSCRIPTION_MESSAGE,
-      CONNECTOR_SUBSCRIPTION_HINT,
       CONNECTOR_NETWORK_MESSAGE,
       CONNECTOR_PRIVATE_BETA_MESSAGE,
       NOTHING_SHARED_MESSAGE,
