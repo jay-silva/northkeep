@@ -29,11 +29,11 @@ function memoryTypeTable() {
 }
 
 describe('navigation UI', () => {
-  it('has six places, and Settings lists the rest', () => {
+  it('has its places, Keep awake among them on a Mac, and Settings lists the rest', () => {
     const main = html.match(/<nav id="mainNav"[\s\S]*?<\/nav>/)?.[0] ?? '';
-    expect([...main.matchAll(/data-view="(\w+)"/g)].map((m) => m[1])).toEqual(['memories', 'projects', 'messages', 'curation', 'connect', 'settings']);
+    expect([...main.matchAll(/data-view="(\w+)"/g)].map((m) => m[1])).toEqual(['memories', 'projects', 'messages', 'curation', 'connect', 'keepwatch', 'settings']);
     const settings = html.match(/<nav id="settingsNav"[\s\S]*?<\/nav>/)?.[0] ?? '';
-    expect([...settings.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1])).toEqual(['sync', 'key', 'import', 'tidy', 'keepwatch', 'subscription', 'advanced']);
+    expect([...settings.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1])).toEqual(['sync', 'key', 'import', 'tidy', 'subscription', 'advanced']);
     expect(settings).toContain('id="exportBtn"');
     expect(settings).toContain('id="lockBtn"');
     const advanced = html.slice(html.indexOf('<section id="view-advanced"'), html.indexOf('<section id="view-servers"'));
@@ -47,7 +47,7 @@ describe('navigation UI', () => {
     expect(open).toEqual(['memories']);
     const context = vm.createContext({});
     vm.runInContext(`${script.slice(script.indexOf('const sections = ['), script.indexOf('function runLoader('))}; this.sections=sections; this.parents=Object.keys(PARENTS);`, context);
-    const main = ['memories', 'projects', 'messages', 'curation', 'connect', 'settings'];
+    const main = ['memories', 'projects', 'messages', 'curation', 'connect', 'keepwatch', 'settings'];
     expect(context.sections.filter((s: string) => !main.includes(s)).sort()).toEqual([...context.parents].sort());
     for (const id of context.sections) expect(html).toContain(`<section id="view-${id}"`);
   });

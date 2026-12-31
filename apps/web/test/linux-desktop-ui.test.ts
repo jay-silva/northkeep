@@ -80,6 +80,7 @@ describe('typed input on the desktop page', () => {
       clearMemorySensitive() {},
       clearDetailedReviewSensitive() {},
       clearProjectsSensitive() {},
+      clearMessagesSensitive() {},
       clearWaitingSensitive() {},
       clearPagesSensitive() {},
       clearTidySensitive() {},
