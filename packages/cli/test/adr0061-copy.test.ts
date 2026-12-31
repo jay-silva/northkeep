@@ -39,7 +39,7 @@ afterEach(() => {
 
 describe('ADR 0061 CLI copy', () => {
   it('a failed unshare says the scope is still Shared and keeps the mark', async () => {
-    await expect(shareRemoveCmd('work', withVault, fail)).rejects.toThrow(`FAIL: ${UNSHARE_FAILED_MESSAGE}`);
+    await expect(shareRemoveCmd('work', { withVault, masterKey: async () => Buffer.alloc(32) }, fail)).rejects.toThrow(`FAIL: ${UNSHARE_FAILED_MESSAGE}`);
     expect(vault.sharedScopes()).toContain('work');
   });
 
@@ -54,7 +54,7 @@ describe('ADR 0061 CLI copy', () => {
       if (deletedOnServer) throw new Error('ENOSPC: no space left on device');
       realSave();
     };
-    const err = await shareRemoveCmd('work', withVault, fail).catch((e: Error) => e);
+    const err = await shareRemoveCmd('work', { withVault, masterKey: async () => Buffer.alloc(32) }, fail).catch((e: Error) => e);
     expect(String((err as Error).message)).toContain(UNSHARE_LOCAL_SAVE_FAILED_MESSAGE);
     expect(String((err as Error).message)).not.toContain(UNSHARE_FAILED_MESSAGE);
   });

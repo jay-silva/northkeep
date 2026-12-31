@@ -452,6 +452,7 @@ function stubConnector(entries: Array<{ server_id: string; scope: string; type: 
     if (/\/client\/pending\?v=[3456]$/.test(url)) {
       return new Response(JSON.stringify({ entries: entries.map((e) => ({ ...e, base_revision: 'new', stale: false })), forgets: [], replaces: [] }), { status: 200 });
     }
+    if (url.endsWith('/client/account')) return new Response('{}', { status: 200 });
     if (url.endsWith('/client/ack')) return new Response(JSON.stringify({ ok: true }), { status: 200 });
     if (url.endsWith('/client/entries')) {
       puts.push(JSON.parse(String(init?.body ?? '{}')) as { scopes: string[]; entries: Array<{ scope: string }> });

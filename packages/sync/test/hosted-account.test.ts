@@ -70,6 +70,7 @@ describe('closing', () => {
     const results = await closeHosted({ servers: serversToClose({ cloud: null, sync: null }), deviceSecret: secret, shown: 0 });
     expect(results.map((r) => [r.service, r.outcome])).toEqual([['cloud', 'closed'], ['sync', 'closed']]);
     expect(hosted.requests).toEqual([
+      'GET https://northkeep-connector-server.vercel.app/client/account',
       'DELETE https://northkeep-connector-server.vercel.app/client/account?waiting=0',
       'DELETE https://northkeep-sync-server.vercel.app/api/account',
     ]);
@@ -121,6 +122,7 @@ describe('closing', () => {
     const ports: DeletionPorts = {
       device: 'computer',
       deviceSecret: async () => secret,
+      cloudToken: async () => null,
       saved: async () => (off > 0 ? { cloud: null, sync: null } : { cloud: CLOUD.url, sync: SYNC.url }),
       loadRecord: async () => record,
       saveRecord: async (next) => void (record = next),
@@ -154,6 +156,7 @@ describe('closing', () => {
     const ports: DeletionPorts = {
       device: 'phone',
       deviceSecret: async () => secret,
+      cloudToken: async () => null,
       saved: async () => ({ cloud: null, sync: null }),
       usesDefaultCloud: async () => shares,
       loadRecord: async () => record,

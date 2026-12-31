@@ -10,7 +10,19 @@ export {
   type AutoSyncPhase,
   type AutoSyncStatus,
 } from './auto.js';
-export { deriveConnectorToken, deriveSyncCreds, tokenHash, type SyncCreds } from './creds.js';
+export {
+  closeOldConnector,
+  connectorBearer,
+  connectorStanding,
+  keyPage,
+  startAgainConnector,
+  swapConnector,
+  type AccessOptions,
+  type GetMasterKey,
+  type Standing,
+  type SwapResult,
+} from './connector-access.js';
+export { deriveConnectorToken, deriveConnectorTokenV2, deriveSyncCreds, tokenHash, type SyncCreds } from './creds.js';
 export {
   assertSyncUrl,
   loadSyncConfig,
@@ -65,6 +77,9 @@ export {
   connectorAutoPushEnabled,
   connectorPushFingerprint,
   setConnectorAutoPush,
+  saferKeyPutOff,
+  putOffSaferKey,
+  forgetConnectorPush,
   markConnectorPushed,
   foldSidecarScopesIntoVault,
   markConnectorPaired,

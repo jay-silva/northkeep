@@ -1,5 +1,6 @@
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Accounts } from '../../../apps/connector-server/src/accounts.js';
 import { ClosedAccounts as ClosedCloud } from '../../../apps/connector-server/src/closed-accounts.js';
 import { createConnectorServer } from '../../../apps/connector-server/src/create-server.js';
 import { NeonConnectorStorage } from '../../../apps/connector-server/src/neon-storage.js';
@@ -16,11 +17,13 @@ export interface HostedServers {
   syncDb: PGlite;
   requests: string[];
   down: Set<string>;
+  /** Requests that reach the server but whose answer is lost, as `METHOD /path`. Each is used once. */
+  lost: Set<string>;
   anHourLater(): Promise<void>;
   close(): Promise<void>;
 }
 
-export async function startHostedServers(): Promise<HostedServers> {
+export async function startHostedServers(opts: { swaps?: boolean } = {}): Promise<HostedServers> {
   const saved = { CONNECTOR_KEK_PEPPER: process.env.CONNECTOR_KEK_PEPPER, NORTHKEEP_CONNECTOR_OPEN: process.env.NORTHKEEP_CONNECTOR_OPEN, PUBLIC_URL: process.env.PUBLIC_URL };
   const cloudDb = newDb();
   const syncDb = newDb();
@@ -31,7 +34,11 @@ export async function startHostedServers(): Promise<HostedServers> {
   const cloudUrl = (process.env.PUBLIC_URL = `http://127.0.0.1:${port}`);
   const cloudSql = pgliteAsNeon(cloudDb);
   const cloudStorage = new NeonConnectorStorage('postgres://unused', cloudSql);
-  const app = createConnectorServer(cloudStorage, { closed: new ClosedCloud(cloudSql, () => cloudStorage.ensureSchema()) });
+  const app = createConnectorServer(cloudStorage, {
+    tombstoneEnforce: true,
+    closed: new ClosedCloud(cloudSql, () => cloudStorage.ensureSchema()),
+    ...(opts.swaps === undefined ? {} : { accounts: new Accounts(cloudSql, () => cloudStorage.ensureSchema(), opts.swaps) }),
+  });
   const cloud = await new Promise<http.Server>((resolve) => {
     const s = app.listen(port, '127.0.0.1', () => resolve(s));
   });
@@ -48,6 +55,7 @@ export async function startHostedServers(): Promise<HostedServers> {
   };
   const requests: string[] = [];
   const down = new Set<string>();
+  const lost = new Set<string>();
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -55,7 +63,9 @@ export async function startHostedServers(): Promise<HostedServers> {
     if (down.has(url.origin)) throw new TypeError('fetch failed');
     const target = routes[url.origin];
     if (target === undefined && url.hostname !== '127.0.0.1') throw new Error(`A test tried to reach ${url.origin}.`);
-    return realFetch(`${target ?? url.origin}${url.pathname}${url.search}`, init);
+    const res = await realFetch(`${target ?? url.origin}${url.pathname}${url.search}`, init);
+    if (lost.delete(`${init?.method ?? 'GET'} ${url.pathname}`)) throw new TypeError('fetch failed');
+    return res;
   }) as typeof fetch;
 
   return {
@@ -65,6 +75,7 @@ export async function startHostedServers(): Promise<HostedServers> {
     syncDb,
     requests,
     down,
+    lost,
     anHourLater: async () => {
       for (const db of [cloudDb, syncDb]) await db.query(`UPDATE closed_accounts SET closed_at = closed_at - interval '61 minutes'`);
     },
