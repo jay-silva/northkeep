@@ -239,7 +239,7 @@ function searchWarmerFor(session: UiSession): SearchWarmer {
 
 const MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
 
-const APP_VERSION = '0.36.0';
+const APP_VERSION = '0.37.0';
 const RELEASES_LATEST_API = 'https://api.github.com/repos/jay-silva/northkeep/releases/latest';
 const RELEASES_PAGE = 'https://github.com/jay-silva/northkeep/releases/latest';
 
