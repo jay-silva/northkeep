@@ -4543,10 +4543,12 @@
     return (Object.hasOwn(APP_NAMES, id.toLowerCase()) && APP_NAMES[id.toLowerCase()]) || id || 'An AI app';
   }
   function isStandingInstruction(m) { return m.type === 'procedural' && String(m.source).startsWith('connector'); }
+  // A search also finds summaries. Those are deleted on their own page, so they are never picked.
+  function pickableRows() { return memRows.filter((m) => !memGoing.has(m.id) && !m.living_page); }
   function renderMemoryRows() {
     const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.open : '';
     keepTypedValue($('addMemContent'), () => { keepTypedValue($('q'), () => {
-      const rows = memRows.filter((m) => !memGoing.has(m.id));
+      const rows = memPicked ? pickableRows() : memRows.filter((m) => !memGoing.has(m.id));
       if (memPicked) memPicked = new Set(rows.filter((m) => memPicked.has(m.id)).map((m) => m.id));
       $('memList').innerHTML = rows.length === 0
         ? '<p class="muted">' + (memSearching ? 'Nothing found.' : 'Nothing here yet.') + '</p>'
@@ -4565,7 +4567,7 @@
     if (memory) openMemory(memory, row);
   });
   function showMemoryPicks() {
-    const rows = memRows.filter((m) => !memGoing.has(m.id)), all = memPicked && memPicked.size === rows.length;
+    const rows = pickableRows(), all = memPicked && memPicked.size === rows.length;
     if (!rows.length || $('memList').hidden) memPicked = null;
     $('memPickBtn').hidden = !rows.length || $('memList').hidden;
     $('memPickBtn').textContent = !memPicked ? 'Select' : all ? 'Clear all' : 'Choose all ' + rows.length;
@@ -4575,7 +4577,7 @@
   }
   $('memPickBtn').addEventListener('click', (e) => {
     if (memPicked && e.detail > 1) return; // a double click on Select must not also press Choose all
-    const rows = memRows.filter((m) => !memGoing.has(m.id));
+    const rows = pickableRows();
     memPicked = !memPicked || memPicked.size === rows.length ? new Set() : new Set(rows.map((m) => m.id));
     renderMemoryRows();
   });

@@ -210,6 +210,14 @@ describe('navigation UI', () => {
     expect(context.title(content)).toBe(title);
   });
 
+  it('never offers a summary page, or a memory already on its way out, for deleting', () => {
+    const context = vm.createContext({});
+    vm.runInContext(`const memGoing=new Set(['gone']); const memRows=[{id:'a'},{id:'gone'},{id:'page',living_page:{key:'me'}}];
+      ${functionSource('pickableRows')}
+      this.ids=pickableRows().map((m)=>m.id).join();`, context);
+    expect(context.ids).toBe('a');
+  });
+
   it('escapes a memory in the list, and marks one that instructs AI apps or is shared', () => {
     const context = vm.createContext({});
     vm.runInContext(`
