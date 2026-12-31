@@ -207,7 +207,7 @@ export async function saveFoldersUnsent(unsent: boolean): Promise<void> {
   else await SecureStore.deleteItemAsync(FOLDERS_UNSENT_KEY, BASE_OPTIONS);
 }
 
-/** The last push replaced another device's newer copy, so nothing may be cleared from the connector yet (ADR 0117). */
+/** The last push replaced another device's newer copy, so a version choice must not send this phone's projects to the apps (ADR 0117). */
 export async function savePushHeld(held: boolean): Promise<void> {
   if (held) await SecureStore.setItemAsync(PUSH_HELD_KEY, '1', BASE_OPTIONS);
   else await SecureStore.deleteItemAsync(PUSH_HELD_KEY, BASE_OPTIONS);

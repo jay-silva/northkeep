@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MemoryEntry } from '@northkeep/core';
 import type { WaitingVersion, WaitingVersions } from '@northkeep/sync';
 import { extraLine, linesOnlyIn, linesToList, markedRuns, savedVersions, savedWhen, statusSentence, versionBase, versionDone, versionWriter, versionsLead, versionsNote, versionsTitle } from '../src/lib/version-view';
+import { memoryTitle } from '../src/lib/memory-view';
 
 const doc = (status: string, more = '') => `## What & Why\nA dock.\n\n## Current Status\n${status}\n${more}`;
 const row = (over: Partial<WaitingVersion> = {}): WaitingVersion => ({
@@ -31,6 +32,12 @@ describe('choosing a version on the phone', () => {
     expect(linesToList(only, 'The ramp is closed.', 3)).toEqual({ shown: ['- Ask the town', '- Paint'], rest: true });
     expect(linesToList(only.slice(1), 'The ramp is closed.', 1)).toEqual({ shown: ['- Ask the town'], rest: true });
     expect(linesToList(['The ramp is closed.'], 'The ramp is closed.', 3)).toEqual({ shown: [], rest: false });
+  });
+  it('counts text an app put in a heading, and says when a listed line is cut short', () => {
+    expect(linesOnlyIn(doc('Same.', '### Wire the deposit today'), doc('Same.'))).toEqual(['### Wire the deposit today']);
+    expect(linesOnlyIn('## Log', '')).toEqual([]);
+    expect(memoryTitle('- Fixed a small typo here. Also wire the deposit.', true)).toBe('Fixed a small typo here…');
+    expect([memoryTitle('- Fixed a small typo here.', true), memoryTitle('Fixed a small typo here. Also more.')]).toEqual(['Fixed a small typo here', 'Fixed a small typo here']);
   });
   it('says the time for one from today', () => {
     expect(versionBase(row(), w(row()), new Date(row().base_updated_at!))).toMatch(/^based on \d{1,2}:\d\d (AM|PM) today$/);

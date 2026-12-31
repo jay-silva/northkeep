@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, Stack, router, useLocalSearchParams } from 'expo-router';
 import { namedText } from '@northkeep/core';
+import type { WaitingVersions } from '@northkeep/sync';
 import { classifyConnectorError } from '../../src/lib/connect-flow';
 import { memoryTitle } from '../../src/lib/memory-view';
 import { USE_CONFIRM_BODY, USE_CONFIRM_TITLE, linesOnlyIn, linesToList, statusSentence, versionBase, versionWriter } from '../../src/lib/version-view';
@@ -15,7 +16,8 @@ const LINES_SHOWN = 3;
 export default function OneVersion() {
   const session = useVaultSession();
   const { slug, id } = useLocalSearchParams<{ slug: string; id: string }>();
-  const [asking, setAsking] = useState(false);
+  /** The version as it read when the question opened, so a refresh behind it can't change what a yes means. */
+  const [asking, setAsking] = useState<WaitingVersions | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const pressed = useRef(false);
@@ -24,14 +26,14 @@ export default function OneVersion() {
   const row = w?.rows.find((r) => r.server_id === id);
 
   async function takeThis() {
-    if (pressed.current || !w || !row) return;
+    if (pressed.current || asking === null) return;
     pressed.current = true;
     setBusy(true);
     setMessage(null);
     try {
-      const result = await session.review.settleVersions(w, { kind: 'use', server_id: row.server_id });
+      const result = await session.review.settleVersions(asking, { kind: 'use', server_id: id });
       if (result.kind === 'done') {
-        router.dismissTo(`/project/${w.project}`);
+        router.dismissTo(`/project/${asking.project}`);
         return;
       }
       setMessage(result.message);
@@ -41,7 +43,7 @@ export default function OneVersion() {
     } finally {
       pressed.current = false;
       setBusy(false);
-      setAsking(false);
+      setAsking(null);
     }
   }
 
@@ -90,7 +92,7 @@ export default function OneVersion() {
             </Text>
             {listed.shown.map((line, i) => (
               <Text key={i} style={styles.line}>
-                <Pieces pieces={namedText(memoryTitle(line))} />
+                <Pieces pieces={namedText(memoryTitle(line, true))} />
               </Text>
             ))}
             {listed.rest ? (
@@ -100,7 +102,7 @@ export default function OneVersion() {
         ) : only.length > 0 ? null : (
           <Text style={styles.lead}>It has nothing yours doesn’t.</Text>
         )}
-        <Button title="Use this one instead" kind="secondary" disabled={busy} onPress={() => setAsking(true)} />
+        <Button title="Use this one instead" kind="secondary" disabled={busy} onPress={() => setAsking(w)} />
         <Button title="Read the full record" kind="secondary" disabled={busy} onPress={() => router.push({ pathname: '/versions/full', params: { slug: w.project, id: row.server_id } })} />
       </ScrollView>
       {asking ? (
@@ -109,7 +111,7 @@ export default function OneVersion() {
           actions={
             <>
               <Button title="Use this one" busy={busy} disabled={busy} onPress={() => void takeThis()} />
-              <Button title="Cancel" kind="secondary" disabled={busy} onPress={() => setAsking(false)} />
+              <Button title="Cancel" kind="secondary" disabled={busy} onPress={() => setAsking(null)} />
             </>
           }
         >

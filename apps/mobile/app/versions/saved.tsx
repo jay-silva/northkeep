@@ -1,10 +1,16 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 import { Redirect, Stack, router, useLocalSearchParams } from 'expo-router';
+import { namedText } from '@northkeep/core';
 import { savedVersions, savedWhen, statusSentence, versionWriter } from '../../src/lib/version-view';
 import { useVaultSession } from '../../src/lib/vault-session';
 import { LineRow } from '../../src/simple';
 import { colors, editorialFont, type } from '../../src/ui';
+
+/** A row takes plain text, so a hidden character's name goes in the words. */
+function namedLine(text: string | null): string | null {
+  return text === null ? null : namedText(text).map((piece) => (piece.note ? `${piece.text} (${piece.note}) ` : piece.text)).join('');
+}
 
 export default function SavedVersions() {
   const session = useVaultSession();
@@ -23,7 +29,7 @@ export default function SavedVersions() {
         <LineRow
           key={v.id}
           title={`${versionWriter(v)}, set aside ${savedWhen(v.saved_at, now)}`}
-          note={statusSentence(v.content)}
+          note={namedLine(statusSentence(v.content))}
           onPress={() => router.push({ pathname: '/versions/full', params: { slug: slug ?? '', id: v.id } })}
         />
       ))}

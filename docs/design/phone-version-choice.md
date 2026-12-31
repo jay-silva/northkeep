@@ -27,7 +27,7 @@ On the phone a press does this:
 1. `syncCheck`. `behind`, or a failed check, refuses and changes nothing.
 2. Fetch the waiting rows, outside the vault gate.
 3. Inside the gate: if the last save failed, save first; if that fails too, refuse and touch nothing. Then rebuild the list, compare the hash, apply, save. `changed`, `gone` or `newer` (an ordinary update arrived) writes nothing and restores the dirty flag. If the save fails, the phone opens the vault again from its file, so the choice is not left in memory, and says it could not save. If the file will not open either, the app locks, as it does when a pull can't be opened.
-4. Push the vault. If the push had to replace another device's newer copy (`recovered`), stop here, as Review does: that device's work must not vanish from the apps too. This is remembered until this phone's next clean push.
+4. Push the vault. If the push had to replace another device's newer copy, a hold is kept: that device's work must not vanish from the apps too. It ends with this phone's next clean push, with any merging sync, or when another device's copy arrives here.
 5. `clearSettled()`. It does not take the push's word for anything; it checks the file itself.
 
 ## `clearSettled()`: the only code that clears a row
@@ -42,7 +42,9 @@ A row is settled when the vault holds a live memory with `metadata.connector.dis
 - Merging sync ("Faster updates") has no whole-file hash: read the settled rows from the file, sync, read them again, and go on with the rows present both times.
 - No sync server: read them from the file.
 
-Then, in this order:
+**While the hold is on**, nothing is sent and no taken version is confirmed. Kept rows are still discarded, because the checked file holds them and the apps only go back to the last shared text.
+
+Otherwise, in this order:
 
 1. **Taken, and still the current text:** acknowledge the row with the current revision's id. The apps read the chosen text from then on. Later revisions copy the `server_id` marker, so the marker alone does not say which revision was the choice. It is still current only when the current revision carries the marker and the one before it does not.
 2. **Push** the shared projects.
@@ -53,7 +55,7 @@ A shared memory that is too long stops every push. The message then names it, as
 
 ## What is shown
 
-App-written text appears in three places: the first status sentence, up to three lines the person's version lacks, and the full record. All of it is drawn as plain text through the phone's existing `namedText`, which names hidden and direction-changing characters. The app name goes through the same known-app lookup as Review. Every finished step a version would add, change or remove is listed before *Use this one* (ADR 0065). *Use this one* asks once more.
+App-written text appears in three places: the first status sentence, up to three lines the person's version lacks, and the full record. Saved versions shows the first status sentence of each. All of it is drawn as plain text through the phone's existing `namedText`, which names hidden and direction-changing characters. The app name goes through the same known-app lookup as Review. Every finished step a version would add, change or remove is listed before *Use this one* (ADR 0065). *Use this one* asks once more.
 
 *Keep mine* is the leading button unless a waiting version was written on top of the current one, as on the Mac.
 
@@ -63,11 +65,13 @@ App-written text appears in three places: the first status sentence, up to three
 - With ordinary sync, another device holding an unsynced change can replace the synced vault after the rows are cleared. The kept text is then only in that device's `.conflict.bak`. This is the known fork limit; clearing removes the connector's copy too, so here it matters more.
 - A project with a newer ordinary update waiting can only be settled on the Mac.
 - If a kept version was cleared but the push failed, the apps read the person's last shared text until the next push from any device.
+- After a push that replaced another device's copy, a taken version reaches the apps only when the hold ends. Until then they read the last shared text.
+- The short summary cuts long lines and marks each cut with "…". It does not say which lines of yours the other version lacks.
 - *Use this one* keeps the person's version among the newest five revisions. The phone has no button to bring one back.
 
 ## Not in this change
 
-No server route, schema, key or sync protocol change. No automatic settling. The Mac page looks and behaves as before.
+No server route, schema, key or sync protocol change. No automatic settling. The Mac page's summary now counts text an app put in a heading and marks a shortened line; otherwise it is as before.
 
 ## Tests
 
@@ -94,3 +98,13 @@ Recheck, the same day, CLEARED WITH WOUNDS: every finding above closed, nothing 
 - A push that replaced another device's copy went on to the apps too.
 
 It also saw two devices on merging sync disagree for good about a project's current version when both changed it at once. Both texts survive. That is in the shipped sync, not here, and needs its own look.
+
+Third, the same day, on the finished code, CLEARED WITH WOUNDS: no text lost. Each wound was fixed:
+
+- The hold was never lifted by merging sync, and on ordinary sync it kept a turned-down version in front of apps until the next clean push. It now ends as described above, and never delays a kept row.
+- Leaving the app dropped the question, and coming back within 15 minutes did not ask again. The next unlock now asks at once.
+- The Saved versions list drew app text without naming hidden characters.
+- The summary skipped headings, so text an app put in one went uncounted, and it shortened lines without saying so. Only the document's own section names are skipped now. Fixed on the Mac too.
+- The confirm sheet sent the newest fingerprint, not the one read. It now sends the version that was on screen when it opened.
+
+Tests now also run the phone's real session code: lock and unlock, the hold being set and lifted, and a refresh finishing a clear.

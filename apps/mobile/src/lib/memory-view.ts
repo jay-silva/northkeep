@@ -64,10 +64,10 @@ function plainLine(line: string): string {
     .trim();
 }
 
-/** One line for a list: the first sentence, without a leading date or markdown marks. */
+/** One line for a list: the first sentence, without a leading date or markdown marks. `markCut` ends a shortened one in "…". */
 const ABBREVIATION = /(?:^|\s)(?:Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof|vs|Co|Inc|Ltd|Ave|Rd|Apt|[A-Z])$/;
 
-export function memoryTitle(text: string): string {
+export function memoryTitle(text: string, markCut = false): string {
   const lines = text.split('\n').map(plainLine).filter(Boolean);
   for (const line of lines) {
     const body = line.replace(LEADING_DATE, '').trim();
@@ -75,7 +75,8 @@ export function memoryTitle(text: string): string {
     // Short first pieces such as "Done." say too little alone, and "Dr." ends nothing.
     const end = [...body.matchAll(/[.!?](?=\s|$)/g)].map((m) => m.index).find((at) => at >= 12 && !(body[at] === '.' && ABBREVIATION.test(body.slice(0, at))));
     const sentence = (end === undefined ? body : body.slice(0, body[end] === '.' ? end : end + 1)).slice(0, 200);
-    return sentence[0]!.toUpperCase() + sentence.slice(1);
+    const cut = markCut && /[\p{L}\p{N}]/u.test(body.slice(sentence.length));
+    return sentence[0]!.toUpperCase() + sentence.slice(1) + (cut ? '…' : '');
   }
   return lines[0] ?? 'Untitled';
 }

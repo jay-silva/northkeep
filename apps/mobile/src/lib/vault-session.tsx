@@ -726,6 +726,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       trackPush(async () => {
         if (vaultRef.current && isVaultOnV2(vaultRef.current)) {
           const latestSeq = await executeV2Locked('sync', serverUrl, secretHex);
+          await savePushHeld(false);
           return { type: 'synced', version: latestSeq };
         }
         const path = vaultPath();
@@ -808,6 +809,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         } catch (err) {
           if (!isUpgradeRequiredError(err)) throw err;
           const latestSeq = await executeV2Locked('adopt', serverUrl, secretHex);
+          await savePushHeld(false);
           return { type: 'synced', version: latestSeq };
         }
       }),
@@ -1557,6 +1559,8 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
   }, [connectorContext, connectorAccess, maybeConnectorEntitlement, reloadEntries, trackPush, runPushSequence, connectorPushScopes]);
 
   const [waitingVersions, setWaitingVersions] = useState<WaitingVersions[]>([]);
+  /** Locking drops the versions shown, so the next unlock asks the connector again at once. */
+  const versionsWaitedRef = useRef(false);
   const [versionNotice, setVersionNotice] = useState<VersionNotice | null>(null);
   const clearVersionNotice = useCallback(() => setVersionNotice(null), []);
   const versionPorts = useMemo((): VersionPorts => {
@@ -1635,6 +1639,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         };
         const view = await refreshReview({ ...reviewPorts, fetchPending: fetchCleared }, opts);
         reviewRefreshedAtRef.current = Date.now();
+        versionsWaitedRef.current = view.versions.length > 0;
         setWaitingVersions(view.versions);
         return view;
       },
@@ -1665,6 +1670,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
   useEffect(() => {
     if (status !== 'unlocked' || isDemo) {
       if (status !== 'unlocked') setReviewCount(null);
+      if (versionsWaitedRef.current) reviewRefreshedAtRef.current = 0;
       setWaitingVersions([]);
       return;
     }

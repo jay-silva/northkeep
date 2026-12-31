@@ -1,4 +1,4 @@
-import { parseProjectDoc, type MemoryEntry } from '@northkeep/core';
+import { PROJECT_OWNED_SECTIONS, parseProjectDoc, type MemoryEntry } from '@northkeep/core';
 import { APP_UNKNOWN, appValue, type VersionChoice, type WaitingVersion, type WaitingVersions } from '@northkeep/sync';
 import { firstSentence } from './projects';
 
@@ -73,13 +73,15 @@ export function statusSentence(content: string): string | null {
   return status ? firstSentence(status) : null;
 }
 
-/** Whole lines the other version lacks, headings left out. */
+const OWN_HEADINGS: ReadonlySet<string> = new Set(PROJECT_OWNED_SECTIONS.map((name) => `## ${name}`));
+
+/** Whole lines the other version lacks. Only our own section names are left out: an app can write in a heading too. */
 export function linesOnlyIn(text: string, other: string): string[] {
   const split = (value: string) =>
     value
       .split('\n')
       .map((line) => line.trim().replace(/\s+/g, ' '))
-      .filter((line) => line !== '' && !/^#{1,6}\s/.test(line));
+      .filter((line) => line !== '' && !OWN_HEADINGS.has(line));
   const known = new Set(split(other));
   return [...new Set(split(text))].filter((line) => !known.has(line));
 }

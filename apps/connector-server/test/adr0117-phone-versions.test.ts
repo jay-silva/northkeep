@@ -4,10 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KDF_INTERACTIVE, Vault, generateDeviceSecret, getProjectView } from '@northkeep/core';
-import { ackPending, discardPending, fetchPending, listNeedsYes, planDownSync, pushSharedScopes, resolveConflict, waitingVersions, type VersionChoice } from '@northkeep/sync';
+import { ackPending, discardPending, fetchPending, listNeedsYes, planDownSync, pushSharedScopes, resolveConflict, settleVersionsInVault, waitingVersions, type VersionChoice } from '@northkeep/sync';
 import { runSyncAfterSave } from '../../mobile/src/lib/sync-flow.js';
-import { REVIEW_CHANGED, REVIEW_NOT_IN_SYNC, REVIEW_SAVED_NOT_SENT, REVIEW_SETTLED } from '../../mobile/src/lib/review-flow.js';
-import { VERSION_NEWER, VERSION_NOT_SAVED, VERSION_TOO_LONG, clearSettled, settleVersions, type VersionPorts } from '../../mobile/src/lib/version-flow.js';
+import { REVIEW_CHANGED, REVIEW_NOT_IN_SYNC, REVIEW_SAVED_NOT_SENT } from '../../mobile/src/lib/review-flow.js';
+import { VERSION_NEWER, VERSION_NOT_SAVED, VERSION_SETTLED, VERSION_TOO_LONG, clearSettled, settleVersions, settledInBoth, type VersionPorts } from '../../mobile/src/lib/version-flow.js';
 import { versionVaultPorts } from '../../mobile/src/lib/version-ports.js';
 import { createConnectorServer } from '../src/create-server.js';
 import { InMemoryConnectorStorage } from '../src/storage.js';
@@ -234,7 +234,7 @@ describe('choosing', () => {
     expect(await settleVersions(ports, w, { kind: 'keep' })).toEqual({ kind: 'changed', message: REVIEW_CHANGED });
     expect([phone.dirty, await waiting(), onDisk('CLOUD-1a')]).toEqual([false, 1, false]);
     await discardPending({ ...conn, server_ids: [w.rows[0]!.server_id] });
-    expect(await settleVersions(ports, w, { kind: 'keep' })).toEqual({ kind: 'refused', message: REVIEW_SETTLED });
+    expect(await settleVersions(ports, w, { kind: 'keep' })).toEqual({ kind: 'refused', message: VERSION_SETTLED });
   });
 
   it('a newer ordinary update sends the project to the Mac', async () => {
@@ -358,14 +358,18 @@ describe('when a step fails', () => {
     expect([await waiting(), (await served()).status]).toEqual([0, 'MINE-2a']);
   });
 
-  it('a push that replaced another device’s copy clears nothing until the next clean push', async () => {
+  it('a push that replaced another device’s copy sends no project, yet the turned-down version leaves the apps', async () => {
     const w = await twoVersions();
     const macPath = path.join(home, 'mac.nkv');
     fs.writeFileSync(macPath, sync.blob!);
     const mac = open(macPath);
+    let sent = 0;
     const result = await settleVersions(
       {
         ...ports,
+        pushCloud: async () => {
+          sent++;
+        },
         pushVault: async () => {
           local('MAC-NEWER', 'a', mac);
           sync.put(sync.version, fs.readFileSync(macPath));
@@ -377,10 +381,33 @@ describe('when a step fails', () => {
     );
     mac.close();
     expect(result).toEqual({ kind: 'done', note: REVIEW_SAVED_NOT_SENT });
+    expect([sent, phone.held, await waiting(), (await served()).status, inBlob('CLOUD-1a')]).toEqual([0, true, 0, 'MINE-2a', true]);
+  });
+
+  it('a version taken after such a push is not confirmed to the apps until a clean one', async () => {
+    const w = await twoVersions();
+    await settleVersions({ ...ports, ack: offline }, w, use(w));
+    phone.held = true;
+    const calls: string[] = [];
+    const watched = { ...ports, ack: async () => void calls.push('ack'), discard: async () => void calls.push('discard'), pushCloud: async () => void calls.push('push') };
+    expect([await clearSettled(watched), calls, (await served()).status]).toEqual([{ kind: 'waiting' }, [], 'MINE-2a']);
+    phone.held = false;
+    expect([await clearSettled(ports), await waiting(), (await served()).status]).toEqual([{ kind: 'cleared' }, 0, 'CLOUD-1a']);
+  });
+
+  it('trusts the synced file, never a choice only the open vault holds', async () => {
+    const w = await twoVersions();
+    await whileUnwritable(async () => {
+      const pending = await pend();
+      expect(() => settleVersionsInVault({ vault: phone.vault, pending, project: 'a', shownHash: w.hash, choice: { kind: 'keep' }, clientLabel: 'x' })).toThrow();
+    });
+    expect(allText(phone.vault)).toContain('CLOUD-1a');
     expect([await clearSettled(ports), await waiting()]).toEqual([{ kind: 'waiting' }, 1]);
-    local('MINE-3');
-    await ports.pushVault();
-    expect([await clearSettled(ports), await waiting()]).toEqual([{ kind: 'cleared' }, 0]);
+  });
+
+  it('merging sync counts only what the file held before and after', () => {
+    const taken = [{ server_id: 't', local_entry_id: 'e' }];
+    expect(settledInBoth({ taken: [], edited: [], kept: ['k', 'gone'] }, { taken, edited: ['x'], kept: ['k', 'new'] })).toEqual({ taken: [], edited: [], kept: ['k'] });
   });
 
   it('works with merging sync', async () => {

@@ -14,7 +14,7 @@ import {
 import { createDeadline, type DeadlineScope } from './deadline';
 import { autoPullBakPath, deleteIfExists, pulledTmpPath } from './paths';
 import { partsStatusOf, pullPartsMobile, pushPartsMobile, type PartsResponse, type PartsTransport } from './sync-parts';
-import { loadSyncBaseline, saveLocalDirty, savePendingStampSha, saveSyncBaseline } from './secure-store';
+import { loadSyncBaseline, saveLocalDirty, savePendingStampSha, savePushHeld, saveSyncBaseline } from './secure-store';
 import { localBytesMoved, nextPushGenerationWithPending, pulledBlobIsReplay } from './sync-flow';
 import { vaultGate } from './vault-gate';
 
@@ -320,6 +320,8 @@ async function installPulledBlob(
   platform.storage.writeAtomic(options.vaultPath, remote.blob);
   const installed = { version: remote.version, sha256: await sha256Hex(remote.blob) };
   await saveLocalDirty(false);
+  // Another device's copy is here now, so nothing of its is missing from what this phone sends (ADR 0117).
+  if (installed.sha256 !== (await loadSyncBaseline())?.sha) await savePushHeld(false);
   await saveSyncBaseline({
     version: installed.version,
     sha: installed.sha256,

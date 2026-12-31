@@ -1,7 +1,8 @@
 import { ConnectorOversizeError, settledIds, type PendingSnapshot, type SettledVersions, type SettleOutcome, type VersionChoice, type WaitingVersions } from '@northkeep/sync';
-import { REVIEW_CHANGED, REVIEW_NOT_IN_SYNC, REVIEW_SAVED_NOT_SENT, REVIEW_SETTLED, type ReviewPorts } from './review-flow';
+import { REVIEW_CHANGED, REVIEW_NOT_IN_SYNC, REVIEW_SAVED_NOT_SENT, type ReviewPorts } from './review-flow';
 
 export const VERSION_NEWER = 'A newer update to this project just arrived, so nothing changed. Open NorthKeep on your Mac to decide.';
+export const VERSION_SETTLED = 'This was already decided. Nothing changed.';
 export const VERSION_NOT_SAVED = 'This phone couldn’t save that, so nothing changed. Try again.';
 export const VERSION_TOO_LONG = 'Saved on this phone. Your AI apps can’t see it yet, because a shared memory is too long.';
 
@@ -37,10 +38,14 @@ export async function clearSettled(ports: VersionPorts, fetched?: PendingSnapsho
   try {
     const pending = fetched ?? (await ports.fetchPending());
     if (settledIds(await ports.looksSettled(pending)).length === 0) return { kind: 'nothing' };
-    if (await ports.pushHeld()) return { kind: 'waiting' };
     const proof = await ports.provenSettled(pending);
     if (proof === null || settledIds(proof.settled).length === 0) return { kind: 'waiting' };
     const { taken, edited, kept } = proof.settled;
+    if (await ports.pushHeld()) {
+      // The apps may hold that device's newer work, so send nothing. Dropping a turned-down version only gives them back the last shared text.
+      if (kept.length > 0) await ports.discard(kept);
+      return { kind: 'waiting' };
+    }
     if (taken.length > 0) await ports.ack({ acked: taken, forgets: [], replaces: [] });
     let pushError: unknown = null;
     try {
@@ -80,7 +85,7 @@ export async function settleVersions(ports: VersionPorts, shown: Pick<WaitingVer
     case 'changed':
       return { kind: 'changed', message: REVIEW_CHANGED };
     case 'gone':
-      return { kind: 'refused', message: REVIEW_SETTLED };
+      return { kind: 'refused', message: VERSION_SETTLED };
     case 'newer':
       return { kind: 'refused', message: VERSION_NEWER };
     case 'not-saved':
@@ -88,8 +93,7 @@ export async function settleVersions(ports: VersionPorts, shown: Pick<WaitingVer
     case 'done':
       break;
   }
-  const pushed = await ports.pushVault().catch(() => ({ kind: 'failed' as const }));
-  if (pushed.kind === 'recovered') return { kind: 'done', note: REVIEW_SAVED_NOT_SENT };
+  await ports.pushVault().catch(() => undefined);
   const cleared = await clearSettled(ports);
   if (cleared.kind !== 'waiting') return { kind: 'done' };
   return cleared.tooLong !== undefined ? { kind: 'done', note: VERSION_TOO_LONG, tooLong: cleared.tooLong } : { kind: 'done', note: REVIEW_SAVED_NOT_SENT };

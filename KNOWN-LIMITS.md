@@ -1303,7 +1303,8 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   Saved versions, and there is no button that puts one of them in place.
   "Use this one instead" on a single version is take theirs. The page shows a
   short summary: the first sentence of the status and the first three lines
-  yours does not have. Read the full record shows all of it.
+  yours does not have; a shortened line ends in "…". It does not list what
+  yours has and the other lacks. Read the full record shows all of it.
 - **The iPhone offers the same choice, with fewer cases (ADR 0117), from the
   next phone build.** The phone's Keep mine and Use this one work only for a
   shared project with one current document on that phone. These wait for the
@@ -1313,7 +1314,8 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   versions. After Use this one your own text is kept among the newest five
   saves, and only the Mac can bring it back. A Mac may still offer a version
   the phone settled until the phone has synced; both texts are kept either
-  way. If another device then replaces your synced copy with changes it had
+  way. If the phone's save replaced another device's newer copy, a version
+  you chose to use reaches your apps only after a later clean sync. If another device then replaces your synced copy with changes it had
   not synced, the version you set aside may remain only in that device's
   `.conflict.bak` file, because the connector's copy is already gone.
 - **Sync now asks before it replaces a project or forgets a memory (ADR 0063
