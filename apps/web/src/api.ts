@@ -779,7 +779,17 @@ async function dispatch(
   }
 
   if (method === 'POST' && route === '/api/forget') {
-    const { id } = parseJson<{ id?: string }>(body);
+    const { id, ids } = parseJson<{ id?: string; ids?: unknown }>(body);
+    if (ids !== undefined) {
+      if (!Array.isArray(ids) || ids.length === 0 || !ids.every((one) => typeof one === 'string' && /^[0-9a-f-]{36}$/i.test(one))) return bad(400, 'ids must be a list of memory ids.');
+      return ok(
+        await session.withVault((vault) => {
+          const gone = vault.forgetAll(ids as string[], { actor: 'owner' });
+          if (gone.length > 0) vault.save();
+          return { forgotten: gone };
+        }),
+      );
+    }
     if (!id || !/^[0-9a-f-]{8,36}$/i.test(id)) return bad(400, 'A memory id is required.');
     return ok(
       await session.withVault((vault) => {
@@ -1408,7 +1418,7 @@ async function dispatch(
   if (method === 'POST' && route === '/api/share/resolve') {
     const config = loadConnectorConfig();
     if (!config) return bad(400, 'Set a connector server first.');
-    const input = parseJson<{ kind?: unknown; project?: unknown; page?: unknown; scope?: unknown; choice?: unknown; server_id?: unknown; expected_revision?: unknown }>(body);
+    const input = parseJson<{ kind?: unknown; project?: unknown; page?: unknown; scope?: unknown; choice?: unknown; server_id?: unknown; server_ids?: unknown; expected_revision?: unknown }>(body);
     const rawScope = input.scope === undefined ? undefined : typeof input.scope === 'string' ? input.scope.trim() : null;
     if (rawScope === null || (rawScope !== undefined && (rawScope.length === 0 || isProjectScope(rawScope)))) {
       return bad(400, 'scope must be a collection scope name.');
@@ -1426,6 +1436,8 @@ async function dispatch(
     }
     if (input.choice !== 'take-theirs' && input.choice !== 'keep-mine') return bad(400, 'choice must be take-theirs or keep-mine.');
     if (input.server_id !== undefined && typeof input.server_id !== 'string') return bad(400, 'server_id must be a string.');
+    const shownIds = input.server_ids;
+    if (shownIds !== undefined && (input.choice !== 'keep-mine' || !Array.isArray(shownIds) || shownIds.length === 0 || !shownIds.every((one) => typeof one === 'string'))) return bad(400, 'server_ids must be a list of ids, and only with keep-mine.');
     if (input.expected_revision !== undefined && input.expected_revision !== null && typeof input.expected_revision !== 'string') return bad(400, 'expected_revision must be a string.');
     const deviceSecret = deviceSecretOrError();
     await assertDeviceCanPush({ vaultPath: session.vaultPath, deviceSecret });
@@ -1444,6 +1456,7 @@ async function dispatch(
           choice,
           ...(entitlement ? { entitlement } : {}),
           ...(typeof input.server_id === 'string' ? { server_id: input.server_id } : {}),
+          ...(shownIds !== undefined ? { server_ids: shownIds as string[] } : {}),
           ...(input.expected_revision !== undefined ? { expected_revision: input.expected_revision as string | null } : {}),
         }),
       );

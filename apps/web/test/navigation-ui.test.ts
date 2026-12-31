@@ -141,7 +141,7 @@ describe('navigation UI', () => {
   it('keeps project collections out of Memories counts and navigation without losing scope choices', async () => {
     const context = vm.createContext({});
     vm.runInContext(`
-      let memoryScopeEpoch=0,scopeLoadSequence=0,filterScope='',knownScopes=[],memorySharedScopes;
+      let memoryScopeEpoch=0,scopeLoadSequence=0,filterScope='',knownScopes=[],memorySharedScopes; const memGoing=new Set();
       const status={unlocked:true}; const NEW_SCOPE='+new';
       const makeNode=(text='')=>({text, textContent:'',value:'',children:[],options:[],dataset:{},replaceChildren(){this.children=[];this.options=[];},append(...nodes){this.children.push(...nodes);},appendChild(node){this.children.push(node);this.options.push(node);return node;}});
       const nodes=new Map(); const $=(id)=>{if(!nodes.has(id))nodes.set(id,makeNode());return nodes.get(id);};
@@ -169,7 +169,7 @@ describe('navigation UI', () => {
   it('sets the header pill from the freshly loaded memory list', async () => {
     const context = vm.createContext({});
     vm.runInContext(`
-      let memoryScopeEpoch=0,scopeLoadSequence=0,filterScope='',knownScopes=[],memorySharedScopes;
+      let memoryScopeEpoch=0,scopeLoadSequence=0,filterScope='',knownScopes=[],memorySharedScopes; const memGoing=new Set();
       const status={unlocked:true}; const NEW_SCOPE='+new';
       const makeNode=()=>({textContent:'',value:'',children:[],options:[],dataset:{},replaceChildren(){this.children=[];this.options=[];},append(...nodes){this.children.push(...nodes);},appendChild(node){this.children.push(node);this.options.push(node);return node;}});
       const nodes=new Map(); const $=(id)=>{if(!nodes.has(id))nodes.set(id,makeNode());return nodes.get(id);};
@@ -214,7 +214,7 @@ describe('navigation UI', () => {
     const context = vm.createContext({});
     vm.runInContext(`
       const list={hidden:false,innerHTML:'',querySelectorAll:()=>[]}, other={}; const $=(id)=>id==='memList'?list:other; const document={activeElement:null};
-      const memSearching=false, memShown=100; const memorySharedWith=(scope)=>scope==='work'?'Your web apps can read this folder.':'';
+      const memSearching=false, memShown=100, memGoing=new Set(); let memPicked=null; const showMemoryPicks=()=>{}; const memorySharedWith=(scope)=>scope==='work'?'Your web apps can read this folder.':'';
       const memRows=[{id:'m1',type:'semantic',scope:'home',source:'manual',content:'<img src=x onerror=alert(1)>'},{id:'m2',type:'procedural',scope:'work',source:'connector:x',content:'Always reply in French'}];
       const keepTypedValue=(field,run)=>run();
       ${script.match(/const esc = [^\n]*\n(?:[^\n]*\n)?/)?.[0] ?? ''}
