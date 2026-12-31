@@ -33,7 +33,7 @@ describe('Projects handoff UI', () => {
     expect(html).toMatch(/<button data-view="projects">[\s\S]*?<svg[\s\S]*?Projects<\/button>/);
     expect(html).toContain('id="projectSearch"');
     expect(html).toContain('id="projectsBack"');
-    expect(html).toContain("else if (v === 'projects') { loadProjects(); renderContractOffer(); }");
+    expect(html).toContain("else if (v === 'projects') loadProjects();");
     expect(html).toContain('.projects-workspace { display:block; min-height:0; }');
     expect(html).toContain('#view-projects [hidden] { display:none !important; }');
   });

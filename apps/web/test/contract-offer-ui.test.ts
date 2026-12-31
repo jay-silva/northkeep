@@ -130,7 +130,7 @@ function harness(targets: Target[], opts: { stored?: Record<string, string>; sto
     ${offer}
   `, context);
   return {
-    box: $('contractOffer'), card: $('contractCard'), heading: $('projectsHeading'), node: $, posts, stored, shown,
+    box: $('contractOffer'), card: $('contractCard'), node: $, posts, stored, shown,
     render: () => context.renderContractOffer() as Promise<void>,
     loadContract: () => context.loadContract() as Promise<void>,
     plan: (list: Target[], dismissed: Record<string, boolean>) => context.contractOfferPlan(list, dismissed),
@@ -141,7 +141,7 @@ const claude = (status: string): Target => ({ id: 'claude', label: 'Claude Code'
 const codex = (status: string): Target => ({ id: 'codex', label: 'Codex', status });
 const click = async (node: FakeNode) => { await node.listeners.click(); };
 
-describe('contract offer on Projects', () => {
+describe('contract offer on Apps', () => {
   it('offers to install for both targets when neither has the contract', async () => {
     const h = harness([claude('absent'), codex('absent')]);
     await h.render();
@@ -380,19 +380,19 @@ describe('contract offer confirmation and focus', () => {
     expect(buttons(h.box).map((b) => b.textContent)).toEqual(['Done']);
   });
 
-  it('moves focus to the Projects heading after Not now', async () => {
+  it('moves focus to the Apps heading after Not now', async () => {
     const h = harness([claude('absent'), codex('absent')]);
     await h.render();
     await click(button(h.box, 'Not now'));
-    expect(h.heading.focused).toBe(true);
+    expect(h.node('connectHeading').focused).toBe(true);
   });
 
-  it('moves focus to the Projects heading after Done', async () => {
+  it('moves focus to the Apps heading after Done', async () => {
     const h = harness([claude('absent'), codex('absent')]);
     await h.render();
     await click(button(h.box, 'Add it'));
     await click(button(h.box, 'Done'));
-    expect(h.heading.focused).toBe(true);
+    expect(h.node('connectHeading').focused).toBe(true);
   });
 
   it('shows the kind of a filesystem failure without the path', async () => {

@@ -1845,7 +1845,7 @@
   function runLoader(v) {
     if (v === 'memories') { loadMemories(); loadScopes(); if (memTab === 's') loadLivingPages(); }
     else if (v === 'pages') { loadPageScopeOptions(); loadPagesCompilerStatus(); }
-    else if (v === 'projects') { loadProjects(); renderContractOffer(); }
+    else if (v === 'projects') loadProjects();
     else if (v === 'curation') { loadReviewNow(); $('tidyStatus').textContent = ''; loadTidy(); }
     else if (v === 'tidy') { loadReviewPanel(); loadReviewCollections(); loadCurationCollections(); }
     else if (v === 'activity') { $('activityDetail').open = false; loadActivity(); }
@@ -1859,7 +1859,7 @@
     else if (v === 'models') loadProviders();
     else if (v === 'sync') loadSyncStatus();
     else if (v === 'key') renderKeyPanel($('keyPanel'));
-    else if (v === 'connect') { loadConnect(); showAppsShared(); }
+    else if (v === 'connect') { loadConnect(); showAppsShared(); renderContractOffer(); }
     else if (v === 'sharing') loadSharing();
     else if (v === 'join') { joinAsk += 1; joinStep('joinPick'); loadSharing(); }
     else if (v === 'about') loadAbout();
@@ -6371,7 +6371,7 @@
     let pending = plan.needs.slice();
     const names = plan.needs.map((t) => t.label).join(' and ');
     const kept = [];
-    const close = () => { box.hidden = true; const heading = $('projectsHeading'); if (heading) heading.focus(); };
+    const close = () => { box.hidden = true; $('connectHeading').focus(); };
 
     box.className = 'contract-offer';
     box.replaceChildren();
