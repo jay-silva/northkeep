@@ -10,7 +10,7 @@ export function Pieces({ pieces, plain = false }: { pieces: ShownText[]; plain?:
     <>
       {pieces.map((piece, i) => (
         <React.Fragment key={i}>
-          {plain ? plainHeadings(piece.text) : piece.text}
+          {plain ? plainHeadings(piece.text, i === 0 || pieces[i - 1]!.text.endsWith('\n')) : piece.text}
           {piece.note ? <Text style={styles.note}> ({piece.note}) </Text> : null}
         </React.Fragment>
       ))}

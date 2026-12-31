@@ -3,9 +3,17 @@ import type { ChangeView, ShownText } from '@northkeep/core';
 export const CHANGE_REMOVED = 'Removed';
 export const CHANGE_ADDED = 'Added';
 
-/** Heading marks are dropped only from text that did not change, or is all new. */
-export function plainHeadings(text: string): string {
-  return text.replace(/(^|\n)#{1,6} /g, '$1');
+/** A summary's own "## " marks are dropped at the start of a line, only from text that did not change or is all new. */
+export function plainHeadings(text: string, startsLine = true): string {
+  return text.replace(/(^|\n)#{2,6} /g, (mark, line: string) => (line === '' && !startsLine ? mark : line));
+}
+
+/** What to show next. The one being read keeps its place; if it vanished unanswered, nothing takes its place by itself. */
+export function keepPlace<T extends { id: string }>(queue: readonly T[], shown: string | null, answered: ReadonlySet<string>): { current: T | undefined; gone: boolean } {
+  const kept = queue.find((item) => item.id === shown);
+  if (kept) return { current: kept, gone: false };
+  if (shown !== null && !answered.has(shown)) return { current: undefined, gone: true };
+  return { current: queue[0], gone: false };
 }
 
 const spoken = (pieces: ShownText[]): string => pieces.map((p) => `${p.text}${p.note ? ` (${p.note}) ` : ''}`).join('');

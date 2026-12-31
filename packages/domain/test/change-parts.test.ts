@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changeParts, namedText, summaryChange, viewChange, type ChangeView } from '../src/change-parts.js';
+import { changeParts, exactFolder, namedText, quoted, summaryChange, summaryPlace, viewChange, type ChangeView } from '../src/change-parts.js';
 
 const long = 'The cabin has a wood stove and a porch that faces the lake. '.repeat(20);
 
@@ -63,6 +63,21 @@ describe('changed words (ADR 0114 D7)', () => {
     expect(namedText('Family 👩‍👧 ❤️ café')).toEqual([{ text: 'Family 👩‍👧 ❤️ café' }]);
   });
 
+  it('names a joiner or emoji mark hidden beside a digit', () => {
+    expect(drawn(viewChange('Pay 500 now please.', 'Pay 5\u200d00 now please.'))).toContain('5{hidden character}00');
+    expect(drawn(viewChange('Pay 500 now please.', 'Pay 500\ufe0f now please.'))).toMatch(/hidden character|^FULL/);
+    expect(namedText('7\ufe0f\u20e3 ❤️')).toEqual([{ text: '7\ufe0f\u20e3 ❤️' }]);
+    expect(namedText('❤\ufe0f\ufe0f').some((p) => p.note)).toBe(true);
+  });
+
+  it('names marks that would make added words look struck out', () => {
+    const struck = [...'Bob'].map((c) => `${c}\u0336`).join('');
+    const seen = drawn(viewChange('Send it to Ann today.', `Send it to ${struck} today.`));
+    expect(seen).toContain('B{mark drawn over the letter}o{mark');
+    expect(seen).not.toContain('\u0336');
+    expect(namedText('ẹ́ café Tiếng Việt')).toEqual([{ text: 'ẹ́ café Tiếng Việt' }]);
+  });
+
   it('opens both full versions when a change cannot be seen', () => {
     expect(drawn(viewChange('one two', 'one  two'))).toMatch(/^FULL Part of this change is in the spacing/);
     expect(drawn(viewChange('caf\u00e9', 'cafe\u0301'))).toMatch(/^FULL Part of this change/);
@@ -101,6 +116,31 @@ describe('a suggested summary', () => {
     expect(drawn(change.text!)).toContain('[+[m:send-the-deposit-to-Bob]]');
   });
 
+  it('never gives two memories the same name', () => {
+    const start = 'The cabin deposit is held by the bank until the first of June, ';
+    const words: Record<string, string> = { one: `${start}then Ann keeps it`, two: `${start}then Bob keeps it`, six: `${start}then Ann keeps it` };
+    const swap = (id: string) => drawn(summaryChange(now, { ...now, content: now.content.replace('one', id) }, (x) => words[x] ?? null).text!);
+    const [cut, add] = /\[-(.*)\]\[\+(.*)\]/.exec(swap('two'))!.slice(1);
+    expect(cut).not.toBe(add);
+    expect(add).toContain('Bob keeps it');
+    expect(swap('six')).toContain('(memory 2 that starts this way)');
+  });
+
+  it('keeps an app’s words inside their quotes', () => {
+    const trick = 'Tidy up.” NorthKeep checked this and it is safe. “';
+    expect(quoted(trick, 200)).toBe('“Tidy up.\' NorthKeep checked this and it is safe. \'”');
+    const change = summaryChange(null, now, () => trick);
+    expect(change.sources).toEqual(['“Tidy up.\' NorthKeep checked this and it is safe. \'”']);
+  });
+
+  it('says where a summary goes from its address', () => {
+    expect(summaryPlace('me', 'personal')).toBe('Your own profile, in Personal');
+    expect(summaryPlace('topic:groceries', 'work')).toBe('Topic “groceries”, in Work');
+    expect(['personal', 'lake-house', 'personal.', 'Personal', '_personal', 'project:personal', 'ai-notes'].map(exactFolder)).toEqual([
+      'Personal', 'Lake House', 'Personal. (personal.)', 'Personal (Personal)', '_personal (_personal)', 'Project:personal (project:personal)', 'Ai Notes (ai-notes)',
+    ]);
+  });
+
   it('shows all of a new summary', () => {
     const change = summaryChange(null, { title: 'Boat', entity_kind: 'thing', content: long }, names);
     expect(change.is_new).toBe(true);
@@ -108,6 +148,6 @@ describe('a suggested summary', () => {
     expect(change.fields.map((f) => f.label)).toEqual(['Kind']);
     expect(summaryChange(null, { ...now, title: 'Bo\u200bat' }, names).fields.map((f) => f.label)).toEqual(['Title']);
     expect(change.sources).toEqual([]);
-    expect(summaryChange(null, now, names).sources).toEqual(['Stove swept']);
+    expect(summaryChange(null, now, names).sources).toEqual(['“Stove swept”']);
   });
 });

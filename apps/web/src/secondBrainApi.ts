@@ -17,6 +17,7 @@ import {
   parseLivingPageKey,
   SummaryTextError,
   summaryChange,
+  summaryPlace,
   tameOneLine,
   writePlainSummary,
   type LivingPageKind,
@@ -263,11 +264,14 @@ function withChange(vault: Vault, prop: LivingPageProposalView) {
     if (!(err instanceof LivingPageError) || err.code !== 'not_found') throw err;
   }
   const memories = new Map(vault.list({ includeSuperseded: true }).map((e) => [e.id, e]));
-  const change = summaryChange(current, prop, (id) => {
-    const memory = memories.get(id);
-    return memory === undefined ? null : tameOneLine(memory.content, 60) || null;
-  });
-  return { ...prop, change };
+  const change = summaryChange(current, prop, (id) => memories.get(id)?.content ?? null);
+  return { ...prop, place: summaryPlace(prop.key, prop.scope), change };
+}
+
+/** Compares only the one on screen (`show`, else the first): a long queue must not stall every live update. */
+function proposalsToShow(vault: Vault, list: LivingPageProposalView[], show: string | null) {
+  const at = Math.max(0, list.findIndex((p) => p.id === show));
+  return list.map((p, i) => (i === at ? withChange(vault, p) : { ...p, place: summaryPlace(p.key, p.scope), change: null }));
 }
 
 export async function handleSecondBrainApi(
@@ -583,7 +587,7 @@ export async function handleSecondBrainApi(
     const key = query.get('key')?.trim() || undefined;
     return ok(
       await session.withVault((vault) => ({
-        proposals: vault.listLivingPageProposals({ scope, key }).map((p) => withChange(vault, p)),
+        proposals: proposalsToShow(vault, vault.listLivingPageProposals({ scope, key }), query.get('show')),
       })),
     );
   }
@@ -1046,7 +1050,7 @@ export async function handleSecondBrainApi(
         includeInbox: true,
         includeInboxPreviews: true,
       });
-      const proposals = vault.listLivingPageProposals().map((p) => withChange(vault, p));
+      const proposals = proposalsToShow(vault, vault.listLivingPageProposals(), query.get('show'));
       const dirtyPagesCount = vault.listLivingPages({ staleOnly: true, limit: 200 }).total;
       const activeProjects = listProjectViews(vault)
         .filter((p) => !p.conflict)

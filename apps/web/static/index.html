@@ -4117,6 +4117,8 @@
     return '';
   }
   const APP_NAMES = { 'claude-code': 'Claude Code', 'claude-desktop': 'Claude', 'claude-ai': 'Claude', claude: 'Claude', cursor: 'Cursor', codex: 'Codex', chatgpt: 'ChatGPT', grok: 'Grok', gemini: 'Gemini' };
+  // An app's own words, in quotes they cannot close.
+  function inQuotes(text) { return '“' + String(text || '').replace(/[“”„‟«»"＂〝〞〟❝❞‹›]/g, "'") + '”'; }
   function appName(host) {
     const id = String(host || '').replace(/^mcp:/, '').split('@')[0].trim();
     return APP_NAMES[id.toLowerCase()] || id || 'An AI app';
@@ -7298,8 +7300,11 @@
   let sharedBrainScopes = new Set();
   // ADR 0114 D7: every changed word, worked out from the two exact texts. Nothing is cut short.
   function drawPieces(parent, pieces, plain) {
+    let startsLine = true;
     for (const piece of pieces) {
-      const words = plain ? piece.text.replace(/(^|\n)#{1,6} /g, '$1') : piece.text; // heading marks go only where nothing changed
+      // Heading marks go only at the start of a line, where nothing changed.
+      const words = plain ? piece.text.replace(/(^|\n)#{2,6} /g, (mark, line) => (line === '' && !startsLine ? mark : line)) : piece.text;
+      startsLine = piece.text.endsWith('\n');
       if (words) parent.appendChild(document.createTextNode(words));
       if (piece.note) parent.appendChild(el('span', 'char-note', piece.note));
     }
@@ -7325,7 +7330,7 @@
       words.appendChild(drawPieces(el(part.kind === 'cut' ? 'del' : part.kind === 'add' && !change.is_new ? 'ins' : 'span'), part.pieces, part.kind === 'same' || change.is_new));
     }
     box.appendChild(words);
-    if (change.sources.length) box.appendChild(el('p', 'muted', 'From: ' + change.sources.map((name) => '“' + name + '”').join(', ')));
+    if (change.sources.length) box.appendChild(el('p', 'muted', 'From: ' + change.sources.join(', ')));
     return box;
   }
 
@@ -8174,16 +8179,16 @@
 
   // --- Review: everything waiting for the person, one at a time. The menu count is
   // built from the same lists the page shows, so the two can never disagree.
-  let waiting = { proposals: [], reminders: [], conflicts: [] }, waitingAt = 0, waitingSequence = 0, waitingDrawn = '';
+  let waiting = { proposals: [], reminders: [], conflicts: [] }, waitingAt = 0, waitingShown = '', waitingSequence = 0, waitingDrawn = '';
   function clearWaitingSensitive() {
-    waitingSequence += 1; waiting = { proposals: [], reminders: [], conflicts: [] }; waitingAt = 0; waitingDrawn = '';
+    waitingSequence += 1; waiting = { proposals: [], reminders: [], conflicts: [] }; waitingAt = 0; waitingShown = ''; waitingDrawn = '';
     $('reviewNow').replaceChildren(); $('reviewRows').replaceChildren(); $('reviewNowErr').textContent = ''; $('reviewBadge').hidden = true;
   }
   async function refreshWaiting() {
     const requestId = ++waitingSequence;
     if (!status.unlocked || HUD_MODE === 'capture') return;
     try {
-      const [pulse, projects] = await Promise.all([api('/api/pulse'), api('/api/projects')]);
+      const [pulse, projects] = await Promise.all([api('/api/pulse' + (waitingShown.startsWith('summary:') ? '?show=' + encodeURIComponent(waitingShown.slice(8)) : '')), api('/api/projects')]);
       if (requestId !== waitingSequence || !status.unlocked) return;
       const due = (pulse.gardener && pulse.gardener.temporal_due) || [];
       waiting = {
@@ -8217,35 +8222,51 @@
     $('reviewBadge').textContent = String(total);
     $('reviewBadge').setAttribute('aria-label', total + ' waiting');
     $('reviewBadge').hidden = total === 0;
-    if ($('view-curation').hidden) return;
+    if ($('view-curation').hidden) { waitingShown = ''; return; }
+    const keyOf = (item) => item.kind + ':' + (item.kind === 'summary' ? item.proposal.id : item.slug || '');
+    const kept = items.findIndex((item) => keyOf(item) === waitingShown);
+    // Never put different words under a hand about to press Yes: say it changed, and wait.
+    const gone = kept < 0 && waitingShown.startsWith('summary:');
+    if (kept >= 0) waitingAt = kept;
     waitingAt = Math.min(waitingAt, Math.max(0, items.length - 1));
     // A live update that changes nothing must not close what is being read.
-    const drawn = JSON.stringify([waitingAt, items, waiting.reminders]);
+    const drawn = JSON.stringify([gone, waitingAt, items, waiting.reminders]);
     if (drawn === waitingDrawn) return;
     waitingDrawn = drawn;
+    if (gone) { $('reviewNow').replaceChildren(renderWaitingGone()); $('reviewRows').replaceChildren(...waiting.reminders.map(renderReminder)); return; }
+    waitingShown = items.length ? keyOf(items[waitingAt]) : '';
     if (items.length) $('reviewNow').replaceChildren(renderWaitingItem(items[waitingAt], waitingAt, items.length));
     else $('reviewNow').replaceChildren(...(total ? [] : [el('div', 'big-box good', 'All done.')]));
     $('reviewRows').replaceChildren(...waiting.reminders.map(renderReminder));
+  }
+  function renderWaitingGone() {
+    const box = el('div', 'big-box'), title = el('strong', 'box-title', 'This one changed while you were reading.'); title.tabIndex = -1; title.setAttribute('role', 'alert');
+    const next = el('button', 'btn', 'See what’s waiting now'); next.type = 'button';
+    next.addEventListener('click', () => { waitingShown = ''; renderWaiting(); const to = $('reviewNow').querySelector('.box-title'); if (to) to.focus(); });
+    box.append(title, el('p', 'muted', 'Nothing was saved.'), next);
+    return box;
   }
   function renderWaitingItem(item, at, count) {
     const box = el('div', 'big-box');
     const top = el('div', 'box-top');
     const buttons = el('div', 'two-btns');
-    const act = (label, className, run) => { const b = el('button', 'btn' + className, label); b.type = 'button'; b.addEventListener('click', () => run(b)); buttons.appendChild(b); return b; };
+    const act = (label, className, run) => { const b = el('button', 'btn' + className, label); b.type = 'button'; b.addEventListener('click', (e) => { if (e.detail < 2) run(b); }); buttons.appendChild(b); return b; };
     const title = el('strong', 'box-title'); title.tabIndex = -1;
     const body = [];
     if (item.kind === 'summary') {
       const p = item.proposal;
-      top.appendChild(el('span', undefined, appName(p.proposed_by) + (p.change.is_new ? ' wants to add a summary' : ' wants to change a summary')));
-      title.textContent = p.title || p.key;
-      if (p.summary) body.push(el('p', 'muted', 'Its reason: “' + p.summary + '”'));
-      if (p.change.is_new) body.push(el('p', 'muted', 'Folder: ' + scopeLabel(p.scope)));
-      body.push(renderChange(p.change));
+      top.appendChild(el('span', undefined, inQuotes(appName(p.proposed_by)) + ' (as the app reported) wants to ' + (p.base_revision === null ? 'add' : 'change') + ' a summary'));
+      title.textContent = inQuotes(p.title || p.key);
+      body.push(el('p', 'muted', p.place));
+      if (p.summary) body.push(el('p', 'muted', 'The app’s reason: ' + inQuotes(p.summary)));
+      if (p.change) body.push(renderChange(p.change));
+      else { body.push(el('p', 'muted', 'One moment…')); setTimeout(refreshWaiting, 0); }
       const answer = async (path, said) => {
         buttons.querySelectorAll('button').forEach((b) => { b.disabled = true; });
         try {
           await api(path, { method: 'POST', json: { id: p.id } });
           showLiveToast(said);
+          waitingShown = '';
           await refreshWaiting();
           const next = $('reviewNow').querySelector('.box-title'); if (next) next.focus();
         } catch (ex) {
@@ -8253,8 +8274,10 @@
           buttons.querySelectorAll('button').forEach((b) => { b.disabled = false; });
         }
       };
-      act('Yes', ' primary', () => answer('/api/pages/proposals/accept', 'Updated'));
-      act('No', '', () => answer('/api/pages/proposals/dismiss', 'Left as it was'));
+      if (p.change) {
+        act('Yes', ' primary', () => answer('/api/pages/proposals/accept', 'Updated'));
+        act('No', '', () => answer('/api/pages/proposals/dismiss', 'Left as it was'));
+      }
     } else if (item.kind === 'project') {
       const known = projectIndex.find((project) => project.project === item.slug);
       top.appendChild(el('span', undefined, 'Two versions of a project'));
@@ -8268,7 +8291,7 @@
     if (count > 1) {
       top.appendChild(el('span', undefined, (at + 1) + ' of ' + count));
       const later = el('button', 'btn link', 'Skip for now'); later.type = 'button';
-      later.addEventListener('click', () => { waitingAt = (at + 1) % count; renderWaiting(); const next = $('reviewNow').querySelector('.box-title'); if (next) next.focus(); });
+      later.addEventListener('click', () => { waitingShown = ''; waitingAt = (at + 1) % count; renderWaiting(); const next = $('reviewNow').querySelector('.box-title'); if (next) next.focus(); });
       box.append(top, title, ...body, buttons, later);
     } else box.append(top, title, ...body, buttons);
     return box;

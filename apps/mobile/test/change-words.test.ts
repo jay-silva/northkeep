@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { viewChange } from '@northkeep/core';
-import { plainHeadings, spokenChange } from '../src/lib/change-words';
+import { keepPlace, plainHeadings, spokenChange } from '../src/lib/change-words';
 
 describe('changed words read aloud', () => {
   it('says which words go and which come in', () => {
@@ -14,5 +14,16 @@ describe('changed words read aloud', () => {
 
   it('drops heading marks only at the start of a line', () => {
     expect(plainHeadings('## Facts\nRoom # 4\n### Later')).toBe('Facts\nRoom # 4\nLater');
+    expect(plainHeadings('# 7 Main St')).toBe('# 7 Main St');
+    expect(plainHeadings('## 5', false)).toBe('## 5');
+  });
+
+  it('never puts another change in the place of the one being read', () => {
+    const a = { id: 'a' };
+    const b = { id: 'b' };
+    expect(keepPlace([b, a], 'a', new Set())).toEqual({ current: a, gone: false });
+    expect(keepPlace([b], 'a', new Set())).toEqual({ current: undefined, gone: true });
+    expect(keepPlace([b], 'a', new Set(['a']))).toEqual({ current: b, gone: false });
+    expect(keepPlace([b], null, new Set())).toEqual({ current: b, gone: false });
   });
 });

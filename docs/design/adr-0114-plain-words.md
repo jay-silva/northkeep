@@ -63,3 +63,14 @@ All five key wounds are closed, with no regression. Every D2 line shows without 
 Also taken in: real names are left alone when words are swapped, a missing plan offers Subscribe, a late code cannot appear under another app, and the server's view of sizes is stated.
 Second recheck, same day: all three closed. One low wound, fixed: Subscribe did nothing for someone who had not set up Your devices. It now says so and opens that page.
 Accepted: a code or printed key stays on the page until its next request when another app locks the vault.
+
+## Built Review screen, 2026-12-30: CLEARED WITH WOUNDS, fixed
+A fresh reviewer attacked the changed-words view through a real app connection, the Mac page and the phone's shared code. Yes never saved text other than what was on screen. Seven wounds, each now fixed with a test:
+- A joiner or emoji mark after a digit was not named. They now pass only inside a real emoji.
+- Strike marks on each letter made added words look removed. A mark drawn over a letter is now named and not drawn.
+- An app's words could close their quotes and pose as NorthKeep's. Its name, title, reason and source names now sit in quotes they cannot close.
+- Two memories that start the same drew the same source note. The words that set them apart now follow, with a number.
+- The card did not say reliably where the text goes. It now names the summary and folder from the address, on every card, with the folder's full name when another could be drawn the same.
+- A replacement suggestion could appear under the pointer. The one being read keeps its place; if it goes, the card says so and waits.
+- Many waiting suggestions stalled the Mac. Only the one on screen is compared.
+Accepted: numbers beside right-to-left letters can appear in another order (KNOWN-LIMITS.md).

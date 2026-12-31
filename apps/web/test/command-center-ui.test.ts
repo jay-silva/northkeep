@@ -39,6 +39,27 @@ describe('Command Center UI (M2)', () => {
     expect($('reviewBadge').hidden).toBe(false);
   });
 
+  it('never swaps the suggestion being read for another one', async () => {
+    const start = script.indexOf('let waiting = {');
+    const source = script.slice(start, script.indexOf('function renderWaitingGone(', start));
+    const nodes: Record<string, any> = {};
+    const $ = (id: string) => (nodes[id] ??= { hidden: false, children: [], setAttribute() {}, replaceChildren(...n: unknown[]) { this.children = n; } });
+    let ids = ['p1'];
+    const asked: string[] = [];
+    const api = async (route: string) => {
+      asked.push(route);
+      return route.startsWith('/api/pulse') ? { proposals: ids.map((id) => ({ id })) } : { projects: [] };
+    };
+    const refresh = new Function('$', 'api', 'el', `const status = { unlocked: true }, HUD_MODE = '', projectDecisions = new Map(), projectWaitingPlan = null;
+      const renderWaitingItem = (item) => item.proposal.id, renderWaitingGone = () => 'gone', renderReminder = (item) => item;\n${source}\nreturn refreshWaiting;`)($, api, () => ({}));
+    const shown = async (now: string[]) => { ids = now; await refresh(); return $('reviewNow').children; };
+    expect(await shown(['p1'])).toEqual(['p1']);
+    expect(await shown(['p2', 'p1'])).toEqual(['p1']);
+    expect(asked).toContain('/api/pulse?show=p1');
+    expect(await shown(['p2'])).toEqual(['gone']);
+    expect(await shown(['p3', 'p2'])).toEqual(['gone']);
+  });
+
   it('wires /api/events SSE stream, /api/pulse, /api/omnibar, and proposal accept/dismiss endpoints', () => {
     expect(script).toContain('/api/events');
     expect(script).toContain("api('/api/pulse')");

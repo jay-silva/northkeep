@@ -171,6 +171,14 @@ describe('editorial brain engine, API enrichment, and Mac UI checks', () => {
     expect(pulseRes.status).toBe(200);
     const pBody = pulseRes.body as { proposals: Array<{ change: { text: unknown } }> };
     expect(pBody.proposals[0]?.change.text).not.toBeNull();
+
+    // Only the suggestion on screen is compared, so a long queue cannot stall live updates.
+    const newest = await session.withVault((vault) => { const made = vault.proposeLivingPageRefresh({
+      key: 'topic:tea', scope: 'personal', title: 'Tea', content: `## Summary\n- Morning tea [m:${seeded.mPersonal.id}]\n`, summary: 'New', expectedRevision: null, proposedBy: 'claude-desktop',
+    }); vault.save(); return made; });
+    const listed = async (show: string) => ((await handleApi(session, 'GET', '/api/pulse', new URLSearchParams({ show }), Buffer.alloc(0))).body as { proposals: Array<{ id: string; change: unknown }> }).proposals.filter((p) => p.change !== null).map((p) => p.id);
+    expect(await listed(newest.id)).toEqual([newest.id]);
+    expect(await listed('unknown')).toHaveLength(1);
   });
 
   it('keeps source notes, links between summaries, and suggested changes on a summary', () => {

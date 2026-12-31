@@ -1,3 +1,5 @@
+import { tameOneLine } from './text-safe.js';
+
 /**
  * ADR 0114 D7: what an approval screen shows for a change. Worked out from the
  * two exact texts, never from the app's own description, and nothing that
@@ -120,7 +122,12 @@ function joinAcrossSpaces(parts: ChangePart[]): ChangePart[] {
   return out;
 }
 
-const EMOJI = /\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[#*0-9]/u;
+const EMOJI = /\p{Extended_Pictographic}/u;
+const EMOJI_END = /\p{Extended_Pictographic}|\p{Emoji_Modifier}|\ufe0f/u;
+/** Marks drawn through or around a letter. Struck-out text is this screen's sign for removed words. */
+const STRIKE = /[\u0334-\u0338\u1cd4\u1ce2-\u1ce8\u20d2\u20d3\u20d8-\u20da\u20dd-\u20e0\u20e2-\u20e6\u20ea\u20eb\u{10a39}\u{16af0}-\u{16af4}\u{1bc9e}\u{1d167}-\u{1d169}]/u;
+/** More marks than this on one letter spill over the lines around it. */
+const MARKS_ON_A_LETTER = 3;
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\u{e0100}-\u{e01ef}]/u;
 const ODD_SPACE = /[^\S \n\t]/u;
 /** Letters of other alphabets that are drawn like a plain Latin one. */
@@ -193,9 +200,17 @@ function pieces(text: string): Piece[] {
     if (last?.note === words && shown === '') last.raw += c.length;
     else out.push({ text: shown, note: words, raw: c.length });
   };
+  let marks = 0;
   chars.forEach((c, k) => {
-    const joinsEmoji = (c === '\u200d' || c === '\ufe0f') && k > 0 && (EMOJI.test(chars[k - 1]!) || chars[k - 1] === '\ufe0f');
-    if (c === '\n' || c === '\t' || joinsEmoji) plain += c;
+    marks = /\p{M}/u.test(c) ? marks + 1 : 0;
+    const before = chars[k - 1] ?? '';
+    const after = chars[k + 1] ?? '';
+    const partOfEmoji =
+      (c === '\u200d' && EMOJI_END.test(before) && EMOJI.test(after)) ||
+      (c === '\u20e3' && before === '\ufe0f' && /[#*0-9]/.test(chars[k - 2] ?? '')) ||
+      (c === '\ufe0f' && (EMOJI.test(before) || (/[#*0-9]/.test(before) && after === '\u20e3')));
+    if (c === '\n' || c === '\t' || partOfEmoji) plain += c;
+    else if (STRIKE.test(c) || (marks > MARKS_ON_A_LETTER && !HIDDEN.test(c))) note(c, '', 'mark drawn over the letter');
     else if (HIDDEN.test(c)) note(c, '', 'hidden character');
     else if (ODD_SPACE.test(c)) note(c, ' ', 'unusual space');
     else if (suspect.has(k)) note(c, c, `not the usual ${oddLetter(c)!}`);
@@ -272,7 +287,7 @@ export interface SummaryChange {
   is_new: boolean;
   /** Title and kind, when they change. */
   fields: Array<{ label: 'Title' | 'Kind'; before: ShownText[]; after: ShownText[] }>;
-  /** Names of the memories a new summary cites. A change marks its sources in place instead. */
+  /** Names of the memories a new summary cites, already in quotes. A change marks its sources in place instead. */
   sources: string[];
   /** Null when the text itself stays the same. */
   text: ChangeView | null;
@@ -280,11 +295,71 @@ export interface SummaryChange {
 
 const SOURCE = /\[m:([A-Za-z0-9_-]{2,80})\]/g;
 
+/** An app's own words, on one line inside quotes they cannot close. */
+export function quoted(text: string, max: number): string {
+  return `“${tameOneLine(text, max).replace(/[“”„‟«»"＂〝〞〟❝❞‹›]/gu, "'")}”`;
+}
+
+const PAGE_KINDS: Record<string, string> = { person: 'Person', org: 'Company', property: 'Property', topic: 'Topic' };
+
+/** Where a suggested summary goes, from its address and never from the app's own title or kind. */
+export function summaryPlace(key: string, scope: string): string {
+  const [kind = '', name = ''] = key.split(':');
+  const what = key === 'me' ? 'Your own profile' : `${PAGE_KINDS[kind] ?? 'Summary'} ${quoted(name || key, 80)}`;
+  return `${what}, in ${exactFolder(scope)}`;
+}
+
+/** A folder's friendly name, with its full name too whenever another folder could be drawn the same. */
+export function exactFolder(scope: string): string {
+  if (scope === 'conversations') return 'AI notes';
+  const words = scope.split('-');
+  const name = words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(scope) && scope !== 'ai-notes' ? name : `${name} (${tameOneLine(scope, 200)})`;
+}
+
+const SOURCE_NAME_MAX = 60;
+
+/** Two different memories never get the same name: what sets them apart is added, or a number when nothing would show. */
+function sourceNames(ids: Iterable<string>, sourceText: (id: string) => string | null): Map<string, string> {
+  const drawnAs = (text: string): string => [...text.normalize('NFKC')].map((c) => oddLetter(c) ?? c).join('');
+  const names = new Map<string, string>();
+  const used: Array<{ whole: string; short: string }> = [];
+  for (const id of new Set(ids)) {
+    const text = tameOneLine(sourceText(id) ?? '', Number.MAX_SAFE_INTEGER);
+    if (text === '') continue;
+    const whole = drawnAs(text);
+    const short = drawnAs(tameOneLine(text, SOURCE_NAME_MAX));
+    const twins = used.filter((u) => u.short === short);
+    let name = quoted(text, SOURCE_NAME_MAX) + (tameOneLine(text, SOURCE_NAME_MAX) === text ? '' : ' …');
+    if (twins.length > 0) {
+      const apart = Math.min(...twins.map((t) => firstDifference(t.whole, whole)));
+      if (apart > 0 && twins.every((t) => t.whole !== whole)) {
+        const chars = [...text.normalize('NFKC')];
+        name += ` ${quoted(chars.slice(Math.max(0, apart - 10)).join('') || 'ends there', SOURCE_NAME_MAX)}`;
+      }
+      name += ` (memory ${twins.length + 1} that starts this way)`;
+    }
+    used.push({ whole, short });
+    names.set(id, name);
+  }
+  return names;
+}
+
+function firstDifference(a: string, b: string): number {
+  const x = [...a];
+  const y = [...b];
+  let at = 0;
+  while (at < x.length && at < y.length && x[at] === y[at]) at += 1;
+  return at;
+}
+
 /**
- * A suggested summary, ready to draw. `sourceName` names a real memory; a code
- * for anything else stays as written, because an app can put words in one.
+ * A suggested summary, ready to draw. `sourceText` gives a real memory's words;
+ * a code for anything else stays as written, because an app can put words in one.
  */
-export function summaryChange(current: SummarySide | null, next: SummarySide, sourceName: (id: string) => string | null): SummaryChange {
+export function summaryChange(current: SummarySide | null, next: SummarySide, sourceText: (id: string) => string | null): SummaryChange {
+  const ids = `${current?.content ?? ''}\n${next.content}`.matchAll(SOURCE);
+  const names = sourceNames([...ids].map((m) => m[1]!), sourceText);
   const cited = new Set<string>();
   const sources = (list: ShownText[], changed: boolean): ShownText[] =>
     list.flatMap((piece) => {
@@ -292,13 +367,13 @@ export function summaryChange(current: SummarySide | null, next: SummarySide, so
       const out: ShownText[] = [];
       let from = 0;
       for (const match of piece.text.matchAll(SOURCE)) {
-        const name = sourceName(match[1]!);
-        if (name === null) continue;
+        const name = names.get(match[1]!);
+        if (name === undefined) continue;
         cited.add(name);
         const before = piece.text.slice(from, match.index);
         const shown = changed ? before : before.replace(/ $/, '');
         if (shown) out.push({ text: shown });
-        if (changed) out.push({ text: '', note: `from “${name}”` });
+        if (changed) out.push({ text: '', note: `from ${name}` });
         from = match.index + match[0].length;
       }
       const rest = piece.text.slice(from);

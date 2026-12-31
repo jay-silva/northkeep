@@ -1,14 +1,13 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { LivingPageError, summaryChange, tameOneLine, type LivingPageProposalView, type LivingPageView } from '@northkeep/core';
+import { LivingPageError, quoted, summaryChange, summaryPlace, type LivingPageProposalView, type LivingPageView } from '@northkeep/core';
 import { ChangeText, Pieces } from './ChangeText';
-import { folderName } from './lib/memory-view';
 import { showToast } from './lib/toast';
 import { useVaultSession } from './lib/vault-session';
 import { Button, ErrorNote, colors, type } from './ui';
 
 /** One suggested summary: every changed word, worked out here from both exact texts (ADR 0114 D7). */
-export function SummaryChange({ proposal, onDone }: { proposal: LivingPageProposalView; onDone?: () => void }) {
+export function SummaryChange({ proposal, onAnswer, onDone }: { proposal: LivingPageProposalView; onAnswer?: () => void; onDone?: () => void }) {
   const session = useVaultSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -19,14 +18,17 @@ export function SummaryChange({ proposal, onDone }: { proposal: LivingPagePropos
   } catch (err) {
     if (!(err instanceof LivingPageError) || err.code !== 'not_found') throw err;
   }
-  const change = summaryChange(current, proposal, (id) => {
-    const memory = session.getMemory(id);
-    return memory === undefined ? null : tameOneLine(memory.content, 60) || null;
-  });
+  const revision = current?.revision ?? null;
+  const change = useMemo(
+    () => summaryChange(current, proposal, (id) => session.getMemory(id)?.content ?? null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a proposal and a revision never change their text
+    [proposal.id, revision],
+  );
 
   async function answer(run: () => Promise<unknown>, said: string) {
     setBusy(true);
     setError(null);
+    onAnswer?.();
     try {
       await run();
       showToast(said);
@@ -41,12 +43,12 @@ export function SummaryChange({ proposal, onDone }: { proposal: LivingPagePropos
 
   return (
     <View style={styles.card}>
-      <Text style={styles.small}>{tameOneLine(proposal.proposed_by.replace(/^mcp:/, ''), 80)} (as the app reported) wants to {change.is_new ? 'add' : 'change'} a summary</Text>
+      <Text style={styles.small}>{quoted(proposal.proposed_by.replace(/^mcp:/, ''), 80)} (as the app reported) wants to {change.is_new ? 'add' : 'change'} a summary</Text>
       <Text style={styles.title} accessibilityRole="header">
-        {tameOneLine(proposal.title || proposal.key, 200)}
+        {quoted(proposal.title || proposal.key, 200)}
       </Text>
-      {proposal.summary ? <Text style={styles.small}>Its reason: “{tameOneLine(proposal.summary, 200)}”</Text> : null}
-      {change.is_new ? <Text style={styles.small}>Folder: {folderName(proposal.scope)}</Text> : null}
+      <Text style={styles.small}>{summaryPlace(proposal.key, proposal.scope)}</Text>
+      {proposal.summary ? <Text style={styles.small}>The app’s reason: {quoted(proposal.summary, 200)}</Text> : null}
       {change.fields.map((field) => (
         <Text key={field.label} style={styles.text}>
           {field.label}: {field.before.length ? <Text style={styles.cut}><Pieces pieces={field.before} /></Text> : null}{' '}
@@ -58,7 +60,7 @@ export function SummaryChange({ proposal, onDone }: { proposal: LivingPagePropos
           <ChangeText view={change.text} isNew={change.is_new} />
         </View>
       ) : null}
-      {change.sources.length ? <Text style={styles.small}>From: {change.sources.map((name) => `“${name}”`).join(', ')}</Text> : null}
+      {change.sources.length ? <Text style={styles.small}>From: {change.sources.join(', ')}</Text> : null}
       <ErrorNote message={error} />
       <View style={styles.buttons}>
         <Button title="Yes" style={styles.button} disabled={busy} onPress={() => void answer(() => session.acceptLivingPageProposal(proposal.id), 'Updated')} />
