@@ -1,10 +1,11 @@
+import { MovedError, isPasswordCredential, type AccountRef, type Accounts } from './accounts.js';
 import { OLD_PROBE_TOKEN, waitingTotal, type ClosedAccounts } from './closed-accounts.js';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { createOAuthMetadata, mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import { redirectUriMatches } from '@modelcontextprotocol/sdk/server/auth/handlers/authorize.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { OAuthError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import { InvalidGrantError, OAuthError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { parseProjectSlug } from './generated/project-doc.js';
 import { livingPageCompoundKey, parseLivingPageMeta, type LivingPageMeta } from './generated/living-page-doc.js';
 import { SHARED_ENTRY_CAP_BYTES, SHARED_PROJECT_ENTRY_CAP_BYTES } from './generated/agent-write-limits.js';
@@ -58,6 +59,7 @@ import {
   wrapDek,
 } from './crypto.js';
 
+const MIN_CREDENTIAL_LENGTH = 16;
 const PAIRING_TTL_MS = 10 * 60 * 1000;
 const RATE_LIMIT_DEFAULT = 120;
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
@@ -103,6 +105,8 @@ export type ConnectorServerOptions = {
   maintenanceLog?: (line: string) => void;
   clientSecretBinder?: ClientSecretBinder;
   closed?: ClosedAccounts;
+  /** ADR 0116. Without it, an account is its credential's hash, as before. */
+  accounts?: Accounts;
   cimd?: CimdLookup;
 };
 
@@ -140,31 +144,47 @@ export function createConnectorServer(
 
   const gate = connectorGateFromEnv(process.env);
 
-  async function stampEntitlement(req: Request, accountHash: string): Promise<void> {
-    if (!gate.entitlementSecret) return;
+  /** True when this request carries a live pass this account may use. Bound to the origin, so accounts from one key share it. */
+  async function holdsPass(req: Request, origin: string): Promise<boolean> {
+    if (!gate.entitlementSecret) return false;
     const raw = req.headers['x-nb-entitlement'];
     const token = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw[0] : null;
-    if (!token) return;
+    if (!token) return false;
     const claims = verifyEntitlement(gate.entitlementSecret, token);
-    if (!claims || typeof claims.nonce !== 'string' || claims.nonce.length === 0) return;
+    if (!claims || typeof claims.nonce !== 'string' || claims.nonce.length === 0) return false;
     const now = Date.now();
     try {
       const expiresAt = claims.exp * 1000 + ENTITLEMENT_NONCE_WINDOW_MS;
-      if (!(await storage.bindEntitlementNonce(sha256hex(claims.nonce), accountHash, expiresAt, now))) return;
-      await storage.setEntitledUntil(accountHash, now + ENTITLEMENT_GRACE_MS);
+      if (await storage.bindEntitlementNonce(sha256hex(claims.nonce), origin, expiresAt, now)) return true;
+      return (await opts.accounts?.heldPass(origin)) ?? false;
     } catch {
-      return;
+      return false;
     }
   }
 
-  async function isEntitled(accountHash: string): Promise<boolean> {
+  async function isEntitled(accountHash: string, origin: string): Promise<boolean> {
     if (!gate.on) return true;
-    if (gate.allowlist?.has(accountHash)) return true;
+    if (gate.allowlist?.has(origin)) return true;
     if (gate.entitlementSecret) {
       const until = await storage.getEntitledUntil(accountHash);
       if (until !== null && until > Date.now()) return true;
     }
     return false;
+  }
+
+  /** The subscription check, then the account opened if it is new. False means nothing was written. */
+  async function admit(req: Request, device: Device): Promise<boolean> {
+    const pass = await holdsPass(req, device.origin);
+    if (!pass && !(await isEntitled(device.id, device.origin))) return false;
+    if (!opts.accounts) await storage.upsertAccount(device.id);
+    else if (!device.known) await opts.accounts.openFirst(device.id);
+    if (pass) await stamp(device.id, device.origin);
+    return true;
+  }
+
+  async function stamp(accountHash: string, origin: string): Promise<void> {
+    await storage.setEntitledUntil(accountHash, Date.now() + ENTITLEMENT_GRACE_MS);
+    await opts.accounts?.recordPass(origin);
   }
 
   function deny402(res: Response): void {
@@ -187,6 +207,10 @@ export function createConnectorServer(
     const candidate = await wrapDek(await generateDek(), connKek);
     const winner = await storage.ensureAccountDekWrap(accountHash, candidate);
     return (await unwrapDekRotating(winner, KEK_LABEL_CONNECTOR_TOKEN, connToken, kekPepper, previousKekPepper)).dek;
+  }
+
+  function denyMoved(res: Response): void {
+    res.status(403).json({ error: 'This online copy was moved to a newer sign-in. Update NorthKeep on this device.', moved: true });
   }
 
   function deny409(res: Response): void {
@@ -251,49 +275,147 @@ export function createConnectorServer(
     next();
   });
 
-  const { closed } = opts;
+  const { closed, accounts } = opts;
   if (closed) {
-    app.use((req: Request, res: Response, next: NextFunction) => {
+    app.use((req: Request, _res: Response, next: NextFunction) => {
       if (req.method === 'GET' && req.path === '/') return next();
-      void (async () => {
-        await closed.look();
-        const accountHash = bearerAccount(req);
-        if (accountHash && !/^\/(mcp|client\/account)\/?$/i.test(req.path) && (await closed.isClosed(accountHash))) {
-          res.status(403).json({ error: 'The shared data for this vault was deleted.', deleted: true });
-          return;
-        }
-        next();
-      })().catch(next);
+      closed.look().then(() => next(), next);
+    });
+  }
+
+  // The one place a device's credential becomes an account (ADR 0116). A route reads the answer with deviceOf.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (!/^\/(client|pair)(\/|$)/i.test(req.path)) return next();
+    void (async () => {
+      const token = bearerToken(req);
+      if (!token) return next();
+      const hash = sha256hex(token);
+      const ref = accounts ? await accounts.resolve(hash) : { id: hash, role: 'full' as const, known: true, origin: hash, swaps: 0 };
+      devices.set(req, { ...ref, token, hash });
+      if (/^\/client\/account(\/(create|swap))?\/?$/i.test(req.path)) return next();
+      if (await closed?.isClosed(ref.id)) {
+        res.status(403).json({ error: 'The shared data for this vault was deleted.', deleted: true });
+        return;
+      }
+      if (ref.role !== 'full') return denyMoved(res);
+      // Only create and swap make an account for one of these. Opened on first use, its origin would be wrong.
+      if (!ref.known && isPasswordCredential(token)) {
+        res.status(404).json({ error: 'There is no online copy for this vault yet.', known: false });
+        return;
+      }
+      next();
+    })().catch(next);
+  });
+
+  if (closed) {
+    const state = async (d: Device): Promise<Record<string, unknown>> => ({
+      ...(await closed.status(d.id)),
+      // Left out until swaps are on, which is how an app knows to stay with the old credential.
+      ...(accounts && (accounts.on || d.id !== d.hash || d.role === 'close') ? { known: d.known, role: d.role } : {}),
     });
 
     app.get('/client/account', asyncRoute(async (req: Request, res: Response) => {
-      const accountHash = bearerAccount(req);
-      if (!accountHash) {
-        res.status(401).json({ error: 'Missing or malformed bearer connector token.' });
-        return;
-      }
-      res.set('Cache-Control', 'no-store').json(await closed.status(accountHash));
+      const device = deviceOf(req, res);
+      if (!device) return;
+      res.set('Cache-Control', 'no-store').json(await state(device));
     }));
 
     app.delete('/client/account', asyncRoute(async (req: Request, res: Response) => {
-      const token = bearerToken(req);
-      if (!token) {
-        res.status(401).json({ error: 'Missing or malformed bearer connector token.' });
-        return;
-      }
-      if (token === OLD_PROBE_TOKEN) {
+      const device = deviceOf(req, res);
+      if (!device) return;
+      if (device.token === OLD_PROBE_TOKEN) {
         res.status(403).json({ error: 'This account cannot be closed.' });
         return;
       }
-      const accountHash = sha256hex(token);
-      const before = await closed.status(accountHash);
+      const before = await closed.status(device.id);
       const shown = typeof req.query.waiting === 'string' && /^\d{1,9}$/.test(req.query.waiting) ? Number(req.query.waiting) : 0;
       if (before.state === 'open' && req.query.waiting !== 'any' && waitingTotal(before.waiting) > shown) {
         res.status(409).json({ error: 'More saves are waiting than were shown.', waiting: before.waiting });
         return;
       }
-      await closed.close(accountHash);
-      res.set('Cache-Control', 'no-store').json(await closed.status(accountHash));
+      await closed.close(device.id);
+      res.set('Cache-Control', 'no-store');
+      // Older apps then show that deletion did not finish. It did not: another copy is open.
+      if (device.hash === device.origin && (await accounts?.otherOpen(device.id, device.origin))) {
+        res.status(409).json({ ...(await state(device)), error: 'Another online copy made with this recovery key is still open.', other_account_open: true, own_closed: true });
+        return;
+      }
+      res.json(await state(device));
+    }));
+  }
+
+  if (closed && accounts?.on) {
+    /** The second credential in the body, or null after answering. */
+    const other = (req: Request, res: Response, field: 'old' | 'new', device: Device): string | null => {
+      const value = ((req.body ?? {}) as Record<string, unknown>)[field];
+      if (typeof value !== 'string' || value.length < MIN_CREDENTIAL_LENGTH || value.length > 512 || value === OLD_PROBE_TOKEN || device.token === OLD_PROBE_TOKEN || isPasswordCredential(value) !== (field === 'new') || isPasswordCredential(device.token) !== (field === 'old')) {
+        res.status(400).json({ error: `Provide the ${field} credential.` });
+        return null;
+      }
+      return value;
+    };
+
+    app.post('/client/account/create', express.json({ limit: '4kb' }), asyncRoute(async (req: Request, res: Response) => {
+      const device = deviceOf(req, res);
+      if (!device) return;
+      const old = other(req, res, 'old', device);
+      if (old === null) return;
+      if (device.role !== 'full') return denyMoved(res);
+      const oldHash = sha256hex(old);
+      const pass = await holdsPass(req, oldHash);
+      if (!pass && !(await isEntitled(device.id, oldHash))) return deny402(res);
+      const made = await accounts.create(device.hash, oldHash, (req.body as { confirmed?: unknown }).confirmed === true);
+      if (made.answer === 'swap_instead') {
+        res.status(409).json({ error: 'This recovery key already has an online copy. Swap its sign-in instead.', swap_instead: true });
+        return;
+      }
+      if (made.answer === 'deleted') {
+        res.status(409).json({ error: 'The online copy was deleted. Confirm to start a new one.', deleted: true });
+        return;
+      }
+      if (pass) await stamp(made.id, await accounts.originOf(made.id));
+      res.set('Cache-Control', 'no-store').status(200).json({ ok: true, created: made.answer === 'created' });
+    }));
+
+    app.post('/client/account/swap', express.json({ limit: '4kb' }), asyncRoute(async (req: Request, res: Response) => {
+      const device = deviceOf(req, res);
+      if (!device) return;
+      const next = other(req, res, 'new', device);
+      if (next === null) return;
+      const wraps = async (): Promise<{ expectedWrap: string; newWrap: string }> => {
+        const dek = await resolveAccountDek(device.id, device.token);
+        const newWrap = await wrapDek(dek, await deriveKek(KEK_LABEL_CONNECTOR_TOKEN, next, kekPepper));
+        return { expectedWrap: (await storage.getAccountDekWrap(device.id)) ?? '', newWrap };
+      };
+      let answer;
+      try {
+        answer = await accounts.swap(device.hash, sha256hex(next), wraps);
+      } catch (err) {
+        if (!(err instanceof ConnectorCryptoError)) throw err;
+        // A swap that finished meanwhile re-locked the key.
+        const now = await accounts.resolve(device.hash);
+        if (now.role === 'full') return deny409(res);
+        answer = await accounts.swap(device.hash, sha256hex(next), wraps);
+      }
+      res.set('Cache-Control', 'no-store');
+      switch (answer) {
+        case 'swapped':
+        case 'again':
+          res.json({ ok: true });
+          return;
+        case 'deleted':
+          res.status(403).json({ error: 'The shared data for this vault was deleted.', deleted: true });
+          return;
+        case 'unknown':
+          res.status(404).json({ error: 'There is no online copy to move.', known: false });
+          return;
+        case 'changed':
+          res.status(503).json({ error: 'The online copy changed at the same moment. Try again.' });
+          return;
+        case 'moved_elsewhere':
+        case 'new_in_use':
+          res.status(409).json({ error: 'The online copy was moved from another vault.', moved_elsewhere: true });
+      }
     }));
   }
 
@@ -402,19 +524,10 @@ export function createConnectorServer(
   );
 
   app.post('/pair/start', express.json({ limit: '4kb' }), asyncRoute(async (req: Request, res: Response) => {
-    const auth = req.headers['authorization'];
-    const token = typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7) : null;
-    if (!token || token.length < 16) {
-      res.status(401).json({ error: 'Missing or malformed bearer connector token.' });
-      return;
-    }
-    const accountHash = sha256hex(token);
-    await stampEntitlement(req, accountHash);
-    if (!(await isEntitled(accountHash))) {
-      deny402(res);
-      return;
-    }
-    await storage.upsertAccount(accountHash);
+    const device = deviceOf(req, res);
+    if (!device) return;
+    const { id: accountHash, token } = device;
+    if (!(await admit(req, device))) return deny402(res);
     let dek: Uint8Array;
     try {
       dek = await resolveAccountDek(accountHash, token);
@@ -428,7 +541,7 @@ export function createConnectorServer(
     const code = generatePairingCode();
     const expiresAt = Date.now() + PAIRING_TTL_MS;
     const pairWrap = await wrapDek(dek, await deriveKek(KEK_LABEL_PAIRING_CODE, code, kekPepper));
-    await storage.putPairingCode(sha256hex(code), accountHash, expiresAt, pairWrap);
+    if (!(await storage.putPairingCode(sha256hex(code), accountHash, expiresAt, pairWrap, device.swaps))) return denyMoved(res);
     res.status(200).json({
       pairing_code: code,
       expires_in: Math.floor(PAIRING_TTL_MS / 1000),
@@ -460,6 +573,15 @@ export function createConnectorServer(
       if (await closed?.isClosed(sha256hex(connectorToken))) {
         res.status(409).json({ error: 'This account was deleted. Nothing was written.' });
         return;
+      }
+      if (accounts) {
+        const hash = sha256hex(connectorToken);
+        const ref = await accounts.resolve(hash);
+        if (ref.id !== hash || ref.role !== 'full') {
+          res.status(409).json({ error: 'This account was moved to another sign-in. Nothing was written.' });
+          return;
+        }
+        if (!ref.known) await accounts.openFirst(hash);
       }
       let seeded;
       try {
@@ -540,8 +662,12 @@ export function createConnectorServer(
 
     let code: string;
     try {
-      code = await provider.mintAuthorizationCode({ clientId, accountHash, codeChallenge, redirectUri, resource, dek });
+      code = await provider.mintAuthorizationCode({ clientId, accountHash, codeChallenge, redirectUri, resource, dek, swaps: consumed.swaps });
     } catch (err) {
+      if (err instanceof InvalidGrantError) {
+        rerenderError('That code is wrong, used, or expired. Get a new one in NorthKeep.');
+        return;
+      }
       if (err instanceof OAuthError) {
         rerenderError('This app requested an unexpected resource and was refused.');
         return;
@@ -579,7 +705,7 @@ export function createConnectorServer(
       res.status(401).json({ jsonrpc: '2.0', error: { code: -32001, message: 'Token not bound to an account' }, id: null });
       return;
     }
-    if (!(await isEntitled(accountHash))) {
+    if (!(await isEntitled(accountHash, (await accounts?.originOf(accountHash)) ?? accountHash))) {
       res.status(402).json({
         jsonrpc: '2.0',
         error: { code: -32002, message: 'An active NorthKeep subscription is required to use the connector.' },
@@ -631,17 +757,10 @@ export function createConnectorServer(
   });
 
   app.get('/client/manifest', asyncRoute(async (req: Request, res: Response) => {
-    const accountHash = bearerAccount(req);
-    if (!accountHash) {
-      res.status(401).json({ error: 'Missing or malformed bearer connector token.' });
-      return;
-    }
-    await stampEntitlement(req, accountHash);
-    if (!(await isEntitled(accountHash))) {
-      deny402(res);
-      return;
-    }
-    await storage.upsertAccount(accountHash);
+    const device = deviceOf(req, res);
+    if (!device) return;
+    const accountHash = device.id;
+    if (!(await admit(req, device))) return deny402(res);
     const entries = await storage.listEntries(accountHash);
     res.status(200).json({
       entries: entries.map((e) => ({ entry_id: e.entryId, entry_hash: e.entryHash ?? '', scope: e.scope, pending: e.pending === true })),
@@ -650,22 +769,14 @@ export function createConnectorServer(
   }));
 
   app.put('/client/entries', express.json({ limit: CLIENT_BODY_LIMIT }), asyncRoute(async (req: Request, res: Response) => {
-    const connToken = bearerToken(req);
-    const accountHash = connToken ? sha256hex(connToken) : null;
-    if (!connToken || !accountHash) {
-      res.status(401).json({ error: 'Missing or malformed bearer connector token.' });
-      return;
-    }
+    const device = deviceOf(req, res);
+    if (!device) return;
+    const { id: accountHash, token: connToken } = device;
     if (putBodyHasNul(req.body)) {
       res.status(400).json({ error: 'A name or id contains a character the connector cannot store (U+0000).' });
       return;
     }
-    await stampEntitlement(req, accountHash);
-    if (!(await isEntitled(accountHash))) {
-      deny402(res);
-      return;
-    }
-    await storage.upsertAccount(accountHash);
+    if (!(await admit(req, device))) return deny402(res);
     const body = req.body as { scopes?: unknown; entries?: unknown; shared_at?: unknown };
     if (!Array.isArray(body.scopes) || !Array.isArray(body.entries)) {
       res.status(400).json({ error: 'Provide a scopes[] array and an entries[] array.' });
@@ -808,11 +919,9 @@ export function createConnectorServer(
   }));
 
   app.delete('/client/scope/:scope', asyncRoute(async (req: Request, res: Response) => {
-    const accountHash = bearerAccount(req);
-    if (!accountHash) {
-      res.status(401).json({ error: 'Missing or malformed bearer connector token.' });
-      return;
-    }
+    const device = deviceOf(req, res);
+    if (!device) return;
+    const accountHash = device.id;
     const scope = req.params.scope ?? '';
     if (!scope) {
       res.status(400).json({ error: 'Provide a scope to unshare.' });
@@ -822,11 +931,8 @@ export function createConnectorServer(
       res.status(400).json({ error: 'A name or id contains a character the connector cannot store (U+0000).' });
       return;
     }
-    await stampEntitlement(req, accountHash);
-    const paid = await isEntitled(accountHash);
-    if (paid) {
-      await storage.upsertAccount(accountHash);
-    } else if (!(await storage.hasAccount(accountHash))) {
+    const paid = await admit(req, device);
+    if (!paid && !(await storage.hasAccount(accountHash))) {
       res.status(200).json({ ok: true, scope, deleted: 0 });
       return;
     }
@@ -846,20 +952,12 @@ export function createConnectorServer(
   }));
 
   app.get('/client/pending', asyncRoute(async (req: Request, res: Response) => {
-    const connToken = bearerToken(req);
-    const accountHash = connToken ? sha256hex(connToken) : null;
-    if (!connToken || !accountHash) {
-      res.status(401).json({ error: 'Missing or malformed bearer connector token.' });
-      return;
-    }
+    const device = deviceOf(req, res);
+    if (!device) return;
+    const { id: accountHash, token: connToken } = device;
     const version = typeof req.query.v === 'string' && /^[0-9]{1,3}$/.test(req.query.v) ? Number(req.query.v) : 1;
     const v2 = version >= 2;
-    await stampEntitlement(req, accountHash);
-    if (!(await isEntitled(accountHash))) {
-      deny402(res);
-      return;
-    }
-    await storage.upsertAccount(accountHash);
+    if (!(await admit(req, device))) return deny402(res);
     const pending = await storage.listPendingEntries(accountHash);
     await opts.betweenPendingReads?.();
     const tombstonedScopes = new Set((await storage.listTombstones(accountHash)).map((t) => t.scope));
@@ -1030,21 +1128,14 @@ export function createConnectorServer(
   }));
 
   app.post('/client/ack', express.json({ limit: CLIENT_BODY_LIMIT }), asyncRoute(async (req: Request, res: Response) => {
-    const accountHash = bearerAccount(req);
-    if (!accountHash) {
-      res.status(401).json({ error: 'Missing or malformed bearer connector token.' });
-      return;
-    }
+    const device = deviceOf(req, res);
+    if (!device) return;
+    const accountHash = device.id;
     if (ackBodyHasNul(req.body)) {
       res.status(400).json({ error: 'A name or id contains a character the connector cannot store (U+0000).' });
       return;
     }
-    await stampEntitlement(req, accountHash);
-    if (!(await isEntitled(accountHash))) {
-      deny402(res);
-      return;
-    }
-    await storage.upsertAccount(accountHash);
+    if (!(await admit(req, device))) return deny402(res);
     const body = req.body as { acked?: unknown; forgets?: unknown; replaces?: unknown; keep_forgets?: unknown; answers?: unknown; tidies?: unknown };
     const acked = Array.isArray(body.acked) ? body.acked : [];
     const answerAcks = Array.isArray(body.answers) ? body.answers.filter((r): r is string => typeof r === 'string') : [];
@@ -1094,11 +1185,9 @@ export function createConnectorServer(
   }));
 
   app.post('/client/discard', express.json({ limit: CLIENT_BODY_LIMIT }), asyncRoute(async (req: Request, res: Response) => {
-    const accountHash = bearerAccount(req);
-    if (!accountHash) {
-      res.status(401).json({ error: 'Missing or malformed bearer connector token.' });
-      return;
-    }
+    const device = deviceOf(req, res);
+    if (!device) return;
+    const accountHash = device.id;
     const raw = (req.body as { server_ids?: unknown } | undefined)?.server_ids;
     if (!Array.isArray(raw) || !raw.every((id) => typeof id === 'string')) {
       res.status(400).json({ error: 'Provide a server_ids array of strings.' });
@@ -1108,12 +1197,7 @@ export function createConnectorServer(
       res.status(400).json({ error: 'A name or id contains a character the connector cannot store (U+0000).' });
       return;
     }
-    await stampEntitlement(req, accountHash);
-    if (!(await isEntitled(accountHash))) {
-      deny402(res);
-      return;
-    }
-    await storage.upsertAccount(accountHash);
+    if (!(await admit(req, device))) return deny402(res);
     if (raw.length > MAX_SHARED_ENTRIES) {
       res.status(413).json({ error: `Too many ids in one discard (${raw.length}). The cap is ${MAX_SHARED_ENTRIES}.` });
       return;
@@ -1150,6 +1234,7 @@ export function createConnectorServer(
   });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof MovedError && !res.headersSent) return denyMoved(res);
     const e = err as { status?: unknown; statusCode?: unknown; message?: unknown };
     const raw = typeof e?.status === 'number' ? e.status : typeof e?.statusCode === 'number' ? e.statusCode : 500;
     const status = raw >= 400 && raw < 600 ? raw : 500;
@@ -1195,13 +1280,24 @@ function resolveKekPeppers(storage: ConnectorStorage): { current: Uint8Array; pr
 function bearerToken(req: Request): string | null {
   const auth = req.headers['authorization'];
   const token = typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7) : null;
-  if (!token || token.length < 16) return null;
+  if (!token || token.length < MIN_CREDENTIAL_LENGTH) return null;
   return token;
 }
 
-function bearerAccount(req: Request): string | null {
-  const token = bearerToken(req);
-  return token ? sha256hex(token) : null;
+/** The account a device's credential opens, and the credential itself for unlocking its data key. */
+interface Device extends AccountRef {
+  token: string;
+  hash: string;
+}
+
+const devices = new WeakMap<Request, Device>();
+
+/** Null after answering 401. */
+function deviceOf(req: Request, res: Response): Device | null {
+  const device = devices.get(req);
+  if (device) return device;
+  res.status(401).json({ error: 'Missing or malformed bearer connector token.' });
+  return null;
 }
 
 type AsyncHandler = (req: Request, res: Response) => Promise<void>;

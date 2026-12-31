@@ -125,7 +125,9 @@ export async function seedReviewerAccount(
   const pairingCode = generatePairingCode();
   const pairWrap = await wrapDek(dek, await deriveKek(KEK_LABEL_PAIRING_CODE, pairingCode, pepper));
   const pairingExpiresAt = now + PAIRING_TTL_MS;
-  await storage.putPairingCode(sha256hex(pairingCode), accountHash, pairingExpiresAt, pairWrap);
+  if (!(await storage.putPairingCode(sha256hex(pairingCode), accountHash, pairingExpiresAt, pairWrap))) {
+    throw new Error('This account was moved to another sign-in.');
+  }
   return { accountHash, pairingCode, pairingExpiresAt, rowsWritten: SAMPLE_ROWS.length };
 }
 

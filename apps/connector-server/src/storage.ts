@@ -12,6 +12,8 @@ export interface StoredOAuthCode {
   audience: string;
   expiresAt: number;
   dekWrap: string;
+  /** The account's swap count when this sign-in started (ADR 0116). Missing means 0. */
+  swaps?: number;
 }
 
 /** An access- or refresh-token record. `expiresAt` is SECONDS since epoch (matches AuthInfo). */
@@ -22,6 +24,7 @@ export interface StoredOAuthToken {
   expiresAt: number;
   kind: 'access' | 'refresh';
   dekWrap: string;
+  swaps?: number;
 }
 
 export interface SharedEntry {
@@ -129,8 +132,9 @@ export interface ConnectorStorage {
   getAccountDekWrap(accountHash: string): Promise<string | null>;
   replaceAccountDekWrap(accountHash: string, expectedWrap: string, newWrap: string): Promise<void>;
 
-  putPairingCode(codeHash: string, accountHash: string, expiresAt: number, dekWrap: string): Promise<void>;
-  consumePairingCode(codeHash: string): Promise<{ accountHash: string; dekWrap: string } | null>;
+  /** The three puts below save nothing and answer false when the account's credential was swapped since. */
+  putPairingCode(codeHash: string, accountHash: string, expiresAt: number, dekWrap: string, swaps?: number): Promise<boolean>;
+  consumePairingCode(codeHash: string): Promise<{ accountHash: string; dekWrap: string; swaps?: number } | null>;
 
   getClient(clientId: string): Promise<OAuthClientInformationFull | undefined>;
   registerClient(client: OAuthClientInformationFull, clientSecretHash: string | null): Promise<void>;
@@ -140,11 +144,11 @@ export interface ConnectorStorage {
   listClientSecretCandidates(): Promise<StoredClientRow[]>;
   casClientRow(clientId: string, oldJson: string, newJson: string, clientSecretHash: string): Promise<boolean>;
 
-  putCode(codeHash: string, rec: StoredOAuthCode): Promise<void>;
+  putCode(codeHash: string, rec: StoredOAuthCode): Promise<boolean>;
   getCode(codeHash: string): Promise<StoredOAuthCode | null>;
   consumeCode(codeHash: string): Promise<StoredOAuthCode | null>;
 
-  putToken(tokenHash: string, rec: StoredOAuthToken): Promise<void>;
+  putToken(tokenHash: string, rec: StoredOAuthToken): Promise<boolean>;
   getToken(tokenHash: string): Promise<StoredOAuthToken | null>;
   deleteToken(tokenHash: string): Promise<void>;
   consumeToken(tokenHash: string): Promise<StoredOAuthToken | null>;
@@ -328,8 +332,9 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
     return true;
   }
 
-  async putPairingCode(codeHash: string, accountHash: string, expiresAt: number, dekWrap: string): Promise<void> {
+  async putPairingCode(codeHash: string, accountHash: string, expiresAt: number, dekWrap: string): Promise<boolean> {
     this.pairings.set(codeHash, { accountHash, expiresAt, consumed: false, dekWrap });
+    return true;
   }
 
   async consumePairingCode(codeHash: string): Promise<{ accountHash: string; dekWrap: string } | null> {
@@ -378,8 +383,9 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
     this.clients.set(clientId, { json, clientSecretHash });
   }
 
-  async putCode(codeHash: string, rec: StoredOAuthCode): Promise<void> {
+  async putCode(codeHash: string, rec: StoredOAuthCode): Promise<boolean> {
     this.codes.set(codeHash, { ...rec, consumed: false });
+    return true;
   }
 
   async getCode(codeHash: string): Promise<StoredOAuthCode | null> {
@@ -397,8 +403,9 @@ export class InMemoryConnectorStorage implements ConnectorStorage {
     return rec;
   }
 
-  async putToken(tokenHash: string, rec: StoredOAuthToken): Promise<void> {
+  async putToken(tokenHash: string, rec: StoredOAuthToken): Promise<boolean> {
     this.tokens.set(tokenHash, { ...rec });
+    return true;
   }
 
   async getToken(tokenHash: string): Promise<StoredOAuthToken | null> {
