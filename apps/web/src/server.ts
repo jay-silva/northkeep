@@ -7,6 +7,7 @@ import { defaultVaultPath, northkeepHome, onVaultSave, setPlatform } from '@nort
 import { nodePlatform } from '@northkeep/platform-node';
 import { handleApi } from './api.js';
 import { keepWatch } from './keep-watch.js';
+import { readLook, withLook } from './look.js';
 import { UiSession } from './session.js';
 
 const MAX_BODY = 512 * 1024 * 1024;
@@ -114,7 +115,7 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<Runn
   const staticDir = fs.existsSync(path.join(here, 'static', 'index.html'))
     ? path.join(here, 'static')
     : path.resolve(here, '..', 'static');
-  const indexHtml = fs.readFileSync(path.join(staticDir, 'index.html'));
+  const indexHtml = fs.readFileSync(path.join(staticDir, 'index.html'), 'utf8');
 
   const server = http.createServer((req, res) => {
     void handle(req, res).catch((err: unknown) => {
@@ -142,7 +143,7 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<Runn
 
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.end(indexHtml);
+      res.end(withLook(indexHtml, readLook()));
       return;
     }
 
