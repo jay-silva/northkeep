@@ -97,7 +97,7 @@ export class TeamWaker {
   private lastBeat = 0;
   private known = '';
   private mine = new Set<string>();
-  private readonly skip = new Map<string, { change: number | undefined; until: number }>();
+  private readonly skip = new Map<string, { change: string | undefined; until: number }>();
   /** Chats this program last failed to wake: how often in a row, and when it may try again. */
   private readonly failed = new Map<string, { count: number; tryAt: number | null }>();
   private running = false;
@@ -136,7 +136,7 @@ export class TeamWaker {
     }
   }
 
-  private skipped(id: string, change: number | undefined, now: number): boolean {
+  private skipped(id: string, change: string | undefined, now: number): boolean {
     const entry = this.skip.get(id);
     return entry !== undefined && entry.change === change && now < entry.until;
   }
@@ -178,7 +178,7 @@ export class TeamWaker {
     if (plain === null) return;
     let due: DueMember[];
     let untold: string[];
-    let changes: Map<string, number>;
+    let changes: Map<string, string>;
     try {
       changes = plain.policyChanges();
       const signature = JSON.stringify([...changes]);

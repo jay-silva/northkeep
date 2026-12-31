@@ -225,7 +225,7 @@ export function registerTeamTools(server: McpServer, deps: TeamToolDeps): Regist
     };
     const paused = (team: TeamFile, memberId: string): RunOutcome => ({
       ...checked,
-      payload: { project, paused: true, unread: team.unreadCount(memberId), next: 'The user has paused this team, so messages are held back. Do not start or continue handed-over work. They come back when the user resumes it.' },
+      payload: { project, paused: true, unread: team.unreadCount(memberId), next: 'The user has paused all team messages, so they are held back. Do not start or continue handed-over work. They come back when the user resumes it.' },
       premasked: { degraded: false },
     });
 
