@@ -6,6 +6,7 @@ import {
   DEFAULT_CONNECTOR_SERVER_URL,
   PAIRING_CODE_TTL_SECONDS,
   classifyConnectorError,
+  isMovedAway,
   mcpUrlFor,
   pairingTimeLeft,
   type ConnectorFailure,
@@ -93,7 +94,11 @@ export default function ConnectApp() {
         setNowMs(Date.now());
         setPair({ code, expiresAt: Date.now() + PAIRING_CODE_TTL_SECONDS * 1000 });
       } catch (err) {
-        if (mine === ask.current) setFailure(classifyConnectorError(err));
+        const failed = classifyConnectorError(err);
+        const moved = await isMovedAway(failed, session.onlineKey.page);
+        if (mine !== ask.current) return;
+        if (moved) router.push('/safer-key?page=moved');
+        else setFailure(failed);
       } finally {
         if (mine === ask.current) setBusy(false);
       }

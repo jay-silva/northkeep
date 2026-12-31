@@ -74,6 +74,7 @@ export default function DeleteHosted() {
       const more = results.find((r) => r.outcome === 'waiting');
       await load();
       if (more) askAgain(more, () => deleteAll('any'));
+      else noteOther(results);
     });
 
   const deleteOne = (server: HostedServer, shown: number | 'any') =>
@@ -82,7 +83,15 @@ export default function DeleteHosted() {
       setFailed((all) => [...all.filter((f) => key(f) !== key(server)), ...(result.outcome === 'failed' ? [result] : [])]);
       await load();
       if (result.outcome === 'waiting') askAgain(result, () => deleteOne(server, 'any'));
+      else noteOther([result]);
     });
+
+  const noteOther = (results: Array<HostedServer & CloseResult>) => {
+    const other = results.find((r) => r.outcome === 'closed' && r.other_open !== undefined);
+    if (other?.outcome !== 'closed') return;
+    if (other.other_open === 'reachable') router.push(`/safer-key?page=close&server=${encodeURIComponent(other.url)}`);
+    else setError('Another online copy made with your key is still open. It can’t be closed from this phone.');
+  };
 
   const askAgain = (result: Extract<CloseResult, { outcome: 'waiting' }>, go: () => void) =>
     confirm(

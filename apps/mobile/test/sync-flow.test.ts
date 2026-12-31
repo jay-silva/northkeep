@@ -56,12 +56,11 @@ describe('reduceSync state machine', () => {
     expect(s).toEqual({ status: 'synced', version: 5, detail: null });
   });
 
-  it('conflict-recovered advances to the re-push version and explains the .bak', () => {
+  it('conflict-recovered advances to the re-push version and says a copy was kept', () => {
     const s = reduceSync(initialSyncState(4), { type: 'conflict-recovered', version: 6 });
     expect(s.status).toBe('conflict-recovered');
     expect(s.version).toBe(6);
-    expect(s.detail).toMatch(/\.bak/);
-    expect(s.detail).toMatch(/your edit was kept/i);
+    expect(s.detail).toBe('Another device made changes too. Yours were kept, and this phone saved a copy of theirs.');
   });
 
   it('error preserves the version (we did not advance) and carries the message', () => {
@@ -646,9 +645,9 @@ describe('conflict wording: the phone must not blame another device for its own 
       version: 6,
       displacedOwnUpload: true,
     });
-    expect(s.detail).toMatch(/this phone's earlier upload was replaced/i);
+    expect(s.detail).toMatch(/^A newer save replaced this one\./);
     expect(s.detail).not.toMatch(/another device/i);
-    expect(s.detail).toMatch(/\.conflict\.bak/);
+    expect(s.detail).toMatch(/This phone kept a copy\./);
     expect(s.detail).not.toMatch(/—/);
   });
 

@@ -85,6 +85,7 @@ describe('typed input on the desktop page', () => {
       clearTidySensitive() {},
       clearLinkDeviceQr() {},
       closeKeyAsk() {},
+      closeKeyPage() {},
       clearPrintedKey() {},
       clearPairCode() {},
       hideUnlock() { unlock.hidden = true; },

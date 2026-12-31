@@ -40,7 +40,7 @@ describe('first-run setup order', () => {
 });
 
 describe('the recovery key step stays mandatory (ADR 0114 D2, D5)', () => {
-  const backup = dialog.slice(dialog.indexOf('id="setupStepBackup"'), dialog.indexOf('id="keyAskOverlay"'));
+  const backup = dialog.slice(dialog.indexOf('id="setupStepBackup"'), dialog.indexOf('id="keyPageOverlay"'));
   const panel = setupJs.slice(setupJs.indexOf('function renderKeyPanel('), setupJs.indexOf('let keyAsk = null'));
 
   it('says on the password step that nobody can reset it', () => {

@@ -204,12 +204,13 @@ export function Dropdown({
 }
 
 /** The lines a person must see before deciding. Never folded away. */
-export function Say({ strong, children }: { strong: string; children?: React.ReactNode }) {
+export function Say({ strong, children }: { strong?: string; children?: React.ReactNode }) {
   return (
     <View style={styles.say}>
       <Text style={styles.sayText}>
-        <Text style={styles.sayStrong}>{strong}</Text>
-        {children ? <> {children}</> : null}
+        {strong ? <Text style={styles.sayStrong}>{strong}</Text> : null}
+        {strong && children ? ' ' : null}
+        {children}
       </Text>
     </View>
   );

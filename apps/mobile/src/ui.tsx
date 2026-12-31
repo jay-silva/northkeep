@@ -45,6 +45,7 @@ export const colors = {
   accentStrong: '#2f6a54',
   success: '#4cc38a',
   danger: '#e5484d',
+  safeBg: '#1f3128',
   warnBg: '#3b2f14',
   warnText: '#f5d90a',
   removed: '#f0716b',

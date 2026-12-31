@@ -39,6 +39,7 @@ describe('the lines that protect people stay on the iPhone screens (ADR 0114 D2 
       ],
     ],
     ['sharing/pair.tsx', ['It can’t see anything until you turn on a folder.', 'Use it only on the NorthKeep page that ${app} opens.', 'We’ll never ask for it by email, text or phone.']],
+    ['safer-key.tsx', ['Your AI apps will be signed out.', 'someone may have your recovery key.', 'Leave it only if you keep a second, separate set of memories in NorthKeep. That one may be using this copy.']],
     ['advanced.tsx', ['If they aren’t on another device too, they’re gone for good.']],
     ['delete-hosted.tsx', ['Your devices stop matching, and web apps lose access. This can’t be undone.']],
   ])('%s', (file, lines) => {
