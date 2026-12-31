@@ -64,8 +64,16 @@ describe('Command Center UI (M2)', () => {
     expect(await shown(['p3', 'p2'])).toEqual(['gone']);
   });
 
+  it('puts copy and server failures in plain words and leaves advice alone', () => {
+    const start = script.indexOf('function plainError(');
+    const plain = new Function(`${script.slice(start, script.indexOf('async function api(route', start))}; return plainError;`)() as (m: string) => string;
+    expect(plain('Snapshot decryption failed.')).toMatch(/Update NorthKeep on each of your devices/);
+    expect(plain('Sync server returned HTTP 503 on push.')).toMatch(/^Our server is having trouble/);
+    expect(plain('Unlock the vault first.')).toBe('Unlock the vault first.');
+  });
+
   it('says what to do when the app does not answer, and still lets a stopped request stop', async () => {
-    const start = script.indexOf('async function api(route');
+    const start = script.indexOf('function plainError(');
     const source = script.slice(start, script.indexOf('// Open an external link.', start));
     const api = (fail: Error) => new Function('fetch', `const TOKEN = '';\n${source}\nreturn api('/x');`)(async () => { throw fail; });
     await expect(api(new TypeError('Failed to fetch'))).rejects.toThrow('NorthKeep did not answer. Try again.');

@@ -714,23 +714,14 @@
     .pinchip:has(input:checked) { background: #22382c; }
     .toolchip:has(input:checked) { background: #22382c; border-color: var(--accent); color: var(--accent); }
   }
-  /* One-time session contract offer on Projects. */
+  /* One-time offer to add the project note, on Apps. */
   .contract-offer { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:20px 36px; align-items:end;
     margin:0 0 22px; padding:22px 24px; border:1px solid color-mix(in srgb,var(--accent) 32%,var(--line)); border-radius:14px;
     background:color-mix(in srgb,var(--accent) 7%,var(--panel)); animation:project-reveal .32s cubic-bezier(.16,1,.3,1); }
   .contract-offer[hidden] { display:none; }
+  .contract-offer:not([hidden]) + .drow { display:none; }
   .contract-offer h3 { margin:0 0 6px; font:500 22px/1.2 var(--serif); letter-spacing:-.01em; color:var(--ink); }
   .contract-offer .lead { margin:0; max-width:64ch; color:var(--ink); }
-  .contract-offer .targets { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 12px; }
-  .contract-reach { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:8px 16px; margin:16px 0 0; font-size:14px; }
-  .contract-reach dt { color:var(--muted); font-size:12px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; padding-top:2px; }
-  .contract-reach dd { margin:0; display:flex; flex-wrap:wrap; gap:6px 18px; }
-  .contract-reach dd span { display:inline-flex; align-items:center; gap:6px; }
-  .contract-reach svg { width:15px; height:15px; flex:none; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
-  .contract-reach .yes svg { color:var(--accent); }
-  .contract-reach .no { color:var(--muted); }
-  .contract-reach small { color:var(--muted); font-size:12px; }
-  .contract-offer .fine { margin:12px 0 0; font-size:12px; color:var(--muted); }
   .contract-offer-actions { display:flex; flex-direction:column; align-items:stretch; gap:8px; min-width:250px; max-width:320px; }
   .contract-offer-actions .err { margin:0; min-height:0; overflow-wrap:anywhere; }
   .contract-offer.done { grid-template-columns:auto minmax(0,1fr) auto; align-items:center; }
@@ -745,8 +736,6 @@
   @media (max-width: 860px) {
     .contract-offer, .contract-offer.done { grid-template-columns:minmax(0,1fr); }
     .contract-offer-actions { min-width:0; max-width:none; }
-    .contract-reach { grid-template-columns:minmax(0,1fr); gap:4px; }
-    .contract-reach dd { margin-bottom:8px; }
   }
   @media (prefers-reduced-motion: reduce) { .contract-offer { animation:none; } }
   /* Support NorthKeep row in Settings, About. */
@@ -1801,6 +1790,13 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  // The same wording as the phone's sync-errors.ts.
+  function plainError(message) {
+    if (/^(snapshot (decryption|kdf|sha-256)|invalid nk\S+ snapshot|downloaded snapshot|unexpected snapshot payload|missing (scope|epoch|active epoch|local epoch|unwrapped scope) |unable to decrypt pending op)/i.test(message)) return 'Everything here is safe. Update NorthKeep on each of your devices.';
+    if (/server returned HTTP (5\d\d|429)\b/.test(message)) return 'Our server is having trouble. Try again in a few minutes.';
+    return message;
+  }
+
   async function api(route, opts = {}) {
     const res = await fetch(route, {
       method: opts.method || 'GET',
@@ -1810,7 +1806,7 @@
     }).catch((ex) => { throw ex.name === 'AbortError' ? ex : new Error('NorthKeep did not answer. Try again.'); });
     const data = await res.json().catch(() => ({}));
     if (res.status === 423) { showUnlock(); throw new Error('locked'); }
-    if (!res.ok) { const e = new Error(data.error || ('HTTP ' + res.status)); e.status = res.status; e.code = data.code; e.current = data.current; e.data = data; throw e; }
+    if (!res.ok) { const e = new Error(data.error ? plainError(String(data.error)) : 'That didn’t finish. Try again.'); e.status = res.status; e.code = data.code; e.current = data.current; e.data = data; throw e; }
     return data;
   }
 
@@ -1849,7 +1845,7 @@
   function runLoader(v) {
     if (v === 'memories') { loadMemories(); loadScopes(); if (memTab === 's') loadLivingPages(); }
     else if (v === 'pages') { loadPageScopeOptions(); loadPagesCompilerStatus(); }
-    else if (v === 'projects') { loadProjects(); renderContractOffer(); }
+    else if (v === 'projects') loadProjects();
     else if (v === 'curation') { loadReviewNow(); $('tidyStatus').textContent = ''; loadTidy(); }
     else if (v === 'tidy') { loadReviewPanel(); loadReviewCollections(); loadCurationCollections(); }
     else if (v === 'activity') { $('activityDetail').open = false; loadActivity(); }
@@ -2058,7 +2054,7 @@
     seenPullAt = a.lastPull.at;
     const out = $('syncResult');
     out.hidden = false;
-    out.textContent = 'Pulled version ' + a.lastPull.version + ' from the server. The previous copy is kept as ' + a.lastPull.backupPath + '.';
+    out.textContent = DevicePlace() + ' has the newest version. The one from before is kept as ' + a.lastPull.backupPath + '.';
     loadMemories(); loadScopes();
   }
   function updateSyncPill(a) {
@@ -5832,23 +5828,23 @@
     const foot = el('div', 'plan-foot'); foot.appendChild(el('p', 'muted', 'Confirm pulls exactly the copy described here. If the server changes first, you see a new report.'));
     const actions = el('div', 'row');
     const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.dataset.autofocus = '';
-    cancel.addEventListener('click', () => { closeGuardDialog(); $('syncResult').textContent = 'Nothing was pulled.'; });
+    cancel.addEventListener('click', () => { closeGuardDialog(); $('syncResult').textContent = 'Nothing changed.'; });
     const confirm = el('button', 'btn primary', 'Confirm pull'); confirm.type = 'button';
     confirm.addEventListener('click', async () => {
       confirm.disabled = true; cancel.disabled = true; err.textContent = '';
       try {
         const r = await api('/api/sync/pull', { method: 'POST', json: { confirm: true, version: data.version, sha256: data.sha256 } });
         closeGuardDialog();
-        $('syncResult').textContent = r.ok ? 'Pulled: ' + devicePlace() + ' now has version ' + r.version + '. The previous vault is kept as ' + (data.backup_file || 'a backup file') + '.' : 'That didn’t finish. Try again.';
+        $('syncResult').textContent = r.ok ? DevicePlace() + ' has the newest version. The one from before is kept as ' + (data.backup_file || 'a backup file') + '.' : 'That didn’t finish. Try again.';
         await loadSyncStatus();
       } catch (e) {
         if (e.message === 'locked') return;
         if (e.status === 409 && e.data && e.data.report) {
-          renderPullReport(body, e.data, 'Your sync server changed while you were reviewing. Nothing was pulled. This is the new report.');
+          renderPullReport(body, e.data, 'Another device changed something while you were looking. Nothing has changed here. This is the new list.');
           const again = body.querySelector('[data-autofocus]'); if (again) again.focus();
           return;
         }
-        err.textContent = e.code === 'local_changed' ? DevicePlace() + ' saved a change while you were reviewing, so nothing was pulled. Pull again to see a new report.' : e.message;
+        err.textContent = e.code === 'local_changed' ? DevicePlace() + ' saved a change while you were looking, so nothing was replaced. Get changes again to see the new list.' : e.message;
         cancel.disabled = false; confirm.disabled = e.code === 'local_changed';
       }
     });
@@ -5874,7 +5870,7 @@
       // api() already called showUnlock() on a 423.
       if (e.status === 409 && e.data && e.data.report) {
         out.textContent = 'Nothing changed yet. Look at what would change on ' + devicePlace() + ' first.';
-        openPullReport(e.data, e.code === 'remote_changed' ? 'Your sync server changed while you were reviewing. Nothing was pulled. This is the new report.' : '');
+        openPullReport(e.data, e.code === 'remote_changed' ? 'Another device changed something while you were looking. Nothing has changed here. This is the new list.' : '');
       } else if (e.status === 402) {
         out.textContent = 'This needs the $10 a month subscription.';
         await loadSyncBilling();
@@ -6205,6 +6201,7 @@
       box.appendChild(connectCard(t, scopesInVault, notes[t.id]));
     }
     loadContract();
+    renderContractOffer(data.targets || []);
   }
 
   function syncMcpMilestoneConfirmToggle() {
@@ -6337,16 +6334,6 @@
     return out;
   }
 
-  function contractOfferItem(kind, text, note) {
-    const s = el('span', kind);
-    s.innerHTML = kind === 'yes'
-      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>'
-      : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/></svg>';
-    s.appendChild(document.createTextNode(text));
-    if (note) s.appendChild(el('small', '', note));
-    return s;
-  }
-
   // Drops the Node error code (EACCES: ...) and the syscall's quoted path, and shortens
   // any other absolute path to its file name, so the card shows the kind of failure.
   function contractErrorText(message) {
@@ -6360,63 +6347,35 @@
     return /[.!?]$/.test(text) ? text : text + '.';
   }
 
-  // Same warning the CLI prints after install. Codex connects through the ChatGPT card.
-  function contractConnectLine(labels) {
-    if (!labels.length) return '';
-    const many = labels.length > 1;
-    return labels.join(' and ') + (many ? ' are' : ' is') + ' not connected to NorthKeep yet. ' +
-      'The contract is installed, but project tools will not be available until you connect ' + (many ? 'them' : 'it') + ' in Connect.';
-  }
-
-  // Same as picking Connect in the sidebar, then focus its heading.
-  function openConnectDesktop() {
-    showTop('connect');
-    $('connectHeading').focus();
-  }
-
-  async function renderContractOffer() {
+  // Offered only for apps that are connected, so Connect is the one thing to press first.
+  async function renderContractOffer(connectTargets) {
     const box = $('contractOffer');
     if (!box || contractOfferBusy) return;
     let data;
     try { data = await api('/api/contract'); } catch { box.hidden = true; return; }
-    const targets = (data.targets || []).filter((t) => t.detected !== false);
+    const targets = (data.targets || []).filter((t) => t.detected !== false && connectTargets.some((c) => c.id === { claude: 'claude-code', codex: 'chatgpt' }[t.id] && c.connected));
     const plan = contractOfferPlan(targets, contractOfferDismissed());
     if (!plan) { box.hidden = true; return; }
     const update = plan.kind === 'update';
     let pending = plan.needs.slice();
     const names = plan.needs.map((t) => t.label).join(' and ');
     const kept = [];
-    const close = () => { box.hidden = true; const heading = $('projectsHeading'); if (heading) heading.focus(); };
+    const close = () => { box.hidden = true; $('connectHeading').focus(); };
 
     box.className = 'contract-offer';
     box.replaceChildren();
     box.hidden = false;
     const main = el('div');
-    const title = el('h3', '', update ? 'Your project session contract needs an update' : 'Let ' + names + ' keep your projects current');
+    const title = el('h3', '', update ? 'The project note has changed' : 'Keep projects up to date');
     title.id = 'contractOfferTitle';
     box.setAttribute('aria-labelledby', 'contractOfferTitle');
     main.appendChild(title);
-    if (update) {
-      const row = el('div', 'targets');
-      const word = { installed: 'current', stale: 'out of date', edited: 'edited by you', absent: 'not installed', blocked: 'needs attention' };
-      for (const t of targets) row.appendChild(el('span', 'pill ' + (t.status === 'installed' ? 'ok' : 'draft'), t.label + ': ' + (word[t.status] || t.status)));
-      main.appendChild(row);
-    }
-    main.appendChild(el('p', 'lead', (update ? 'NorthKeep has a newer contract than the one installed. ' : '') +
-      'The session contract tells ' + names + ' to resume the project at the start of a session, save a checkpoint partway, and wrap up at the end.'));
-    const reach = el('dl', 'contract-reach');
-    const yes = el('dd');
-    yes.appendChild(contractOfferItem('yes', 'Claude Code'));
-    if (targets.some((t) => t.id === 'codex')) yes.appendChild(contractOfferItem('yes', 'Codex'));
-    yes.appendChild(contractOfferItem('yes', 'Cursor ', 'per project, from Connect'));
-    const no = el('dd');
-    no.append(contractOfferItem('no', 'Claude Desktop plain chat'), contractOfferItem('no', 'ChatGPT'));
-    reach.append(el('dt', '', 'Reaches'), yes, el('dt', '', 'Does not reach'), no);
-    main.appendChild(reach);
-    main.appendChild(el('p', 'fine', 'A standing instruction the apps read, not a lock. Remove it any time in Connect.'));
+    main.appendChild(el('p', 'lead', update
+      ? 'Update it, so ' + names + ' can keep saving where you left off.'
+      : 'Add a short note to ' + names + ', so ' + (plan.needs.length > 1 ? 'they save' : 'it saves') + ' where you left off.'));
 
     const actions = el('div', 'contract-offer-actions');
-    const install = el('button', 'btn primary', (update ? 'Update' : 'Install') + ' for ' + names);
+    const install = el('button', 'btn primary', (update ? 'Update it' : 'Add it'));
     install.type = 'button';
     install.id = 'contractOfferInstall';
     const later = el('button', 'btn', 'Not now');
@@ -6430,7 +6389,7 @@
     install.addEventListener('click', async () => {
       contractOfferBusy = true;
       install.disabled = later.disabled = true;
-      install.textContent = update ? 'Updating…' : 'Installing…';
+      install.textContent = update ? 'Updating…' : 'Adding…';
       err.textContent = '';
       const failed = [];
       for (const t of pending) {
@@ -6447,7 +6406,7 @@
         pending = failed.map((f) => f.target);
         install.disabled = later.disabled = false;
         install.textContent = 'Try again';
-        err.textContent = failed.map((f) => 'Could not ' + (update ? 'update' : 'install') + ' for ' + f.target.label + '. ' + contractErrorText(f.message)).join(' ');
+        err.textContent = failed.map((f) => 'Couldn’t ' + (update ? 'update' : 'add') + ' it for ' + f.target.label + '. ' + contractErrorText(f.message)).join(' ');
         return;
       }
       box.className = 'contract-offer done';
@@ -6455,13 +6414,10 @@
       const mark = el('div', 'done-mark');
       mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>';
       const copy = el('div');
-      const doneTitle = el('h3', '', (update ? 'Updated' : 'Installed') + ' for ' + names);
+      const doneTitle = el('h3', '', (update ? 'Updated' : 'Added'));
       doneTitle.id = 'contractOfferTitle';
-      copy.append(doneTitle, el('p', '', 'It takes effect the next time you start a session in each app. Manage it in Connect.'));
+      copy.append(doneTitle, el('p', '', 'It starts the next time you open ' + names + '.'));
       for (const line of kept) copy.appendChild(el('p', 'kept', line));
-      const connectNote = el('p', 'kept');
-      connectNote.setAttribute('role', 'status');
-      copy.appendChild(connectNote);
       const doneActions = el('div', 'contract-offer-actions');
       const done = el('button', 'btn', 'Done');
       done.type = 'button';
@@ -6469,18 +6425,6 @@
       doneActions.appendChild(done);
       box.append(mark, copy, doneActions);
       done.focus();
-      let connectTargets = [];
-      try { connectTargets = (await api('/api/connect')).targets || []; } catch { return; }
-      const connectId = { claude: 'claude-code', codex: 'chatgpt' };
-      const connectLabel = { claude: 'Claude Code', codex: 'ChatGPT / Codex' };
-      const unconnected = plan.needs.filter((t) => connectTargets.some((c) => c.id === connectId[t.id] && c.connected === false));
-      const line = contractConnectLine(unconnected.map((t) => connectLabel[t.id] || t.label));
-      if (!line || box.hidden) return;
-      connectNote.textContent = line;
-      const open = el('button', 'btn', 'Open Connect');
-      open.type = 'button';
-      open.addEventListener('click', () => { box.hidden = true; openConnectDesktop(); });
-      doneActions.insertBefore(open, done);
     });
     actions.append(install, later, err);
     box.append(main, actions);
