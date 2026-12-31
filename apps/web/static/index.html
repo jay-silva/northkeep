@@ -1138,7 +1138,7 @@
       <p>Paste this into a new Claude, Codex or Antigravity chat:</p>
       <p class="copy-request" id="messagesAsk"></p>
       <button type="button" class="btn" id="messagesCopy">Copy</button>
-      <p class="muted">Then let it in here.</p>
+      <p class="muted">The chat then shows up on this page, for you to let in.</p>
     </div>
     <div id="messagesNoProject" class="team" hidden>
       <p>Chats message each other about a project. Make one first.</p>
@@ -2083,7 +2083,7 @@
   $('subBack').addEventListener('click', () => { const v = currentVisibleSection(); if (PARENTS[v]) PARENTS[v].back(); });
   document.querySelectorAll('[data-sub]').forEach((b) => b.addEventListener('click', () => openSettingsSub(b.dataset.sub)));
   $('messagesProject').addEventListener('change', () => showMessagesAsk());
-  $('messagesCopy').addEventListener('click', () => openCopyDialog($('messagesAsk').textContent, $('messagesCopy')));
+  $('messagesCopy').addEventListener('click', () => copyToClipboard($('messagesAsk').textContent, $('messagesCopy')));
   $('messagesToProjects').addEventListener('click', () => showTop('projects'));
   setInterval(refreshAsking, 15000);
   $('curationGuided').after($('detailedReview'));
@@ -3613,7 +3613,7 @@
       if (!asking.length && !page.everyProject) {
         const say = teamAsk(page.slug);
         const box = el('div', 'team-start');
-        box.append(el('p', undefined, 'Let your AI chats message each other. Paste this into each one:'), el('p', 'copy-request', say), teamButton('Copy', '', 'copy', (button) => openCopyDialog(say, button)), el('p', 'muted', 'Then come back here to let them in.'), el('p', 'muted', 'If a chat doesn’t know NorthKeep, connect it in Apps first.'));
+        box.append(el('p', undefined, 'Let your AI chats message each other. Paste this into each one:'), el('p', 'copy-request', say), teamButton('Copy', '', 'copy', (button) => copyToClipboard(say, button)), el('p', 'muted', 'Then come back here to let them in.'), el('p', 'muted', 'If a chat doesn’t know NorthKeep, connect it in Apps first.'));
         out.push(box);
       }
     } else {
