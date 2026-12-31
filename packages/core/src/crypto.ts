@@ -162,6 +162,14 @@ export function deriveNotesKey(masterKey: Buffer, provider: CryptoProvider = get
   return provider.generichash(NOTES_KEY_LABEL, masterKey);
 }
 
+const TEAM_KEY_LABEL = Buffer.from('nk-team-key-v1', 'utf8');
+
+/** The team message file's key (ADR 0113), handled the way deriveNotesKey's is. */
+export function deriveTeamKey(masterKey: Buffer, provider: CryptoProvider = getPlatform().crypto): Buffer {
+  if (masterKey.length !== KEY_BYTES) throw new Error('A team key needs a 32-byte master key.');
+  return provider.generichash(TEAM_KEY_LABEL, masterKey);
+}
+
 /**
  * The local search sidecar key (ADR 0102): domain-separated keyed BLAKE2b-256
  * of "NKX1_SEARCH_KEY" under the master key. The caller wipes it with memzero.

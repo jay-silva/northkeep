@@ -32,6 +32,7 @@ import {
   RENDER_FAILED,
   collectBoard,
   exportProjects,
+  forgetTeam,
   importProjects,
   installSchedule,
   parseScheduleTime,
@@ -196,6 +197,7 @@ export async function projectsDeleteCmd(slug: string, options: { yes?: boolean }
   type Outcome = { error: string } | { error?: undefined; count: number };
   const outcome: Outcome = await deps.withVault((vault): Outcome => {
     try {
+      forgetTeam(vault.path, slug);
       const count = vault.deleteProject(slug);
       if (vault.sharedScopes().includes(scope)) vault.setScopeShared(scope, false);
       vault.save();

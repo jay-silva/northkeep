@@ -9,6 +9,7 @@ import {
   claudeCodeAvailable,
   claudeCodeStatus,
   claudeDesktopStatus,
+  chatgptNeedsKeepLoaded,
   connectChatgpt,
   connectClaudeDesktop,
   connectCursor,
@@ -341,6 +342,89 @@ describe('ChatGPT / Codex config.toml merge (ADR 0021)', () => {
 function readCursor(): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(cursorPath, 'utf8'));
 }
+
+describe('Codex keeps chats loaded, so a team message can wake them (ADR 0113)', () => {
+  const KEY = 'thread_unload_delay_secs';
+  const OURS = `${KEY} = 86400 # NorthKeep: keeps chats loaded so team messages can wake them`;
+  const write = (text: string): void => {
+    fs.mkdirSync(path.dirname(codexPath), { recursive: true });
+    fs.writeFileSync(codexPath, text);
+  };
+  const read = (): string => fs.readFileSync(codexPath, 'utf8');
+
+  it('puts one line at the top, outside every table, however often you connect', () => {
+    write('model = "a"\n\n[mcp_servers.other]\ncommand = "x"\n');
+    connectChatgpt({}, codexPath);
+    connectChatgpt({ scopes: ['work'] }, codexPath);
+    expect(read().split('\n')[0]).toBe(OURS);
+    expect(read().split(KEY)).toHaveLength(2);
+    expect(parseToml(read())[KEY]).toBe(86400);
+  });
+
+  it('gives back the file as it was on disconnect', () => {
+    const before = '# mine\nmodel = "a"\n\n[mcp_servers.other]\ncommand = "x"\n';
+    write(before);
+    connectChatgpt({}, codexPath);
+    disconnectChatgpt(codexPath);
+    expect(read()).toBe(before);
+  });
+
+  it.each(['thread_unload_delay_secs = 300', '"thread_unload_delay_secs" = 0', 'thread_unload_delay_secs = 86400'])('keeps your own setting: %s', (line) => {
+    write(`${line}\nmodel = "a"\n`);
+    connectChatgpt({}, codexPath);
+    expect(read().split(KEY)).toHaveLength(2);
+    disconnectChatgpt(codexPath);
+    expect(read()).toBe(`${line}\nmodel = "a"\n`);
+  });
+
+  it('keeps the line once you have changed its number', () => {
+    connectChatgpt({}, codexPath);
+    write(read().replace('86400', '600'));
+    disconnectChatgpt(codexPath);
+    expect(parseToml(read())[KEY]).toBe(600);
+  });
+
+  it('adds the setting when the same name appears only inside a table', () => {
+    write('[profiles.x]\nthread_unload_delay_secs = 5\n');
+    connectChatgpt({}, codexPath);
+    expect(parseToml(read())[KEY]).toBe(86400);
+  });
+
+  it('gives back a file that starts with a byte-order mark', () => {
+    write('\uFEFFmodel = "a"\n');
+    connectChatgpt({}, codexPath);
+    expect(parseToml(read())[KEY]).toBe(86400);
+    disconnectChatgpt(codexPath);
+    expect(read()).toBe('\uFEFFmodel = "a"\n');
+  });
+
+  it('takes the line out even when the server entry is already gone', () => {
+    write('model = "a"\n');
+    connectChatgpt({}, codexPath);
+    write(`${OURS}\nmodel = "a"\n`);
+    expect(disconnectChatgpt(codexPath)).toEqual({ removed: true });
+    expect(read()).toBe('model = "a"\n');
+    expect(disconnectChatgpt(codexPath)).toEqual({ removed: false });
+  });
+
+  it('knows who connected before the setting existed', () => {
+    expect(chatgptNeedsKeepLoaded(codexPath)).toBe(false);
+    write('[mcp_servers.northkeep]\ncommand = "x"\nargs = []\n');
+    expect(chatgptNeedsKeepLoaded(codexPath)).toBe(true);
+    connectChatgpt({}, codexPath);
+    expect(chatgptNeedsKeepLoaded(codexPath)).toBe(false);
+    write('thread_unload_delay_secs = 0\n[mcp_servers.northkeep]\ncommand = "x"\nargs = []\n');
+    expect(chatgptNeedsKeepLoaded(codexPath)).toBe(false);
+  });
+
+  it('leaves the same words alone inside a text of yours', () => {
+    const before = `note = """\n${OURS}\n"""\n`;
+    write(before);
+    connectChatgpt({}, codexPath);
+    disconnectChatgpt(codexPath);
+    expect(read()).toBe(before);
+  });
+});
 
 describe('Cursor config merge (ADR 0041)', () => {
   it('(a) creates a config with ONLY our entry (type: stdio) when none exists', () => {

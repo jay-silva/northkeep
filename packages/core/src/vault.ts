@@ -3324,6 +3324,21 @@ export class Vault {
   }
 
   /**
+   * The ids of the project's current document and every version it grew from,
+   * oldest last. Empty when there is no document. A project deleted or moved
+   * away and made again shares none, so data kept outside the vault can tell.
+   */
+  projectLineage(slug: string): string[] {
+    this.assertOpen();
+    const rows = this.db.prepare("SELECT id, superseded_by, superseded_at IS NULL AND forgotten_at IS NULL AS live FROM memories WHERE scope = ? AND type = 'working' ORDER BY created_at DESC, rowid DESC").all(projectScope(slug)) as Array<{ id: string; superseded_by: string | null; live: number }>;
+    const before = new Map<string, string[]>();
+    for (const row of rows) if (row.superseded_by !== null) before.set(row.superseded_by, [...(before.get(row.superseded_by) ?? []), row.id]);
+    const line = new Set(rows.filter((row) => row.live === 1).map((row) => row.id));
+    for (const id of line) for (const earlier of before.get(id) ?? []) line.add(earlier);
+    return [...line];
+  }
+
+  /**
    * ADR 0053 Decision 10's write, one transaction. Never merges, so a slug
    * with any entries is refused. No provenance block: import is not a host
    * write. Archives go first so rowid order matches. Caller saves.

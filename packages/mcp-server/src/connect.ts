@@ -5,8 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseToml } from 'smol-toml';
 import { atomicWrite, backupOnce } from './fs-safe.js';
+import { antigravityStatus, connectAntigravity, disconnectAntigravity } from './team-addon.js';
 
-export type ConnectTarget = 'claude-desktop' | 'claude-code' | 'chatgpt' | 'cursor';
+export type ConnectTarget = 'claude-desktop' | 'claude-code' | 'chatgpt' | 'cursor' | 'antigravity';
 
 /** The MCP server name key we own in every target's config. We touch no other. */
 export const SERVER_NAME = 'northkeep';
@@ -229,6 +230,27 @@ export async function claudeCodeStatusAsync(): Promise<ConnectStatus> {
   return { connected: await exitsCleanly('claude', ['mcp', 'get', SERVER_NAME]) };
 }
 
+/** ADR 0113: the per-chat team server. The desktop app shares one `northkeep` process between all its chats. */
+const TEAM_SERVER_NAME = 'northkeep-team';
+
+/** The `claude` arguments that register each server, by name. */
+export function claudeCodeRegistrations({ command, args }: McpCommand, scopes: readonly string[]): Array<{ name: string; add: string[] }> {
+  const env = scopes.length ? ['--env', `NORTHKEEP_SCOPES=${scopes.join(',')}`] : [];
+  // The main server last: the app shows it as connected, so nothing may fail after it.
+  return [{ name: TEAM_SERVER_NAME, extra: ['--team'] }, { name: SERVER_NAME, extra: [] as string[] }].map(({ name, extra }) => ({
+    name, add: ['mcp', 'add', name, '--scope', 'user', ...env, '--', command, ...args, ...extra],
+  }));
+}
+
+function removeFromClaudeCode(name: string): boolean {
+  try {
+    claude(['mcp', 'remove', name, '--scope', 'user']);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Register the bundled server via `claude mcp add northkeep --scope user
  * [--env NORTHKEEP_SCOPES=…] -- <command> <args…>`. Removes any prior
@@ -244,29 +266,19 @@ export function connectClaudeCode(opts: { scopes?: string[] } = {}): ConnectResu
   const { command, args } = resolveMcpCommand();
   const scopes = normalizeScopes(opts.scopes);
 
-  try {
-    claude(['mcp', 'remove', SERVER_NAME, '--scope', 'user']);
-  } catch {
-    /* not previously registered — fine */
+  for (const { name, add } of claudeCodeRegistrations({ command, args }, scopes)) {
+    removeFromClaudeCode(name);
+    claude(add);
   }
-
-  const addArgs = ['mcp', 'add', SERVER_NAME, '--scope', 'user'];
-  if (scopes.length) addArgs.push('--env', `NORTHKEEP_SCOPES=${scopes.join(',')}`);
-  addArgs.push('--', command, ...args);
-  claude(addArgs);
 
   return { restartNeeded: true, command, args };
 }
 
-/** Remove the user-scope `northkeep` registration from Claude Code. */
+/** Remove both user-scope registrations from Claude Code. */
 export function disconnectClaudeCode(): { removed: boolean } {
   if (!claudeCodeAvailable()) return { removed: false };
-  try {
-    claude(['mcp', 'remove', SERVER_NAME, '--scope', 'user']);
-    return { removed: true };
-  } catch {
-    return { removed: false };
-  }
+  removeFromClaudeCode(TEAM_SERVER_NAME);
+  return { removed: removeFromClaudeCode(SERVER_NAME) };
 }
 
 // ChatGPT desktop (ADR 0021) — the consumer ChatGPT app reads local stdio MCP
@@ -413,6 +425,40 @@ function assertOnlyOursTouched(
   }
 }
 
+/** ChatGPT lets go of a chat about 3 hours after the user leaves it. Codex then unloads it 60 s later, and nothing can wake it. */
+export const CODEX_KEEP_LOADED_SECS = 86_400;
+const KEEP_LOADED_KEY = 'thread_unload_delay_secs';
+const KEEP_LOADED_LINE = `${KEEP_LOADED_KEY} = ${CODEX_KEEP_LOADED_SECS} # NorthKeep: keeps chats loaded so team messages can wake them`;
+
+/** Removes only the exact line NorthKeep wrote. One the user wrote or changed is theirs. */
+function stripKeepLoaded(file: string, text: string): string {
+  const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const lines = text.slice(bom.length).split('\n');
+  const at = lines.findIndex((line) => line.replace(/\r$/, '') === KEEP_LOADED_LINE);
+  if (at === -1) return text;
+  const next = bom + [...lines.slice(0, at), ...lines.slice(at + 1)].join('\n');
+  const { [KEEP_LOADED_KEY]: _ours, ...expected } = parseTomlOrThrow(file, text);
+  return stableStringify(parseTomlOrThrow(file, next)) === stableStringify(expected) ? next : text;
+}
+
+/** First in the file, because a top-level key placed after a table would belong to that table. */
+function addKeepLoaded(file: string, text: string): string {
+  if (KEEP_LOADED_KEY in parseTomlOrThrow(file, text)) return text;
+  const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
+  return `${bom}${KEEP_LOADED_LINE}\n${text.slice(bom.length)}`;
+}
+
+/** Connected before NorthKeep wrote the setting, so chats still get unloaded. A number the user set is their choice. */
+export function chatgptNeedsKeepLoaded(configPathOverride?: string): boolean {
+  const file = codexConfigPath(configPathOverride);
+  try {
+    const parsed = parseTomlOrThrow(file, readText(file));
+    return hasNorthkeepServer(parsed) && !(KEEP_LOADED_KEY in parsed);
+  } catch {
+    return false;
+  }
+}
+
 function writeText(file: string, text: string): void {
   atomicWrite(file, text);
 }
@@ -457,9 +503,12 @@ export function connectChatgpt(
   assertOnlyOursTouched(file, origParsed, strippedParsed);
 
   const base = stripped.replace(/\s*$/, '');
-  const finalText = (base === '' ? '' : `${base}\n\n`) + northkeepTomlBlock(command, args, scopes);
+  const finalText = addKeepLoaded(file, (base === '' ? '' : `${base}\n\n`) + northkeepTomlBlock(command, args, scopes));
 
   const verify = parseTomlOrThrow(file, finalText);
+  if (!(KEEP_LOADED_KEY in verify)) {
+    throw new Error(`Internal error writing ${file}: setting verification failed; nothing was written.`);
+  }
   const vServers = isObject(verify.mcp_servers) ? verify.mcp_servers : {};
   const vEntry = isObject(vServers[SERVER_NAME]) ? vServers[SERVER_NAME] : undefined;
   const argsMatch =
@@ -490,14 +539,21 @@ export function disconnectChatgpt(configPathOverride?: string): { removed: boole
   if (!fs.existsSync(file)) return { removed: false };
   const text = readText(file);
   const origParsed = parseTomlOrThrow(file, text);
-  if (!hasNorthkeepServer(origParsed)) return { removed: false };
+  if (!hasNorthkeepServer(origParsed)) {
+    // The entry was taken out by hand or by Codex itself; our setting must not outlive it.
+    const rest = stripKeepLoaded(file, text);
+    if (rest === text) return { removed: false };
+    backupOnce(file);
+    writeText(file, rest);
+    return { removed: true };
+  }
 
   const stripped = stripNorthkeepTables(text);
   const strippedParsed = reparseStripped(file, stripped);
   if (hasNorthkeepServer(strippedParsed)) throw inlineFormRefusal(file);
   assertOnlyOursTouched(file, origParsed, strippedParsed);
 
-  const base = stripped.replace(/\s*$/, '');
+  const base = stripKeepLoaded(file, stripped).replace(/\s*$/, '');
   backupOnce(file);
   writeText(file, base === '' ? '' : `${base}\n`);
   return { removed: true };
@@ -605,6 +661,11 @@ export function connect(
       return connectChatgpt(opts);
     case 'cursor':
       return connectCursor(opts);
+    case 'antigravity': {
+      const entry = resolveMcpCommand();
+      connectAntigravity(entry, normalizeScopes(opts.scopes));
+      return { restartNeeded: true, ...entry };
+    }
     default: {
       const _exhaustive: never = target;
       throw new Error(`Unhandled Connect target: ${String(_exhaustive)}`);
@@ -622,6 +683,8 @@ export function disconnect(target: ConnectTarget): { removed: boolean } {
       return disconnectChatgpt();
     case 'cursor':
       return disconnectCursor();
+    case 'antigravity':
+      return disconnectAntigravity();
     default: {
       const _exhaustive: never = target;
       throw new Error(`Unhandled Connect target: ${String(_exhaustive)}`);
@@ -644,6 +707,8 @@ export function connectStatus(target: ConnectTarget): ConnectStatus {
       return chatgptStatus();
     case 'cursor':
       return cursorStatus();
+    case 'antigravity':
+      return antigravityStatus();
     default: {
       const _exhaustive: never = target;
       throw new Error(`Unhandled Connect target: ${String(_exhaustive)}`);

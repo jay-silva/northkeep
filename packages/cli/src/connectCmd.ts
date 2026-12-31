@@ -1,4 +1,5 @@
 import {
+  antigravityStatus,
   chatgptStatus,
   claudeCodeAvailable,
   claudeCodeStatus,
@@ -16,6 +17,7 @@ const TARGET_LABEL: Record<ConnectTarget, string> = {
   'claude-code': 'Claude Code',
   chatgpt: 'ChatGPT',
   cursor: 'Cursor',
+  antigravity: 'Antigravity',
 };
 
 function connectRestartHint(target: ConnectTarget): string {
@@ -28,6 +30,8 @@ function connectRestartHint(target: ConnectTarget): string {
       return '⚠  Restart ChatGPT to load it (it reads Codex MCP config only at launch).';
     case 'cursor':
       return '⚠  Restart Cursor, or toggle the server in Cursor Settings → MCP.';
+    case 'antigravity':
+      return '  Antigravity loads it by itself. When it first asks about sending a message, choose "Yes, and always allow" so its chats can answer while you are away.';
     default: {
       const _exhaustive: never = target;
       throw new Error(`Unhandled Connect target: ${String(_exhaustive)}`);
@@ -45,6 +49,8 @@ function disconnectRestartHint(target: ConnectTarget): string | null {
       return '  Restart ChatGPT for the change to take effect.';
     case 'cursor':
       return '  Restart Cursor, or toggle the server in Cursor Settings → MCP.';
+    case 'antigravity':
+      return null;
     default: {
       const _exhaustive: never = target;
       throw new Error(`Unhandled Connect target: ${String(_exhaustive)}`);
@@ -75,6 +81,11 @@ export function connectCmd(
     fail(err instanceof Error ? err.message : String(err));
   }
   const label = TARGET_LABEL[target];
+  if (target === 'antigravity') {
+    console.log('✓ Antigravity can now join your teams and get team messages. It got no access to your memories.');
+    console.log(connectRestartHint(target));
+    return;
+  }
   console.log(`✓ Connected ${label} to NorthKeep (${scopeSummary(scopes)}).`);
   console.log(`  command: ${result.command}`);
   console.log(`  args:    ${result.args.join(' ')}`);
@@ -137,6 +148,7 @@ export function connectStatusCmd(): void {
         : 'not connected'
     }`,
   );
+  console.log(`  Antigravity:    ${antigravityStatus().connected ? 'connected (team messages only)' : 'not connected'}`);
   console.log('');
   console.log('  Would register:');
   console.log(`    command: ${command}`);

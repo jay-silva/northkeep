@@ -1299,7 +1299,7 @@ share
 
 const connectGroup = program
   .command('connect')
-  .description('Connect an AI app to your NorthKeep memory over MCP (Claude Desktop, Claude Code, ChatGPT, Cursor)');
+  .description('Connect an AI app to your NorthKeep memory over MCP (Claude Desktop, Claude Code, ChatGPT, Cursor), or add team messages to Antigravity');
 
 connectGroup
   .command('claude-desktop')
@@ -1324,6 +1324,11 @@ connectGroup
   .description('Register NorthKeep as an MCP server in Cursor (via ~/.cursor/mcp.json)')
   .option('--scope <scope>', 'limit disclosure to these scopes (repeatable or comma-separated; omit for full access)', collectScopes, [])
   .action((options: { scope: string[] }) => connectCmd('cursor', options, fail));
+
+connectGroup
+  .command('antigravity')
+  .description('Add team messages to Antigravity (one add-on folder; no access to memories)')
+  .action(() => connectCmd('antigravity', { scope: [] }, fail));
 
 connectGroup
   .command('status', { isDefault: true })
@@ -1353,6 +1358,11 @@ disconnectGroup
   .command('cursor')
   .description('Remove NorthKeep from Cursor (~/.cursor/mcp.json)')
   .action(() => disconnectCmd('cursor', fail));
+
+disconnectGroup
+  .command('antigravity')
+  .description('Remove the team messages add-on from Antigravity')
+  .action(() => disconnectCmd('antigravity', fail));
 
 const contractGroup = program
   .command('contract')

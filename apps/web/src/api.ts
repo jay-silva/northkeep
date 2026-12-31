@@ -152,6 +152,7 @@ import {
   claudeCodeAvailableAsync,
   CONTRACT_TEXT,
   connect,
+  antigravityAvailable,
   connectStatusAsync,
   contractStatus,
   disconnect,
@@ -1665,6 +1666,7 @@ async function dispatch(
         target('claude-code', 'Claude Code', claudeCodeAvailableAsync()),
         target('chatgpt', 'ChatGPT', true),
         target('cursor', 'Cursor', true),
+        target('antigravity', 'Antigravity', antigravityAvailable()),
       ]),
       scopes_in_vault: scopesInVault,
     });
@@ -1679,10 +1681,11 @@ async function dispatch(
       case 'claude-code':
       case 'chatgpt':
       case 'cursor':
+      case 'antigravity':
         target = rawTarget;
         break;
       default:
-        return bad(400, 'Unknown target: must be claude-desktop, claude-code, chatgpt, or cursor.');
+        return bad(400, 'Unknown target: must be claude-desktop, claude-code, chatgpt, cursor, or antigravity.');
     }
     try {
       if (connectMatch[1] === 'connect') {

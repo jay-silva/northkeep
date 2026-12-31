@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { timingSafeEqual, randomBytes as nodeRandomBytes, randomUUID } from 'node:crypto';
 import {
   Vault,
@@ -5,11 +6,12 @@ import {
   deriveMasterKey,
   deriveNotesKey,
   deriveSearchKeySecure,
+  deriveTeamKey,
   loadDeviceSecret,
   memzero,
   withFileLock,
 } from '@northkeep/core';
-import { resolveMasterKey } from '@northkeep/mcp-server';
+import { defaultTeamStamps, resolveMasterKey, type TeamStamps } from '@northkeep/mcp-server';
 import { AutoSync, ConnectorAutoPush, type AutoSyncEvent } from '@northkeep/sync';
 
 export class UiSession {
@@ -22,6 +24,7 @@ export class UiSession {
   readonly autoSync: AutoSync;
   readonly connectorAutoPush: ConnectorAutoPush;
   private pulls = 0;
+  private stamps: TeamStamps | null = null;
 
   constructor(vaultPath: string) {
     this.vaultPath = vaultPath;
@@ -129,6 +132,32 @@ export class UiSession {
   notesKey(): Buffer {
     if (!this.isUnlocked()) throw new LockedError();
     return deriveNotesKey(this.heldKey!);
+  }
+
+  teamKey(): Buffer {
+    if (!this.isUnlocked()) throw new LockedError();
+    return deriveTeamKey(this.heldKey!);
+  }
+
+  private readonly lineages = new Map<string, { file: string; value: string[] }>();
+
+  /** Read again only when the vault file has changed, because an open page asks every few seconds. Empty when there is no such project. */
+  async projectLineage(project: string): Promise<string[]> {
+    const { ino, size, mtimeNs } = fs.statSync(this.vaultPath, { bigint: true });
+    const file = `${ino}:${size}:${mtimeNs}`;
+    const held = this.lineages.get(project);
+    if (held?.file === file) return held.value;
+    const value = await this.withVault((vault) => vault.projectLineage(project));
+    this.lineages.set(project, { file, value });
+    return value;
+  }
+
+  get teamStamps(): TeamStamps {
+    return this.stamps ?? defaultTeamStamps(this.vaultPath);
+  }
+
+  set teamStamps(stamps: TeamStamps) {
+    this.stamps = stamps;
   }
 
   getLockEpoch(): number {
