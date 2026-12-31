@@ -1303,8 +1303,9 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   read." If you never share a scope, nothing changes.
 - **Sharing is per-scope and opt-in; private is the default.** A scope you do not
   turn on is never sent. Turning one on requires an explicit, loud confirmation,
-  and a shared scope shows a SHARED badge everywhere it appears. "Share all"
-  (ADR 0111, from Mac and phone 0.35.0) lists the private scopes with their
+  and a shared scope shows a Shared badge everywhere it appears. "Share all"
+  (ADR 0111, from Mac and phone 0.35.0; the Mac app now calls it "Share
+  several") lists the private scopes with their
   counts, all unticked, and shares only the ones you tick. "Select all" skips a
   scope whose sharing was turned off before, but an older vault did not record
   that, so read the list. Scopes you make later start private. One exception
@@ -1489,10 +1490,18 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
 - **No recovery, by design.** Lose the passphrase or the device secret file
   and the vault is gone. There is no back door for you, which means none for
   anyone else either. Back up `~/.northkeep/device.secret`.
+- **A saved or printed recovery key is not locked.** Settings, Recovery key
+  can save the key to a new folder in Downloads (readable only by your
+  account) or print it, after you type your password. The file and the page
+  hold the key in the clear, and a printer or its computer may keep what it
+  printed. NorthKeep does not remove the file from Downloads: move it
+  somewhere safe yourself. Alone, the key does what is described under "The
+  device secret alone opens what you share".
 - **The setup backup step takes your word for it.** First-run setup asks you
-  to back up the device key after the connect step, and will
+  to save your recovery key (the `device.secret` file) as its last step, and will
   not finish, or let you set a sync server in the app, until you tick "I
-  saved a copy somewhere other than this computer." NorthKeep cannot see
+  keep a copy somewhere else." Saving or printing the key does not tick it
+  for you. NorthKeep cannot see
   that copy, so it cannot check that the copy exists or still opens the
   vault. The check stops the app's sync setup only: a sync server already
   saved on this computer from an earlier vault keeps syncing, and the

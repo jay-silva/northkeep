@@ -33,7 +33,7 @@ describe('navigation UI', () => {
     const main = html.match(/<nav id="mainNav"[\s\S]*?<\/nav>/)?.[0] ?? '';
     expect([...main.matchAll(/data-view="(\w+)"/g)].map((m) => m[1])).toEqual(['memories', 'projects', 'curation', 'connect', 'settings']);
     const settings = html.match(/<nav id="settingsNav"[\s\S]*?<\/nav>/)?.[0] ?? '';
-    expect([...settings.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1])).toEqual(['sync', 'import', 'tidy', 'keepwatch', 'subscription', 'advanced']);
+    expect([...settings.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1])).toEqual(['sync', 'key', 'import', 'tidy', 'keepwatch', 'subscription', 'advanced']);
     expect(settings).toContain('id="exportBtn"');
     expect(settings).toContain('id="lockBtn"');
     const advanced = html.slice(html.indexOf('<section id="view-advanced"'), html.indexOf('<section id="view-servers"'));

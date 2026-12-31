@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -9,41 +8,79 @@ const dialog = html.slice(html.indexOf('<div class="overlay" id="setupOverlay"')
 const setupJs = script.slice(script.indexOf('// --- first-run setup:'), script.indexOf("$('unlockBtn').addEventListener"));
 
 describe('first-run setup order', () => {
-  it('runs welcome, passphrase, connect, try, backup, then the optional extras', () => {
-    const order = ['setupStepWelcome', 'setupStepCreate', 'setupStepConnect', 'setupStepTry', 'setupStepBackup', 'setupStepExtras'];
+  it('runs welcome, password, connect, try, then the recovery key, in three numbered steps', () => {
+    const order = ['setupStepWelcome', 'setupStepCreate', 'setupStepConnect', 'setupStepTry', 'setupStepBackup'];
     const at = order.map((id) => dialog.indexOf(`id="${id}"`));
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(setupJs).toContain("const SETUP_PROGRESS = { setupStepWelcome: 1, setupStepCreate: 2, setupStepConnect: 3, setupStepTry: 4, setupStepBackup: 5, setupStepExtras: 6 }");
-    expect(dialog).not.toContain('Add your first AI');
+    expect(setupJs).toContain('const SETUP_PROGRESS = { setupStepCreate: 1, setupStepConnect: 2, setupStepTry: 2, setupStepBackup: 3 };');
   });
 
-  it('skipping the connect step goes straight to backup', () => {
-    expect(setupJs).toContain("$('setupNoApp').addEventListener('click', () => setupStep('setupStepNoApp'))");
-    expect(setupJs).toContain("$('setupNoAppNext').addEventListener('click', () => showSetupBackup())");
+  it('choosing Later or Skip goes straight to the recovery key', () => {
+    expect(setupJs).toContain("$('setupNoApp').addEventListener('click', () => showSetupBackup())");
+    expect(setupJs).toContain("$('setupTrySkip').addEventListener('click', () => showSetupBackup())");
   });
 
-  it('the demo is a static preview that calls no API', () => {
+  it('the sample is a static preview that calls no API', () => {
     const demo = dialog.slice(dialog.indexOf('id="setupStepDemo"'), dialog.indexOf('id="setupStepCreate"'));
-    expect(demo).toContain('DEMO');
+    expect(demo).toContain('Sample');
     for (const line of setupJs.split('\n').filter((l) => /setupDemo(Btn|Start|Leave)/.test(l))) {
       expect(line).not.toContain('api(');
     }
   });
+
+  it('keeps each step short enough to take in at a glance', () => {
+    for (const id of ['setupStepWelcome', 'setupStepCreate', 'setupStepConnect', 'setupStepTry']) {
+      const start = dialog.indexOf(`id="${id}"`);
+      const next = dialog.indexOf('id="setupStep', start + 10);
+      const words = dialog.slice(dialog.indexOf('>', start) + 1, next).replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, ' ').trim().split(/\s+/);
+      expect(words.length, id).toBeLessThan(50);
+    }
+  });
 });
 
-describe('first-run backup stays mandatory', () => {
-  it('keeps the no-recovery warning and needs the checkbox before the button works', () => {
-    const backup = dialog.slice(dialog.indexOf('id="setupStepBackup"'), dialog.indexOf('id="setupStepExtras"'));
-    expect(backup).toContain('Lose either one and the vault is unrecoverable, by design.');
-    expect(backup).toContain('I saved a copy somewhere other than this computer.');
+describe('the recovery key step stays mandatory (ADR 0114 D2, D5)', () => {
+  const backup = dialog.slice(dialog.indexOf('id="setupStepBackup"'), dialog.indexOf('id="keyAskOverlay"'));
+  const panel = setupJs.slice(setupJs.indexOf('function renderKeyPanel('), setupJs.indexOf('let keyAsk = null'));
+
+  it('says on the password step that nobody can reset it', () => {
+    const create = dialog.slice(dialog.indexOf('id="setupStepCreate"'), dialog.indexOf('id="setupStepConnect"'));
+    expect(create).toContain('Don’t lose it. We can’t reset it.');
+  });
+
+  it('always shows every warning, in setup and in Settings, with nothing behind a tap', () => {
+    for (const line of [
+      'We don’t have a copy.',
+      'Anyone who finds this key can read and change the folders you share, and delete your online copy.',
+      'With your password, they can read everything.',
+      'It opens your memories but doesn’t hold them. Another computer also needs a copy of this file:',
+    ]) expect(panel).toContain(line);
+    expect(panel).not.toMatch(/details|summary/);
+    expect(setupJs).toContain("renderKeyPanel($('setupKeyPanel'))");
+    expect(script).toContain("else if (v === 'key') renderKeyPanel($('keyPanel'))");
+  });
+
+  it('needs the tick, not a save or a print, before Continue works', () => {
+    expect(backup).toContain('I keep a copy somewhere else');
     expect(backup).toMatch(/id="setupBackupBtn" disabled/);
-    expect(backup).not.toMatch(/<button[^>]*>[^<]*skip/i);
+    expect(backup).not.toMatch(/<button[^>]*>[^<]*(skip|later)/i);
+    expect(setupJs).toContain("$('setupBackupCheck').addEventListener('change', () => { $('setupBackupBtn').disabled = !$('setupBackupCheck').checked; })");
+    const ask = setupJs.slice(setupJs.indexOf('async function submitKeyAsk('), setupJs.indexOf('function printKey('));
+    expect(ask).not.toMatch(/setupBackup|backup-confirmed/);
     expect(setupJs).toContain("api('/api/setup/backup-confirmed', { method: 'POST', json: { confirmed: true } })");
   });
 
-  it('reopens on the backup step after unlock until the server records the backup', () => {
+  it('reopens on the recovery key after unlock until the server records it', () => {
     expect(script).toContain("else if (status.backup_confirmed === false) { if ($('setupOverlay').hidden) { showSetup('setupStepBackup'); showSetupBackup(); } }");
+  });
+
+  it('never puts the key in an address, the clipboard or a log, and clears the printed page', () => {
+    const code = setupJs.slice(setupJs.indexOf('let keyAsk = null'), setupJs.indexOf("$('keyAskOverlay').addEventListener"));
+    expect(code).not.toMatch(/clipboard|copyToClipboard|console\.|localStorage|sessionStorage/);
+    expect(code).toContain("location.href = 'northkeep-print:open'");
+    expect(code).toContain("window.addEventListener('afterprint', clearPrintedKey)");
+    expect(script).toContain("if (v !== 'key') clearPrintedKey();");
+    expect(script).toContain('closeKeyAsk(); clearPrintedKey();');
   });
 });
 
@@ -60,56 +97,5 @@ describe('first-run dialog rules', () => {
     expect(dialog).toContain('aria-modal="true"');
     expect(setupJs).toContain("$('setupOverlay').addEventListener('keydown'");
     expect(setupJs).toContain("if (e.key !== 'Tab') return;");
-  });
-});
-
-describe('first-run projects card', () => {
-  function functionSource(name: string): string {
-    const start = script.indexOf(`function ${name}(`);
-    const brace = script.indexOf('{', start);
-    let depth = 0;
-    for (let i = brace; i < script.length; i += 1) {
-      if (script[i] === '{') depth += 1;
-      if (script[i] === '}' && --depth === 0) return script.slice(start, i + 1);
-    }
-    throw new Error(`Missing function ${name}`);
-  }
-  function render(apps: Array<{ id: string; label: string }>): Record<string, { textContent: string; hidden: boolean }> {
-    const els: Record<string, { textContent: string; hidden: boolean }> = {};
-    const ctx = vm.createContext({ $: (id: string) => (els[id] ??= { textContent: '', hidden: false }), setupApps: apps });
-    vm.runInContext(functionSource('renderSetupProjects') + '; renderSetupProjects();', ctx);
-    return els;
-  }
-
-  it('sits on the last step, above the optional extras', () => {
-    const extras = dialog.slice(dialog.indexOf('id="setupStepExtras"'));
-    expect(extras.indexOf('class="setup-proj"')).toBeGreaterThan(-1);
-    expect(extras.indexOf('class="setup-proj"')).toBeLessThan(extras.indexOf('id="setupModelBtn"'));
-    expect(extras).toContain('Only you can mark one passed.');
-  });
-
-  it('names the one connected app in the starter line', () => {
-    const els = render([{ id: 'claude-desktop', label: 'Claude Desktop' }]);
-    expect(els.setupProjTry.hidden).toBe(false);
-    expect(els.setupProjTryLine.textContent).toBe('Want to try one? Send this to Claude Desktop:');
-    expect(els.setupProjLead.textContent).toContain('the next app you open picks up from the latest save');
-  });
-
-  it('says "one of your connected apps" when there are several', () => {
-    const els = render([{ id: 'a', label: 'Cursor' }, { id: 'b', label: 'Claude Code' }]);
-    expect(els.setupProjTryLine.textContent).toBe('Want to try one? Send this to one of your connected apps:');
-  });
-
-  it('drops the starter message when no app is connected', () => {
-    const els = render([]);
-    expect(els.setupProjTry.hidden).toBe(true);
-    expect(els.setupProjLead.textContent).toContain('Once you connect an AI app, ask it to start a project');
-  });
-});
-
-describe('backup step wording matches what the gate enforces (ADR 0070)', () => {
-  it('does not claim sync stays off', () => {
-    expect(dialog).not.toContain('sync stays off');
-    expect(dialog).toContain('the app will not set up sync');
   });
 });

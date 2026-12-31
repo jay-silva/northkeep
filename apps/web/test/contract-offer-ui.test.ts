@@ -434,17 +434,17 @@ describe('Connect contract card', () => {
       replies: { claude: [{ target: 'claude', path: '/h/.claude/rules/northkeep-projects.md', replaced: 'edited', backupPath: '/h/.claude/rules/northkeep-projects.md.bak' }] },
     });
     await h.loadContract();
-    await click(buttons(h.card).find((b) => b.textContent === 'Install')!);
+    await click(buttons(h.card).find((b) => b.textContent === 'Update')!);
     const text = all(h.card).filter((n) => n.tag === 'p').map((n) => n.textContent);
     expect(text).toContain('Claude Code: you had edited the file, so the previous copy was kept at /h/.claude/rules/northkeep-projects.md.bak.');
   });
 
-  it('labels an edited target Edited by you and keeps Reinstall and Remove', async () => {
+  it('says when you changed the note and still offers to add it again or remove it', async () => {
     const h = harness([claude('edited'), codex('installed')], { only: 'connect' });
     await h.loadContract();
-    expect(byClass(h.card, 'badge').map((b) => b.textContent)).toEqual(['EDITED BY YOU', 'INSTALLED']);
+    expect(byClass(h.card, 'badge').map((b) => b.textContent)).toEqual(['You changed it', 'On']);
     const claudeRow = all(h.card).find((n) => n.className === 'row' && n.textContent.startsWith('Claude Code'))!;
-    expect(buttons(claudeRow).map((b) => b.textContent)).toEqual(['Reinstall', 'Remove']);
+    expect(buttons(claudeRow).map((b) => b.textContent)).toEqual(['Add again', 'Remove']);
   });
 
   it('adds no backup line when the install replaced an unedited copy', async () => {
@@ -453,7 +453,7 @@ describe('Connect contract card', () => {
       replies: { claude: [{ target: 'claude', path: '/h/.claude/rules/northkeep-projects.md', replaced: 'earlier-release' }] },
     });
     await h.loadContract();
-    await click(buttons(h.card).find((b) => b.textContent === 'Install')!);
+    await click(buttons(h.card).find((b) => b.textContent === 'Update')!);
     const text = all(h.card).filter((n) => n.tag === 'p').map((n) => n.textContent).join(' ');
     expect(text).not.toContain('previous copy was kept');
   });
