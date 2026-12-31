@@ -52,7 +52,7 @@ describe('Keep Watch page', () => {
     const start = script.indexOf("$('kwHours').addEventListener");
     const sent: unknown[] = [];
     let press: (e: unknown) => void = () => {};
-    vm.runInNewContext(script.slice(start, script.indexOf('async function showAwakeNote', start)), {
+    vm.runInNewContext(script.slice(start, script.indexOf('// It can stop by itself', start)), {
       $: (id: string) => (id === 'kwBattery' ? { checked: true } : { addEventListener: (_: string, fn: typeof press) => { press = fn; } }),
       kwAction: (json: unknown) => sent.push(json),
       Number,
@@ -63,9 +63,26 @@ describe('Keep Watch page', () => {
     expect(sent).toEqual([{ action: 'on', hours: 4, allow_battery: true }]);
   });
 
-  it('hides its Settings entry until the Mac app says it can run', () => {
-    expect(html).toContain('<button data-sub="keepwatch" id="keepWatchNav" hidden>Keep Mac awake<');
+  it('hides its sidebar entry until the Mac app says it can run', () => {
+    expect(html).toContain('<button data-view="keepwatch" id="keepWatchNav" hidden>');
     expect(script).toContain("$('keepWatchNav').hidden = !(status.desktop && status.platform === 'darwin');");
+  });
+
+  it('says On in the sidebar only while it is on', async () => {
+    const start = script.indexOf('async function showAwakeOn');
+    const nodes: Record<string, { hidden: boolean }> = { keepWatchNav: { hidden: false }, keepAwakeOn: { hidden: true } };
+    let answer = async () => ({ state: 'on' });
+    const context = vm.createContext({ $: (id: string) => nodes[id], api: () => answer() });
+    vm.runInContext(`${script.slice(start, script.indexOf('setInterval(showAwakeOn', start))}; this.look = showAwakeOn;`, context);
+    await context.look();
+    expect(nodes.keepAwakeOn!.hidden).toBe(false);
+    answer = async () => ({ state: 'off' });
+    await context.look();
+    expect(nodes.keepAwakeOn!.hidden).toBe(true);
+    nodes.keepAwakeOn!.hidden = false;
+    answer = async () => { throw new Error('no answer'); };
+    await context.look();
+    expect(nodes.keepAwakeOn!.hidden).toBe(true);
   });
 
   it('shows time left, power and the on buttons while on, and locks the settings', () => {
@@ -74,6 +91,9 @@ describe('Keep Watch page', () => {
     p.render({ ...base, state: 'on', ends_at: ends, ceiling_at: new Date(Date.now() + 12 * 3_600_000).toISOString() });
     expect(p.$('kwLeft').textContent).toBe('On, 1 h 42 m left');
     expect(p.$('kwPower').textContent).toBe('Plugged in, 100%');
+    p.render({ ...base, state: 'on', ends_at: new Date(Date.now() + 2 * 3_600_000 - 5_000).toISOString(), ceiling_at: ends });
+    expect(p.$('kwLeft').textContent).toBe('On, 2 h 0 m left');
+    p.render({ ...base, state: 'on', ends_at: ends, ceiling_at: new Date(Date.now() + 12 * 3_600_000).toISOString() });
     expect(p.$('kwHours').hidden).toBe(true);
     expect(p.$('kwOnButtons').hidden).toBe(false);
     expect(p.hourButtons.every((b) => b.disabled)).toBe(true);

@@ -108,7 +108,7 @@ fn open_settings(app: &AppHandle) {
         let _ = w.show();
         let _ = w.set_focus();
         let _ = w.eval(
-            "document.querySelector('#mainNav button[data-view=settings]')?.click();document.querySelector('#keepWatchNav')?.click();",
+            "document.querySelector('#keepWatchNav')?.click();",
         );
     }
 }

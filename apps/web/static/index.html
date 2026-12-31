@@ -952,6 +952,7 @@
   body:has(#projectDecision:not(:empty)) main, body:has(#view-tidy:not([hidden])) main { max-width:1100px; }
   nav button { min-height:46px; font-size:16px; }
   .nav-count { background:var(--danger); color:var(--panel); font:700 13px/22px var(--sans); min-width:22px; padding:0 6px; text-align:center; }
+  .nav-on { margin-left:auto; color:var(--ok); font:700 13px/1.2 var(--sans); }
   .page-head.simple { align-items:center; margin-bottom:14px; }
   .page-head.simple h2 { margin:0; }
   .icon-btn { width:46px; height:46px; padding:11px; border:0; border-radius:10px; background:none; color:var(--ink); cursor:pointer; }
@@ -1044,9 +1045,10 @@
   .dialog details.drow > summary { font-size:15px; min-height:46px; border-bottom:0; }
   @media(max-width:720px) {
     #mainNav { gap:0; padding:0 4px; overflow:visible; }
-    #mainNav button { flex:1 1 0; min-width:0; flex-direction:column; justify-content:center; gap:3px; padding:6px 2px; font-size:13px; position:relative; box-shadow:none; }
+    #mainNav button { flex:1 1 0; min-width:0; flex-direction:column; justify-content:center; gap:3px; padding:6px 2px; font-size:13px; text-align:center; position:relative; box-shadow:none; }
     #mainNav button svg { display:block; }
     #mainNav .nav-count { position:absolute; top:0; left:54%; margin:0; }
+    #mainNav .nav-on { position:absolute; top:4px; left:calc(50% + 14px); margin:0; }
     .page-head h2, .project-title { font-size:29px; }
     .page-head.simple { display:flex; }
     #settingsNav { display:block; overflow:visible; padding:0; }
@@ -1071,6 +1073,7 @@
   <button data-view="projects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h6l2 2h8v11H4z"/></svg>Projects</button>
   <button data-view="curation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12l3 3 5-6"/></svg>Review<span id="reviewBadge" class="nav-count" hidden></span></button>
   <button data-view="connect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6"/></svg>Apps</button>
+  <button data-view="keepwatch" id="keepWatchNav" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H5zM2 19h20M12 7.5v2.5l1.7 1"/></svg>Keep awake<span class="nav-on" id="keepAwakeOn" hidden>On</span></button>
   <button data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></svg>Settings</button>
 </nav>
 </aside>
@@ -1434,7 +1437,6 @@
       <button data-sub="import">Bring in memories</button>
       <button data-sub="tidy">Tidy up</button>
       <button type="button" id="exportBtn">Save a copy</button>
-      <button data-sub="keepwatch" id="keepWatchNav" hidden>Keep Mac awake<span class="row-note" id="settingsAwakeNote"></span></button>
       <button data-sub="subscription">Subscription</button>
       <button data-sub="advanced">Advanced</button>
       <button type="button" id="lockBtn" hidden>Lock</button>
@@ -1895,7 +1897,7 @@
     sharing: { menu: 'connect', label: 'Apps', back: () => showTop('connect') },
     join: { menu: 'connect', label: 'Web and phone apps', back: () => showTop('sharing') },
     ...Object.fromEntries(['activity', 'people'].map((v) => [v, { menu: 'connect', label: 'Apps', back: () => showTop('connect') }])),
-    ...Object.fromEntries(['tidy', 'import', 'key', 'sync', 'keepwatch', 'subscription', 'advanced'].map((v) =>
+    ...Object.fromEntries(['tidy', 'import', 'key', 'sync', 'subscription', 'advanced'].map((v) =>
       [v, { menu: 'settings', label: 'Settings', back: () => showTop('settings') }])),
     ...Object.fromEntries(['models', 'servers', 'hosted', 'about'].map((v) =>
       [v, { menu: 'settings', label: 'Advanced', back: () => showTop('advanced') }])),
@@ -1908,7 +1910,6 @@
     else if (v === 'tidy') { loadReviewPanel(); loadReviewCollections(); loadCurationCollections(); }
     else if (v === 'activity') { $('activityDetail').open = false; loadActivity(); }
     else if (v === 'import') showImportStep('pick');
-    else if (v === 'settings') showAwakeNote();
     else if (v === 'advanced') syncMcpMilestoneConfirmToggle();
     else if (v === 'subscription') loadSyncBilling();
     else if (v === 'servers') { loadSyncStatus(); loadSharing(); }
@@ -1926,12 +1927,13 @@
   // --- Keep Watch (ADR 0080). The server owns every rule; this page shows its state.
   let kwTimer = null;
   function kwLeft(iso) {
-    const ms = Math.max(0, Date.parse(iso) - Date.now());
-    const h = Math.floor(ms / 3600000), m = Math.round((ms % 3600000) / 60000);
+    const left = Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 60000));
+    const h = Math.floor(left / 60), m = left % 60;
     return (h ? h + ' h ' : '') + m + ' m left';
   }
   function renderKeepWatch(k) {
     const on = k.state === 'on', stopping = k.state === 'turning_off';
+    $('keepAwakeOn').hidden = !on;
     $('kwHint').textContent = on ? 'Shut the lid whenever you like.'
       : stopping ? 'Turning off…'
       : (k.last_off_reason ? 'It turned off. ' + k.last_off_reason + ' ' : '') + 'Asks for your login password.';
@@ -1968,10 +1970,12 @@
     const b = e.target.closest('button[data-hours]');
     if (b && !b.disabled) kwAction({ action: 'on', hours: Number(b.dataset.hours), allow_battery: $('kwBattery').checked }, 'Waiting for your login password…');
   });
-  async function showAwakeNote() {
+  // It can stop by itself or from the menu bar, so the sidebar keeps asking.
+  async function showAwakeOn() {
     if ($('keepWatchNav').hidden) return;
-    try { $('settingsAwakeNote').textContent = (await api('/api/keep-watch')).state === 'on' ? 'On' : 'Off'; } catch { $('settingsAwakeNote').textContent = ''; }
+    try { $('keepAwakeOn').hidden = (await api('/api/keep-watch')).state !== 'on'; } catch { $('keepAwakeOn').hidden = true; }
   }
+  setInterval(showAwakeOn, 15000);
   $('kwExtend').addEventListener('click', () => kwAction({ action: 'extend' }));
   $('kwOff').addEventListener('click', () => kwAction({ action: 'off' }));
   $('kwForceOff').addEventListener('click', () => kwAction({ action: 'force_off' }, 'Waiting for your login password…'));
@@ -2079,6 +2083,7 @@
     $('degradedBanner').hidden = status.ollama_available || !OLLAMA_BANNER_VIEWS.has(currentVisibleSection());
     $('envPill').hidden = !status.env_grant;
     $('keepWatchNav').hidden = !(status.desktop && status.platform === 'darwin');
+    showAwakeOn();
     updateSyncPill(status.sync_auto);
     $('lockBtn').hidden = !status.unlocked;
     $('settingsSyncNote').textContent = status.sync_auto && status.sync_auto.phase !== 'off' ? 'On' : 'Off';
