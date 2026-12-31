@@ -714,23 +714,14 @@
     .pinchip:has(input:checked) { background: #22382c; }
     .toolchip:has(input:checked) { background: #22382c; border-color: var(--accent); color: var(--accent); }
   }
-  /* One-time session contract offer on Projects. */
+  /* One-time offer to add the project note, on Apps. */
   .contract-offer { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:20px 36px; align-items:end;
     margin:0 0 22px; padding:22px 24px; border:1px solid color-mix(in srgb,var(--accent) 32%,var(--line)); border-radius:14px;
     background:color-mix(in srgb,var(--accent) 7%,var(--panel)); animation:project-reveal .32s cubic-bezier(.16,1,.3,1); }
   .contract-offer[hidden] { display:none; }
+  .contract-offer:not([hidden]) + .drow { display:none; }
   .contract-offer h3 { margin:0 0 6px; font:500 22px/1.2 var(--serif); letter-spacing:-.01em; color:var(--ink); }
   .contract-offer .lead { margin:0; max-width:64ch; color:var(--ink); }
-  .contract-offer .targets { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 12px; }
-  .contract-reach { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:8px 16px; margin:16px 0 0; font-size:14px; }
-  .contract-reach dt { color:var(--muted); font-size:12px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; padding-top:2px; }
-  .contract-reach dd { margin:0; display:flex; flex-wrap:wrap; gap:6px 18px; }
-  .contract-reach dd span { display:inline-flex; align-items:center; gap:6px; }
-  .contract-reach svg { width:15px; height:15px; flex:none; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
-  .contract-reach .yes svg { color:var(--accent); }
-  .contract-reach .no { color:var(--muted); }
-  .contract-reach small { color:var(--muted); font-size:12px; }
-  .contract-offer .fine { margin:12px 0 0; font-size:12px; color:var(--muted); }
   .contract-offer-actions { display:flex; flex-direction:column; align-items:stretch; gap:8px; min-width:250px; max-width:320px; }
   .contract-offer-actions .err { margin:0; min-height:0; overflow-wrap:anywhere; }
   .contract-offer.done { grid-template-columns:auto minmax(0,1fr) auto; align-items:center; }
@@ -745,8 +736,6 @@
   @media (max-width: 860px) {
     .contract-offer, .contract-offer.done { grid-template-columns:minmax(0,1fr); }
     .contract-offer-actions { min-width:0; max-width:none; }
-    .contract-reach { grid-template-columns:minmax(0,1fr); gap:4px; }
-    .contract-reach dd { margin-bottom:8px; }
   }
   @media (prefers-reduced-motion: reduce) { .contract-offer { animation:none; } }
   /* Support NorthKeep row in Settings, About. */
@@ -6344,16 +6333,6 @@
     return out;
   }
 
-  function contractOfferItem(kind, text, note) {
-    const s = el('span', kind);
-    s.innerHTML = kind === 'yes'
-      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>'
-      : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/></svg>';
-    s.appendChild(document.createTextNode(text));
-    if (note) s.appendChild(el('small', '', note));
-    return s;
-  }
-
   // Drops the Node error code (EACCES: ...) and the syscall's quoted path, and shortens
   // any other absolute path to its file name, so the card shows the kind of failure.
   function contractErrorText(message) {
@@ -6371,8 +6350,7 @@
   function contractConnectLine(labels) {
     if (!labels.length) return '';
     const many = labels.length > 1;
-    return labels.join(' and ') + (many ? ' are' : ' is') + ' not connected to NorthKeep yet. ' +
-      'The contract is installed, but project tools will not be available until you connect ' + (many ? 'them' : 'it') + ' in Connect.';
+    return labels.join(' and ') + (many ? ' are' : ' is') + ' not connected yet. Connect ' + (many ? 'them' : 'it') + ' on this page too.';
   }
 
   // Same as picking Connect in the sidebar, then focus its heading.
@@ -6399,31 +6377,16 @@
     box.replaceChildren();
     box.hidden = false;
     const main = el('div');
-    const title = el('h3', '', update ? 'Your project session contract needs an update' : 'Let ' + names + ' keep your projects current');
+    const title = el('h3', '', update ? 'The project note has changed' : 'Keep projects up to date');
     title.id = 'contractOfferTitle';
     box.setAttribute('aria-labelledby', 'contractOfferTitle');
     main.appendChild(title);
-    if (update) {
-      const row = el('div', 'targets');
-      const word = { installed: 'current', stale: 'out of date', edited: 'edited by you', absent: 'not installed', blocked: 'needs attention' };
-      for (const t of targets) row.appendChild(el('span', 'pill ' + (t.status === 'installed' ? 'ok' : 'draft'), t.label + ': ' + (word[t.status] || t.status)));
-      main.appendChild(row);
-    }
-    main.appendChild(el('p', 'lead', (update ? 'NorthKeep has a newer contract than the one installed. ' : '') +
-      'The session contract tells ' + names + ' to resume the project at the start of a session, save a checkpoint partway, and wrap up at the end.'));
-    const reach = el('dl', 'contract-reach');
-    const yes = el('dd');
-    yes.appendChild(contractOfferItem('yes', 'Claude Code'));
-    if (targets.some((t) => t.id === 'codex')) yes.appendChild(contractOfferItem('yes', 'Codex'));
-    yes.appendChild(contractOfferItem('yes', 'Cursor ', 'per project, from Connect'));
-    const no = el('dd');
-    no.append(contractOfferItem('no', 'Claude Desktop plain chat'), contractOfferItem('no', 'ChatGPT'));
-    reach.append(el('dt', '', 'Reaches'), yes, el('dt', '', 'Does not reach'), no);
-    main.appendChild(reach);
-    main.appendChild(el('p', 'fine', 'A standing instruction the apps read, not a lock. Remove it any time in Connect.'));
+    main.appendChild(el('p', 'lead', update
+      ? 'Update it, so ' + names + ' can keep saving where you left off.'
+      : 'Add a short note to ' + names + ', so ' + (plan.needs.length > 1 ? 'they save' : 'it saves') + ' where you left off.'));
 
     const actions = el('div', 'contract-offer-actions');
-    const install = el('button', 'btn primary', (update ? 'Update' : 'Install') + ' for ' + names);
+    const install = el('button', 'btn primary', (update ? 'Update it' : 'Add it'));
     install.type = 'button';
     install.id = 'contractOfferInstall';
     const later = el('button', 'btn', 'Not now');
@@ -6437,7 +6400,7 @@
     install.addEventListener('click', async () => {
       contractOfferBusy = true;
       install.disabled = later.disabled = true;
-      install.textContent = update ? 'Updating…' : 'Installing…';
+      install.textContent = update ? 'Updating…' : 'Adding…';
       err.textContent = '';
       const failed = [];
       for (const t of pending) {
@@ -6454,7 +6417,7 @@
         pending = failed.map((f) => f.target);
         install.disabled = later.disabled = false;
         install.textContent = 'Try again';
-        err.textContent = failed.map((f) => 'Could not ' + (update ? 'update' : 'install') + ' for ' + f.target.label + '. ' + contractErrorText(f.message)).join(' ');
+        err.textContent = failed.map((f) => 'Couldn’t ' + (update ? 'update' : 'add') + ' it for ' + f.target.label + '. ' + contractErrorText(f.message)).join(' ');
         return;
       }
       box.className = 'contract-offer done';
@@ -6462,9 +6425,9 @@
       const mark = el('div', 'done-mark');
       mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>';
       const copy = el('div');
-      const doneTitle = el('h3', '', (update ? 'Updated' : 'Installed') + ' for ' + names);
+      const doneTitle = el('h3', '', (update ? 'Updated' : 'Added'));
       doneTitle.id = 'contractOfferTitle';
-      copy.append(doneTitle, el('p', '', 'It takes effect the next time you start a session in each app. Manage it in Connect.'));
+      copy.append(doneTitle, el('p', '', 'It starts the next time you open ' + names + '.'));
       for (const line of kept) copy.appendChild(el('p', 'kept', line));
       const connectNote = el('p', 'kept');
       connectNote.setAttribute('role', 'status');
@@ -6484,7 +6447,7 @@
       const line = contractConnectLine(unconnected.map((t) => connectLabel[t.id] || t.label));
       if (!line || box.hidden) return;
       connectNote.textContent = line;
-      const open = el('button', 'btn', 'Open Connect');
+      const open = el('button', 'btn', 'Show me');
       open.type = 'button';
       open.addEventListener('click', () => { box.hidden = true; openConnectDesktop(); });
       doneActions.insertBefore(open, done);

@@ -115,7 +115,6 @@ function harness(targets: Target[], opts: { stored?: Record<string, string>; sto
     ${declaration(/let contractOfferBusy = false;/)}
     ${functionSource('contractOfferPlan')}
     ${functionSource('contractOfferDismissed')}
-    ${functionSource('contractOfferItem')}
     ${optionalFunction('contractErrorText')}
     ${optionalFunction('contractConnectLine')}
     ${optionalFunction('openConnectDesktop')}
@@ -147,8 +146,8 @@ describe('contract offer on Projects', () => {
     const h = harness([claude('absent'), codex('absent')]);
     await h.render();
     expect(h.box.hidden).toBe(false);
-    expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Let Claude Code and Codex keep your projects current');
-    expect(buttons(h.box).map((b) => b.textContent)).toEqual(['Install for Claude Code and Codex', 'Not now']);
+    expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Keep projects up to date');
+    expect(buttons(h.box).map((b) => b.textContent)).toEqual(['Add it', 'Not now']);
   });
 
   it('shows no card when both targets are current', async () => {
@@ -161,21 +160,21 @@ describe('contract offer on Projects', () => {
   it('offers only the missing target when the other is installed', async () => {
     const h = harness([claude('installed'), codex('absent')]);
     await h.render();
-    expect(buttons(h.box).map((b) => b.textContent)).toEqual(['Install for Codex', 'Not now']);
+    expect(buttons(h.box).map((b) => b.textContent)).toEqual(['Add it', 'Not now']);
   });
 
   it('names only Codex in the headline and lead when only Codex is offered', async () => {
     const h = harness([claude('installed'), codex('absent')]);
     await h.render();
-    expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Let Codex keep your projects current');
-    expect(byClass(h.box, 'lead')[0].textContent).toBe('The session contract tells Codex to resume the project at the start of a session, save a checkpoint partway, and wrap up at the end.');
+    expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Keep projects up to date');
+    expect(byClass(h.box, 'lead')[0].textContent).toBe('Add a short note to Codex, so it saves where you left off.');
   });
 
   it('names only Claude Code in the headline and lead when only Claude Code is offered', async () => {
     const h = harness([claude('absent'), codex('installed')]);
     await h.render();
-    expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Let Claude Code keep your projects current');
-    expect(byClass(h.box, 'lead')[0].textContent).toBe('The session contract tells Claude Code to resume the project at the start of a session, save a checkpoint partway, and wrap up at the end.');
+    expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Keep projects up to date');
+    expect(byClass(h.box, 'lead')[0].textContent).toBe('Add a short note to Claude Code, so it saves where you left off.');
   });
 
   it('shows no card for a contract the user edited', async () => {
@@ -188,18 +187,16 @@ describe('contract offer on Projects', () => {
   it('offers the update for an earlier release beside an edited target without touching the edited one', async () => {
     const h = harness([claude('edited'), codex('stale')]);
     await h.render();
-    expect(byClass(h.box, 'pill').map((p) => p.textContent)).toEqual(['Claude Code: edited by you', 'Codex: out of date']);
-    expect(byClass(h.box, 'lead')[0].textContent).toBe('NorthKeep has a newer contract than the one installed. The session contract tells Codex to resume the project at the start of a session, save a checkpoint partway, and wrap up at the end.');
-    await click(button(h.box, 'Update for Codex'));
+    expect(byClass(h.box, 'lead')[0].textContent).toBe('Update it, so Codex can keep saving where you left off.');
+    await click(button(h.box, 'Update it'));
     expect(h.posts).toEqual(['/api/contract/install/codex']);
   });
 
   it('offers an update naming only the stale target', async () => {
     const h = harness([claude('stale'), codex('installed')]);
     await h.render();
-    expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Your project session contract needs an update');
-    expect(byClass(h.box, 'pill').map((p) => p.textContent)).toEqual(['Claude Code: out of date', 'Codex: current']);
-    expect(buttons(h.box).map((b) => b.textContent)).toEqual(['Update for Claude Code', 'Not now']);
+    expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('The project note has changed');
+    expect(buttons(h.box).map((b) => b.textContent)).toEqual(['Update it', 'Not now']);
   });
 
   it('never offers a blocked target', async () => {
@@ -208,7 +205,7 @@ describe('contract offer on Projects', () => {
     expect(blockedOnly.box.hidden).toBe(true);
     const mixed = harness([claude('absent'), codex('blocked')]);
     await mixed.render();
-    expect(buttons(mixed.box).map((b) => b.textContent)).toEqual(['Install for Claude Code', 'Not now']);
+    expect(buttons(mixed.box).map((b) => b.textContent)).toEqual(['Add it', 'Not now']);
   });
 
   it('updates the stale target alone when the other is still absent', () => {
@@ -221,10 +218,10 @@ describe('contract offer on Projects', () => {
   it('installs each target with one POST and shows the confirmation with Done', async () => {
     const h = harness([claude('absent'), codex('absent')]);
     await h.render();
-    await click(button(h.box, 'Install for Claude Code and Codex'));
+    await click(button(h.box, 'Add it'));
     expect(h.posts).toEqual(['/api/contract/install/claude', '/api/contract/install/codex']);
     expect(h.box.className).toBe('contract-offer done');
-    expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Installed for Claude Code and Codex');
+    expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Added');
     const done = button(h.box, 'Done');
     expect(done.focused).toBe(true);
     await click(done);
@@ -236,21 +233,21 @@ describe('contract offer on Projects', () => {
       replies: { codex: [new Error('AGENTS.md has unmatched NorthKeep markers.')] },
     });
     await h.render();
-    await click(button(h.box, 'Install for Claude Code and Codex'));
-    expect(byClass(h.box, 'err')[0].textContent).toBe('Could not install for Codex. AGENTS.md has unmatched NorthKeep markers.');
+    await click(button(h.box, 'Add it'));
+    expect(byClass(h.box, 'err')[0].textContent).toBe('Couldn’t add it for Codex. AGENTS.md has unmatched NorthKeep markers.');
     const retry = button(h.box, 'Try again');
     expect(retry.disabled).toBe(false);
     await click(retry);
     expect(h.posts).toEqual(['/api/contract/install/claude', '/api/contract/install/codex', '/api/contract/install/codex']);
-    expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Installed for Claude Code and Codex');
+    expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Added');
   });
 
   it('hides the card quietly when the vault locks mid-install', async () => {
     const h = harness([claude('absent'), codex('absent')], { replies: { claude: [new Error('locked')] } });
     await h.render();
-    await click(button(h.box, 'Install for Claude Code and Codex'));
+    await click(button(h.box, 'Add it'));
     expect(h.box.hidden).toBe(true);
-    expect(byClass(h.box, 'err').map((n) => n.textContent)).not.toContain('Could not install for Claude Code. locked');
+    expect(byClass(h.box, 'err').map((n) => n.textContent)).not.toContain('Couldn’t add it for Claude Code. locked');
   });
 
   it('says where the edited copy was kept when an install makes a backup', async () => {
@@ -258,7 +255,7 @@ describe('contract offer on Projects', () => {
       replies: { claude: [{ target: 'claude', path: '/h/.claude/rules/northkeep-projects.md', replaced: 'edited', backupPath: '/h/.claude/rules/northkeep-projects.md.bak' }] },
     });
     await h.render();
-    await click(button(h.box, 'Update for Claude Code'));
+    await click(button(h.box, 'Update it'));
     const text = all(h.box).filter((n) => n.tag === 'p').map((n) => n.textContent);
     expect(text).toContain('Claude Code: you had edited the file, so the previous copy was kept at /h/.claude/rules/northkeep-projects.md.bak.');
   });
@@ -276,7 +273,7 @@ describe('contract offer on Projects', () => {
 
     const stale = harness([claude('stale'), codex('stale')], { stored: first.stored });
     await stale.render();
-    expect(buttons(stale.box).map((b) => b.textContent)).toEqual(['Update for Claude Code and Codex', 'Not now']);
+    expect(buttons(stale.box).map((b) => b.textContent)).toEqual(['Update it', 'Not now']);
     await click(button(stale.box, 'Not now'));
 
     const staleAgain = harness([claude('stale'), codex('stale')], { stored: stale.stored });
@@ -299,9 +296,9 @@ describe('contract offer only for detected apps', () => {
   it('offers Claude Code alone when Codex is not on this Mac', async () => {
     const h = harness([claude('absent'), noCodex('absent')]);
     await h.render();
-    expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Let Claude Code keep your projects current');
-    expect(buttons(h.box).map((b) => b.textContent)).toEqual(['Install for Claude Code', 'Not now']);
-    await click(button(h.box, 'Install for Claude Code'));
+    expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Keep projects up to date');
+    expect(buttons(h.box).map((b) => b.textContent)).toEqual(['Add it', 'Not now']);
+    await click(button(h.box, 'Add it'));
     expect(h.posts).toEqual(['/api/contract/install/claude']);
   });
 
@@ -311,20 +308,10 @@ describe('contract offer only for detected apps', () => {
     expect(h.box.hidden).toBe(true);
   });
 
-  it('leaves an undetected Codex out of the Reaches row', async () => {
-    const reach = async (list: Target[]) => {
-      const h = harness(list);
-      await h.render();
-      return byClass(h.box, 'yes').map((n) => n.textContent);
-    };
-    expect(await reach([claude('absent'), noCodex('absent')])).toEqual(['Claude Code', 'Cursor per project, from Connect']);
-    expect(await reach([claude('absent'), codex('absent')])).toEqual(['Claude Code', 'Codex', 'Cursor per project, from Connect']);
-  });
-
-  it('leaves an undetected app out of the update pills', async () => {
+  it('leaves an undetected app out of the update', async () => {
     const h = harness([claude('stale'), noCodex('absent')]);
     await h.render();
-    expect(byClass(h.box, 'pill').map((p) => p.textContent)).toEqual(['Claude Code: out of date']);
+    expect(byClass(h.box, 'lead')[0].textContent).toBe('Update it, so Claude Code can keep saving where you left off.');
   });
 
   it('against the real API in a home without Codex, installs Claude Code only and creates no .codex', async () => {
@@ -343,9 +330,9 @@ describe('contract offer only for detected apps', () => {
       };
       const h = harness([], { api: realApi });
       await h.render();
-      expect(buttons(h.box).map((b) => b.textContent)).toEqual(['Install for Claude Code', 'Not now']);
-      await click(button(h.box, 'Install for Claude Code'));
-      expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Installed for Claude Code');
+      expect(buttons(h.box).map((b) => b.textContent)).toEqual(['Add it', 'Not now']);
+      await click(button(h.box, 'Add it'));
+      expect(all(h.box).find((n) => n.tag === 'h3')?.textContent).toBe('Added');
       expect(fs.existsSync(path.join(home, '.claude', 'rules', 'northkeep-projects.md'))).toBe(true);
       expect(fs.existsSync(path.join(home, '.codex'))).toBe(false);
 
@@ -353,7 +340,7 @@ describe('contract offer only for detected apps', () => {
       fs.mkdirSync(path.join(home, '.codex'));
       const both = harness([], { api: realApi });
       await both.render();
-      expect(buttons(both.box).map((b) => b.textContent)).toEqual(['Install for Claude Code and Codex', 'Not now']);
+      expect(buttons(both.box).map((b) => b.textContent)).toEqual(['Add it', 'Not now']);
     } finally {
       for (const [key, value] of Object.entries(saved)) {
         if (value === undefined) delete process.env[key]; else process.env[key] = value;
@@ -367,12 +354,12 @@ describe('contract offer confirmation and focus', () => {
   it('says an unconnected app still needs connecting and opens Connect', async () => {
     const h = harness([{ ...claude('absent'), connected: false }, { ...codex('absent'), connected: true }]);
     await h.render();
-    await click(button(h.box, 'Install for Claude Code and Codex'));
+    await click(button(h.box, 'Add it'));
     const text = all(h.box).filter((n) => n.tag === 'p').map((n) => n.textContent);
-    expect(text).toContain('Claude Code is not connected to NorthKeep yet. The contract is installed, but project tools will not be available until you connect it in Connect.');
+    expect(text).toContain('Claude Code is not connected yet. Connect it on this page too.');
     const note = all(h.box).find((n) => n.textContent.startsWith('Claude Code is not connected'))!;
     expect(note.attrs.role).toBe('status');
-    await click(button(h.box, 'Open Connect'));
+    await click(button(h.box, 'Show me'));
     expect(h.shown).toEqual(['connect']);
     expect(h.node('connectHeading').focused).toBe(true);
   });
@@ -380,15 +367,15 @@ describe('contract offer confirmation and focus', () => {
   it('names both apps when neither is connected', async () => {
     const h = harness([{ ...claude('absent'), connected: false }, { ...codex('absent'), connected: false }]);
     await h.render();
-    await click(button(h.box, 'Install for Claude Code and Codex'));
+    await click(button(h.box, 'Add it'));
     const text = all(h.box).filter((n) => n.tag === 'p').map((n) => n.textContent);
-    expect(text).toContain('Claude Code and ChatGPT / Codex are not connected to NorthKeep yet. The contract is installed, but project tools will not be available until you connect them in Connect.');
+    expect(text).toContain('Claude Code and ChatGPT / Codex are not connected yet. Connect them on this page too.');
   });
 
   it('adds no connect line when every installed app is connected', async () => {
     const h = harness([{ ...claude('absent'), connected: true }, { ...codex('absent'), connected: true }]);
     await h.render();
-    await click(button(h.box, 'Install for Claude Code and Codex'));
+    await click(button(h.box, 'Add it'));
     expect(all(h.box).map((n) => n.textContent).join(' ')).not.toContain('not connected');
     expect(buttons(h.box).map((b) => b.textContent)).toEqual(['Done']);
   });
@@ -403,7 +390,7 @@ describe('contract offer confirmation and focus', () => {
   it('moves focus to the Projects heading after Done', async () => {
     const h = harness([claude('absent'), codex('absent')]);
     await h.render();
-    await click(button(h.box, 'Install for Claude Code and Codex'));
+    await click(button(h.box, 'Add it'));
     await click(button(h.box, 'Done'));
     expect(h.heading.focused).toBe(true);
   });
@@ -413,8 +400,8 @@ describe('contract offer confirmation and focus', () => {
       replies: { claude: [new Error("EACCES: permission denied, open '/Users/you/.claude/rules/northkeep-projects.md.northkeep-tmp'")] },
     });
     await h.render();
-    await click(button(h.box, 'Install for Claude Code'));
-    expect(byClass(h.box, 'err')[0].textContent).toBe('Could not install for Claude Code. Permission denied.');
+    await click(button(h.box, 'Add it'));
+    expect(byClass(h.box, 'err')[0].textContent).toBe('Couldn’t add it for Claude Code. Permission denied.');
   });
 
   it('keeps a refusal readable with the file name in place of its path', async () => {
@@ -422,8 +409,8 @@ describe('contract offer confirmation and focus', () => {
       replies: { codex: [new Error('Refusing to modify /Users/you/.codex/AGENTS.md: NorthKeep\'s contract markers are duplicated or unpaired. Fix or remove them, then reinstall.')] },
     });
     await h.render();
-    await click(button(h.box, 'Install for Codex'));
-    expect(byClass(h.box, 'err')[0].textContent).toBe("Could not install for Codex. Refusing to modify AGENTS.md: NorthKeep's contract markers are duplicated or unpaired. Fix or remove them, then reinstall.");
+    await click(button(h.box, 'Add it'));
+    expect(byClass(h.box, 'err')[0].textContent).toBe("Couldn’t add it for Codex. Refusing to modify AGENTS.md: NorthKeep's contract markers are duplicated or unpaired. Fix or remove them, then reinstall.");
   });
 });
 
