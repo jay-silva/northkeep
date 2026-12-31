@@ -88,6 +88,7 @@ import {
   notNowReview,
   refreshReview,
   reviewCount as countReview,
+  reviewSyncCheck,
   undoReview,
   yesReview,
   type ReviewPorts,
@@ -1447,9 +1448,21 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         if (!syncServerUrl) return 'no-server';
         const { secret } = await connectorContext();
         try {
-          const status = await fetchRemoteStatus({ serverUrl: syncServerUrl, deviceSecretHex: secret.toString('hex') });
-          const localSha = await vaultGate.run(() => hashVaultFile(vaultPath()));
-          return status !== null && status.sha256 === localSha ? 'in-sync' : 'behind';
+          const secretHex = secret.toString('hex');
+          return await reviewSyncCheck({
+            merges: () => isVaultOnV2(openVault()),
+            catchUp: async () => {
+              const event = await runPushSequence(syncServerUrl, secretHex);
+              reloadEntries();
+              return event.type === 'synced';
+            },
+            sameAsServer: async () => {
+              const status = await fetchRemoteStatus({ serverUrl: syncServerUrl, deviceSecretHex: secretHex });
+              const localSha = await vaultGate.run(() => hashVaultFile(vaultPath()));
+              return status !== null && status.sha256 === localSha;
+            },
+            serverMerges: isUpgradeRequiredError,
+          });
         } finally {
           memzero(secret);
         }
