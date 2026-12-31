@@ -94,6 +94,8 @@ import {
   type ReviewResult,
   type ReviewView,
 } from './review-flow';
+import { memoryDelete } from './delayed-delete';
+import { pendingDeleteStore } from './pending-delete-store';
 import { clearReviewState, loadReviewState, saveReviewState } from './review-store';
 import { DEMO_PASSPHRASE, seedDemoVault } from './demo-vault';
 import { deleteIfExists, demoVaultPath, recoverVaultFileIfMissing, vaultPath, vaultSidecarPaths } from './paths';
@@ -1690,6 +1692,8 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     closeSession();
     await wipeAllSecrets();
     await clearReviewState();
+    memoryDelete.undo();
+    pendingDeleteStore.save([]);
     setReviewCount(null);
     await setAppBadge(0);
     deleteIfExists(vaultPath());

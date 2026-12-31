@@ -66,4 +66,54 @@ describe('deleting several memories, with time to undo', () => {
     expect(failed).toHaveBeenCalledTimes(1);
     expect(d.pending().size).toBe(0);
   });
+
+  describe('when the app is closed in the middle', () => {
+    const disk = () => {
+      let kept: string[] = [];
+      return { load: () => [...kept], save: (ids: string[]) => void (kept = ids) };
+    };
+
+    it('finishes the delete at the next unlock, once', async () => {
+      const store = disk();
+      const before = createDelayedDelete();
+      before.resume(store, vi.fn(), vi.fn());
+      before.start(['a', 'b'], vi.fn(), vi.fn());
+      vi.clearAllTimers();
+
+      const run = vi.fn(async () => undefined);
+      const after = createDelayedDelete();
+      after.setReady(false);
+      after.resume(store, run, vi.fn());
+      expect([...after.pending()]).toEqual(['a', 'b']);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(run).not.toHaveBeenCalled();
+      after.setReady(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(run.mock.calls).toEqual([[['a', 'b']]]);
+      expect(store.load()).toEqual([]);
+    });
+
+    it('an undo is remembered too', () => {
+      const store = disk();
+      const d = createDelayedDelete();
+      d.resume(store, vi.fn(), vi.fn());
+      d.start(['a'], vi.fn(), vi.fn());
+      expect(store.load()).toEqual(['a']);
+      d.undo();
+      expect(store.load()).toEqual([]);
+    });
+
+    it('a second batch is still remembered after the first is done', async () => {
+      const store = disk();
+      const d = createDelayedDelete();
+      d.resume(store, vi.fn(), vi.fn());
+      d.start(['a'], async () => undefined, vi.fn());
+      d.start(['b'], async () => undefined, vi.fn());
+      expect(store.load().sort()).toEqual(['a', 'b']);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.load()).toEqual(['b']);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(store.load()).toEqual([]);
+    });
+  });
 });

@@ -5,6 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { Ionicons } from '@expo/vector-icons';
 import { memoryDelete } from './lib/delayed-delete';
+import { pendingDeleteStore } from './lib/pending-delete-store';
 import { onToast, showToast } from './lib/toast';
 import { MAX_SCALE_DENSE } from './lib/type-scale';
 import type { VaultSession } from './lib/vault-session';
@@ -419,8 +420,11 @@ export function Toast() {
 }
 
 /** Stays up on every screen until the time to undo is over. */
-export function UndoDelete({ unlocked }: { unlocked: boolean }) {
+export function UndoDelete({ unlocked, forget }: { unlocked: boolean; forget: (ids: string[]) => Promise<void> }) {
+  const latest = useRef(forget);
+  latest.current = forget;
   useEffect(() => memoryDelete.setReady(unlocked), [unlocked]);
+  useEffect(() => memoryDelete.resume(pendingDeleteStore, (ids) => latest.current(ids), () => showToast('Nothing was deleted. Try again.')), []);
   const count = useSyncExternalStore(memoryDelete.subscribe, memoryDelete.pending).size;
   if (count === 0 || !unlocked) return null;
   return (

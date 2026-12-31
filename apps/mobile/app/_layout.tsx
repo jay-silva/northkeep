@@ -36,7 +36,8 @@ function LockOnBackground({ children }: { children: React.ReactNode }) {
 }
 
 function UndoBar() {
-  return <UndoDelete unlocked={useVaultSession().status === 'unlocked'} />;
+  const { status, forgetMemories } = useVaultSession();
+  return <UndoDelete unlocked={status === 'unlocked'} forget={forgetMemories} />;
 }
 
 function SendPurchases() {
