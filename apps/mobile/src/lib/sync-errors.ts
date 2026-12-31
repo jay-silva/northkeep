@@ -31,6 +31,16 @@ export const REDIRECT_REFUSED_MESSAGE =
   'Something on this network sent NorthKeep to a different address, so it stopped. ' +
   'On shared Wi-Fi, sign in to that network and try again. Otherwise check the server address in Advanced.';
 
+export const UNREADABLE_COPY_MESSAGE =
+  'This phone couldn’t read the newest copy from your other devices. Everything here is safe. Update NorthKeep on each device, then try again.';
+
+export const SERVER_TROUBLE_MESSAGE =
+  'Our server had a problem. Everything here is safe. Try again in a few minutes.';
+
+/** Failures to open a downloaded copy. Matched by words, because other VaultAuthErrors carry advice worth showing. */
+const UNREADABLE_COPY =
+  /^(snapshot (decryption|kdf|sha-256)|invalid nk\S+ snapshot|downloaded snapshot|unexpected snapshot payload|missing (scope|epoch|active epoch|local epoch|unwrapped scope) |unable to decrypt pending op)/i;
+
 /**
  * Dignified sync-paywall copy (Wave 2). Shown on the subscription-required and
  * private-beta outcomes so the moment has a next step instead of a dead end.
@@ -111,6 +121,8 @@ export function classifySyncError(err: unknown): UserFacingSyncError {
   if (isTransportFailure(err, msg)) {
     return { kind: 'network', message: NETWORK_FAILURE_MESSAGE };
   }
+  if (UNREADABLE_COPY.test(msg)) return { kind: 'other', message: UNREADABLE_COPY_MESSAGE };
+  if (/\bHTTP (5\d\d|429)\b/.test(msg)) return { kind: 'other', message: SERVER_TROUBLE_MESSAGE };
   return { kind: 'other', message: msg };
 }
 
