@@ -1184,13 +1184,16 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   they reach the logger, so probing/malformed attempts do not appear. The M4
   audit log did not close this gap; it is still open.
 - **A stale `forget` survives in `.bak`** until the next write, as below.
-- **Deleting several memories waits 10 seconds, then is permanent.** In the Mac
-  app's Memories list you can select some or all of them and delete them after
-  one confirmation. Nothing is erased until the 10 seconds to undo are up, so
-  if the app quits or loses its connection first, they are all still there.
-  Your AI apps can still read them during those seconds. Locking the app
-  finishes the delete first. After that there is no undo; an older backup or
-  another device that has not synced may still hold a copy.
+- **Deleting several memories waits 10 seconds, then is permanent.** In the
+  Memories list on the Mac and the iPhone you can select some or all of them
+  and delete them after one confirmation. Nothing is erased until the 10
+  seconds to undo are up, and your AI apps can still read them during those
+  seconds. On the Mac, locking the app finishes the delete first; if the app
+  quits or loses its connection before that, they are all still there. The
+  iPhone keeps a list of what is on its way out (ids, never the text), so a
+  delete that comes due while the app is locked or closed happens at the next
+  unlock. After that there is no undo; an older backup or another device that
+  has not synced may still hold a copy.
 
 ## M8 (Connect: memory into other apps), current
 

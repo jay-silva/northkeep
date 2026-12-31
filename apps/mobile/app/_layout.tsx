@@ -6,7 +6,7 @@ import { initMobilePlatform } from '../src/platform';
 import { VaultSessionProvider, useVaultSession } from '../src/lib/vault-session';
 import { ColumnTitle, READABLE_WIDTH, colors, useReadableSides } from '../src/ui';
 import { BottomNav } from '../src/BottomNav';
-import { Toast } from '../src/simple';
+import { Toast, UndoDelete } from '../src/simple';
 import { REVIEW_TITLE } from '../src/lib/review-view';
 import { wipeConverseSecrets } from '../src/lib/secure-store';
 import { appStore } from '../src/lib/app-store';
@@ -33,6 +33,11 @@ function LockOnBackground({ children }: { children: React.ReactNode }) {
   }, []);
 
   return <>{children}</>;
+}
+
+function UndoBar() {
+  const { status, forgetMemories } = useVaultSession();
+  return <UndoDelete unlocked={status === 'unlocked'} forget={forgetMemories} />;
 }
 
 function SendPurchases() {
@@ -234,6 +239,7 @@ export default function RootLayout() {
               </Stack>
             </View>
             <Toast />
+            <UndoBar />
             <BottomNav />
             <PrivacyCover />
           </View>

@@ -1,10 +1,12 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { Ionicons } from '@expo/vector-icons';
-import { onToast } from './lib/toast';
+import { memoryDelete } from './lib/delayed-delete';
+import { pendingDeleteStore } from './lib/pending-delete-store';
+import { onToast, showToast } from './lib/toast';
 import { MAX_SCALE_DENSE } from './lib/type-scale';
 import type { VaultSession } from './lib/vault-session';
 import { Button, SyncPill, colors, type, weight } from './ui';
@@ -32,6 +34,7 @@ export function LineRow({
   tags = [],
   onPress,
   danger,
+  picked,
 }: {
   title: string;
   note?: string | null;
@@ -39,6 +42,8 @@ export function LineRow({
   tags?: Array<{ text: string; warn?: boolean }>;
   onPress: () => void;
   danger?: boolean;
+  /** Set while choosing several: the row is a checkbox and opens nothing. */
+  picked?: boolean;
 }) {
   // At large text sizes one line shows only a word or two.
   const large = useWindowDimensions().fontScale > 1.3;
@@ -46,10 +51,12 @@ export function LineRow({
   return (
     <Pressable
       onPress={onPress}
-      accessibilityRole="button"
+      accessibilityRole={picked === undefined ? 'button' : 'checkbox'}
+      accessibilityState={picked === undefined ? undefined : { checked: picked }}
       accessibilityLabel={spoken}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
+      {picked === undefined ? null : <Ionicons name={picked ? 'checkbox' : 'square-outline'} size={26} color={picked ? colors.accent : colors.muted} />}
       <View style={styles.rowText}>
         <Text style={[styles.rowTitle, danger && styles.danger]} numberOfLines={large ? 3 : note ? 2 : 1}>
           {title}
@@ -64,7 +71,7 @@ export function LineRow({
       {tags.map((t) => (
         <Tag key={t.text} {...t} />
       ))}
-      <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+      {picked === undefined ? <Ionicons name="chevron-forward" size={16} color={colors.muted} /> : null}
     </Pressable>
   );
 }
@@ -412,6 +419,32 @@ export function Toast() {
   );
 }
 
+/** Stays up on every screen until the time to undo is over. */
+export function UndoDelete({ unlocked, forget }: { unlocked: boolean; forget: (ids: string[]) => Promise<void> }) {
+  const latest = useRef(forget);
+  latest.current = forget;
+  useEffect(() => memoryDelete.setReady(unlocked), [unlocked]);
+  useEffect(() => memoryDelete.resume(pendingDeleteStore, (ids) => latest.current(ids), () => showToast('Nothing was deleted. Try again.')), []);
+  const count = useSyncExternalStore(memoryDelete.subscribe, memoryDelete.pending).size;
+  if (count === 0 || !unlocked) return null;
+  return (
+    <View style={styles.toastWrap} pointerEvents="box-none">
+      <View style={[styles.toast, styles.undo]}>
+        <Text style={styles.toastText}>{count} deleted</Text>
+        <Pressable
+          onPress={() => {
+            if (memoryDelete.undo()) showToast('Back where they were');
+          }}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.undoButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.undoText}>Undo</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   form: { flex: 1, backgroundColor: colors.bg },
   formScroll: { flex: 1 },
@@ -505,4 +538,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   toastText: { ...type.callout, color: colors.text },
+  undo: { paddingVertical: 2, paddingRight: 6 },
+  undoButton: { minHeight: 44, paddingHorizontal: 14, justifyContent: 'center' },
+  undoText: { ...type.callout, fontWeight: weight.semibold, color: colors.accent },
 });
