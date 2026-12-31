@@ -199,6 +199,7 @@ describe('navigation UI', () => {
     ['# Session 4: fixed the build\n\nLong text', 'Session 4: fixed the build'],
     ['- [x] **Call** the [plumber](https://example.com)', 'Call the plumber'],
     ['Done. Dr. Reyes moved the visit to Monday. More.', 'Done. Dr. Reyes moved the visit to Monday'],
+    ['My dentist is Dr. Lane on Main Street. Call first.', 'My dentist is Dr. Lane on Main Street'],
     ['May 12, 2026 - buy rope!', 'Buy rope!'],
     ['2026-01-02', '2026-01-02'],
     ['', 'Untitled'],
@@ -311,6 +312,33 @@ describe('navigation UI', () => {
     expect(render).not.toHaveBeenCalled();
   });
 
+  it('offers sharing with people only to someone already doing it, and starts no new sharing', async () => {
+    const nav = { hidden: true };
+    const context = vm.createContext({ $: () => nav, reply: [] as unknown[], fail: false });
+    vm.runInContext(`let sharedBrainScopes; const api=async()=>{ if (fail) throw new Error('x'); return { brains: reply }; };
+      ${functionSource('loadSharedBrains')}; this.load=loadSharedBrains;`, context);
+    await context.load();
+    expect(nav.hidden).toBe(true);
+    context.reply = [{ local_scope: 'family' }];
+    await context.load();
+    expect(nav.hidden).toBe(false);
+    context.fail = true;
+    await context.load();
+    expect(nav.hidden).toBe(false);
+    expect(html).toMatch(/data-sub="people" id="peopleNav" hidden/);
+    expect(html).not.toMatch(/\/api\/brains\/(create|invite|join|approve)/);
+    // Apps may be the first page opened, so it must ask rather than trust the empty start.
+    expect(functionSource('showAppsShared')).toMatch(/\n\s*loadSharedBrains\(\);/);
+    expect(html).toContain("$('brainsOut').hidden = !brains.some((b) => b.role === 'owner' && !b.revoked)");
+  });
+
+  it('never tells someone removed from a shared folder that it is up to date', () => {
+    const context = vm.createContext({});
+    vm.runInContext(`${functionSource('brainUpdated')}; this.said=brainUpdated;`, context);
+    expect(['synced', 'rebased', 'removed', undefined].map((s) => context.said(s))).toEqual(['Up to date.', 'Up to date.', 'You’re no longer in it.', 'That didn’t finish. Try again.']);
+    expect(functionSource('loadV2AndBrainsStatus')).toContain('brainUpdated(r.status)');
+  });
+
   it('tags a folder shared with web apps or with people, and forgets that on lock', () => {
     const context = vm.createContext({});
     vm.runInContext(`let memorySharedScopes=null, sharedBrainScopes=new Set(['family']); ${functionSource('memorySharedWith')};
@@ -329,7 +357,7 @@ describe('navigation UI', () => {
     const context = vm.createContext({ $: (id: string) => (nodes[id] ??= node()) });
     vm.runInContext(`
       let memorySharedScopes=null, sharedBrainScopes=null, sharingUnknown=true, memTab='m', filterScope='', memSearching=false, reply;
-      const status={unlocked:true}; const AI_NOTES_SCOPE='conversations'; const api=async()=>{if(reply instanceof Error)throw reply;return reply;};
+      const status={unlocked:true}; const AI_NOTES_SCOPE='conversations'; const loadSharedBrains=()=>{}; const api=async()=>{if(reply instanceof Error)throw reply;return reply;};
       ${script.match(/const SHARING_UNKNOWN = .*/)![0]}
       ${functionSource('folderName')} ${functionSource('memorySharedWith')} ${functionSource('showMemoryShareNote')} ${functionSource('showAppsShared')}
       this.note=()=>{showMemoryShareNote();return $('memShareNote').hidden?'':$('memShareNote').textContent;};
@@ -345,7 +373,7 @@ describe('navigation UI', () => {
     expect(context.note()).toBe('Saves to Personal. Your web apps can read this folder.');
     expect(await context.tag({ fail: true })).toBe("Can't check sharing");
     expect(await context.tag({ shared_scopes: null })).toBe("Can't check sharing");
-    expect(await context.tag({ shared_scopes: ['a', 'b'] })).toBe('2 shared');
+    expect(await context.tag({ shared_scopes: ['a', 'b'] })).toBe('2 folders shared');
     expect(await context.tag({ shared_scopes: [] })).toBe('');
     expect(functionSource('loadScopes')).toContain('sharingUnknown = !memorySharedScopes || !sharedBrainScopes');
   });

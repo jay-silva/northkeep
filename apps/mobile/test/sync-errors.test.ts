@@ -131,7 +131,7 @@ describe('classifySyncError: other kinds', () => {
       const result = classifySyncError(new Error(message));
       expect(result.kind).toBe('redirect-refused');
       expect(result.message).not.toBe(NETWORK_FAILURE_MESSAGE);
-      expect(result.message).toMatch(/redirected somewhere else/i);
+      expect(result.message).toMatch(/sent NorthKeep to a different address/i);
     }
   });
 

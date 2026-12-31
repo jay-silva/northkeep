@@ -75,8 +75,8 @@ export default function Subscription() {
 
   function askToMove() {
     Alert.alert(
-      'Use this subscription for this vault?',
-      'Your Apple Account has a NorthKeep subscription that pays for another vault. The other vault will stop syncing.',
+      'Use your subscription here?',
+      'It pays for a different set of memories now. Those will stop matching across devices.',
       [
         { text: 'Not now', style: 'cancel' },
         {
@@ -92,21 +92,19 @@ export default function Subscription() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>NorthKeep subscription</Text>
-      <Text style={styles.body}>
-        Sync keeps an encrypted copy of your vault and keeps your phone and Mac up to date. Cloud Connect lets
-        the AI apps you choose use the memories you share. One subscription covers one vault, on every device
-        that has it.
-      </Text>
-      <Text style={styles.body}>Everything on this phone works without it.</Text>
+      <View style={styles.points}>
+        <Text style={styles.point}>•  Same memories on every device</Text>
+        <Text style={styles.point}>•  Web and phone apps can use the folders you share</Text>
+      </View>
+      <Text style={styles.body}>Everything on this phone is free.</Text>
 
       {!usable ? (
         <Text style={styles.status}>
-          {isDemo ? 'The demo vault has no subscription.' : 'Unlock your vault to see its subscription.'}
+          {isDemo ? 'The sample has no subscription.' : 'Unlock NorthKeep first.'}
         </Text>
       ) : offline ? (
         <>
-          <Text style={styles.status}>NorthKeep could not be reached, so nothing can be bought right now.</Text>
+          <Text style={styles.status}>We couldn’t reach our server, so nothing can be bought right now.</Text>
           <Button title="Try again" kind="secondary" onPress={() => void refresh()} style={styles.button} />
         </>
       ) : view === null ? (
@@ -138,7 +136,7 @@ export default function Subscription() {
             />
           ) : null}
           {paid && !syncOn && !deleted ? (
-            <Button title="Turn on sync" onPress={() => router.push('/sync-setup')} style={styles.button} />
+            <Button title="Turn on Your devices" onPress={() => router.push('/sync-setup')} style={styles.button} />
           ) : null}
         </>
       )}
@@ -175,7 +173,8 @@ function LegalLink({ title, url }: { title: string; url: string }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 20, paddingBottom: 48 },
-  title: { ...type.title, color: colors.text, marginBottom: 8 },
+  points: { gap: 8, marginBottom: 12 },
+  point: { ...type.callout, color: colors.text },
   body: { ...type.subhead, color: colors.muted, marginBottom: 8 },
   status: { ...type.body, color: colors.text, marginTop: 16 },
   message: { ...type.subhead, color: colors.text, marginTop: 16 },

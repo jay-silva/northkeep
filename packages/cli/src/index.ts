@@ -1183,7 +1183,7 @@ brain
 
 brain
   .command('revoke <brain-id> <member-id>')
-  .description('Revoke a Shared Brain collaborator and rotate to a fresh epoch key')
+  .description('Take someone out of a Shared Brain and rotate its key. Any wrong member id lists the real ones and removes nobody')
   .option('--json', 'print the raw result as JSON')
   .action(async (brainId: string, memberId: string, options: { json?: boolean }) => {
     await brainRevokeCmd(brainId, memberId, options, withVault, fail);

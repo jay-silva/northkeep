@@ -495,6 +495,12 @@ describe('ADR 0103 E2E encrypted op-log sync, 410 compaction/rebase, & Shared Br
     });
     carolVault.save();
 
+    // An id that matches nobody must fail and name who is there, not report success.
+    for (const wrong of ['nobody', jayVault.getBrainIdentity(created.brainId)!.member_id]) {
+      await expect(
+        revokeAndRotateBrainClient({ vault: jayVault, opts: jayOpts, identity: jayVault.getBrainIdentity(created.brainId)!, revokeMemberIds: [wrong] }),
+      ).rejects.toThrow(/Nobody was removed.*Member ids in it/);
+    }
     const rev = await revokeAndRotateBrainClient({
       vault: jayVault,
       opts: jayOpts,

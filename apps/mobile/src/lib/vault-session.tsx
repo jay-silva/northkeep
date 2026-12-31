@@ -72,7 +72,7 @@ import {
   type VaultStamp,
 } from '@northkeep/sync';
 import { setAppBadge } from './app-badge';
-import { DEFAULT_CONNECTOR_SERVER_URL, allowlistHashFromToken, phoneVaultStamp, vaultServerHashForPhone } from './connect-flow';
+import { DEFAULT_CONNECTOR_SERVER_URL, allowlistHashFromToken, phoneVaultStamp, PhoneNotInSyncError, phoneVaultStampV2, vaultServerHashForPhone } from './connect-flow';
 import {
   noReview,
   notNowReview,
@@ -104,6 +104,7 @@ import {
   loadLocalDirty,
   loadSyncBaseline,
   loadSyncServerUrl,
+  saveSyncServerUrl,
   readCachedMasterKeyHex,
   saveConnectorPairedAt,
   saveDeviceSecretHex,
@@ -165,7 +166,11 @@ export interface VaultSession {
   consumeJustCreatedVault(): void;
   startDemo(): Promise<void>;
   exitDemo(): Promise<void>;
-  unlockWithPassphrase(passphrase: string, opts?: { enableBiometricCache?: boolean }): Promise<void>;
+  unlockWithPassphrase(
+    passphrase: string,
+    /** `firstServer` is where a phone with no copy looks when no server was ever saved. */
+    opts?: { enableBiometricCache?: boolean; firstServer?: string },
+  ): Promise<void>;
   unlockWithBiometrics(): Promise<'unlocked' | 'refused' | 'gone'>;
   lock(opts?: { clearBiometricCache?: boolean }): Promise<void>;
   pullAndReload(): Promise<{ pulled: boolean; version?: number }>;
@@ -366,19 +371,20 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
   }, []);
 
   const unlockWithPassphrase = useCallback(
-    async (passphrase: string, opts?: { enableBiometricCache?: boolean }) => {
+    async (passphrase: string, opts?: { enableBiometricCache?: boolean; firstServer?: string }) => {
       const platform = getPlatform();
       const secretHex = await loadDeviceSecretHex();
-      if (!secretHex) throw new Error('This phone is not linked yet. Scan the link code from your computer first.');
+      if (!secretHex) throw new Error('This phone isn’t connected to your memories yet. Scan the code on your computer first.');
 
       recoverVaultFileIfMissing();
 
       const path = vaultPath();
       if (!platform.storage.exists(path)) {
-        const serverUrl = await loadSyncServerUrl();
+        const saved = await loadSyncServerUrl();
+        const serverUrl = saved ?? opts?.firstServer;
         if (!serverUrl) {
           throw new Error(
-            'No vault on this phone yet. Set your sync server in Settings, or import a vault file.',
+            'There are no memories on this phone yet. Tap Settings, Advanced, Server addresses and save your server, or open a saved copy.',
           );
         }
         let pulled: Awaited<ReturnType<typeof pullVaultMobile>>;
@@ -396,6 +402,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
             deviceSecretHex: secretHex,
             serverUrl,
           });
+          if (!saved) await saveSyncServerUrl(serverUrl);
           vaultRef.current = bootstrapped.vault;
           masterKeyRef.current = bootstrapped.masterKey;
           setStatus('unlocked');
@@ -413,9 +420,10 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         }
         if (!pulled.ok) {
           throw new Error(
-            'Your sync account has no vault yet. Sync from your computer first, or import a vault file.',
+            'There is no online copy yet. On your computer, open Settings, Your devices and turn it on. Then try again.',
           );
         }
+        if (!saved) await saveSyncServerUrl(serverUrl);
       }
 
       const secret = Buffer.from(secretHex, 'hex');
@@ -471,7 +479,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       const path = vaultPath();
       if (platform.storage.exists(path)) {
         throw new Error(
-          'A vault already exists on this phone. Unlock it instead, or wipe this phone in Settings to start over.',
+          'This phone already has memories. Unlock them, or erase this phone’s copy in Settings, Advanced to start over.',
         );
       }
       const secret = generateDeviceSecret(platform.crypto);
@@ -549,7 +557,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
 
   const pullAndReload = useCallback(async (expectLocalSha?: string, keepDisplacedCopy?: boolean): Promise<{ pulled: boolean; version?: number }> => {
     const key = masterKeyRef.current;
-    if (!vaultRef.current || !key) throw new Error('Unlock the vault before syncing.');
+    if (!vaultRef.current || !key) throw new Error('Unlock NorthKeep first.');
     const secretHex = await loadDeviceSecretHex();
     const serverUrl = await loadSyncServerUrl();
     if (!secretHex) throw new Error('This phone is not linked.');
@@ -557,7 +565,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     if (isVaultOnV2(vaultRef.current)) {
       const latestSeq = await vaultGate.run(async () => {
         const vault = vaultRef.current;
-        if (!vault) throw new Error('Unlock the vault before syncing.');
+        if (!vault) throw new Error('Unlock NorthKeep first.');
         const res = await syncVaultV2Mobile({
           vault,
           masterKey: key,
@@ -600,7 +608,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       if (!isUpgradeRequiredError(err)) throw err;
       const latestSeq = await vaultGate.run(async () => {
         const vault = vaultRef.current;
-        if (!vault) throw new Error('Unlock the vault before syncing.');
+        if (!vault) throw new Error('Unlock NorthKeep first.');
         const res = await adoptV2OnPhoneMobile({
           vault,
           masterKey: key,
@@ -646,7 +654,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       vaultGate.run(async () => {
         const key = masterKeyRef.current;
         const vault = vaultRef.current;
-        if (!vault || !key) throw new Error('Unlock the vault before syncing.');
+        if (!vault || !key) throw new Error('Unlock NorthKeep first.');
         const fn = mode === 'adopt' ? adoptV2OnPhoneMobile : syncVaultV2Mobile;
         const res = await fn({
           vault,
@@ -680,7 +688,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
             loadBaseVersion: () => loadLastSyncVersion(),
             push: async (baseVersion, opts) => {
               const key = masterKeyRef.current;
-              if (!key) throw new Error('Unlock the vault before pushing.');
+              if (!key) throw new Error('Unlock NorthKeep first.');
               const prepared = await preparePushMobile({
                 vaultPath: path,
                 baseVersion,
@@ -706,7 +714,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
             localSyncGeneration: () =>
               vaultGate.run(() => {
                 const key = masterKeyRef.current;
-                if (!key) throw new Error('Unlock the vault before pushing.');
+                if (!key) throw new Error('Unlock NorthKeep first.');
                 const opened = Vault.openWithKey(path, Buffer.from(key), getPlatform());
                 try {
                   return opened.getSyncGeneration();
@@ -717,7 +725,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
             applyConflictRepushGeneration: (nextGeneration) =>
               vaultGate.run(() => {
                 const vault = vaultRef.current;
-                if (!vault) throw new Error('Unlock the vault before pushing.');
+                if (!vault) throw new Error('Unlock NorthKeep first.');
                 vault.setSyncGeneration(nextGeneration);
                 vault.save();
               }),
@@ -782,10 +790,10 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
 
   const pushNow = useCallback(async (): Promise<SyncEvent> =>
     trackPush(async () => {
-      if (isDemoRef.current) throw new Error('The demo vault never syncs.');
+      if (isDemoRef.current) throw new Error('The sample never leaves this phone.');
       const secretHex = await loadDeviceSecretHex();
       const serverUrl = await loadSyncServerUrl();
-      if (!secretHex) throw new Error('No device secret on this phone yet. Create or link a vault first.');
+      if (!secretHex) throw new Error('This phone has no recovery key yet. Set up NorthKeep first.');
       if (!serverUrl) throw new Error('No sync server configured yet.');
       setSyncState((s) => reduceSync(s, { type: 'start' }));
       try {
@@ -989,10 +997,10 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
 
   const upgradeToV2Sync = useCallback(async (): Promise<void> => {
     await trackPush(async () => {
-      if (isDemoRef.current) throw new Error('The demo vault never syncs.');
+      if (isDemoRef.current) throw new Error('The sample never leaves this phone.');
       const key = masterKeyRef.current;
       const vault = vaultRef.current;
-      if (!vault || !key) throw new Error('Unlock the vault before upgrading sync.');
+      if (!vault || !key) throw new Error('Unlock NorthKeep first.');
       const secretHex = await loadDeviceSecretHex();
       const serverUrl = await loadSyncServerUrl();
       if (!secretHex) throw new Error('This phone is not linked.');
@@ -1019,7 +1027,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         }
         const latestSeq = await vaultGate.run(async () => {
           const curVault = vaultRef.current;
-          if (!curVault) throw new Error('Unlock the vault before upgrading sync.');
+          if (!curVault) throw new Error('Unlock NorthKeep first.');
           const res = await upgradeVaultToV2OnPhoneMobile({
             vault: curVault,
             masterKey: key,
@@ -1057,7 +1065,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     async (input: RememberInput): Promise<MemoryEntry> => {
       const entry = await vaultGate.run(async () => {
         const vault = vaultRef.current;
-        if (!vault) throw new Error('Unlock the vault before adding a memory.');
+        if (!vault) throw new Error('Unlock NorthKeep first.');
         await saveLocalDirty(true);
         const added = vault.remember(input);
         vault.save();
@@ -1077,7 +1085,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     ): Promise<MemoryEntry> => {
       const entry = await vaultGate.run(async () => {
         const vault = vaultRef.current;
-        if (!vault) throw new Error('Unlock the vault before editing a memory.');
+        if (!vault) throw new Error('Unlock NorthKeep first.');
         await saveLocalDirty(true);
         const edited = vault.editMemory(id, patch, { actor: 'owner' });
         vault.save();
@@ -1094,7 +1102,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     async (id: string): Promise<MemoryEntry> => {
       const entry = await vaultGate.run(async () => {
         const vault = vaultRef.current;
-        if (!vault) throw new Error('Unlock the vault before forgetting a memory.');
+        if (!vault) throw new Error('Unlock NorthKeep first.');
         await saveLocalDirty(true);
         const forgotten = vault.forget(id, { actor: 'owner' });
         vault.save();
@@ -1108,10 +1116,10 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
   );
 
   const connectorContext = useCallback(async (): Promise<{ secret: Buffer; server: string }> => {
-    if (isDemoRef.current) throw new Error('The demo vault never connects to the cloud.');
+    if (isDemoRef.current) throw new Error('The sample never leaves this phone.');
     const secretHex = await loadDeviceSecretHex();
     if (!secretHex) {
-      throw new Error('No device secret on this phone yet. Create or link a vault first.');
+      throw new Error('This phone has no recovery key yet. Set up NorthKeep first.');
     }
     const server = (await loadConnectorServerUrl()) ?? DEFAULT_CONNECTOR_SERVER_URL;
     if ((await loadHostedRecord()).closed.some((c) => sameServer(c, { service: 'cloud', url: server }))) throw new HostedDataDeletedError();
@@ -1130,28 +1138,34 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
   }, []);
 
   const connectorShareStamp = useCallback(async (): Promise<VaultStamp | undefined> => {
-    if (!vaultRef.current) throw new Error('Unlock the vault before sharing.');
+    if (!vaultRef.current) throw new Error('Unlock NorthKeep first.');
     // First, so a phone that may not send (its hosted data was deleted) marks nothing.
     const { secret } = await connectorContext();
     try {
       const syncServerUrl = await loadSyncServerUrl();
       if (!syncServerUrl) return phoneVaultStamp({ syncServerUrl: null, status: null, localSha: null });
+      // This kind of sync merges changes, so catching up first can't displace a newer Mac.
+      if (isVaultOnV2(vaultRef.current)) {
+        const event = await runPushSequence(syncServerUrl, secret.toString('hex'));
+        if (event.type !== 'synced') throw new PhoneNotInSyncError();
+        return phoneVaultStampV2(syncServerUrl, event.version);
+      }
       const status = await fetchRemoteStatus({ serverUrl: syncServerUrl, deviceSecretHex: secret.toString('hex') });
       const localSha = await vaultGate.run(() => hashVaultFile(vaultPath()));
       return phoneVaultStamp({ syncServerUrl, status, localSha });
     } finally {
       memzero(secret);
     }
-  }, [connectorContext]);
+  }, [connectorContext, runPushSequence]);
 
   const connectorPushScopes = useCallback(
     async (scopes: string[], vaultStamp: VaultStamp | undefined): Promise<{ pushed: number }> => {
-      if (!vaultRef.current) throw new Error('Unlock the vault before sharing.');
+      if (!vaultRef.current) throw new Error('Unlock NorthKeep first.');
       const { secret, server } = await connectorContext();
       try {
         const snapshot = await vaultGate.run(async () => {
           const open = vaultRef.current;
-          if (!open) throw new Error('Unlock the vault before sharing.');
+          if (!open) throw new Error('Unlock NorthKeep first.');
           const byScope = new Map(scopes.map((scope) => [scope, open.list({ scope })]));
           const rows = open.sharedScopeRows();
           return {
@@ -1191,7 +1205,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
   const saveMarks = useCallback(async (scopes: string[]): Promise<void> => {
     await vaultGate.run(async () => {
       const vault = vaultRef.current;
-      if (!vault) throw new Error('Unlock the vault before changing sharing.');
+      if (!vault) throw new Error('Unlock NorthKeep first.');
       await saveLocalDirty(true);
       const want = new Set(scopes);
       const have = new Set(vault.sharedScopes());
@@ -1207,7 +1221,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     async (change: (vault: Vault) => ShareMark[]): Promise<{ added: ShareMark[]; shared: string[] }> =>
       vaultGate.run(async () => {
         const vault = vaultRef.current;
-        if (!vault) throw new Error('Unlock the vault before sharing.');
+        if (!vault) throw new Error('Unlock NorthKeep first.');
         const wasDirty = await loadLocalDirty();
         await saveLocalDirty(true); // under the gate, before the save (see addMemory)
         let added: ShareMark[];
@@ -1228,7 +1242,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     async (marks: ShareMark[]): Promise<void> => {
       await vaultGate.run(async () => {
         const vault = vaultRef.current;
-        if (!vault) throw new Error('Unlock the vault before changing sharing.');
+        if (!vault) throw new Error('Unlock NorthKeep first.');
         await saveLocalDirty(true); // under the gate, before the save (see addMemory)
         vault.undoShareMarks(marks);
         vault.save();
@@ -1301,14 +1315,14 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
   );
 
   const connectorDownSync = useCallback(async (): Promise<DownSyncResult> => {
-    if (!vaultRef.current) throw new Error('Unlock the vault before syncing app-written memories.');
+    if (!vaultRef.current) throw new Error('Unlock NorthKeep first.');
     const { secret, server } = await connectorContext();
     let result: DownSyncResult;
     try {
       const entitlement = await maybeConnectorEntitlement(secret);
       result = await vaultGate.run(async () => {
         const vault = vaultRef.current;
-        if (!vault) throw new Error('Unlock the vault before syncing app-written memories.');
+        if (!vault) throw new Error('Unlock NorthKeep first.');
         await saveLocalDirty(true);
         return applyDownSync({ server, deviceSecret: secret, vault, entitlement, additiveOnly: true });
       });
@@ -1334,11 +1348,11 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     };
     const openVault = (): Vault => {
       const vault = vaultRef.current;
-      if (!vault) throw new Error('Unlock the vault first.');
+      if (!vault) throw new Error('Unlock NorthKeep first.');
       return vault;
     };
     const vaultChange = async <T,>(run: () => T, saved: (r: T) => boolean): Promise<T> => {
-      if (isDemoRef.current) throw new Error('The demo vault never connects to the cloud.');
+      if (isDemoRef.current) throw new Error('The sample never leaves this phone.');
       const out = await vaultGate.run(async () => {
         const wasDirty = await loadLocalDirty();
         await saveLocalDirty(true);
@@ -1359,7 +1373,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       loadState: loadReviewState,
       saveState: saveReviewState,
       syncCheck: async () => {
-        if (isDemoRef.current) throw new Error('The demo vault never connects to the cloud.');
+        if (isDemoRef.current) throw new Error('The sample never leaves this phone.');
         const syncServerUrl = await loadSyncServerUrl();
         if (!syncServerUrl) return 'no-server';
         const { secret } = await connectorContext();
@@ -1372,7 +1386,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         }
       },
       fetchPending: async () => {
-        if (isDemoRef.current) throw new Error('The demo vault never connects to the cloud.');
+        if (isDemoRef.current) throw new Error('The sample never leaves this phone.');
         const sharesSomething = await vaultGate.run(() => openVault().sharedScopes().length > 0);
         if (!sharesSomething && (await loadConnectorPairedAt()) === null) return { entries: [], forgets: [], replaces: [] };
         return withConnector((conn) => fetchPending(conn));
@@ -1395,7 +1409,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         return out;
       },
       applyUndo: async (record, shownHash) => {
-        if (isDemoRef.current) throw new Error('The demo vault never connects to the cloud.');
+        if (isDemoRef.current) throw new Error('The sample never leaves this phone.');
         const out = await vaultGate.run(async () => {
           const vault = openVault();
           const wasDirty = await loadLocalDirty();
@@ -1433,7 +1447,11 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         const scopes = await vaultGate.run(() => openVault().sharedScopes());
         if (scopes.length === 0) return;
         const syncServerUrl = await loadSyncServerUrl();
-        const stamp = vaultVersion !== null && syncServerUrl ? { server: vaultServerHashForPhone(syncServerUrl), version: vaultVersion } : undefined;
+        const v2 = vaultRef.current !== null && isVaultOnV2(vaultRef.current);
+        const stamp =
+          vaultVersion === null || !syncServerUrl ? undefined
+          : v2 ? phoneVaultStampV2(syncServerUrl, vaultVersion)
+          : { server: vaultServerHashForPhone(syncServerUrl), version: vaultVersion };
         await connectorPushScopes(scopes, stamp);
       },
       setBadge: async (count) => setReviewCount(count),
@@ -1490,8 +1508,8 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
 
   const deletionPorts = useMemo<DeletionPorts>(() => {
     const openVault = (): Vault => {
-      if (isDemoRef.current) throw new Error('The demo vault has no hosted data.');
-      if (!vaultRef.current) throw new Error('Unlock the vault first.');
+      if (isDemoRef.current) throw new Error('The sample has no online copy.');
+      if (!vaultRef.current) throw new Error('Unlock NorthKeep first.');
       return vaultRef.current;
     };
     return {
@@ -1580,7 +1598,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
 
   const getLivingPage = useCallback((key: string, scope?: string): LivingPageView => {
     const vault = vaultRef.current;
-    if (!vault) throw new Error('Unlock the vault before reading a Living Page.');
+    if (!vault) throw new Error('Unlock NorthKeep first.');
     return getMobileLivingPage(vault, key, scope);
   }, []);
 
@@ -1588,7 +1606,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     async (input: MobileSavePageInput): Promise<LivingPageView> => {
       const saved = await vaultGate.run(async () => {
         const vault = vaultRef.current;
-        if (!vault) throw new Error('Unlock the vault before editing a Living Page.');
+        if (!vault) throw new Error('Unlock NorthKeep first.');
         await saveLocalDirty(true);
         return saveMobileLivingPage(vault, input);
       });
@@ -1609,7 +1627,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     async (id: string): Promise<LivingPageView> => {
       const page = await vaultGate.run(async () => {
         const vault = vaultRef.current;
-        if (!vault) throw new Error('Unlock the vault before accepting a Living Page update.');
+        if (!vault) throw new Error('Unlock NorthKeep first.');
         await saveLocalDirty(true);
         return acceptMobileLivingPageProposal(vault, id);
       });
@@ -1624,7 +1642,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     async (id: string): Promise<{ id: string; dismissed: boolean }> => {
       const out = await vaultGate.run(async () => {
         const vault = vaultRef.current;
-        if (!vault) throw new Error('Unlock the vault before dismissing a proposal.');
+        if (!vault) throw new Error('Unlock NorthKeep first.');
         await saveLocalDirty(true);
         return dismissMobileLivingPageProposal(vault, id);
       });

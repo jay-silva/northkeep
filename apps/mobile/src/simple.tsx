@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import { useHeaderHeight } from 'expo-router/react-navigation';
@@ -203,6 +203,88 @@ export function Dropdown({
   );
 }
 
+/** The lines a person must see before deciding. Never folded away. */
+export function Say({ strong, children }: { strong: string; children?: React.ReactNode }) {
+  return (
+    <View style={styles.say}>
+      <Text style={styles.sayText}>
+        <Text style={styles.sayStrong}>{strong}</Text>
+        {children ? <> {children}</> : null}
+      </Text>
+    </View>
+  );
+}
+
+export function Step({ n, title, children }: { n: number; title: string; children?: React.ReactNode }) {
+  return (
+    <View style={styles.step}>
+      <View style={styles.stepBadge}>
+        <Text style={styles.stepNumber} maxFontSizeMultiplier={MAX_SCALE_DENSE}>
+          {n}
+        </Text>
+      </View>
+      <View style={styles.stepBody}>
+        <Text style={styles.stepTitle}>{title}</Text>
+        {children}
+      </View>
+    </View>
+  );
+}
+
+export function SwitchRow({
+  title,
+  note,
+  tag,
+  value,
+  disabled,
+  onValueChange,
+  accessibilityLabel,
+}: {
+  title: string;
+  note?: string | null;
+  tag?: string | null;
+  value: boolean;
+  disabled?: boolean;
+  onValueChange: (next: boolean) => void;
+  accessibilityLabel?: string;
+}) {
+  return (
+    <View style={styles.row}>
+      <View style={styles.rowText}>
+        <Text style={styles.rowTitle}>{title}</Text>
+        {note ? <Text style={styles.rowNote}>{note}</Text> : null}
+      </View>
+      {tag ? <Tag text={tag} warn /> : null}
+      <Switch value={value} disabled={disabled} onValueChange={onValueChange} accessibilityLabel={accessibilityLabel ?? title} />
+    </View>
+  );
+}
+
+/** A question over the page. Not a Modal: that would sit above the app switcher's cover. */
+export function Sheet({ title, children, actions }: { title: string; children: React.ReactNode; actions: React.ReactNode }) {
+  const heading = useRef<Text>(null);
+  useEffect(() => {
+    Keyboard.dismiss();
+    const later = setTimeout(() => {
+      if (heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current, 'focus');
+    }, 100);
+    return () => clearTimeout(later);
+  }, []);
+  return (
+    <View style={styles.veil} accessibilityViewIsModal>
+      <View style={styles.sheet}>
+        <ScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
+          <Text ref={heading} accessibilityRole="header" style={styles.sheetTitle}>
+            {title}
+          </Text>
+          {children}
+        </ScrollView>
+        <View style={styles.sheetActions}>{actions}</View>
+      </View>
+    </View>
+  );
+}
+
 /** Words to paste into an AI app, for work this phone cannot do itself. */
 export function CopyBox({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -396,6 +478,19 @@ const styles = StyleSheet.create({
     minHeight: 50,
   },
   inputTall: { minHeight: 110, textAlignVertical: 'top' },
+  say: { backgroundColor: colors.warnBg, borderRadius: 12, padding: 14 },
+  sayText: { ...type.callout, fontWeight: weight.regular, color: colors.text },
+  sayStrong: { fontWeight: weight.semibold, color: colors.text },
+  step: { flexDirection: 'row', gap: 12 },
+  stepBadge: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.chip, alignItems: 'center', justifyContent: 'center' },
+  stepNumber: { ...type.callout, fontWeight: weight.semibold, color: colors.accent },
+  stepBody: { flex: 1, gap: 10, paddingTop: 4 },
+  stepTitle: { ...type.headline, color: colors.text },
+  veil: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+  sheet: { maxHeight: '92%', backgroundColor: colors.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, borderColor: colors.border },
+  sheetBody: { padding: 20, paddingBottom: 8, gap: 12 },
+  sheetTitle: { ...type.title, color: colors.text },
+  sheetActions: { padding: 20, paddingTop: 12, gap: 10 },
   toastWrap: { position: 'absolute', left: 0, right: 0, bottom: 96, alignItems: 'center' },
   toast: {
     flexDirection: 'row',

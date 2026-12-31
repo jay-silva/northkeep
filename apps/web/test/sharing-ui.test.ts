@@ -105,6 +105,22 @@ describe('Sharing: Sync now button (ADR 0050 Decision 5)', () => {
     expect($('shareSyncBtn').disabled).toBe(false);
   });
 
+  it('goes back to the app being connected once a folder is shared, and only then', () => {
+    const shown: string[] = [];
+    const nodes: Record<string, { hidden: boolean }> = { 'view-sharing': { hidden: false } };
+    const back = script.match(/function backToJoin\(\) \{[\s\S]*?\n  \}/)![0];
+    const context = vm.createContext({ $: (id: string) => nodes[id], showTop: (v: string) => shown.push(v), joinStep: (v: string) => shown.push(v), showLiveToast: () => {} });
+    vm.runInContext(`let joinWaiting = false; ${back}; this.back = backToJoin; this.wait = () => { joinWaiting = true; };`, context);
+    context.back();
+    expect(shown).toEqual([]);
+    context.wait();
+    context.back();
+    expect(shown).toEqual(['join', 'joinAdd']);
+    expect(script).toContain("joinStep(joinNeedsFolder ? 'joinFolder' : 'joinAdd')");
+    expect(script).toContain("joinNeedsFolder = (s.shared_scopes || []).length === 0;");
+    expect(script.match(/backToJoin\(\);/g)).toHaveLength(2);
+  });
+
   it('tells the user when a sync marked a newly arrived project Shared', () => {
     const context = vm.createContext({});
     vm.runInContext(`let shareAllStatus = null;\n${LABEL_HELPERS}\n${functionSource('scopeLabel')}\n${functionSource('plural')}\n${functionSource('plainWords')}\n${functionSource('shareSyncMessages')}`, context);
@@ -263,6 +279,7 @@ describe('Share and stop sharing (ADR 0114 D2, D4, D8)', () => {
       closeGuardDialog: () => { events.push('close'); },
       holdGuardDialog: (on: boolean) => { events.push(on ? 'hold' : 'release'); },
       reloadSharingAt: async () => { events.push('reload'); },
+      backToJoin: () => { events.push('back to connecting'); },
       subscribeToShare: () => {}, shareFailureText: (e: Error) => 'maybe: ' + e.message,
     });
     vm.runInContext(`const SHARE_NEEDS_PLAN = 'plan';\n${functionSource('plainWords')}\n${functionSource('askShareConfirm')}\n${functionSource('askUnshareConfirm')}\n${open}`, context);
@@ -287,7 +304,7 @@ describe('Share and stop sharing (ADR 0114 D2, D4, D8)', () => {
     expect(d.button('Keep private').dataset.autofocus).toBe('');
     await d.button('Share').click!();
     expect(calls).toEqual([['/api/share/add', { method: 'POST', json: { scope: 'garden' } }]]);
-    expect(d.events).toEqual(['open Share Garden?', 'hold', 'close', 'reload']);
+    expect(d.events).toEqual(['open Share Garden?', 'hold', 'close', 'reload', 'back to connecting']);
   });
 
   it('offers the plan when sharing needs it, and keeps the dialog open', async () => {

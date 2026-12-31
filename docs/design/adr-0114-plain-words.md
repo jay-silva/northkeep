@@ -92,3 +92,22 @@ Accepted: two sources alike for as far as they are read are told apart by number
 
 Accepted: letters with more than three marks of their own, such as fully pointed Hebrew, are named as marked, and an invisible mark between two emoji is not named.
 Accepted: numbers beside right-to-left letters can appear in another order (KNOWN-LIMITS.md).
+
+Fourth recheck by the same reviewer: numbers held, with three new faults in the names themselves. A name built from characters that grow could be cut without "…", a run of loose marks took up to ten seconds, and two sources could still differ in words the name left out.
+
+### Sources, a different approach, 2026-12-30
+Four rounds each found another way to make two names mislead, so NorthKeep no longer tries to tell sources apart by name. Jay agreed to one more round.
+- In the changed words a source is only a number: "from memory 2".
+- Under them, each cited memory is a row with its number and first words, read from its first 192 characters. "…" follows whenever that is not the whole memory.
+- A tap opens the exact text, with hidden and look-alike characters named, as in the change itself.
+- A change lists only the memories in its changed words. A new summary lists all of them, three at first with "Show all".
+
+## Built iPhone pages, 2026-12-30: CLEARED WITH WOUNDS, fixed
+A fresh reviewer attacked the iPhone setup, key, sharing and connecting pages. The share stamp matched the Mac's through three rounds of both devices syncing, the key stayed hidden unless the phone's own check passed, and no warning was lost. Four wounds and a scar, each fixed:
+- Pressing Back while a folder was being sent let the late answer close the next page. It now closes only itself.
+- People who already share with others had no pointer to removing someone. Both apps now give the command. Someone who joined a folder still cannot leave it; KNOWN-LIMITS says so.
+- After deleting the online copy, the page said it was gone while erasing was still under way. It now says it is off, with each server's progress below. The Mac says the same.
+- Opening a saved copy while locked said "Your copy is open." It now goes to the password page.
+- Send again vanished after a failed retry. It stays.
+Accepted: a phone with no saved server looks for the online copy on ours when the person taps Get my memories. Someone running their own server sets it first in Settings, Advanced, Server addresses.
+Recheck, same day: four closed, one open. The command the apps now point to could not be finished, because nothing listed the member ids, and a wrong id was reported as success while nobody was removed. The list now shows full folder ids, and a wrong id removes nobody, says so, and lists the ids that are there. An end-to-end test covers it.

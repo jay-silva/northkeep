@@ -1,36 +1,34 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { router } from 'expo-router';
-import { VaultAuthError } from '@northkeep/core';
+import { StyleSheet, Text } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { VaultAuthError, getPlatform } from '@northkeep/core';
+import { vaultPath } from '../src/lib/paths';
+import { loadSyncServerUrl } from '../src/lib/secure-store';
 import { userFacingSyncError } from '../src/lib/sync-errors';
+import { DEFAULT_SYNC_SERVER_URL } from '../src/lib/sync-setup-flow';
 import { useVaultSession } from '../src/lib/vault-session';
-import { Button, ErrorNote, FieldLabel, colors, type } from '../src/ui';
+import { BigInput, FormScreen, SwitchRow, TextLink } from '../src/simple';
+import { Button, ErrorNote, FieldLabel, colors, type, weight } from '../src/ui';
 
-/**
- * Unlock (M6-1): passphrase entry derives the master key with the Argon2id
- * params from the vault header; optional biometric unlock reads the cached
- * key from the keychain (Face ID gated). On a fresh phone with no local
- * vault, unlocking first pulls the vault from the sync server (or the user
- * imports a .nkv from Settings/onboarding).
- *
- * NEEDS ON-DEVICE VALIDATION: unlock duration under MODERATE Argon2id (256
- * MiB, synchronous on the JS thread), biometric prompt UX, and the
- * pull-then-unlock path on a fresh phone.
- */
 export default function Unlock() {
   const session = useVaultSession();
   const [passphrase, setPassphrase] = useState('');
   const [enableBiometrics, setEnableBiometrics] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Just connected to a computer: nothing is here yet, and no server was ever chosen.
+  const [firstCopy, setFirstCopy] = useState(false);
   const biometricTriedRef = useRef(false);
+
+  useFocusEffect(useCallback(() => {
+    void loadSyncServerUrl().then((url) => {
+      try {
+        setFirstCopy(url === null && !getPlatform().storage.exists(vaultPath()));
+      } catch {
+        setFirstCopy(false);
+      }
+    });
+  }, []));
 
   const tryBiometrics = useCallback(async () => {
     setError(null);
@@ -62,7 +60,10 @@ export default function Unlock() {
     setError(null);
     setBusy(true);
     try {
-      await session.unlockWithPassphrase(passphrase, { enableBiometricCache: enableBiometrics });
+      await session.unlockWithPassphrase(passphrase, {
+        enableBiometricCache: enableBiometrics,
+        ...(firstCopy ? { firstServer: DEFAULT_SYNC_SERVER_URL } : {}),
+      });
       setPassphrase('');
       router.replace('/memories');
     } catch (err) {
@@ -73,102 +74,55 @@ export default function Unlock() {
   }
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets
+    <FormScreen
+      footer={
+        <>
+          <ErrorNote message={error} />
+          <Button
+            title={firstCopy ? 'Get my memories' : 'Unlock'}
+            onPress={() => void onUnlock()}
+            busy={busy}
+            disabled={passphrase.length === 0}
+          />
+          {session.biometricCacheEnabled ? (
+            <Button title="Use my face or fingerprint" kind="secondary" disabled={busy} onPress={() => void tryBiometrics()} />
+          ) : null}
+        </>
+      }
     >
-      <Text style={styles.title}>Unlock your vault</Text>
-      <Text style={styles.body}>
-        Decryption happens on this phone. Your passphrase never leaves it.
-      </Text>
-
-      <FieldLabel>Passphrase</FieldLabel>
-      <TextInput
-        style={styles.input}
+      <Text accessibilityRole="header" style={styles.title}>{firstCopy ? 'Almost done' : 'Welcome back'}</Text>
+      {firstCopy ? (
+        <Text style={styles.body}>
+          Type the password you use on your computer. We’ll bring your memories here and keep both the same.
+        </Text>
+      ) : null}
+      <FieldLabel>Password</FieldLabel>
+      <BigInput
         value={passphrase}
         onChangeText={setPassphrase}
         secureTextEntry
         autoCapitalize="none"
         autoCorrect={false}
         autoFocus
-        onSubmitEditing={() => void onUnlock()}
-        placeholder="Your vault passphrase"
-        placeholderTextColor={colors.muted}
+        onSubmitEditing={() => passphrase.length > 0 && !busy && void onUnlock()}
+        accessibilityLabel="Password"
       />
-
-      <View style={styles.switchRow}>
-        <Text style={styles.switchLabel}>Allow Face ID or fingerprint unlock on this phone</Text>
-        <Switch
-          value={enableBiometrics}
-          onValueChange={setEnableBiometrics}
-          accessibilityLabel="Allow Face ID or fingerprint unlock on this phone"
-          accessibilityHint="Caches your key so future unlocks can use Face ID or your fingerprint"
-        />
-      </View>
-
-      <ErrorNote message={error} />
-      <Button
-        title="Unlock"
-        onPress={() => void onUnlock()}
-        busy={busy}
-        disabled={passphrase.length === 0}
-      />
-      {session.biometricCacheEnabled ? (
-        <Button
-          title="Unlock with Face ID or fingerprint"
-          kind="secondary"
-          onPress={() => void tryBiometrics()}
-          style={styles.secondaryButton}
-        />
-      ) : null}
-      <Button
-        title="Settings"
-        kind="secondary"
-        onPress={() => router.push('/settings')}
-        style={styles.secondaryButton}
-      />
-    </ScrollView>
+      <SwitchRow title="Unlock with my face or fingerprint" value={enableBiometrics} onValueChange={setEnableBiometrics} />
+      <TextLink title="Settings" onPress={() => router.push('/settings')} />
+    </FormScreen>
   );
 }
 
-const FACE_ID_GONE =
-  'Face ID or fingerprint unlock was reset on this phone. Enter your passphrase once to set it up again.';
+const FACE_ID_GONE = 'Type your password once to turn face or fingerprint unlock back on.';
 
 function describe(err: unknown): string {
   if (err instanceof VaultAuthError) {
-    return 'That did not unlock the vault. Check your passphrase, and that this phone is linked to the right Mac.';
+    return 'That didn’t work. Check your password. If this phone uses a computer’s memories, use that password.';
   }
-  // The fresh-phone unlock path pulls from the sync server first, so a 402/403/
-  // network failure can surface here; userFacingSyncError maps those to neutral
-  // copy (never the server's CLI-flavored 402 text) and passes others through.
   return userFacingSyncError(err);
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 20, paddingBottom: 24 },
-  title: { ...type.title, color: colors.text, marginBottom: 8 },
-  body: { ...type.subhead, color: colors.muted, marginBottom: 8 },
-  input: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 10,
-    color: colors.text,
-    padding: 14,
-    ...type.callout,
-    fontWeight: '400',
-    marginBottom: 4,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginVertical: 16,
-    gap: 12,
-  },
-  switchLabel: { ...type.subhead, color: colors.text, flex: 1 },
-  secondaryButton: { marginTop: 12 },
+  title: { ...type.title, color: colors.text },
+  body: { ...type.callout, fontWeight: weight.regular, color: colors.text },
 });
