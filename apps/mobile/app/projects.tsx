@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Redirect, Stack, router } from 'expo-router';
 import { usePullToSync } from '../src/hooks';
 import { filterProjectRows, newProjectRequest, projectRows } from '../src/lib/projects';
+import { VERSIONS_ROW } from '../src/lib/version-view';
 import { useVaultSession } from '../src/lib/vault-session';
 import { BigInput, CopyBox, LineRow, SyncNotice, TextLink } from '../src/simple';
 import { Button, ErrorNote, SearchField, colors, type } from '../src/ui';
@@ -79,7 +80,7 @@ export default function Projects() {
           <LineRow
             title={item.name}
             note={item.nextAction ? `Next: ${item.nextAction}` : null}
-            warning={item.conflict ? 'Two versions. Choose one on your Mac.' : null}
+            warning={item.conflict ? 'Two versions. Choose one on your Mac.' : session.waitingVersions.some((w) => w.project === item.slug) ? VERSIONS_ROW : null}
             tags={item.draft ? [{ text: 'Draft' }] : []}
             onPress={() => router.push(`/project/${item.slug}`)}
           />

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, Stack, router, useLocalSearchParams } from 'expo-router';
 import {
@@ -14,8 +14,9 @@ import {
 import type { ProjectFileReference } from '@northkeep/core';
 import { MilestoneTrack } from '../../src/MilestoneTrack';
 import { useSharedScopes } from '../../src/hooks';
+import { VERSIONS_ROW_NOTE, savedVersions, versionsTitle } from '../../src/lib/version-view';
 import { useVaultSession } from '../../src/lib/vault-session';
-import { CopyBox, Expand, Tag, TextLink } from '../../src/simple';
+import { CopyBox, Expand, LineRow, Tag, TextLink } from '../../src/simple';
 import { Button, colors, editorialFont, type } from '../../src/ui';
 
 export default function ProjectDetailScreen() {
@@ -30,6 +31,9 @@ export default function ProjectDetailScreen() {
     [session.entries, slug],
   );
 
+  const { clearVersionNotice } = session;
+  useEffect(() => clearVersionNotice, [clearVersionNotice]);
+
   if (session.status !== 'unlocked') return <Redirect href="/unlock" />;
   if (!result.ok) {
     return (
@@ -39,6 +43,9 @@ export default function ProjectDetailScreen() {
     );
   }
   const d = result.detail;
+  const waiting = session.waitingVersions.find((w) => w.project === d.slug);
+  const notice = session.versionNotice?.project === d.slug ? session.versionNotice : null;
+  const saved = savedVersions(session.entries, d.slug).length;
   const questions = d.decisions.length + d.openQuestions.length;
   const fileCount = d.files.length || (d.filesText ? 1 : 0);
   const next = allNext ? d.nextActions : d.nextActions.slice(0, 1);
@@ -56,6 +63,15 @@ export default function ProjectDetailScreen() {
           {shared?.has(`project:${d.slug}`) ? <Tag text="Shared" warn /> : null}
         </View>
       ) : null}
+
+      {notice ? (
+        <View style={styles.next} accessibilityRole="alert">
+          <Text style={styles.nextText}>{notice.done}</Text>
+          {notice.note ? <Text style={styles.small}>{notice.note}</Text> : null}
+          {notice.tooLong && session.getMemory(notice.tooLong) ? <TextLink title="Open that memory" onPress={() => router.push(`/memory/${notice.tooLong}`)} /> : null}
+        </View>
+      ) : null}
+      {waiting ? <LineRow title={versionsTitle(waiting)} note={VERSIONS_ROW_NOTE} onPress={() => router.push({ pathname: '/versions', params: { slug: d.slug } })} /> : null}
 
       {readMore ? <Blocks blocks={d.status} empty="Nothing written yet." /> : <Text style={styles.lead}>{d.lead}</Text>}
       {readMore ? (
@@ -94,6 +110,7 @@ export default function ProjectDetailScreen() {
         <Expand title="Steps" count={d.milestones.kind === 'plan' ? `${d.milestones.passed} of ${d.milestones.total}` : null}>
           <Steps view={d.milestones} />
         </Expand>
+        {saved > 0 ? <LineRow title="Saved versions" note={`${saved} set aside`} onPress={() => router.push({ pathname: '/versions/saved', params: { slug: d.slug } })} /> : null}
         <Expand title="More">
           <View style={styles.inner}>
             {questions > 0 ? (

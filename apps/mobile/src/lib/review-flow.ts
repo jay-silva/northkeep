@@ -9,6 +9,7 @@ import {
   type NeedsYesList,
   type PendingSnapshot,
   type UndoOutcome,
+  type WaitingVersions,
   type YesOutcome,
   type YesRecord,
 } from '@northkeep/sync';
@@ -81,6 +82,7 @@ export async function reviewSyncCheck(ports: {
 export interface ReviewView {
   items: NeedsYesItem[];
   hidden: number;
+  versions: WaitingVersions[];
   waiting_on_mac: number;
   accepted: AcceptedLine[];
   chat_since: number;
@@ -119,6 +121,7 @@ export async function refreshReview(ports: ReviewPorts, opts: { looked?: boolean
   return {
     items,
     hidden: needs.items.length - items.length,
+    versions: needs.versions,
     waiting_on_mac: needs.waiting_on_mac,
     accepted,
     chat_since: chatSince(accepted, state.lookedAt),

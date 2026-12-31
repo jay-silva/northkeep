@@ -1,5 +1,6 @@
 import { ClearReplacedError, UndoAnswerError, flatLine, parseProjectSlug, type MemoryEntry, type QuestionRecord, type Vault } from '@northkeep/core';
 import { NO_READABLE_TEXT, applyPendingToVault, planDownSync, type AppliedPending, type PendingSnapshot } from './connector-client.js';
+import { settledIds, settledVersions, waitingVersions, type WaitingVersions } from './versions.js';
 
 /** Shown for an app whose name is empty once made safe, and for a forget, which records no app. */
 export const APP_UNKNOWN = 'a connected app';
@@ -72,7 +73,9 @@ export interface NeedsYesItem {
 export interface NeedsYesList {
   /** Oldest request first, as the connector queued them: replaces, then forgets. */
   items: NeedsYesItem[];
-  /** Changes only the Mac's review can show: to projects, and forgets that also remove a combined memory. */
+  /** Projects whose waiting versions this phone may settle (ADR 0117). */
+  versions: WaitingVersions[];
+  /** Changes only the Mac's review can show: other changes to projects, and forgets that also remove a combined memory. */
   waiting_on_mac: number;
 }
 
@@ -125,7 +128,7 @@ export function listAnswerItems(vault: Vault): NeedsYesItem[] {
   return items;
 }
 
-/** Writes nothing and sends nothing. Project changes are counted, never listed (ADR 0095 section 1). */
+/** Writes nothing and sends nothing. Project changes are counted, not listed as items (ADR 0095 section 1); versions to choose between come apart (ADR 0117). */
 export function listNeedsYes(opts: { vault: Vault; pending: PendingSnapshot }): NeedsYesList {
   const { vault, pending } = opts;
   const plan = planDownSync({ vault, pending });
@@ -133,7 +136,9 @@ export function listNeedsYes(opts: { vault: Vault; pending: PendingSnapshot }): 
   const waitingRows = new Map(pending.entries.map((r) => [r.server_id, r]));
   const shared = new Set(vault.sharedScopes());
   const items: NeedsYesItem[] = [];
-  let waitingOnMac = plan.replacements.length + plan.conflicts.length;
+  const versions = waitingVersions(vault, pending);
+  const here = new Set([...settledIds(settledVersions(vault, pending)), ...versions.flatMap((v) => v.rows.map((row) => row.server_id))]);
+  let waitingOnMac = plan.replacements.length + plan.conflicts.filter((c) => !here.has(c.server_id)).length;
 
   const side = (id: string): { text: string; exact: string; entry: MemoryEntry | null; app: string | undefined } | null => {
     const entry = rows.get(id);
@@ -194,7 +199,7 @@ export function listNeedsYes(opts: { vault: Vault; pending: PendingSnapshot }): 
     });
   }
   items.push(...listAnswerItems(vault));
-  return { items, waiting_on_mac: waitingOnMac };
+  return { items, versions, waiting_on_mac: waitingOnMac };
 }
 
 export interface BoxWindow {

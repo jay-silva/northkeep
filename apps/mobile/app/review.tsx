@@ -38,11 +38,13 @@ import {
 import { memoryTitle } from '../src/lib/memory-view';
 import { showToast } from '../src/lib/toast';
 import { classifyConnectorError } from '../src/lib/connect-flow';
+import { versionsTitle } from '../src/lib/version-view';
+import { projectRows } from '../src/lib/projects';
 import { useVaultSession } from '../src/lib/vault-session';
 import { ChangeText, Pieces } from '../src/ChangeText';
 import { keepPlace, spoken } from '../src/lib/change-words';
 import { SummaryChange } from '../src/SummaryChange';
-import { Expand, SyncNotice, TextLink } from '../src/simple';
+import { Expand, LineRow, SyncNotice, TextLink } from '../src/simple';
 import { Button, ErrorNote, colors, type, useAnnounce } from '../src/ui';
 
 type Waiting =
@@ -95,6 +97,8 @@ export default function Review() {
     ];
     return all.sort((a, b) => skipped.lastIndexOf(a.id) - skipped.lastIndexOf(b.id));
   }, [session, view, skipped]);
+
+  const names = useMemo(() => new Map(session.waitingVersions.length === 0 ? [] : projectRows(session.entries).map((p) => [p.slug, p.name])), [session.entries, session.waitingVersions]);
 
   if (session.status === 'locked') return <Redirect href="/unlock" />;
   if (session.status === 'unlinked') return <Redirect href="/onboarding" />;
@@ -161,7 +165,7 @@ export default function Review() {
   const now = new Date();
   const { current, gone } = keepPlace(queue, shown.current, answered);
   if (!gone) shown.current = current?.id ?? null;
-  const nothingWaits = view !== null && queue.length === 0 && view.items.length === 0 && view.hidden === 0 && view.waiting_on_mac === 0;
+  const nothingWaits = view !== null && queue.length === 0 && view.items.length === 0 && view.hidden === 0 && view.waiting_on_mac === 0 && view.versions.length === 0;
   const macLine = waitingOnMacLine(view?.waiting_on_mac ?? 0);
   const laterLine = hiddenLine(view?.hidden ?? 0);
   const sinceLine = chatSinceLine(since);
@@ -302,6 +306,14 @@ export default function Review() {
             setSkipped((ids) => [...ids, current.id]);
           }} />
         ) : null}
+        {session.waitingVersions.map((w) => (
+          <LineRow
+            key={w.project}
+            title={versionsTitle(w)}
+            note={names.get(w.project) ?? w.project}
+            onPress={() => router.push({ pathname: '/versions', params: { slug: w.project } })}
+          />
+        ))}
         {laterLine ? <Text style={styles.small}>{laterLine}</Text> : null}
         {macLine ? <Text style={styles.small}>{macLine}</Text> : null}
       </View>

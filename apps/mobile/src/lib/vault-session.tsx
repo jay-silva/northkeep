@@ -57,7 +57,10 @@ import {
   listAccepted,
   listNeedsYes,
   marksToUndo,
+  discardPending,
   pushSharedScopes,
+  settleVersionsInVault,
+  settledVersions,
   startPairing,
   closeOldConnector,
   connectorBearer,
@@ -79,7 +82,11 @@ import {
   type DeletionPorts,
   type DownSyncResult,
   type NeedsYesItem,
+  type PendingSnapshot,
+  type SettledVersions,
   type VaultStamp,
+  type VersionChoice,
+  type WaitingVersions,
 } from '@northkeep/sync';
 import { setAppBadge } from './app-badge';
 import { DEFAULT_CONNECTOR_SERVER_URL, allowlistHashFromToken, phoneVaultStamp, PhoneNotInSyncError, phoneVaultStampV2, vaultServerHashForPhone, keyRow, type KeyRow } from './connect-flow';
@@ -95,6 +102,8 @@ import {
   type ReviewResult,
   type ReviewView,
 } from './review-flow';
+import { clearSettled, settleVersions, settledInBoth, type VersionNotice, type VersionPorts, type VersionResult } from './version-flow';
+import { versionDone } from './version-view';
 import { memoryDelete } from './delayed-delete';
 import { pendingDeleteStore } from './pending-delete-store';
 import { clearReviewState, loadReviewState, saveReviewState } from './review-store';
@@ -120,9 +129,11 @@ import {
   saveSyncServerUrl,
   readCachedMasterKeyHex,
   loadFoldersUnsent,
+  loadPushHeld,
   loadSaferKeyPutOff,
   saveConnectorPairedAt,
   saveFoldersUnsent,
+  savePushHeld,
   saveSaferKeyPutOff,
   saveDeviceSecretHex,
   saveHostedRecord,
@@ -261,7 +272,12 @@ export interface VaultSession {
     undo(line: AcceptedLine): Promise<ReviewResult>;
     no(item: NeedsYesItem): Promise<ReviewResult>;
     notNow(item: NeedsYesItem): Promise<void>;
+    settleVersions(shown: WaitingVersions, choice: VersionChoice): Promise<VersionResult>;
   };
+  /** Projects with older versions to choose between, as of the last check (ADR 0117). */
+  waitingVersions: WaitingVersions[];
+  versionNotice: VersionNotice | null;
+  clearVersionNotice(): void;
   listLivingPages(opts?: ListLivingPagesOptions): ListLivingPagesResult;
   getLivingPage(key: string, scope?: string): LivingPageView;
   saveLivingPage(input: MobileSavePageInput): Promise<LivingPageView>;
@@ -718,7 +734,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         let pendingRemote: VerifiedRemoteBlob | null = null;
         let pendingRemoteGen = 0;
         try {
-          return await runSyncAfterSave({
+          const event = await runSyncAfterSave({
             hasMasterKey: () => masterKeyRef.current !== null,
             loadBaseVersion: () => loadLastSyncVersion(),
             push: async (baseVersion, opts) => {
@@ -789,6 +805,8 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
               await markSyncedNow();
             },
           });
+          if (event.type === 'synced' || event.type === 'conflict-recovered') await savePushHeld(event.type === 'conflict-recovered' && event.displacedOwnUpload !== true);
+          return event;
         } catch (err) {
           if (!isUpgradeRequiredError(err)) throw err;
           const latestSeq = await executeV2Locked('adopt', serverUrl, secretHex);
@@ -1540,24 +1558,145 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     };
   }, [connectorContext, connectorAccess, maybeConnectorEntitlement, reloadEntries, trackPush, runPushSequence, connectorPushScopes]);
 
+  const [waitingVersions, setWaitingVersions] = useState<WaitingVersions[]>([]);
+  const [versionNotice, setVersionNotice] = useState<VersionNotice | null>(null);
+  const clearVersionNotice = useCallback(() => setVersionNotice(null), []);
+  const versionPorts = useMemo((): VersionPorts => {
+    const openVault = (): Vault => {
+      const vault = vaultRef.current;
+      if (!vault) throw new Error('Unlock NorthKeep first.');
+      return vault;
+    };
+    const openFile = (): Vault => {
+      const key = masterKeyRef.current;
+      if (!key) throw new Error('Unlock NorthKeep first.');
+      return Vault.openWithKey(vaultPath(), Buffer.from(key), getPlatform());
+    };
+    const settledInFile = (pending: PendingSnapshot): SettledVersions => {
+      const file = openFile();
+      try {
+        return settledVersions(file, pending);
+      } finally {
+        file.close();
+      }
+    };
+    /** Drops a choice the file never got. */
+    const reopen = (): void => {
+      try {
+        const next = openFile();
+        vaultRef.current?.close();
+        vaultRef.current = next;
+      } catch (err) {
+        closeSession();
+        setStatus('locked');
+        throw err;
+      }
+    };
+    return {
+      syncCheck: reviewPorts.syncCheck,
+      fetchPending: reviewPorts.fetchPending,
+      ack: reviewPorts.ack,
+      pushVault: reviewPorts.pushVault,
+      pushCloud: reviewPorts.pushCloud,
+      pushHeld: loadPushHeld,
+      settle: async (pending, project, shownHash, choice) => {
+        if (isDemoRef.current) throw new Error('The sample never leaves this phone.');
+        const { secret, server } = await connectorContext();
+        memzero(secret);
+        const out = await vaultGate.run(async () => {
+          const vault = openVault();
+          const unsaved = vault.lastSaveFailed;
+          const wasDirty = (await loadLocalDirty()) || unsaved;
+          await saveLocalDirty(true);
+          if (unsaved) {
+            // Someone else's unsaved change: refuse, and leave it for the next save.
+            try {
+              vault.save();
+            } catch {
+              return 'not-saved' as const;
+            }
+          }
+          try {
+            const res = settleVersionsInVault({ vault, pending, project, shownHash, choice, clientLabel: new URL(server).hostname });
+            if (res !== 'done') await saveLocalDirty(wasDirty);
+            return res;
+          } catch {
+            reopen();
+            return 'not-saved' as const;
+          }
+        });
+        reloadEntries();
+        return out;
+      },
+      looksSettled: (pending) => vaultGate.run(() => settledVersions(openVault(), pending)),
+      provenSettled: async (pending) => {
+        const syncServerUrl = await loadSyncServerUrl();
+        if (!syncServerUrl) return { settled: await vaultGate.run(() => settledInFile(pending)), vaultVersion: null };
+        const secretHex = await loadDeviceSecretHex();
+        if (!secretHex) return null;
+        if (isVaultOnV2(openVault())) {
+          const before = await vaultGate.run(() => settledInFile(pending));
+          const event = await runPushSequence(syncServerUrl, secretHex);
+          if (event.type !== 'synced') return null;
+          const after = await vaultGate.run(() => settledInFile(pending));
+          return { settled: settledInBoth(before, after), vaultVersion: event.version };
+        }
+        const remote = await fetchRemoteStatus({ serverUrl: syncServerUrl, deviceSecretHex: secretHex });
+        if (remote === null) return null;
+        return vaultGate.run(async () => ((await hashVaultFile(vaultPath())) === remote.sha256 ? { settled: settledInFile(pending), vaultVersion: remote.version } : null));
+      },
+      discard: async (serverIds) => {
+        const { secret, server } = await connectorContext();
+        try {
+          const entitlement = await maybeConnectorEntitlement(secret);
+          const bearer = await connectorBearer(connectorAccess(server, secret, entitlement));
+          await discardPending({ server, deviceSecret: secret, bearer, ...(entitlement ? { entitlement } : {}), server_ids: serverIds });
+        } finally {
+          memzero(secret);
+        }
+      },
+    };
+  }, [reviewPorts, connectorContext, connectorAccess, maybeConnectorEntitlement, reloadEntries, runPushSequence, closeSession]);
+
   const review = useMemo(
     () => ({
       refresh: async (opts: { looked?: boolean } = {}): Promise<ReviewView> => {
-        const view = await refreshReview(reviewPorts, opts);
+        const fetchCleared = async (): Promise<PendingSnapshot> => {
+          const pending = await reviewPorts.fetchPending();
+          return (await clearSettled(versionPorts, pending)).kind === 'cleared' ? reviewPorts.fetchPending() : pending;
+        };
+        const view = await refreshReview({ ...reviewPorts, fetchPending: fetchCleared }, opts);
         reviewRefreshedAtRef.current = Date.now();
+        setWaitingVersions(view.versions);
         return view;
+      },
+      settleVersions: async (shown: WaitingVersions, choice: VersionChoice): Promise<VersionResult> => {
+        const result = await settleVersions(versionPorts, shown, choice);
+        if (result.kind === 'done') {
+          setWaitingVersions((all) => all.filter((w) => w.project !== shown.project));
+          setVersionNotice({
+            project: shown.project,
+            done: versionDone(choice, shown.rows.length),
+            ...(result.note !== undefined ? { note: result.note } : {}),
+            ...(result.tooLong !== undefined ? { tooLong: result.tooLong } : {}),
+          });
+          // One version taken leaves the others waiting, now against the new current text.
+          if (choice.kind === 'use' && shown.rows.length > 1) void review.refresh().catch(() => undefined);
+        }
+        return result;
       },
       yes: (item: NeedsYesItem, opened: boolean) => yesReview(reviewPorts, item, opened),
       undo: (line: AcceptedLine) => undoReview(reviewPorts, line),
       no: (item: NeedsYesItem) => noReview(reviewPorts, item),
       notNow: (item: NeedsYesItem) => notNowReview(reviewPorts, item),
     }),
-    [reviewPorts],
+    [reviewPorts, versionPorts],
   );
 
   useEffect(() => {
     if (status !== 'unlocked' || isDemo) {
       if (status !== 'unlocked') setReviewCount(null);
+      setWaitingVersions([]);
       return;
     }
     let active = true;
@@ -1884,6 +2023,9 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       connectorStartPairing,
       onlineKey,
       waitingCount,
+      waitingVersions,
+      versionNotice,
+      clearVersionNotice,
       review,
       listLivingPages,
       getLivingPage,
@@ -1941,6 +2083,9 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       connectorStartPairing,
       onlineKey,
       waitingCount,
+      waitingVersions,
+      versionNotice,
+      clearVersionNotice,
       review,
       listLivingPages,
       getLivingPage,
