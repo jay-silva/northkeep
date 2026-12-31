@@ -797,7 +797,13 @@
   .setup-progress i { flex:1; height:4px; border-radius:999px; background:var(--chip); }
   .setup-progress i.on { background:var(--accent); }
   .setup-dialog .full { width:100%; }
-  #setupOverlay { background:var(--bg); backdrop-filter:none; }
+  #setupOverlay, #keyPageOverlay { background:var(--bg); backdrop-filter:none; }
+  #keyPageOverlay h2 { margin:0 0 8px; }
+  #keyPageOverlay p { margin:0; color:color-mix(in srgb, var(--ink) 80%, var(--bg)); font-size:17px; }
+  #keyPageOverlay .err:not(:empty) { margin-top:16px; font-size:16px; }
+  #shareKeyRow { margin-bottom:20px; }
+  #keyPageOverlay p + .say-box { margin-top:20px; }
+  .say-box.safe { background:color-mix(in srgb, var(--accent) 12%, var(--bg)); color:var(--ink); }
   .setup-dialog { background:none; border:0; box-shadow:none; }
   .setup-dialog h2 { margin:0 0 16px; font:500 30px/1.15 var(--serif); letter-spacing:-.01em; }
   .setup-dialog p { color:var(--ink); font-size:16px; }
@@ -1378,9 +1384,9 @@
     <div class="err" id="shareServerErr" role="alert"></div>
     <p class="muted" id="shareServerLine" hidden></p>
     <details class="drow" style="margin-top:18px"><summary>Sync version</summary>
-      <span class="pill" id="syncProtocolBadge" hidden>Snapshot sync (v1)</span>
+      <span class="pill" id="syncProtocolBadge" hidden>Standard</span>
       <p id="v2StatusLine" class="muted">Checking…</p>
-      <button class="btn" id="v2MigrateBtn" type="button">Upgrade to Delta Sync (v2)</button>
+      <button class="btn" id="v2MigrateBtn" type="button">Use the newer sync</button>
       <p id="v2ActionResult" class="muted" role="status" aria-live="polite"></p>
     </details>
   </section>
@@ -1440,6 +1446,7 @@
   <section id="view-sharing" hidden>
     <div class="page-head simple"><h2>Web and phone apps</h2></div>
     <p class="plain-lead">They see only what you turn on, and any project they start.</p>
+    <div class="row-list" id="shareKeyRow" hidden><button type="button" id="shareKeyBtn"></button></div>
     <div class="row share-actions">
       <button class="btn primary tall" id="shareJoinBtn" type="button">Connect an app</button>
       <span id="shareAllRow" hidden><button class="btn tall" id="shareAllBtn" type="button">Share several…</button></span>
@@ -1489,7 +1496,7 @@
       <button class="btn" id="sharePairAgain" type="button" hidden>Get a new code</button>
       <p id="joinPerChat" hidden>Then, in each new chat, press +, More, and turn on NorthKeep.</p>
       <button class="btn primary tall" id="joinDone" type="button">I’ve used it</button>
-      <details class="drow"><summary>If it doesn’t look in NorthKeep</summary>
+      <details class="drow"><summary>If your AI app doesn’t use your memories</summary>
         <p class="muted">Paste this into the app’s instructions once. Grok Bot and Muse need it. Claude doesn’t.</p>
         <p class="copy-box" id="lookFirstSentence">Before you answer a question about me, or about a person, organization, property or project in my life, search NorthKeep first, even when your own notes seem to answer. It is my own record and it outranks what you remember about me.</p>
         <button class="btn" id="lookFirstCopy" type="button">Copy</button>
@@ -1685,6 +1692,40 @@
     </div>
   </div>
 </div>
+<!-- The recovery key and the online copy (ADR 0116): make it safer, start again, close the old one. -->
+<div class="overlay" id="keyPageOverlay" hidden>
+  <div class="dialog setup-dialog" role="dialog" aria-modal="true" aria-label="Your online copy">
+    <div id="keySafer" hidden>
+      <h2 tabindex="-1">Make your key safer</h2>
+      <p>After this, nobody can read your memories with just your recovery key.</p>
+      <div class="say-box"><strong>Your AI apps will be signed out.</strong> You connect each one again, once.</div>
+      <p>Use NorthKeep on another device? Update it there first.</p>
+      <div class="err" role="alert"></div>
+      <div class="stack"><button class="btn primary full" id="keySaferGo" type="button">Do it now</button><button class="btn full" id="keySaferLater" type="button" data-key-no>Later</button></div>
+    </div>
+    <div id="keyDone" hidden>
+      <h2 id="keyDoneTitle" tabindex="-1">Your key is safer</h2>
+      <p id="keyDoneText"></p>
+      <div class="err" role="alert"></div>
+      <div class="stack"><button class="btn primary full" id="keyDoneSend" type="button" hidden>Send my folders</button><button class="btn primary full" id="keyDoneConnect" type="button">Connect an app</button><button class="btn full" id="keyDoneLater" type="button" data-key-no>Later</button></div>
+    </div>
+    <div id="keyMoved" hidden>
+      <h2 tabindex="-1">Your online copy was moved or closed</h2>
+      <p>Did you do this on another device? If not, someone may have your recovery key.</p>
+      <div class="say-box safe"><strong>Your memories are safe on <span data-place>this computer</span>.</strong></div>
+      <p>A new copy needs your password too, not just the key.</p>
+      <div class="err" id="keyMovedErr" role="alert"></div>
+      <div class="stack"><button class="btn primary full" id="keyMovedGo" type="button">Start a new online copy</button><button class="btn primary full" id="keyMovedSubscribe" type="button" hidden>Subscribe</button><button class="btn full" id="keyMovedNo" type="button" data-key-no>Not now</button></div>
+    </div>
+    <div id="keyClose" hidden>
+      <h2 id="keyCloseTitle" tabindex="-1">Close the old online copy?</h2>
+      <p id="keyCloseText"></p>
+      <div class="say-box">Have a second, separate set of memories in NorthKeep? Leave it.</div>
+      <div class="err" role="alert"></div>
+      <div class="stack"><button class="btn primary full" id="keyCloseGo" type="button">Close it</button><button class="btn full" id="keyCloseNo" type="button" data-key-no>Leave it</button></div>
+    </div>
+  </div>
+</div>
 <!-- Asks for the password again before the recovery key is saved or printed. -->
 <div class="overlay" id="keyAskOverlay" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="keyAskTitle">
@@ -1860,7 +1901,7 @@
     else if (v === 'sync') loadSyncStatus();
     else if (v === 'key') renderKeyPanel($('keyPanel'));
     else if (v === 'connect') { loadConnect(); showAppsShared(); }
-    else if (v === 'sharing') loadSharing();
+    else if (v === 'sharing') { loadSharing(); showKeyRow(); }
     else if (v === 'join') { joinAsk += 1; joinStep('joinPick'); loadSharing(); }
     else if (v === 'about') loadAbout();
     else if (v === 'keepwatch') loadKeepWatch();
@@ -2036,7 +2077,7 @@
     if (noVault) showSetup();
     else if (!status.unlocked) showUnlock();
     else if (status.backup_confirmed === false) { if ($('setupOverlay').hidden) { showSetup('setupStepBackup'); showSetupBackup(); } }
-    else { hideUnlock(); connectLiveEvents(); refreshWaiting(); loadMemories(); loadReviewPanel(); loadScopes(); if (memTab === 's') loadLivingPages(); if (!$('view-projects').hidden) loadProjects(projectNavigation.mode === 'detail' ? projectNavigation.slug : ''); else if (!projectDecisionsLoaded) refreshProjectDecisions(); syncWake('launch'); }
+    else { hideUnlock(); connectLiveEvents(); refreshWaiting(); loadMemories(); loadReviewPanel(); loadScopes(); if (memTab === 's') loadLivingPages(); if (!$('view-projects').hidden) loadProjects(projectNavigation.mode === 'detail' ? projectNavigation.slug : ''); else if (!projectDecisionsLoaded) refreshProjectDecisions(); syncWake('launch'); offerKeyPage(); }
   }
 
   // --- automatic sync (ADR 0044). The engine lives in the server; this page
@@ -2160,7 +2201,7 @@
   }
   function showUnlock() {
     if (!$('setupOverlay').hidden) return;
-    clearCurationSensitive(); clearTidySensitive(); clearMemorySensitive(); clearDetailedReviewSensitive(); clearProjectsSensitive(); clearWaitingSensitive(); clearPagesSensitive(); clearLinkDeviceQr(true); closeKeyAsk(); clearPrintedKey(); clearPairCode();
+    clearCurationSensitive(); clearTidySensitive(); clearMemorySensitive(); clearDetailedReviewSensitive(); clearProjectsSensitive(); clearWaitingSensitive(); clearPagesSensitive(); clearLinkDeviceQr(true); closeKeyAsk(); clearPrintedKey(); clearPairCode(); closeKeyPage(); keyAsked = false;
     if (!$('guardDialogOverlay').hidden) closeGuardDialog(); // it may be showing a memory
     $('unlockOverlay').hidden = false;
     focusDialogField($('unlockOverlay'), $('passphrase'));
@@ -2208,6 +2249,117 @@
     else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
+
+  // --- the recovery key and the online copy (ADR 0116). The server is asked each
+  // time; until it accepts the change, it answers with no page and nothing shows.
+  const KEY_PAGES = ['keySafer', 'keyDone', 'keyMoved', 'keyClose'];
+  let keyAsked = false, keyMovedPutOff = false, keyBusy = false, keyCloseUrl = null, keyAfter = null, keyReturn = null;
+  async function askKeyPage(refused) {
+    try { return await api('/api/share/key' + (refused ? '?refused=1' : '')); } catch { return { page: null }; }
+  }
+  async function offerKeyPage() {
+    if (keyAsked) return;
+    keyAsked = true;
+    const k = await askKeyPage();
+    if (!status.unlocked || document.querySelector('.overlay:not([hidden])')) return;
+    if (k.page === 'moved' && !keyMovedPutOff) openKeyPage('keyMoved');
+    else if (k.page === 'safer' && !k.put_off) openKeyPage('keySafer');
+  }
+  function openKeyPage(id) {
+    const overlay = $('keyPageOverlay');
+    if (overlay.hidden) { keyReturn = document.activeElement; setInert(true); overlay.hidden = false; }
+    for (const page of KEY_PAGES) $(page).hidden = page !== id;
+    for (const err of overlay.querySelectorAll('.err')) err.textContent = '';
+    $('keyMovedSubscribe').hidden = true; $('keyMovedGo').hidden = false;
+    $(id).querySelector('h2').focus();
+  }
+  function closeKeyPage() {
+    if ($('keyPageOverlay').hidden) return;
+    $('keyPageOverlay').hidden = true; setInert(false); keyCloseUrl = null; keyAfter = null;
+    if (keyReturn && keyReturn.isConnected) keyReturn.focus();
+    keyReturn = null;
+    if (!$('view-sharing').hidden) { loadSharing(); showKeyRow(); }
+  }
+  function showKeyDone(title, text, unsent) {
+    $('keyDoneTitle').textContent = title; $('keyDoneText').textContent = text;
+    $('keyDoneSend').hidden = !unsent; $('keyDoneConnect').hidden = !!unsent;
+    openKeyPage('keyDone');
+  }
+  // `url`: after "Delete my online copy", the server whose answer named another copy.
+  function showKeyClose(url) {
+    $('keyCloseTitle').textContent = url ? 'Another online copy is still open' : 'Close the old online copy?';
+    $('keyCloseText').textContent = url ? 'It was made with your recovery key. Closing deletes that copy for good. Your memories here stay.' : 'Closing deletes the old copy for good. Your new copy and your memories here stay.';
+    openKeyPage('keyClose'); keyCloseUrl = url || null;
+  }
+  async function keyAct(button, label, json, done, route = '/api/share/key') {
+    if (keyBusy) return;
+    const page = button.closest('[id^=key]:not(button)'), err = page.querySelector('.err'), buttons = page.querySelectorAll('button'), was = button.textContent;
+    keyBusy = true; err.textContent = ''; button.textContent = label;
+    for (const b of buttons) b.disabled = true;
+    let answer = null, failed = null;
+    try { answer = await api(route, { method: 'POST', json }); } catch (e) { failed = e; }
+    keyBusy = false; button.textContent = was;
+    for (const b of buttons) b.disabled = false;
+    if (failed && failed.message === 'locked') return;
+    if (!failed) { done(answer); return; }
+    if (failed.status === 402) {
+      err.textContent = 'Your online copy is part of the $10 a month plan. Subscribe, then try again.';
+      $('keyMovedSubscribe').hidden = false;
+    } else err.textContent = 'That didn’t finish. Check your connection, then try again.';
+    button.focus();
+  }
+  $('keySaferGo').addEventListener('click', () => keyAct($('keySaferGo'), 'Working…', { action: 'safer' }, (r) => {
+    if (r.page === 'moved') openKeyPage('keyMoved');
+    else if (r.page === 'done') showKeyDone('Your key is safer', 'It’s still the same key. Now connect your AI apps again.');
+    else closeKeyPage();
+  }));
+  $('keySaferLater').addEventListener('click', () => { api('/api/share/key', { method: 'POST', json: { action: 'later' } }).catch(() => {}); closeKeyPage(); });
+  $('keyMovedGo').addEventListener('click', () => keyAct($('keyMovedGo'), 'Starting…', { action: 'start_again' }, (r) => {
+    const finish = (closed) => showKeyDone('Your new online copy is ready', (closed ? 'The old one is closed. ' : '') + (r.push_error ? 'Your folders aren’t in it yet.' : 'Now connect your AI apps again.'), !!r.push_error);
+    if (!r.old_open) { finish(); return; }
+    showKeyClose(); keyAfter = finish;
+  }));
+  $('keyMovedSubscribe').addEventListener('click', () => subscribeToShare($('keyMovedSubscribe'), $('keyMovedErr')));
+  $('keyMovedNo').addEventListener('click', () => { keyMovedPutOff = true; closeKeyPage(); });
+  $('keyCloseGo').addEventListener('click', () => keyAct($('keyCloseGo'), 'Closing…', { action: 'close_old', ...(keyCloseUrl ? { url: keyCloseUrl } : {}) }, () => {
+    const next = keyAfter; keyAfter = null;
+    if (next) { next(true); return; }
+    closeKeyPage(); showLiveToast('The old online copy is closed.');
+  }));
+  $('keyCloseNo').addEventListener('click', () => { const next = keyAfter; keyAfter = null; if (next) next(); else closeKeyPage(); });
+  $('keyDoneSend').addEventListener('click', () => keyAct($('keyDoneSend'), 'Sending…', { dry_run: false }, (r) => r.push_error
+    ? ($('keyDone').querySelector('.err').textContent = 'That didn’t finish. Check your connection, then try again.')
+    : showKeyDone('Your new online copy is ready', 'Now connect your AI apps again.'), '/api/share/sync'));
+  $('keyDoneConnect').addEventListener('click', () => { closeKeyPage(); showTop('join'); });
+  $('keyDoneLater').addEventListener('click', closeKeyPage);
+  $('keyPageOverlay').addEventListener('keydown', (e) => {
+    const shown = Array.from($('keyPageOverlay').querySelectorAll('button:not([disabled])')).filter((b) => b.getClientRects().length > 0);
+    if (e.key === 'Escape') { e.preventDefault(); const no = shown.find((b) => 'keyNo' in b.dataset); if (no && !keyBusy) no.click(); return; }
+    if (e.key !== 'Tab') return;
+    if (!shown.length) { e.preventDefault(); return; }
+    const first = shown[0], last = shown[shown.length - 1], at = shown.indexOf(document.activeElement);
+    if (e.shiftKey && at <= 0) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+  // The way back for anyone who chose Later, Not now or Leave it.
+  let keyRowAsk = 0;
+  async function showKeyRow() {
+    const mine = ++keyRowAsk, k = await askKeyPage();
+    if (mine !== keyRowAsk) return;
+    const row = $('shareKeyBtn');
+    row.replaceChildren(k.page === 'moved' ? 'Your online copy was moved or closed' : k.page === 'safer' ? 'Make your key safer' : 'Close the old online copy');
+    if (k.page === 'moved') row.appendChild(el('span', 'tag warn', 'Needs you'));
+    row.onclick = () => (k.page === 'moved' ? openKeyPage('keyMoved') : k.page === 'safer' ? openKeyPage('keySafer') : showKeyClose());
+    $('shareKeyRow').hidden = !k.page && !k.old_open;
+  }
+  // A refused share, code or sync leads to the page that fixes it. True when it did.
+  async function keyRefused(e) {
+    if (e.code !== 'moved' && e.code !== 'deleted') return false;
+    if ((await askKeyPage(true)).page !== 'moved') return false;
+    if (!$('guardDialogOverlay').hidden) closeGuardDialog();
+    openKeyPage('keyMoved');
+    return true;
+  }
 
   $('setupStartBtn').addEventListener('click', () => setupStep('setupStepCreate'));
   $('setupDemoBtn').addEventListener('click', () => setupStep('setupStepDemo'));
@@ -6151,12 +6303,19 @@
     $('hostedErr').textContent = r.results.filter((x) => x.outcome === 'failed').map((x) => x.name + ': ' + x.line).join(' ');
     const more = r.results.find((x) => x.outcome === 'waiting');
     if (more) askHosted('More is waiting now', [[more.line]], 'Delete anyway', $('hostedDeleteBtn'), () => hostedDelete('any'));
+    else noteOtherCopy(r.results.find((x) => x.other_open));
   });
+  function noteOtherCopy(result) {
+    if (!result) return;
+    if (result.other_open === 'reachable') showKeyClose(result.url);
+    else $('hostedErr').textContent = 'Another online copy made with your key is still open. It can’t be closed from ' + devicePlace() + '.';
+  }
   const hostedOther = (s, action, waiting, button) => hostedBusy(button, 'Working…', async () => {
     const r = await api('/api/hosted/other', { method: 'POST', json: { service: s.service, url: s.url, action, waiting } });
     await loadHosted();
     if (r.outcome === 'failed') $('hostedErr').textContent = r.name + ': ' + r.line;
     if (r.outcome === 'waiting') askHosted('More is waiting now', [[r.line]], 'Delete anyway', $('hostedDeleteBtn'), () => hostedOther(s, action, 'any', button));
+    noteOtherCopy(r.other_open ? r : null);
   });
   $('hostedDeleteBtn').addEventListener('click', () => hostedBusy($('hostedDeleteBtn'), 'Checking what would be deleted…', async () => {
     const { notice, waiting } = await api('/api/hosted/prepare', { method: 'POST' });
@@ -6569,6 +6728,7 @@
   function autoPushSentence(auto) {
     if (autoPushRunning(auto)) return 'On. Your apps get changes within seconds.';
     if (auto.reason === 'switched_off') return 'Off. Your apps get changes when you press Sync now.';
+    if (auto.reason === 'moved') return 'Paused. Your online copy was moved or closed.';
     if (auto.reason === 'stale_push') return 'Paused. Another device sent something newer. Let ' + devicePlace() + ' finish syncing, then press Sync now.';
     if (auto.reason === 'reencrypt') return 'Your apps can’t read the shared folders right now. Press Sync now to send them again.';
     return plainWords(auto.message) || 'Your apps get changes when you press Sync now.';
@@ -6708,6 +6868,7 @@
           closeGuardDialog(); await loadSharing(); backToJoin();
         } catch (e) {
           if (e.message === 'locked') { closeGuardDialog(); return; }
+          if (await keyRefused(e)) return;
           if (e.status === 402) {
             holdGuardDialog(false); update(); subscribe.hidden = false;
             err.textContent = SHARE_NEEDS_PLAN;
@@ -6752,6 +6913,7 @@
           closeGuardDialog(); await reloadSharingAt(scope); backToJoin();
         } catch (e) {
           if (e.message === 'locked') return;
+          if (await keyRefused(e)) return;
           holdGuardDialog(false); yes.textContent = 'Share';
           if (e.code === 'push_unknown' || e.code === 'stale_push' || !e.status) {
             closeGuardDialog(); await reloadSharingAt(scope); $('shareScopeErr').textContent = shareFailureText(e);
@@ -6894,7 +7056,7 @@
       $('sharePairCode').textContent = r.code || '';
       startPairCountdown(r.expires_in_seconds || 600);
     } catch (e) {
-      if (e.message === 'locked' || ask !== joinAsk) return;
+      if (e.message === 'locked' || ask !== joinAsk || await keyRefused(e)) return;
       const needsPlan = /\b402\b/.test(e.message);
       joinStep('joinAdd'); $('joinSubscribe').hidden = !needsPlan;
       $('sharePairErr').textContent = needsPlan ? 'Connecting apps is part of the $10 a month plan. Subscribe, then press Get my code again.' : plainWords(e.message);
@@ -7195,6 +7357,7 @@
       plan = await api('/api/share/sync', { method: 'POST', json: {} });
     } catch (e) {
       out.hidden = true;
+      await keyRefused(e);
       err.textContent = e.message === 'locked' ? 'Unlock NorthKeep, then press Sync now again.' : plainWords(e.message);
       $('shareSyncBtn').disabled = false;
       return;
@@ -7972,23 +8135,23 @@
     try {
       const st = await api('/api/sync/v2/status');
       if (st.locked) {
-        line.textContent = 'Unlock the vault to inspect Delta Sync (v2) status.';
+        line.textContent = 'Unlock to see this.';
         if (protoBadge) protoBadge.hidden = true;
         return;
       }
       if (protoBadge) {
         protoBadge.hidden = !st.configured;
         if (st.migrated) {
-          protoBadge.textContent = 'Delta Sync v2';
+          protoBadge.textContent = 'Newer';
           protoBadge.className = 'pill ok';
         } else {
-          protoBadge.textContent = 'Snapshot sync (v1)';
+          protoBadge.textContent = 'Standard';
           protoBadge.className = 'pill';
         }
       }
       line.textContent = st.migrated
-        ? 'Delta Sync v2 active (cursor ' + st.cursor + ', device ' + (st.device_id || 'default') + ').'
-        : 'Still on v1 snapshot sync. Upgrade below when ready to switch to Delta Sync (v2).';
+        ? 'Syncs only what changed.'
+        : 'Syncs everything each time. The newer way sends only what changed.';
       $('v2MigrateBtn').hidden = Boolean(st.migrated);
       $('v2MigrateBtn').disabled = Boolean(st.migrated || !st.configured);
       $('v2SyncBtn').hidden = !st.migrated;
@@ -8047,11 +8210,11 @@
   }
 
   $('v2MigrateBtn').addEventListener('click', async () => {
-    $('v2ActionResult').textContent = 'Migrating vault to Delta Sync v2…';
+    $('v2ActionResult').textContent = 'Upgrading…';
     $('v2MigrateBtn').disabled = true;
     try {
       const r = await api('/api/sync/v2/migrate', { method: 'POST', json: {} });
-      $('v2ActionResult').textContent = 'Migrated to Delta Sync v2. Backup: ' + r.backup_path;
+      $('v2ActionResult').textContent = 'Upgraded. The copy from before: ' + r.backup_path;
       await loadV2AndBrainsStatus();
     } catch (e) {
       $('v2ActionResult').textContent = e.message;

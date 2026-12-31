@@ -25,7 +25,9 @@ Old credential: `deriveConnectorToken(deviceSecret)`. New credential: `nk2_` and
 
 ## App
 - An app that understands `moved` and `moved_elsewhere` ships first. The server accepts swaps only once that is out.
-- The first time it is open and shared folders exist, the app shows one page: "Make your key safer. Your other devices need this version. Your AI apps will need connecting again." Buttons: "Do it now", "Later".
+- Four pages, one question each, approved by the owner 2026-12-31: "Make your key safer", "Your key is safer", "Your online copy was moved or closed", "Close the old online copy?".
+- The first comes up after unlocking, when shared folders exist and the server accepts swaps, until "Later" is pressed. "Later", "Not now" and "Leave it" leave a row on Web and phone apps, so every page can be reached again.
+- A new copy whose folders did not arrive says so and offers "Send my folders".
 - Before anything else, the app asks for the old credential's state. A reply without `known` is an older server, so the old credential is used and nothing new is ever sent there. An open account it still holds in full means the old credential too. Otherwise the app asks with the new one: known means use it, unknown means create. So a second device with the same vault simply carries on after a swap or a recovery elsewhere.
 - `moved_elsewhere`, or a close this vault did not ask for: "Your online copy was moved or closed from somewhere else. That may have been another copy of your vault, or someone with your recovery key. Start a new one from this device?" Then start again, send, and offer to close the old one, warning that another vault may be using it.
 - That close is recorded against the old account only, so this device does not then refuse to share.

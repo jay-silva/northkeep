@@ -163,6 +163,20 @@ export function classifyConnectorError(err: unknown): ConnectorFailure {
   return { kind: 'failed', errorKind: friendly.kind, message: friendly.message };
 }
 
+export type KeyStep = 'safer' | 'done' | 'moved' | 'close' | 'new' | 'empty';
+
+/** After "Start a new online copy": offer to close the old one first, then say how the new one stands. */
+export function afterStartAgain(r: { old_open: boolean; sent: boolean }): { step: KeyStep; then: KeyStep | null } {
+  const ready = r.sent ? 'new' : 'empty';
+  return r.old_open ? { step: 'close', then: ready } : { step: ready, then: null };
+}
+
+/** True when a refused share, code or sync means the online copy was moved or closed. */
+export async function isMovedAway(failure: Pick<ConnectorFailure, 'errorKind'>, page: (refused: boolean) => Promise<string | null>): Promise<boolean> {
+  if (failure.errorKind !== 'moved' && failure.errorKind !== 'deleted') return false;
+  return (await page(true).catch(() => null)) === 'moved';
+}
+
 export interface SharedScopeStore {
   load(): Promise<string[]>;
   save(scopes: string[]): Promise<void>;

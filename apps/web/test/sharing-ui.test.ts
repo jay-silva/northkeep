@@ -280,6 +280,7 @@ describe('Share and stop sharing (ADR 0114 D2, D4, D8)', () => {
       holdGuardDialog: (on: boolean) => { events.push(on ? 'hold' : 'release'); },
       reloadSharingAt: async () => { events.push('reload'); },
       backToJoin: () => { events.push('back to connecting'); },
+      keyRefused: async () => false,
       subscribeToShare: () => {}, shareFailureText: (e: Error) => 'maybe: ' + e.message,
     });
     vm.runInContext(`const SHARE_NEEDS_PLAN = 'plan';\n${functionSource('plainWords')}\n${functionSource('askShareConfirm')}\n${functionSource('askUnshareConfirm')}\n${open}`, context);

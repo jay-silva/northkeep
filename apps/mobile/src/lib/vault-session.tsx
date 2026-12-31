@@ -168,8 +168,8 @@ export type SessionStatus = 'loading' | 'unlinked' | 'locked' | 'unlocked';
 
 /** The four pages of ADR 0116 and what their buttons do. */
 export interface OnlineKey {
-  /** Which page this vault should see now, if any. `refused`: the server has just turned a share down, so ask even if nothing is shared. */
-  page(refused?: boolean): Promise<'safer' | 'moved' | null>;
+  /** Which page this vault should see now, if any. `old`: an earlier copy is still open. `refused`: the server has just turned a share down, so ask even if nothing is shared. */
+  page(refused?: boolean): Promise<'safer' | 'moved' | 'old' | null>;
   putOff(): Promise<boolean>;
   later(): Promise<void>;
   safer(): Promise<SwapResult>;
@@ -1571,7 +1571,8 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         if (isDemoRef.current || (!sharing && !refused && (await loadConnectorPairedAt()) === null)) return null;
         const server = (await loadConnectorServerUrl()) ?? DEFAULT_CONNECTOR_SERVER_URL;
         if ((await loadHostedRecord()).closed.some((c) => sameServer(c, { service: 'cloud', url: server }))) return null;
-        return keyPage(await withAccess(connectorStanding), sharing);
+        const standing = await withAccess(connectorStanding);
+        return keyPage(standing, sharing) ?? (standing.kind === 'ready' && standing.old_open ? 'old' : null);
       },
       putOff: loadSaferKeyPutOff,
       later: saveSaferKeyPutOff,

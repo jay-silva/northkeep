@@ -4,6 +4,7 @@ import { Redirect, router, useFocusEffect, useLocalSearchParams, useNavigation }
 import {
   applySyncOutcome,
   canSyncNow,
+  isMovedAway,
   runConnectorSyncNow,
   runShareScopes,
   runUnshareScope,
@@ -49,6 +50,7 @@ export default function ManageScopes() {
   const [syncResult, setSyncResult] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<ConnectorFailure | null>(null);
   const [who, setWho] = useState(false);
+  const [keyRow, setKeyRow] = useState<'safer' | 'moved' | 'old' | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -66,6 +68,18 @@ export default function ManageScopes() {
     useCallback(() => {
       void scopeStore.load().then(setSharedScopes);
     }, [scopeStore]),
+  );
+
+  // The way back for anyone who chose Later, Not now or Leave it.
+  const onlineKey = session.onlineKey;
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      onlineKey.page().then((page) => active && setKeyRow(page), () => {});
+      return () => {
+        active = false;
+      };
+    }, [onlineKey]),
   );
 
   if (session.status === 'locked') return <Redirect href="/unlock" />;
@@ -93,7 +107,7 @@ export default function ManageScopes() {
       setShareAll(null);
       setUnsure((was) => outcome.kind === 'kept' || (was && outcome.kind === 'failed'));
       if (outcome.kind === 'failed') {
-        setScopeError(outcome);
+        if (!(await movedAway(outcome))) setScopeError(outcome);
         return;
       }
       setPendingShare(null);
@@ -113,6 +127,13 @@ export default function ManageScopes() {
         : 'Sent.',
       );
     })().finally(() => setConnectorBusy(null));
+  }
+
+  async function movedAway(failure: ConnectorFailure): Promise<boolean> {
+    if (!(await isMovedAway(failure, onlineKey.page))) return false;
+    setPendingShare(null);
+    if (navigation.isFocused()) router.push('/safer-key?page=moved');
+    return true;
   }
 
   function onConfirmShare(scope: string) {
@@ -173,6 +194,7 @@ export default function ManageScopes() {
         paired: async () => (await loadConnectorPairedAt()) !== null,
       });
       setConnectorBusy(null);
+      if (outcome.kind === 'failed' && (await movedAway(outcome))) return;
       await applySyncOutcome(outcome, {
         reloadShared: () => store.load(),
         setSharedScopes,
@@ -217,6 +239,13 @@ export default function ManageScopes() {
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.lead}>They see only what you turn on, and any project they start.</Text>
+        {keyRow ? (
+          <LineRow
+            title={KEY_ROWS[keyRow]}
+            tags={keyRow === 'moved' ? [{ text: 'Needs you', warn: true }] : []}
+            onPress={() => !busy && router.push(`/safer-key?page=${keyRow === 'old' ? 'close' : keyRow}`)}
+          />
+        ) : null}
         {connecting ? null : <Button title="Connect an app" onPress={() => router.push('/sharing/pair')} />}
         {scopeError && !pendingShare ? problem(scopeError) : null}
         {unsure ? <Button title="Send again" onPress={() => share(() => [])} busy={connectorBusy === 'share'} disabled={busy} /> : null}
@@ -343,6 +372,12 @@ export default function ManageScopes() {
     </View>
   );
 }
+
+const KEY_ROWS = {
+  safer: 'Make your key safer',
+  moved: 'Your online copy was moved or closed',
+  old: 'Close the old online copy',
+};
 
 /** Named against every folder, so a private one can't pass for one already shared. */
 function labeler(scopes: string[]): (scope: string) => string {

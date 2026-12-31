@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, ScrollView, Text, View, useWindowDimensions, type AppStateStatus } from 'react-native';
-import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, Stack, ThemeProvider, router, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { initMobilePlatform } from '../src/platform';
 import { VaultSessionProvider, useVaultSession } from '../src/lib/vault-session';
@@ -54,6 +54,39 @@ function SendPurchases() {
       stop?.();
     };
   }, [ready]);
+  return null;
+}
+
+let movedPutOff = false; // for as long as the app is open, since the phone locks every time it is left
+
+/** Asks once per unlock whether the recovery key or the online copy needs a page (ADR 0116). */
+function OfferKeyPage() {
+  const { status, isDemo, onlineKey } = useVaultSession();
+  const pathname = usePathname();
+  const ready = status === 'unlocked' && !isDemo;
+  const [offer, setOffer] = useState<'safer' | 'moved' | null>(null);
+  const ask = useRef(onlineKey);
+  ask.current = onlineKey;
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    void (async () => {
+      const page = await ask.current.page();
+      if (page === 'safer' && (await ask.current.putOff())) return;
+      if (active && (page === 'safer' || (page === 'moved' && !movedPutOff))) setOffer(page);
+    })().catch(() => {});
+    return () => {
+      active = false;
+      setOffer(null);
+    };
+  }, [ready]);
+  useEffect(() => {
+    // Only over the first screen, so it never covers something half done.
+    if (offer === null || pathname !== '/memories') return;
+    setOffer(null);
+    if (offer === 'moved') movedPutOff = true;
+    router.push(`/safer-key?page=${offer}`);
+  }, [offer, pathname]);
   return null;
 }
 
@@ -152,6 +185,7 @@ export default function RootLayout() {
     <ThemeProvider value={theme}>
       <VaultSessionProvider>
         <SendPurchases />
+        <OfferKeyPage />
         <LockOnBackground>
           <StatusBar style="light" />
           <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -192,6 +226,7 @@ export default function RootLayout() {
                 <Stack.Screen name="model-eval" options={{ title: 'Model test' }} />
                 <Stack.Screen name="sharing/scopes" options={{ title: 'Web and phone apps' }} />
                 <Stack.Screen name="sharing/pair" options={{ title: 'Connect an app' }} />
+                <Stack.Screen name="safer-key" options={{ headerShown: false }} />
                 <Stack.Screen name="servers" options={{ title: 'Server addresses' }} />
                 <Stack.Screen name="help-code" options={{ title: 'Help code' }} />
                 <Stack.Screen name="journal-setup" options={{ title: 'Notes from my chats' }} />
