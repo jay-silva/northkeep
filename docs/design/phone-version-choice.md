@@ -27,7 +27,7 @@ On the phone a press does this:
 1. `syncCheck`. `behind`, or a failed check, refuses and changes nothing.
 2. Fetch the waiting rows, outside the vault gate.
 3. Inside the gate: if the last save failed, save first; if that fails too, refuse and touch nothing. Then rebuild the list, compare the hash, apply, save. `changed`, `gone` or `newer` (an ordinary update arrived) writes nothing and restores the dirty flag. If the save fails, the phone opens the vault again from its file, so the choice is not left in memory, and says it could not save. If the file will not open either, the app locks, as it does when a pull can't be opened.
-4. Push the vault. If the push had to replace another device's newer copy, a hold is kept: that device's work must not vanish from the apps too. It ends with this phone's next clean push, with any merging sync, or when another device's copy arrives here.
+4. Push the vault. If the push had to replace another device's newer copy, a hold is saved first; if it cannot be saved, nothing is replaced. That device's work must not leave the apps before the person's devices sync again. It ends with this phone's next clean push, with any merging sync, or when another device's copy arrives here.
 5. `clearSettled()`. It does not take the push's word for anything; it checks the file itself.
 
 ## `clearSettled()`: the only code that clears a row
@@ -65,8 +65,10 @@ App-written text appears in three places: the first status sentence, up to three
 - With ordinary sync, another device holding an unsynced change can replace the synced vault after the rows are cleared. The kept text is then only in that device's `.conflict.bak`. This is the known fork limit; clearing removes the connector's copy too, so here it matters more.
 - A project with a newer ordinary update waiting can only be settled on the Mac.
 - If a kept version was cleared but the push failed, the apps read the person's last shared text until the next push from any device.
-- After a push that replaced another device's copy, a taken version reaches the apps only when the hold ends. Until then they read the last shared text.
-- The short summary cuts long lines and marks each cut with "…". It does not say which lines of yours the other version lacks.
+- After a push that replaced another device's copy, a taken version reaches the apps only when the hold ends. Until then they read what they read before.
+- The hold delays that device's work leaving the apps; it cannot bring it back. The work stays on that device and in this phone's `.conflict.bak`.
+- A row turned down while the hold is on is dropped from the connector too. The fork limit above is likelier then.
+- The short summary shortens long lines, link addresses and leading dates, and marks each with "…". It does not say which lines of yours the other version lacks.
 - *Use this one* keeps the person's version among the newest five revisions. The phone has no button to bring one back.
 
 ## Not in this change
@@ -108,3 +110,5 @@ Third, the same day, on the finished code, CLEARED WITH WOUNDS: no text lost. Ea
 - The confirm sheet sent the newest fingerprint, not the one read. It now sends the version that was on screen when it opened.
 
 Tests now also run the phone's real session code: lock and unlock, the hold being set and lifted, and a refresh finishing a clear.
+
+Fourth and last recheck, the same day, CLEARED WITH WOUNDS: all five closed, no text lost, one older wound found. The hold was saved after the upload it guards, so a failed save lost it and the other device's work left the apps without a word. It is now saved before, and a failure stops the upload. A test fails that save.

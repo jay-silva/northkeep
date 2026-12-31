@@ -1315,7 +1315,7 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   saves, and only the Mac can bring it back. A Mac may still offer a version
   the phone settled until the phone has synced; both texts are kept either
   way. If the phone's save replaced another device's newer copy, a version
-  you chose to use reaches your apps only after a later clean sync. If another device then replaces your synced copy with changes it had
+  you chose to use reaches your apps only after your devices next sync. If another device then replaces your synced copy with changes it had
   not synced, the version you set aside may remain only in that device's
   `.conflict.bak` file, because the connector's copy is already gone.
 - **Sync now asks before it replaces a project or forgets a memory (ADR 0063

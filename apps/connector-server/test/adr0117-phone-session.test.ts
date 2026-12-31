@@ -7,7 +7,7 @@ import { deriveSyncCreds, fetchPending, pushSharedScopes } from '@northkeep/sync
 
 /** ADR 0117 through the phone's real session provider. React and the phone's own modules are stand-ins. */
 
-const phone = vi.hoisted(() => ({ kept: new Map<string, string>(), home: '' }));
+const phone = vi.hoisted(() => ({ kept: new Map<string, string>(), home: '', refuses: '' }));
 vi.mock('../../mobile/node_modules/react', () => import('./mini-react.js'));
 vi.mock('../../mobile/node_modules/react/jsx-runtime', () => import('./mini-react.js'));
 vi.mock('../../mobile/node_modules/react/jsx-dev-runtime', () => import('./mini-react.js'));
@@ -27,7 +27,10 @@ vi.mock('../../mobile/node_modules/expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 1,
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 2,
   getItemAsync: async (k: string) => phone.kept.get(k) ?? null,
-  setItemAsync: async (k: string, v: string) => void phone.kept.set(k, v),
+  setItemAsync: async (k: string, v: string) => {
+    if (phone.refuses !== '' && k.includes(phone.refuses)) throw new Error('storage is locked');
+    phone.kept.set(k, v);
+  },
   deleteItemAsync: async (k: string) => void phone.kept.delete(k),
 }));
 vi.mock('../../mobile/node_modules/expo-file-system', async () => {
@@ -103,6 +106,7 @@ async function twoVersions() {
 
 beforeEach(async () => {
   phone.kept.clear();
+  phone.refuses = '';
   phone.home = fs.mkdtempSync(path.join(os.tmpdir(), 'nk-adr0117s-'));
   process.env.NORTHKEEP_HOME = phone.home;
   setPlatform({ ...priorPlatform, checkFileBeforeSave: false } as Parameters<typeof setPlatform>[0]);
@@ -202,6 +206,18 @@ it('the hold ends when another device’s copy arrives, not when this phone gets
   expect([(await pull()).ok, await loadPushHeld()]).toEqual([true, true]);
   await macSends('From the Mac again.');
   expect([(await pull()).ok, await loadPushHeld()]).toEqual([true, false]);
+});
+
+it('replaces no other device’s copy when it cannot first remember that it did', async () => {
+  await edit('MINE-2');
+  await macSends('From the Mac.');
+  const before = await fetchRemoteStatus({ serverUrl: syncUrl, deviceSecretHex: secret.toString('hex') });
+  phone.refuses = 'push_replaced';
+  await edit('MINE-3').catch(() => undefined);
+  expect(await fetchRemoteStatus({ serverUrl: syncUrl, deviceSecretHex: secret.toString('hex') })).toEqual(before);
+  phone.refuses = '';
+  await edit('MINE-4');
+  expect([await loadPushHeld(), session.value.syncState.status]).toEqual([true, 'conflict-recovered']);
 });
 
 it('merging sync ends the hold', async () => {

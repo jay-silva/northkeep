@@ -724,10 +724,14 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
   const runPushSequence = useCallback(
     async (serverUrl: string, secretHex: string): Promise<SyncEvent> =>
       trackPush(async () => {
-        if (vaultRef.current && isVaultOnV2(vaultRef.current)) {
-          const latestSeq = await executeV2Locked('sync', serverUrl, secretHex);
+        // Merging replaces nobody's copy, so it ends the hold.
+        const merge = async (mode: 'sync' | 'adopt'): Promise<SyncEvent> => {
+          const version = await executeV2Locked(mode, serverUrl, secretHex);
           await savePushHeld(false);
-          return { type: 'synced', version: latestSeq };
+          return { type: 'synced', version };
+        };
+        if (vaultRef.current && isVaultOnV2(vaultRef.current)) {
+          return merge('sync');
         }
         const path = vaultPath();
         let pendingRemote: VerifiedRemoteBlob | null = null;
@@ -786,6 +790,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
               if (pendingRemote === null) return false;
               return conflictDisplacedOwnUpload(await hashBytes(pendingRemote.blob), await loadLastSyncSha());
             },
+            beforeReplacingRemote: () => savePushHeld(true),
             adoptGeneration: (generation) => {
               vaultRef.current?.setSyncGeneration(generation);
             },
@@ -804,13 +809,11 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
               await markSyncedNow();
             },
           });
-          if (event.type === 'synced' || event.type === 'conflict-recovered') await savePushHeld(event.type === 'conflict-recovered' && event.displacedOwnUpload !== true);
+          if (event.type === 'synced' || (event.type === 'conflict-recovered' && event.displacedOwnUpload === true)) await savePushHeld(false);
           return event;
         } catch (err) {
           if (!isUpgradeRequiredError(err)) throw err;
-          const latestSeq = await executeV2Locked('adopt', serverUrl, secretHex);
-          await savePushHeld(false);
-          return { type: 'synced', version: latestSeq };
+          return merge('adopt');
         }
       }),
     [executeV2Locked, markSyncedNow, trackPush],

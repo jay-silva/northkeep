@@ -37,6 +37,7 @@ describe('choosing a version on the phone', () => {
     expect(linesOnlyIn(doc('Same.', '### Wire the deposit today'), doc('Same.'))).toEqual(['### Wire the deposit today']);
     expect(linesOnlyIn('## Log', '')).toEqual([]);
     expect(memoryTitle('- Fixed a small typo here. Also wire the deposit.', true)).toBe('Fixed a small typo here…');
+    expect([memoryTitle('See [the plan](https://example.test/a) first', true), memoryTitle('2026-12-30: Paid the deposit', true)]).toEqual(['See the plan first…', 'Paid the deposit…']);
     expect([memoryTitle('- Fixed a small typo here.', true), memoryTitle('Fixed a small typo here. Also more.')]).toEqual(['Fixed a small typo here', 'Fixed a small typo here']);
   });
   it('says the time for one from today', () => {

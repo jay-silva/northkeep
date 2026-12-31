@@ -320,7 +320,7 @@ async function installPulledBlob(
   platform.storage.writeAtomic(options.vaultPath, remote.blob);
   const installed = { version: remote.version, sha256: await sha256Hex(remote.blob) };
   await saveLocalDirty(false);
-  // Another device's copy is here now, so nothing of its is missing from what this phone sends (ADR 0117).
+  // A newer copy from another device is here now, so this phone's own save is no longer the last word (ADR 0117).
   if (installed.sha256 !== (await loadSyncBaseline())?.sha) await savePushHeld(false);
   await saveSyncBaseline({
     version: installed.version,

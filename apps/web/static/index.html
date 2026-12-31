@@ -4552,7 +4552,7 @@
       // Short first pieces such as "Done." say too little alone, and "Dr." ends nothing.
       const end = [...body.matchAll(/[.!?](?=\s|$)/g)].map((m) => m.index).find((at) => at >= 12 && !(body[at] === '.' && /(?:^|\s)(?:Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof|vs|Co|Inc|Ltd|Ave|Rd|Apt|[A-Z])$/.test(body.slice(0, at))));
       const sentence = (end === undefined ? body : body.slice(0, body[end] === '.' ? end : end + 1)).slice(0, 200);
-      const cut = markCut === true && /[\p{L}\p{N}]/u.test(body.slice(sentence.length));
+      const cut = markCut === true && (body !== line || /\]\([^)]/.test(String(text)) || /[\p{L}\p{N}]/u.test(body.slice(sentence.length)));
       return sentence[0].toUpperCase() + sentence.slice(1) + (cut ? '…' : '');
     }
     return lines[0] || 'Untitled';
