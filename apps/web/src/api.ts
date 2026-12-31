@@ -200,6 +200,7 @@ import { LockedError, type UiSession } from './session.js';
 import { handleCurationApi } from './curationApi.js';
 import { handleTidyApi } from './tidyApi.js';
 import { handleProjectsApi } from './projectsApi.js';
+import { handleMessagesApi } from './teamApi.js';
 import { handleLocalSearchApi, type LocalSearchStatus } from './local-search.js';
 import { handleKeepWatchApi } from './keep-watch.js';
 import { isLook, writeLook } from './look.js';
@@ -495,6 +496,8 @@ async function dispatch(
 ): Promise<ApiResponse> {
   const projects = await handleProjectsApi(session, method, route, body);
   if (projects !== null) return projects;
+  const messages = await handleMessagesApi(session, method, route, body);
+  if (messages !== null) return messages;
   const curation = await handleCurationApi(session, method, route, body);
   if (curation !== null) return curation;
   const tidy = await handleTidyApi(session, method, route, query, body);

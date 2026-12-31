@@ -76,7 +76,10 @@ function store<T>(fn: (team: TeamFile) => T): T {
   vault.close();
   try { return fn(team); } finally { team.close(); }
 }
-const letAllIn = (handoffs?: boolean) => store((t) => t.letIn(P, t.requests(P, Date.now()).map((r) => r.id), handoffs, Date.now()));
+const letAllIn = (handoffs?: boolean) => store((t) => {
+  t.letIn(P, t.requests(P, Date.now()).map((r) => r.id), Date.now());
+  if (handoffs !== undefined) t.setHandoffs(handoffs, Date.now());
+});
 const codex = (thread = ASTRA_ID, startedAt?: number) => ({ threadId: thread, ...(startedAt === undefined ? {} : { 'x-codex-turn-metadata': { turn_started_at_unix_ms: startedAt } }) });
 const neon = { 'antigravity.google/conversation_id': NEON_ID };
 
@@ -147,11 +150,11 @@ describe('team tools end to end', () => {
       expect((await call(astra, tool, { project: P, ...args }, stranger)).error.code).toBe('not_a_member');
     }
     const sent = await call(opus, 'team_send', { project: P, to: 'Astra', body: 'Build it', handoff: true });
-    store((t) => t.setHandoffs(P, false, Date.now()));
+    store((t) => t.setHandoffs(false, Date.now()));
     const [m] = (await call(astra, 'team_inbox', { project: P }, codex())).messages;
     expect(m).toMatchObject({ handoff: false, notice: TEAM_INFO_NOTICE });
     expect((await call(opus, 'team_send', { project: P, to: 'Astra', body: 'More', handoff: true })).error.code).toBe('handoffs_off');
-    store((t) => t.setPaused(P, true, Date.now()));
+    store((t) => t.setPaused(true, Date.now()));
     for (const args of [{}, { id: sent.id }, { wait_seconds: 5 }]) {
       const held = await call(astra, 'team_inbox', { project: P, ...args }, codex());
       expect(held.paused).toBe(true);
@@ -170,7 +173,7 @@ describe('team tools end to end', () => {
     expect(Date.now() - start).toBeLessThan(3000);
     const held = call(astra, 'team_inbox', { project: P, wait_seconds: 10 }, codex());
     await new Promise((r) => setTimeout(r, 300));
-    store((t) => t.setPaused(P, true, Date.now()));
+    store((t) => t.setPaused(true, Date.now()));
     expect((await held).paused).toBe(true);
   });
 
@@ -331,9 +334,9 @@ describe('the wake loop', () => {
 
     const opus = await connect('claude-code', true);
     await call(opus, 'team_inbox', { project: P });
-    store((t) => t.setPaused(P, true, Date.now()));
+    store((t) => t.setPaused(true, Date.now()));
     expect((await call(astra, 'team_send', { project: P, to: 'Opus', body: 'two' }, codex())).error.code).toBe('paused');
-    store((t) => t.setPaused(P, false, Date.now()));
+    store((t) => t.setPaused(false, Date.now()));
     await call(astra, 'team_send', { project: P, to: 'Opus', body: 'three' }, codex());
     const key = process.env.NORTHKEEP_MASTER_KEY;
     delete process.env.NORTHKEEP_MASTER_KEY;
@@ -353,7 +356,7 @@ describe('the wake loop', () => {
     await team();
     store((t) => {
       t.join(P, { app: 'claude-code', chat_id: 'sol-session-0001' }, 'Sol', Date.now());
-      t.letIn(P, t.requests(P, Date.now()).map((r) => r.id), undefined, Date.now());
+      t.letIn(P, t.requests(P, Date.now()).map((r) => r.id), Date.now());
       const sol = t.policy(P)!.members.find((m) => m.name === 'Sol')!;
       t.beat(sol.id, 'sol-server', Date.now());
     });
@@ -467,7 +470,7 @@ describe('several processes at once', () => {
     const t = TeamFile.open(file, key, shared, { proven: true });
     t.forProject(P, ['doc']);
     t.join(P, OPUS, 'Opus', Date.now());
-    t.letIn(P, t.requests(P, Date.now()).map((r) => r.id), undefined, Date.now());
+    t.letIn(P, t.requests(P, Date.now()).map((r) => r.id), Date.now());
     const hex = key.toString('hex');
     await Promise.all([child([file, hex, stampFile, 'join', '1']), child([file, hex, stampFile, 'join', '2']), child([file, hex, stampFile, 'pause', '0'])]);
     const policy = t.policy(P)!;

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KDF_INTERACTIVE, Vault } from '@northkeep/core';
 import { TeamFile, teamFilePath, type TeamStamps } from '@northkeep/mcp-server';
 import { handleProjectsApi } from '../src/projectsApi.js';
+import { handleMessagesApi } from '../src/teamApi.js';
 import { UiSession } from '../src/session.js';
 
 const passphrase = 'synthetic team panel';
@@ -53,11 +54,15 @@ async function call(method: string, action = '', json?: unknown, slug = 'garden'
 }
 const ask = () => store((t) => { t.join('garden', OPUS, 'Opus', Date.now()); t.join('garden', ASTRA, 'Astra', Date.now()); });
 const ids = async () => (await call('GET')).body.requests.map((r: { id: string }) => r.id) as string[];
+const messages = async (method = 'GET', action = '', json?: unknown): Promise<{ status: number; body: any }> =>
+  (await handleMessagesApi(session, method, `/api/messages${action}`, Buffer.from(json === undefined ? '' : JSON.stringify(json))))!;
 const letIn = async (more: Record<string, unknown> = {}) => call('POST', '/let-in', { requests: await ids(), passphrase, ...more });
 
 describe('the team routes (ADR 0113)', () => {
   it('shows nothing, and makes no file, before any chat asks', async () => {
-    expect(await call('GET')).toEqual({ status: 200, body: { team: null, requests: [], messages: [], set_up_again: false } });
+    expect(await call('GET')).toEqual({ status: 200, body: { handoffs: false, paused: false, team: null, requests: [], messages: [], set_up_again: false } });
+    expect((await messages()).body).toEqual({ handoffs: false, paused: false, set_up_again: false, names: [{ project: 'garden', title: 'garden' }], projects: [], messages: [] });
+    expect((await messages('GET', '/asking')).body).toEqual({ asking: 0 });
     expect(fs.existsSync(teamFilePath(session.vaultPath)!)).toBe(false);
   });
 
@@ -65,8 +70,9 @@ describe('the team routes (ADR 0113)', () => {
     ask();
     session.lock();
     expect((await call('GET')).status).toBe(423);
-    for (const [action, json] of [['/let-in', { requests: ['x'], passphrase }], ['/pause', { paused: true }], ['/handoffs', { on: false }]] as const) {
-      expect((await call('POST', action, json)).status, action).toBe(423);
+    expect((await call('POST', '/let-in', { requests: ['x'], passphrase })).status).toBe(423);
+    for (const [method, action, json] of [['GET', '', undefined], ['GET', '/asking', undefined], ['POST', '/pause', { paused: true }], ['POST', '/handoffs', { on: false }]] as const) {
+      expect((await messages(method, action, json)).status, action).toBe(423);
     }
   });
 
@@ -78,28 +84,55 @@ describe('the team routes (ADR 0113)', () => {
     expect((await call('GET')).body.team).toBeNull();
     store((t) => t.join('garden', { app: 'codex', chat_id: 'late-thread-0001' }, 'Late', Date.now()));
     const done = await call('POST', '/let-in', { requests: shown, passphrase });
-    expect(done.body.team).toMatchObject({ handoffs: false, paused: false });
+    expect(done.body).toMatchObject({ handoffs: false, paused: false });
     expect(done.body.team.members.map((m: { name: string }) => m.name).sort()).toEqual(['Astra', 'Opus']);
     expect(done.body.requests).toMatchObject([{ name: 'Late', chat: '0001', takes_over: false }]);
   });
 
   it('needs the passphrase to turn handoffs on and to resume, and not to stop anything', async () => {
-    ask();
-    await letIn();
-    expect((await call('POST', '/handoffs', { on: true })).status).toBe(400);
-    expect((await call('POST', '/handoffs', { on: true, passphrase: 'wrong' })).status).toBe(401);
-    expect((await call('POST', '/handoffs', { on: true, passphrase })).body.team.handoffs).toBe(true);
-    expect((await call('POST', '/handoffs', { on: false })).body.team.handoffs).toBe(false);
-    expect((await call('POST', '/pause', { paused: true })).body.team.paused).toBe(true);
-    expect((await call('POST', '/pause', { paused: false })).status).toBe(400);
-    expect((await call('GET')).body.team.paused).toBe(true);
-    expect((await call('POST', '/pause', { paused: false, passphrase })).body.team.paused).toBe(false);
+    expect((await messages('POST', '/handoffs', { on: true })).status).toBe(400);
+    expect((await messages('POST', '/handoffs', { on: true, passphrase: 'wrong' })).status).toBe(401);
+    expect((await messages('POST', '/handoffs', { on: true, passphrase })).body.handoffs).toBe(true);
+    expect((await messages('POST', '/handoffs', { on: false })).body.handoffs).toBe(false);
+    expect((await messages('POST', '/pause', { paused: true })).body.paused).toBe(true);
+    expect((await messages('POST', '/pause', { paused: false })).status).toBe(400);
+    expect((await messages()).body.paused).toBe(true);
+    expect((await messages('POST', '/pause', { paused: false, passphrase })).body.paused).toBe(false);
   });
 
-  it('one entry can let chats in and turn handoffs on, never off', async () => {
+  it('letting a chat in, or a project, cannot touch the switches', async () => {
     ask();
-    expect((await letIn({ handoffs: false })).status).toBe(400);
-    expect((await letIn({ handoffs: true })).body.team.handoffs).toBe(true);
+    expect((await letIn({ handoffs: true })).status).toBe(400);
+    for (const action of ['/handoffs', '/pause']) expect((await call('POST', action, { on: true, paused: false, passphrase })).status).toBe(404);
+    expect((await letIn()).body).toMatchObject({ handoffs: false, paused: false });
+  });
+
+  it('one switch covers every project, and the page lists them all', async () => {
+    await session.withVault((v) => {
+      for (const project of ['attic', 'cellar']) v.updateProject({ project, title: `The ${project}`, expected_revision: null, status: 'Going', writer: { host: 'test', session_id: '6f0f4b0e-0f0e-4a51-9d11-3c1f6e2a7b10' } }, { actor: 'owner' });
+      v.save();
+    });
+    await messages('POST', '/handoffs', { on: true, passphrase });
+    ask();
+    await letIn();
+    const attic = await session.projectLineage('attic');
+    store((t) => { t.forProject('attic', attic); t.join('attic', OPUS, 'Opus', Date.now()); t.send('garden', OPUS, { to: 'Astra', body: 'Plant the beds', handoff: true }, Date.now()); });
+    const { body } = await messages();
+    expect(body).toMatchObject({ handoffs: true, paused: false });
+    expect(body.names.map((n: { title: string }) => n.title)).toEqual(['garden', 'The attic', 'The cellar']);
+    expect(body.projects.map((p: any) => [p.project, p.requests.length, p.team?.members.length ?? 0])).toEqual([['garden', 0, 2], ['attic', 1, 0]]);
+    expect(body.messages).toEqual([expect.objectContaining({ project: 'garden', title: 'garden', text: 'Plant the beds' })]);
+    expect((await messages('GET', '/asking')).body).toEqual({ asking: 1 });
+    for (const secret of [OPUS.chat_id, ASTRA.chat_id, ...stamps.get('garden'), ...stamps.get('_all')]) expect(JSON.stringify(body)).not.toContain(secret);
+    const { get } = stamps;
+    stamps.get = (p) => { if (p === 'garden') throw new Error('Keychain busy'); return get(p); };
+    expect((await messages()).body).toMatchObject({ handoffs: true, projects: [{ project: 'garden', unreadable: true }, { project: 'attic', unreadable: false }] });
+    expect((await messages('POST', '/pause', { paused: true })).body.paused).toBe(true);
+    expect((await messages('GET', '/asking')).body).toEqual({ asking: 1 });
+    stamps.get = get;
+    expect((await handleProjectsApi(session, 'DELETE', '/api/projects/attic', Buffer.alloc(0)))!.status).toBe(200);
+    expect((await messages()).body.projects).toHaveLength(1);
+    expect((await messages('GET', '/asking')).body).toEqual({ asking: 0 });
   });
 
   it('declines, removes, and shows messages with who read them', async () => {
@@ -146,9 +179,10 @@ describe('the team routes (ADR 0113)', () => {
 
   it('refuses the wrong method, extra fields, and a project that is not there', async () => {
     expect((await call('POST')).status).toBe(405);
-    expect((await call('GET', '/pause')).status).toBe(405);
-    expect((await call('POST', '/pause', { paused: true, admin: true })).status).toBe(400);
-    expect((await call('POST', '/pause', { paused: true }, 'nowhere')).status).toBe(404);
+    expect((await messages('GET', '/pause')).status).toBe(405);
+    expect((await messages('POST', '/asking')).status).toBe(405);
+    expect((await messages('POST', '/pause', { paused: true, admin: true })).status).toBe(400);
+    expect((await call('POST', '/remove', { member: 'x' }, 'nowhere')).status).toBe(404);
   });
 
   it('a damaged file asks to be set up again, stops no delete, and mends when a chat is let in', async () => {
@@ -157,6 +191,7 @@ describe('the team routes (ADR 0113)', () => {
     for (const side of ['-wal', '-shm']) fs.rmSync(`${file}${side}`, { force: true });
     fs.writeFileSync(file, 'not a database, '.repeat(400));
     expect((await call('GET')).body.set_up_again).toBe(true);
+    expect((await messages()).body).toMatchObject({ set_up_again: true, projects: [] });
     ask();
     expect((await letIn()).body.team.members).toHaveLength(2);
     fs.writeFileSync(file, 'not a database, '.repeat(400));
@@ -171,19 +206,19 @@ describe('the team routes (ADR 0113)', () => {
     let saves = 0;
     stamps.set = (p, v) => { set(p, v); saves += 1; };
     stamps.get = (p) => { if (saves >= 1) throw new Error('Keychain busy'); return get(p); };
-    const answer = await call('POST', '/pause', { paused: true });
+    const answer = await messages('POST', '/pause', { paused: true });
     expect([answer.status, answer.body.code]).toEqual([500, 'team_unconfirmed']);
     expect(answer.body.error).toContain('was saved');
     Object.assign(stamps, { get, set });
-    expect((await call('GET')).body.team.paused).toBe(true);
+    expect((await messages()).body.paused).toBe(true);
     expect((await call('POST', '/remove', { member: 'nobody' })).body.team.members).toHaveLength(2);
   });
 
   it('deleting the project clears its team', async () => {
     ask();
-    await letIn({ handoffs: true });
+    await letIn();
     expect((await handleProjectsApi(session, 'DELETE', '/api/projects/garden', Buffer.alloc(0)))!.status).toBe(200);
     expect(stamps.get('garden')).toEqual([]);
-    expect((await call('GET')).body).toEqual({ team: null, requests: [], messages: [], set_up_again: false });
+    expect((await call('GET')).body).toEqual({ handoffs: false, paused: false, team: null, requests: [], messages: [], set_up_again: false });
   });
 });

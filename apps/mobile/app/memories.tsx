@@ -69,6 +69,8 @@ export default function Memories() {
   const pickable = rows.flatMap((row) => (row.kind === 'memory' && summaryKeyOf(row.entry) === null ? [row.entry] : []));
   const chosen = picked === null ? [] : pickable.filter((entry) => picked.has(entry.id));
   const allChosen = chosen.length === pickable.length;
+  // The search box and folder menu step aside while picking, so say what "all" covers.
+  const listed = query !== null ? (query.trim() === '' ? null : `Found for “${query.trim()}”`) : tab === 'notes' ? 'AI notes' : inFolder === ALL ? null : folderName(inFolder);
 
   if (session.status === 'locked') return <Redirect href="/unlock" />;
   if (session.status === 'unlinked') return <Redirect href="/onboarding" />;
@@ -181,7 +183,9 @@ export default function Memories() {
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.muted} />}
         ListHeaderComponent={
           <View style={styles.top}>
-            {picked !== null ? null : query !== null ? (
+            {picked !== null ? (
+              listed === null ? null : <Text style={styles.listed} numberOfLines={1}>{listed}</Text>
+            ) : query !== null ? (
               <SearchField value={query} onChangeText={setQuery} placeholder="Search" autoFocus />
             ) : (
               <>
@@ -255,6 +259,7 @@ const styles = StyleSheet.create({
   addInput: { minHeight: 56, maxHeight: 200 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   count: { ...type.callout, color: colors.text, flex: 1 },
+  listed: { ...type.callout, color: colors.text },
   name: { ...type.callout, color: colors.text },
   quiet: { ...type.subhead, color: colors.muted },
   note: { ...type.footnote, color: colors.warnText },
