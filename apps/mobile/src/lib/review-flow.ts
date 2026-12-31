@@ -57,6 +57,27 @@ export interface ReviewPorts {
   setBadge(count: number): Promise<void>;
 }
 
+/**
+ * Does the sync server hold this phone's vault? Merging sync ("Faster updates") keeps no whole
+ * copy to compare, and its server refuses the older question, so there it catches up instead.
+ */
+export async function reviewSyncCheck(ports: {
+  merges(): boolean;
+  catchUp(): Promise<boolean>;
+  sameAsServer(): Promise<boolean>;
+  serverMerges(err: unknown): boolean;
+}): Promise<'in-sync' | 'behind'> {
+  const caughtUp = async () => ((await ports.catchUp()) ? 'in-sync' : 'behind') as 'in-sync' | 'behind';
+  if (ports.merges()) return caughtUp();
+  try {
+    return (await ports.sameAsServer()) ? 'in-sync' : 'behind';
+  } catch (err) {
+    // Another device turned it on: catching up moves this phone over.
+    if (ports.serverMerges(err)) return caughtUp();
+    throw err;
+  }
+}
+
 export interface ReviewView {
   items: NeedsYesItem[];
   hidden: number;
