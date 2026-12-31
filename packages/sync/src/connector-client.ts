@@ -1598,7 +1598,7 @@ export function applyPendingToVault(opts: {
     if (took.wrote) wrote = true;
   }
 
-  if (wrote) opts.vault.save();
+  if (wrote || opts.vault.lastSaveFailed) opts.vault.save();
   return {
     result: {
       added,
@@ -1780,7 +1780,7 @@ export async function resolveConflict(opts: {
     memoryIds.push(memory.id);
     wrote = true;
   }
-  if (wrote) opts.vault.save();
+  if (wrote || opts.vault.lastSaveFailed) opts.vault.save();
   const serverIds = waiting.map((c) => c.server_id);
   await discardPending({ ...opts, server_ids: serverIds });
   return { choice: 'keep-mine', server_ids: serverIds, revision: null, memory_ids: memoryIds, pass_changes: [] };
