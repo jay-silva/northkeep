@@ -102,6 +102,7 @@ import {
   keyPage,
   loadHostedRecord,
   putOffSaferKey,
+  forgetConnectorPush,
   saferKeyPutOff,
   sameServer,
   startAgainConnector,
@@ -444,6 +445,7 @@ export async function handleApi(
     if (err instanceof UpgradeRequiredError)
       return { status: 426, body: { error: err.message, code: 'upgrade_required' } };
     if (err instanceof HostedDataDeletedError) return { status: 403, body: { error: err.message, code: 'deleted' } };
+    if (err instanceof Error && /HTTP 402 on account/.test(err.message)) return needsSubscription();
     if (err instanceof ConnectorMovedError) return { status: 409, body: { error: err.message, code: 'moved' } };
     if (err instanceof SecondBrainRequestError) return bad(err.status, err.message);
     if (err instanceof LivingPageError) {
@@ -1215,17 +1217,29 @@ async function dispatch(
     if (!config) return ok({ page: null });
     if (!session.isUnlocked()) throw new LockedError();
     const sharing = (await session.withVault((vault) => vault.sharedScopes())).length > 0;
-    if (!sharing && !connectorPaired()) return ok({ page: null });
+    // Nothing is asked of the server for someone who never shared, unless it has just refused them.
+    if (!sharing && !connectorPaired() && query.get('refused') !== '1') return ok({ page: null });
     if (closedHere(config.server)) return ok({ page: null });
     const standing = await connectorStanding({ server: config.server, deviceSecret: deviceSecretOrError(), masterKey: () => session.masterKeyCopy() });
     const page = keyPage(standing, sharing);
-    return ok(page === 'safer' ? { page, put_off: saferKeyPutOff() } : { page });
+    // Another device may have moved to a new copy since the automatic push stopped.
+    if (standing.kind === 'ready') void session.connectorAutoPush.wake();
+    return ok(page === 'safer' ? { page, put_off: saferKeyPutOff() } : { page, ...(standing.kind === 'ready' ? { old_open: standing.old_open } : {}) });
   }
 
   if (method === 'POST' && route === '/api/share/key') {
+    const { action, url } = parseJson<{ action?: unknown; url?: unknown }>(body);
     const config = loadConnectorConfig();
+    if (action === 'close_old') {
+      // Also offered after "Delete my online copy", which forgets the saved address.
+      const known = [...(config ? [config.server] : []), ...loadHostedRecord().closed.filter((c) => c.service === 'cloud').map((c) => c.url)];
+      const server = url === undefined ? known[0] : known.find((k) => typeof url === 'string' && sameServer({ service: 'cloud', url: k }, { service: 'cloud', url }));
+      if (server === undefined) return bad(404, 'That server is not on the list.');
+      if (!session.isUnlocked()) throw new LockedError();
+      await closeOldConnector({ server, deviceSecret: deviceSecretOrError(), masterKey: () => session.masterKeyCopy() });
+      return ok({});
+    }
     if (!config) return bad(400, 'Set a connector server first.');
-    const { action } = parseJson<{ action?: unknown }>(body);
     if (action === 'later') {
       putOffSaferKey();
       return ok({});
@@ -1242,16 +1256,14 @@ async function dispatch(
     if (action === 'start_again') {
       const entitlement = await maybeEntitlement(deviceSecret);
       const { bearer, old_open } = await startAgainConnector({ ...access, ...(entitlement ? { entitlement } : {}) });
+      forgetConnectorPush();
+      session.connectorAutoPush.resume();
       try {
         const push = await manualPush(session, config.server, deviceSecret, bearer, entitlement);
         return ok({ old_open, pushed: push?.pushed ?? 0 });
       } catch (err) {
         return ok({ old_open, pushed: 0, push_error: err instanceof Error ? err.message : String(err) });
       }
-    }
-    if (action === 'close_old') {
-      await closeOldConnector({ server: config.server, deviceSecret });
-      return ok({});
     }
     return bad(400, 'action must be "safer", "later", "start_again" or "close_old".');
   }

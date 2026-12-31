@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KDF_INTERACTIVE, Vault, setPlatform } from '@northkeep/core';
 import { nodePlatform } from '@northkeep/platform-node';
-import { NORTHKEEP_SERVERS, deriveConnectorToken, deriveConnectorTokenV2, deriveSyncCreds, setConnectorServer, setSyncServer } from '@northkeep/sync';
+import { NORTHKEEP_SERVERS, deriveConnectorToken, deriveConnectorTokenV2, deriveSyncCreds, setConnectorServer, setSyncServer, startAgainConnector, swapConnector } from '@northkeep/sync';
 import { startHostedServers, type HostedServers } from '../../../packages/sync/test/hosted-servers.js';
 import { handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
@@ -26,8 +26,8 @@ const call = async (method: string, route: string, body?: unknown) => {
   const res = await handleApi(session, method, route, new URLSearchParams(), Buffer.from(body === undefined ? '' : JSON.stringify(body)));
   return { status: res.status, body: res.body as Record<string, any> };
 };
-const page = async () => (await call('GET', '/api/share/key')).body.page;
-const act = (action: string) => call('POST', '/api/share/key', { action });
+const page = async (query = '') => ((await handleApi(session, 'GET', '/api/share/key', new URLSearchParams(query), Buffer.from(''))).body as { page: string | null }).page;
+const act = (action: string, more = {}) => call('POST', '/api/share/key', { action, ...more });
 const cloud = async (token: string, method: string, route: string, body?: unknown) => {
   const res = await fetch(`${CLOUD}${route}`, {
     method,
@@ -39,7 +39,12 @@ const cloud = async (token: string, method: string, route: string, body?: unknow
 const state = async (token: string) => (await cloud(token, 'GET', '/client/account')).body;
 const held = async (token: string): Promise<string[]> => ((await cloud(token, 'GET', '/client/manifest')).body.entries ?? []).map((e: { scope: string }) => e.scope).sort();
 /** What every app before this one does: open the account with the recovery key's credential. */
-const openAsBefore = async () => expect((await cloud(OLD, 'PUT', '/client/entries', { scopes: ['notes'], entries: [] })).status).toBe(200);
+const openAsBefore = async () => {
+  expect((await cloud(OLD, 'PUT', '/client/entries', { scopes: ['notes'], entries: [] })).status).toBe(200);
+  // Accounts from before the switch have no row of their own.
+  await hosted.cloudDb.query('DELETE FROM account_credentials');
+};
+const auto = () => session.connectorAutoPush;
 const accounts = async () => Number((await hosted.cloudDb.query<{ n: number }>('SELECT count(*)::int AS n FROM connector_accounts')).rows[0]!.n);
 
 async function start(swaps: boolean, shared = true): Promise<void> {
@@ -235,5 +240,109 @@ describe('Delete my online copy', () => {
     await remove();
     session.lock();
     expect((await call('GET', '/api/hosted/progress')).body.closed).toHaveLength(2);
+  });
+});
+
+describe('what the first review of the app side found', () => {
+  const erase = () => hosted.cloudDb.exec('DELETE FROM connector_accounts; DELETE FROM shared_entries;');
+  const otherDevice = { server: '', deviceSecret: secret, masterKey: () => session.masterKeyCopy() };
+
+  it('automatic updates carry on after another device starts again', async () => {
+    await start(true);
+    await openAsBefore();
+    await cloud(OLD, 'POST', '/client/account/swap', { new: OTHER });
+    await auto().runOnce();
+    expect(auto().status()).toMatchObject({ phase: 'paused', reason: 'moved' });
+    await startAgainConnector({ ...otherDevice, server: CLOUD });
+    expect(await page()).toBe(null);
+    await auto().whenIdle();
+    expect(auto().status()).toMatchObject({ phase: 'idle', reason: null });
+    expect(await held(mine)).toEqual(['notes']);
+  });
+
+  it('a swap in the middle of an automatic update is not called a move', async () => {
+    await start(true);
+    await openAsBefore();
+    const real = globalThis.fetch;
+    let swapped = false;
+    globalThis.fetch = (async (input: any, init: any) => {
+      if (!swapped && String(input).endsWith('/client/manifest')) {
+        swapped = true;
+        expect(await swapConnector({ ...otherDevice, server: CLOUD })).toBe('done');
+      }
+      return real(input, init);
+    }) as typeof fetch;
+    await auto().runOnce().finally(() => { globalThis.fetch = real; });
+    expect(swapped).toBe(true);
+    expect(auto().status()).toMatchObject({ phase: 'idle', reason: null });
+    expect(await held(mine)).toEqual(['notes']);
+  });
+
+  it('offers a new copy when the old one was closed with the found key, before and after the erase', async () => {
+    await start(true);
+    await openAsBefore();
+    await cloud(OLD, 'DELETE', '/client/account?waiting=any');
+    expect(await page()).toBe('moved');
+    await erase();
+    expect(await page()).toBe('moved');
+    expect((await act('start_again')).body.pushed).toBe(1);
+    expect(await held(mine)).toEqual(['notes']);
+  });
+
+  it('offers it to someone who never shared, once they are refused', async () => {
+    await start(true, false);
+    await cloud(OLD, 'DELETE', '/client/account?waiting=any');
+    const before = hosted.requests.length;
+    expect(await page()).toBe(null);
+    expect(hosted.requests.length).toBe(before);
+    expect((await call('POST', '/api/share/add', { scope: 'notes' })).body.code).toBe('deleted');
+    expect(await page('refused=1')).toBe('moved');
+    expect((await act('start_again')).status).toBe(200);
+    expect((await call('POST', '/api/share/add', { scope: 'notes' })).status).toBe(200);
+  });
+
+  it('can close the copy left behind after deleting everything', async () => {
+    await start(true);
+    setSyncServer(SYNC, deriveSyncCreds(secret).accountId);
+    await openAsBefore();
+    await cloud(OLD, 'POST', '/client/account/swap', { new: OTHER });
+    await act('start_again');
+    const left = (await call('POST', '/api/hosted/delete', { waiting: 'any' })).body.results.find((r: any) => r.other_open);
+    expect(left.other_open).toBe('reachable');
+    expect((await act('close_old', { url: 'https://elsewhere.example' })).status).toBe(404);
+    expect((await act('close_old', { url: left.url })).status).toBe(200);
+    expect((await state(OTHER)).state).not.toBe('open');
+  });
+
+  it('still offers to close it when the answer to starting again was lost', async () => {
+    await start(true);
+    await openAsBefore();
+    await cloud(OLD, 'POST', '/client/account/swap', { new: OTHER });
+    hosted.lost.add('POST /client/account/create');
+    expect((await act('start_again')).status).toBe(500);
+    expect((await act('start_again')).body).toMatchObject({ old_open: true, pushed: 1 });
+  });
+
+  it('a first upload that failed is sent by the next automatic update', async () => {
+    await start(true);
+    await openAsBefore();
+    expect((await call('POST', '/api/share/push', {})).status).toBe(200);
+    await cloud(OLD, 'POST', '/client/account/swap', { new: OTHER });
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init: any) => (String(input).endsWith('/client/entries') ? new Response('{}', { status: 503 }) : real(input, init))) as typeof fetch;
+    expect((await act('start_again')).body.push_error).toBeTruthy();
+    globalThis.fetch = real;
+    await auto().runOnce();
+    expect(await held(mine)).toEqual(['notes']);
+  });
+
+  it('never closes this vault\u2019s own copy as the one left behind', async () => {
+    await start(true);
+    await openAsBefore();
+    await act('close_old');
+    expect((await state(OLD)).state).toBe('open');
+    await act('safer');
+    expect((await act('close_old')).status).toBe(200);
+    expect((await state(mine)).state).toBe('open');
   });
 });

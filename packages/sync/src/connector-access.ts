@@ -1,5 +1,6 @@
 import { timeoutSignal } from './abort.js';
 import { httpError } from './connector-client.js';
+import { assertConnectorUrl } from './connector-config.js';
 import { deriveConnectorToken, deriveConnectorTokenV2 } from './creds.js';
 import { ConnectorMovedError, HostedDataDeletedError, canonicalServer } from './hosted-account.js';
 
@@ -7,8 +8,8 @@ import { ConnectorMovedError, HostedDataDeletedError, canonicalServer } from './
 export type Standing =
   /** The server has no swaps, or this account has not swapped. The recovery key's credential is right. */
   | { kind: 'before'; can_swap: boolean }
-  /** The account opens only with the password too. */
-  | { kind: 'ready' }
+  /** The account opens only with the password too. `old_open`: an earlier copy, moved away from this vault, is still open. */
+  | { kind: 'ready'; old_open: boolean }
   /** No account yet, under either credential. */
   | { kind: 'none' }
   /** Another vault, or someone with the recovery key, moved it. */
@@ -33,10 +34,14 @@ interface Asked {
   known: boolean | null;
   role: string | null;
   open: boolean;
+  /** The server remembers a deletion, even with no account left to know. */
+  gone: boolean;
+  left_open: boolean;
 }
 
-async function send(server: string, bearer: string, method: 'GET' | 'POST', route = '', body?: unknown, entitlement?: string): Promise<{ status: number; body: Record<string, unknown> }> {
-  const res = await fetch(`${canonicalServer(server)}/client/account${route}`, {
+async function send(address: string, bearer: string, method: 'GET' | 'POST', route = '', body?: unknown, entitlement?: string): Promise<{ status: number; body: Record<string, unknown> }> {
+  const server = canonicalServer(assertConnectorUrl(address).toString());
+  const res = await fetch(`${server}/client/account${route}`, {
     method,
     headers: {
       authorization: `Bearer ${bearer}`,
@@ -54,10 +59,10 @@ async function send(server: string, bearer: string, method: 'GET' | 'POST', rout
 /** `known` is null when the server is older than swaps. Any other refusal throws, so a busy server is never taken for an old one. */
 async function ask(opts: AccessOptions, bearer: string): Promise<Asked> {
   const reply = await send(opts.server, bearer, 'GET', '', undefined, opts.entitlement);
-  if (reply.status === 404 || reply.status === 405) return { known: null, role: null, open: false };
+  if (reply.status === 404 || reply.status === 405) return { known: null, role: null, open: false, gone: false, left_open: false };
   if (reply.status !== 200) throw httpError(reply.status, 'account');
-  const { known, role, state } = reply.body;
-  return { known: typeof known === 'boolean' ? known : null, role: typeof role === 'string' ? role : null, open: state === 'open' };
+  const { known, role, state, left_open } = reply.body;
+  return { known: typeof known === 'boolean' ? known : null, role: typeof role === 'string' ? role : null, open: state === 'open', gone: state === 'closing' || state === 'deleted', left_open: left_open === true };
 }
 
 async function newToken(masterKey: GetMasterKey): Promise<string> {
@@ -75,8 +80,8 @@ export async function connectorStanding(opts: AccessOptions): Promise<Standing> 
   if (old.known === null) return { kind: 'before', can_swap: false };
   if (old.known && old.role === 'full' && old.open) return { kind: 'before', can_swap: true };
   const mine = await ask(opts, await newToken(opts.masterKey));
-  if (mine.known === true) return mine.open ? { kind: 'ready' } : { kind: 'closed', old_open: old.known && old.open };
-  if (!old.known) return { kind: 'none' };
+  if (mine.known === true) return { kind: mine.open ? 'ready' : 'closed', old_open: mine.left_open };
+  if (!old.known) return old.gone ? { kind: 'closed', old_open: false } : { kind: 'none' };
   return old.open ? { kind: 'moved' } : { kind: 'closed', old_open: false };
 }
 
@@ -141,15 +146,21 @@ export async function swapConnector(opts: AccessOptions): Promise<SwapResult> {
  */
 export async function startAgainConnector(opts: AccessOptions): Promise<{ bearer: string; old_open: boolean }> {
   const standing = await connectorStanding(opts);
-  if (standing.kind === 'before' || standing.kind === 'ready') {
-    return { bearer: await connectorBearer({ ...opts, open: true }), old_open: false };
-  }
+  if (standing.kind === 'before') return { bearer: deriveConnectorToken(opts.deviceSecret), old_open: false };
+  // Also the second try after the first one's answer was lost.
+  if (standing.kind === 'ready') return { bearer: await newToken(opts.masterKey), old_open: standing.old_open };
   const oldOpen = standing.kind === 'moved' || (standing.kind === 'closed' && standing.old_open);
   return { bearer: await create(opts, true), old_open: oldOpen };
 }
 
-/** Closes the copy left behind. The recovery key's credential can reach that one and never the new one. */
-export async function closeOldConnector(opts: { server: string; deviceSecret: Buffer }): Promise<void> {
+/**
+ * Closes the copy left behind. After an ordinary swap the recovery key's
+ * credential closes this vault's own copy, so the server is asked first.
+ */
+export async function closeOldConnector(opts: AccessOptions): Promise<void> {
+  const standing = await connectorStanding(opts);
+  const left = standing.kind === 'moved' || ((standing.kind === 'ready' || standing.kind === 'closed') && standing.old_open);
+  if (!left) return;
   const res = await fetch(`${canonicalServer(opts.server)}/client/account?waiting=any`, {
     method: 'DELETE',
     headers: { authorization: `Bearer ${deriveConnectorToken(opts.deviceSecret)}` },

@@ -312,6 +312,8 @@ export function createConnectorServer(
       ...(await closed.status(d.id)),
       // Left out until swaps are on, which is how an app knows to stay with the old credential.
       ...(accounts && (accounts.on || d.id !== d.hash || d.role === 'close') ? { known: d.known, role: d.role } : {}),
+      // Only the holder of the password's credential is told about another account.
+      ...(accounts && d.known && isPasswordCredential(d.token) ? { left_open: await accounts.leftOpen(d) } : {}),
     });
 
     app.get('/client/account', asyncRoute(async (req: Request, res: Response) => {

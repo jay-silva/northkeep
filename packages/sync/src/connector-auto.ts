@@ -79,6 +79,10 @@ export function connectorAutoPushMessage(reason: ConnectorAutoPushReason): strin
 
 const STICKY: ReadonlySet<ConnectorAutoPushReason> = new Set(['subscription', 'deleted', 'moved', 'reencrypt', 'tombstone', 'stale_push']);
 
+/** Another device may have started a new online copy since (ADR 0116), so these are asked about again. */
+const RECOVERABLE: ReadonlySet<ConnectorAutoPushReason> = new Set(['deleted', 'moved']);
+const RETRIED: ReadonlySet<ConnectorAutoPushReason> = new Set([...RECOVERABLE, 'subscription']);
+
 export interface ConnectorAutoPushOptions {
   vaultPath: string;
   /** A COPY of the master key while unlocked, else null. The engine zeroes it. */
@@ -149,6 +153,7 @@ export class ConnectorAutoPush {
 
   /** Launch or unlock: run once now. */
   wake(): Promise<void> {
+    if (this.sticky !== null && RECOVERABLE.has(this.sticky.reason)) this.sticky = null;
     return this.enqueue(() => this.run());
   }
 
@@ -219,7 +224,7 @@ export class ConnectorAutoPush {
     if (changed) this.opts.onEvent?.({ type: 'paused', reason, message: this.message! });
   }
 
-  private async run(): Promise<void> {
+  private async run(again = false): Promise<void> {
     if (this.stopped) return;
     const connector = loadConnectorConfig();
     if (connector === null || !connectorAutoPushEnabled() || !this.eligible) {
@@ -227,7 +232,7 @@ export class ConnectorAutoPush {
       return;
     }
     if (this.sticky !== null) {
-      const expired = this.sticky.reason === 'subscription' && this.clock.now() - this.sticky.at >= (this.opts.pauseRetryMs ?? PAUSE_RETRY_MS);
+      const expired = RETRIED.has(this.sticky.reason) && this.clock.now() - this.sticky.at >= (this.opts.pauseRetryMs ?? PAUSE_RETRY_MS);
       if (!expired) return;
       this.sticky = null;
     }
@@ -236,6 +241,8 @@ export class ConnectorAutoPush {
       this.set('pending', 'locked');
       return;
     }
+    let movedMidway = false;
+    let asked = false;
     try {
       const gate = await this.snapshot(key);
       if (gate.scopes.length === 0) {
@@ -270,6 +277,7 @@ export class ConnectorAutoPush {
       const bearer = await connectorBearer({
         server: connector.server, deviceSecret, masterKey: () => Buffer.from(key), open: true, ...(entitlement ? { entitlement } : {}),
       });
+      asked = true;
       const manifest = await getConnectorManifest({ server: connector.server, deviceSecret, bearer, ...(entitlement ? { entitlement } : {}) });
       if (!manifest.tombstone_enforce) return this.pause('tombstone_off');
 
@@ -298,6 +306,11 @@ export class ConnectorAutoPush {
     } catch (err) {
       if (err instanceof ConnectorStalePushError) return this.pause('stale_push');
       if (err instanceof ConnectorTombstoneError) return this.pause('tombstone', err.message);
+      // The credential was right a moment ago: a swap or a new copy got in between, so choose again once.
+      if (asked && !again && (err instanceof ConnectorMovedError || err instanceof HostedDataDeletedError)) {
+        movedMidway = true;
+        return;
+      }
       if (err instanceof HostedDataDeletedError) return this.pause('deleted');
       if (err instanceof ConnectorMovedError) return this.pause('moved', err.message);
       const message = err instanceof Error ? err.message : String(err);
@@ -307,6 +320,7 @@ export class ConnectorAutoPush {
       this.opts.onEvent?.({ type: 'error', message });
     } finally {
       memzero(key);
+      if (movedMidway) await this.run(true);
     }
   }
 

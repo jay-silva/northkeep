@@ -175,7 +175,7 @@ function describe(r: CloseResult): Record<string, unknown> {
   return {
     name: serverName(r),
     outcome: r.outcome,
-    ...(r.outcome === 'closed' && r.other_open ? { other_open: r.other_open } : {}),
+    ...(r.outcome === 'closed' && r.other_open ? { other_open: r.other_open, url: r.url } : {}),
     ...(r.outcome === 'failed' ? { line: failedLine(r) } : {}),
     ...(r.outcome === 'waiting' ? { line: `${waitingWords(r.waiting)} your AI apps saved did not reach this device and will be erased.` } : {}),
   };

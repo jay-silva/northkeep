@@ -81,6 +81,15 @@ export function markConnectorPushed(now: Date = new Date(), fingerprint?: string
   }
 }
 
+/** A new online copy starts empty, so the next automatic push must not take the last one's content as sent. */
+export function forgetConnectorPush(): void {
+  const raw = readRaw();
+  if (raw === null) return;
+  delete raw.auto_push_fingerprint;
+  delete raw.last_pushed_at;
+  writeRaw(raw);
+}
+
 /** The fingerprint of the shared scopes at the last accepted push, or null (ADR 0063 D5). */
 export function connectorPushFingerprint(): string | null {
   const value = readRaw()?.auto_push_fingerprint;

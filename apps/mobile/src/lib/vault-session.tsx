@@ -168,14 +168,15 @@ export type SessionStatus = 'loading' | 'unlinked' | 'locked' | 'unlocked';
 
 /** The four pages of ADR 0116 and what their buttons do. */
 export interface OnlineKey {
-  /** Which page this vault should see now, if any. */
-  page(): Promise<'safer' | 'moved' | null>;
+  /** Which page this vault should see now, if any. `refused`: the server has just turned a share down, so ask even if nothing is shared. */
+  page(refused?: boolean): Promise<'safer' | 'moved' | null>;
   putOff(): Promise<boolean>;
   later(): Promise<void>;
   safer(): Promise<SwapResult>;
   /** `sent: false`: the new copy exists and is still empty, so offer Send again. */
   startAgain(): Promise<{ old_open: boolean; sent: boolean }>;
-  closeOld(): Promise<void>;
+  /** `server`: after "Delete my online copy", the one whose result said another copy is open. */
+  closeOld(server?: string): Promise<void>;
 }
 
 export interface VaultSession {
@@ -1565,9 +1566,9 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     };
     const sharedNow = (): string[] => vaultRef.current?.sharedScopes() ?? [];
     return {
-      page: async () => {
+      page: async (refused = false) => {
         const sharing = sharedNow().length > 0;
-        if (isDemoRef.current || (!sharing && (await loadConnectorPairedAt()) === null)) return null;
+        if (isDemoRef.current || (!sharing && !refused && (await loadConnectorPairedAt()) === null)) return null;
         const server = (await loadConnectorServerUrl()) ?? DEFAULT_CONNECTOR_SERVER_URL;
         if ((await loadHostedRecord()).closed.some((c) => sameServer(c, { service: 'cloud', url: server }))) return null;
         return keyPage(await withAccess(connectorStanding), sharing);
@@ -1585,7 +1586,18 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
           return { old_open, sent: false };
         }
       },
-      closeOld: () => withAccess(closeOldConnector),
+      closeOld: async (server) => {
+        if (server === undefined) return withAccess(closeOldConnector);
+        const secretHex = await loadDeviceSecretHex();
+        const closed = (await loadHostedRecord()).closed.find((c) => sameServer(c, { service: 'cloud', url: server }));
+        if (isDemoRef.current || !secretHex || !closed) throw new Error('That online copy is not on this phone’s list.');
+        const secret = Buffer.from(secretHex, 'hex');
+        try {
+          await closeOldConnector(connectorAccess(closed.url, secret));
+        } finally {
+          memzero(secret);
+        }
+      },
     };
   }, [connectorContext, connectorAccess, maybeConnectorEntitlement, connectorPushScopes, connectorShareStamp]);
 

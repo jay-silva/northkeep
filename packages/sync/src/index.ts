@@ -79,6 +79,7 @@ export {
   setConnectorAutoPush,
   saferKeyPutOff,
   putOffSaferKey,
+  forgetConnectorPush,
   markConnectorPushed,
   foldSidecarScopesIntoVault,
   markConnectorPaired,

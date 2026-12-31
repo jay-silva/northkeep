@@ -251,6 +251,12 @@ export class Accounts {
     );
   }
 
+  /** Does the recovery key's credential still open or close a different account, left behind by starting again? */
+  async leftOpen(ref: AccountRef): Promise<boolean> {
+    const old = await this.resolve(ref.origin);
+    return old.known && old.id !== ref.id && !(await this.isClosed(old.id));
+  }
+
   async heldPass(origin: string): Promise<boolean> {
     await this.ready();
     return this.on && (await this.sql`SELECT 1 FROM pass_history WHERE origin = ${origin}`).length > 0;
