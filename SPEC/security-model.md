@@ -54,10 +54,11 @@ master_key   = BLAKE2b-256( password_key, key = device_secret )       # libsodiu
   weak passphrase is still not crackable without the device secret; a stolen
   device secret without the passphrase cannot open the vault file.
 - The device secret alone is still the sync account's credential. Cloud Connect's
-  takes the passphrase too, once the user has used Make your key safer or first
-  shared from an app with ADR 0116. Until then, whoever has the device secret,
+  takes the passphrase too, on a server that supports it, once the user has used
+  Make your key safer or first shared from an app with ADR 0116. Until then, whoever has the device secret,
   with no passphrase, can connect as the user and read and change every Shared
-  scope. Before and after, they can delete the online copies. If the user syncs, they can also
+  scope. Before and after, they can delete the online copies for good,
+  overwrite the synced one, and open the web billing page. If the user syncs, they can also
   download the encrypted vault and guess at the passphrase offline with no limit
   on tries, so a weak passphrase does not protect private scopes from them.
 

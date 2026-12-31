@@ -398,15 +398,21 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   live on managed infrastructure (Neon Postgres): encrypted, but hosted. Want
   full custody? The server is self-hostable.
 - **The device secret alone can still do some harm.** Once you have used Make
-  your key safer, connecting an AI app, and reading or changing what you share,
-  take your passphrase as well as `device.secret`. Before that, `device.secret`
-  alone is enough. Someone who gets it without your passphrase can still:
-  - delete your online copy. Your devices keep your memories, but anything an AI
-    app saved that no device has taken in is lost;
+  your key safer, or if you first shared from an app that has it, connecting an
+  AI app, and reading or changing what you share, take your passphrase as well
+  as `device.secret`. Before that, `device.secret` alone is enough. Someone who
+  gets it without your passphrase can still:
+  - delete your online copy for good. Your devices keep your memories, but this
+    key can't sync with us again, and sharing stops within a week, even if you
+    have paid for longer. Any shared brains you own end for everyone. Anything an
+    AI app saved that no device has taken in is lost, and your subscription keeps
+    billing until you cancel;
+  - replace your synced copy, or a shared brain you are in, with junk;
+  - open your billing page, if you subscribed on the web, and cancel there;
   - download the locked copy, if you sync, and guess at the passphrase with no
     limit, so a weak passphrase is not enough;
   - open a sharing account of their own on your subscription. It does not show
-    them your memories, and you cannot close it;
+    them your memories, and you usually cannot close it;
   - keep you from starting to share, if you have never shared before, until they
     stop.
 
