@@ -37,7 +37,7 @@ export function othersSafe(count: number): string {
 
 export function versionDone(choice: VersionChoice, count: number): string {
   if (choice.kind === 'use') return 'That version is in place. Yours is kept, and you can bring it back on your Mac.';
-  return `Your version is in place. ${count === 1 ? 'The other one is' : `The other ${count} are`} under Saved versions.`;
+  return `Your version is in place. ${count === 1 ? 'The other one is' : `The other ${count} are`} first under Saved versions.`;
 }
 
 export function versionWriter(row: Pick<WaitingVersion, 'app'>): string {
@@ -84,10 +84,11 @@ export function linesOnlyIn(text: string, other: string): string[] {
   return [...new Set(split(text))].filter((line) => !known.has(line));
 }
 
-/** The same lines for a list under the status sentence, without saying that sentence twice. */
-export function linesToList(only: readonly string[], status: string | null): string[] {
-  if (status === null) return [...only];
-  return only.map((line) => (line.startsWith(status) ? line.slice(status.length).trim() : line)).filter((line) => line !== '');
+/** The first few of those lines, for under the status sentence. `rest`: some of what is new is not on the page. */
+export function linesToList(only: readonly string[], status: string | null, limit: number): { shown: string[]; rest: boolean } {
+  const said = (line: string) => status !== null && line.startsWith(status);
+  const others = only.filter((line) => !said(line));
+  return { shown: others.slice(0, limit), rest: others.length > limit || only.some((line) => said(line) && line !== status) };
 }
 
 export function extraLine(count: number): string {

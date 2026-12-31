@@ -58,7 +58,7 @@ export default function OneVersion() {
   const base = versionBase(row, w, new Date());
   const status = statusSentence(row.content);
   const only = linesOnlyIn(row.content, w.local.content);
-  const listed = linesToList(only, status);
+  const listed = linesToList(only, status, LINES_SHOWN);
   return (
     <View style={styles.screen}>
       <Stack.Screen options={{ title: 'Version' }} />
@@ -83,20 +83,18 @@ export default function OneVersion() {
             ))}
           </View>
         ) : null}
-        {listed.length > 0 ? (
+        {listed.shown.length > 0 || listed.rest ? (
           <View>
             <Text style={styles.section} accessibilityRole="header">
               Only in this one
             </Text>
-            {listed.slice(0, LINES_SHOWN).map((line, i) => (
+            {listed.shown.map((line, i) => (
               <Text key={i} style={styles.line}>
                 <Pieces pieces={namedText(memoryTitle(line))} />
               </Text>
             ))}
-            {listed.length > LINES_SHOWN ? (
-              <Text style={styles.more}>
-                {listed.length - LINES_SHOWN} more {listed.length - LINES_SHOWN === 1 ? 'line' : 'lines'} in the full record
-              </Text>
+            {listed.rest ? (
+              <Text style={styles.more}>The rest is in the full record.</Text>
             ) : null}
           </View>
         ) : only.length > 0 ? null : (

@@ -27,8 +27,10 @@ describe('choosing a version on the phone', () => {
     ]);
   });
   it('lists what else is new without repeating the status sentence', () => {
-    expect(linesToList(['The ramp is closed. It opens in May.', '- Ask the town'], 'The ramp is closed.')).toEqual(['It opens in May.', '- Ask the town']);
-    expect(linesToList(['The ramp is closed.'], 'The ramp is closed.')).toEqual([]);
+    const only = ['The ramp is closed. It opens in May.', '- Ask the town', '- Paint'];
+    expect(linesToList(only, 'The ramp is closed.', 3)).toEqual({ shown: ['- Ask the town', '- Paint'], rest: true });
+    expect(linesToList(only.slice(1), 'The ramp is closed.', 1)).toEqual({ shown: ['- Ask the town'], rest: true });
+    expect(linesToList(['The ramp is closed.'], 'The ramp is closed.', 3)).toEqual({ shown: [], rest: false });
   });
   it('says the time for one from today', () => {
     expect(versionBase(row(), w(row()), new Date(row().base_updated_at!))).toMatch(/^based on \d{1,2}:\d\d (AM|PM) today$/);
@@ -62,7 +64,7 @@ describe('choosing a version on the phone', () => {
     expect(got.map((v) => [v.id, v.app, v.content])).toEqual([['2', undefined, 'Text'], ['1', 'Claude', 'Text']]);
   });
   it('says where the other versions went', () => {
-    expect(versionDone({ kind: 'keep' }, 4)).toBe('Your version is in place. The other 4 are under Saved versions.');
+    expect(versionDone({ kind: 'keep' }, 4)).toBe('Your version is in place. The other 4 are first under Saved versions.');
     expect(versionDone({ kind: 'use', server_id: 'c1' }, 4)).toContain('bring it back on your Mac');
     expect(savedWhen('not a date', now)).toBe('earlier');
   });
