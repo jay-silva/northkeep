@@ -57,7 +57,7 @@ export function versionBase(row: WaitingVersion, w: WaitingVersions, now: Date):
   if (row.base_revision === 'new') return 'started new';
   if (row.base_updated_at === null) return null;
   const at = new Date(row.base_updated_at);
-  const others = [w.local.updated_at, ...w.rows.filter((r) => r !== row).map((r) => r.base_updated_at)];
+  const others = [w.local.updated_at, ...w.rows.filter((r) => r.server_id !== row.server_id).map((r) => r.base_updated_at)];
   const alike = others.some((iso) => iso !== null && new Date(iso).toDateString() === at.toDateString());
   return `based on ${day(at, now)}${alike ? `, ${time(at)}` : ''}`;
 }
