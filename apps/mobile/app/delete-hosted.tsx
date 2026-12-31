@@ -113,7 +113,7 @@ export default function DeleteHosted() {
         <>
           {progress.done ? (
             <Text style={styles.body}>
-              Your online copy is gone. Your memories are still on this phone.
+              Your online copy is off, and nothing is shared. Your memories are still on this phone.
             </Text>
           ) : null}
           <SectionCard style={styles.pad}>

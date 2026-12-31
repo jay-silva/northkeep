@@ -54,12 +54,20 @@ describe('the way in and out of connecting an app', () => {
     expect(words('sharing/pair.tsx')).toContain('onPress={() => setFinished(true)}');
     expect(words('sharing/pair.tsx')).toContain('You’re sharing ${');
     expect(words('sharing/pair.tsx')).toContain("router.push('/sharing/scopes?then=connect')");
-    expect(words('sharing/scopes.tsx')).toMatch(/if \(connecting\) \{ showToast\('Shared\.'\); router\.back\(\); return; \}/);
+    expect(words('sharing/scopes.tsx')).toMatch(/if \(connecting\) \{ showToast\('Shared\.'\);.*?router\.back\(\); return; \}/);
+  });
+
+  it('closes only its own page, keeps Send again after a failed retry, and never claims too much', () => {
+    expect(words('sharing/scopes.tsx')).toContain('if (navigation.isFocused()) router.back();');
+    expect(words('sharing/scopes.tsx')).toContain("setUnsure((was) => outcome.kind === 'kept' || (was && outcome.kind === 'failed'))");
+    expect(words('advanced.tsx')).toContain("if (notice && session.status === 'locked') router.replace('/unlock');");
+    expect(words('delete-hosted.tsx')).not.toContain('is gone');
   });
 
   it('offers sharing with people only to someone already doing it', () => {
     expect(words('apps.tsx')).toContain('const withPeople = session.listSharedBrains().length > 0;');
     expect(words('apps.tsx')).toContain('{withPeople ? <LineRow title="Shared with people"');
+    expect(words('brains.tsx')).toContain('To take someone out');
     expect(words('brains.tsx')).not.toMatch(/[Ee]poch|brain_id\}<|title="(Create|Invite)/);
   });
 });

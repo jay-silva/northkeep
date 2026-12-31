@@ -1409,6 +1409,7 @@
     <div class="card">
       <div id="brainsList"></div>
     </div>
+    <p id="brainsOut" class="muted" hidden>To take someone out, type “northkeep brain --help” in Terminal.</p>
     <p id="brainResult" class="muted" role="status" aria-live="polite"></p>
   </section>
   <section id="view-settings" hidden>
@@ -6097,7 +6098,7 @@
     let p;
     try { p = await api('/api/hosted/progress'); } catch { return; }
     hostedDeleted = p.done;
-    if (p.done) $('hostedLine').textContent = 'Deleted. Your memories are still on ' + devicePlace() + '. They no longer match your other devices, and nothing is shared.';
+    if (p.done) $('hostedLine').textContent = 'Your online copy is off, and nothing is shared. Your memories are still on ' + devicePlace() + '.';
     $('hostedDeleteBtn').hidden = p.done;
     hostedLabel = p.closed.length ? 'Finish deleting' : 'Delete my online copy';
     $('hostedDeleteBtn').textContent = hostedLabel;
@@ -6177,7 +6178,7 @@
   // Sharing stays visible from the front of Apps, not only inside the sharing page.
   async function showAppsShared() {
     const tag = $('appsSharedTag');
-    if (!sharedBrainScopes) loadSharedBrains();
+    loadSharedBrains();
     const share = await api('/api/share/status').catch(() => null);
     if (!status.unlocked) { tag.hidden = true; return; }
     const known = Boolean(share) && Array.isArray(share.shared_scopes);
@@ -8012,6 +8013,7 @@
       $('v2SyncBtn').disabled = Boolean(!st.migrated || !st.configured);
       const brainsRes = await api('/api/brains');
       const brains = Array.isArray(brainsRes.brains) ? brainsRes.brains : [];
+      $('brainsOut').hidden = !brains.some((b) => b.role === 'owner' && !b.revoked);
       if (brains.length === 0) {
         const empty = document.createElement('p');
         empty.className = 'muted';

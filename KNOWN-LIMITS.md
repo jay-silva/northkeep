@@ -1554,7 +1554,7 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   - `vault.nkv.bak` (and mobile `.auto-pull.bak` / `.pre-import.bak`) retention rules in `SPEC/security-model.md` still apply to the vault itself; `index.nkx` keeps no `.bak` copy.
 
 - **Encrypted Op-Log Sync & Shared Brains (ADR 0103):**
-  - The Mac and iPhone apps no longer offer sharing with other people. It is out until it is rebuilt. Someone already in a shared folder still sees it, but nobody can start, join or invite from the apps.
+  - The Mac and iPhone apps no longer offer sharing with other people. It is out until it is rebuilt. Someone already in a shared folder still sees it, but nobody can start, join or invite from the apps. The person who started a folder can still take someone out with `northkeep brain revoke`; someone who joined one has no way to leave it yet.
   - Shared Brains are never auto-pushed to Cloud Connect; `Vault.rescope()` refuses crossing personal and Shared Brain trust boundaries directly (explicit user confirmation is required to copy/move items).
   - Revoking a Shared Brain member stops them from decrypting `epoch + 1` ops and snapshots, but cannot claw back plaintext they already decrypted while active (or cached inside their local vault).
   - The sync server still learns metadata: opaque `target_id` / `scope_id` hashes, active member `token_hash` values, `epoch` numbers, `server_seq` cursors, ciphertext byte sizes, timestamps, and the owner billing link for Shared Brains.

@@ -44,6 +44,9 @@ export default function SharedWithPeople() {
           </View>
         ))}
       </View>
+      {folders.some((f) => f.role === 'owner' && !f.revoked) ? (
+        <Text style={styles.note}>To take someone out, type “northkeep brain --help” in Terminal on your computer.</Text>
+      ) : null}
       {folders.length > 0 && session.syncProtocol === 'v2' ? (
         <Button title="Update" kind="secondary" busy={busy} onPress={() => void update()} />
       ) : null}

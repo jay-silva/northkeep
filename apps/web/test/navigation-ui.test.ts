@@ -327,6 +327,9 @@ describe('navigation UI', () => {
     expect(nav.hidden).toBe(false);
     expect(html).toMatch(/data-sub="people" id="peopleNav" hidden/);
     expect(html).not.toMatch(/\/api\/brains\/(create|invite|join|approve)/);
+    // Apps may be the first page opened, so it must ask rather than trust the empty start.
+    expect(functionSource('showAppsShared')).toMatch(/\n\s*loadSharedBrains\(\);/);
+    expect(html).toContain("$('brainsOut').hidden = !brains.some((b) => b.role === 'owner' && !b.revoked)");
   });
 
   it('never tells someone removed from a shared folder that it is up to date', () => {
@@ -354,7 +357,7 @@ describe('navigation UI', () => {
     const context = vm.createContext({ $: (id: string) => (nodes[id] ??= node()) });
     vm.runInContext(`
       let memorySharedScopes=null, sharedBrainScopes=null, sharingUnknown=true, memTab='m', filterScope='', memSearching=false, reply;
-      const status={unlocked:true}; const AI_NOTES_SCOPE='conversations'; const api=async()=>{if(reply instanceof Error)throw reply;return reply;};
+      const status={unlocked:true}; const AI_NOTES_SCOPE='conversations'; const loadSharedBrains=()=>{}; const api=async()=>{if(reply instanceof Error)throw reply;return reply;};
       ${script.match(/const SHARING_UNKNOWN = .*/)![0]}
       ${functionSource('folderName')} ${functionSource('memorySharedWith')} ${functionSource('showMemoryShareNote')} ${functionSource('showAppsShared')}
       this.note=()=>{showMemoryShareNote();return $('memShareNote').hidden?'':$('memShareNote').textContent;};

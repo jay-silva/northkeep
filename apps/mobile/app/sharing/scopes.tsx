@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import {
   applySyncOutcome,
   canSyncNow,
@@ -25,6 +25,7 @@ import { Button, ErrorNote, colors, type, weight } from '../../src/ui';
 
 export default function ManageScopes() {
   const session = useVaultSession();
+  const navigation = useNavigation();
   const params = useLocalSearchParams<{ share?: string; then?: string }>();
 
   // Sent here from the connect steps, so sharing a folder goes straight back to them.
@@ -90,7 +91,7 @@ export default function ManageScopes() {
       });
       setSharedScopes(await store.load());
       setShareAll(null);
-      setUnsure(outcome.kind === 'kept');
+      setUnsure((was) => outcome.kind === 'kept' || (was && outcome.kind === 'failed'));
       if (outcome.kind === 'failed') {
         setScopeError(outcome);
         return;
@@ -102,7 +103,8 @@ export default function ManageScopes() {
       }
       if (connecting) {
         showToast('Shared.');
-        router.back();
+        // Back may have been pressed while it sent; then there is nothing of ours to close.
+        if (navigation.isFocused()) router.back();
         return;
       }
       setScopeNotice(

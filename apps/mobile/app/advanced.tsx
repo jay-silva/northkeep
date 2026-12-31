@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
@@ -13,6 +13,11 @@ export default function Advanced() {
   const session = useVaultSession();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // A copy opened while locked, or made with another key, still needs its password.
+  useEffect(() => {
+    if (notice && session.status === 'locked') router.replace('/unlock');
+  }, [notice, session.status]);
 
   async function onOpenCopy() {
     setError(null);

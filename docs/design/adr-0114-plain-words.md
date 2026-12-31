@@ -62,3 +62,12 @@ All five key wounds are closed, with no regression. Every D2 line shows without 
 - "We'll never ask you for it" was untrue on the page that asks for the code. It now says we never ask by email, text or phone.
 Also taken in: real names are left alone when words are swapped, a missing plan offers Subscribe, a late code cannot appear under another app, and the server's view of sizes is stated.
 Accepted: a code or printed key stays on the page until its next request when another app locks the vault.
+
+## Built iPhone pages, 2026-12-30: CLEARED WITH WOUNDS, fixed
+A fresh reviewer attacked the iPhone setup, key, sharing and connecting pages. The share stamp matched the Mac's through three rounds of both devices syncing, the key stayed hidden unless the phone's own check passed, and no warning was lost. Four wounds and a scar, each fixed:
+- Pressing Back while a folder was being sent let the late answer close the next page. It now closes only itself.
+- People who already share with others had no pointer to removing someone. Both apps now give the command. Someone who joined a folder still cannot leave it; KNOWN-LIMITS says so.
+- After deleting the online copy, the page said it was gone while erasing was still under way. It now says it is off, with each server's progress below. The Mac says the same.
+- Opening a saved copy while locked said "Your copy is open." It now goes to the password page.
+- Send again vanished after a failed retry. It stays.
+Accepted: a phone with no saved server looks for the online copy on ours when the person taps Get my memories. Someone running their own server sets it first in Settings, Advanced, Server addresses.
