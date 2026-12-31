@@ -43,7 +43,7 @@ function view(team: TeamFile, project: string, now: number) {
     team: policy === null ? null : {
       handoffs: policy.handoffs,
       paused: policy.paused,
-      members: policy.members.map((m) => ({ id: m.id, name: m.name, app: m.app, chat: m.chat_id.slice(-4), state: team.reach(m, now), unread: team.unreadCount(m.id) })),
+      members: policy.members.map((m) => ({ id: m.id, name: m.name, app: m.app, chat: m.chat_id.slice(-4), state: team.waitsInCodex(m, now) ? 'queued' : team.reach(m, now), unread: team.unreadCount(m.id) })),
     },
     requests: team.requests(project, now).map((r) => ({ id: r.id, name: r.name, app: r.app, chat: r.chat_id.slice(-4), asked_at: new Date(r.asked_at).toISOString(), takes_over: r.takes_over !== null,
       still_open: r.takes_over !== null && team.reach({ id: r.takes_over, name: r.name, app: r.app }, now) !== 'closed',

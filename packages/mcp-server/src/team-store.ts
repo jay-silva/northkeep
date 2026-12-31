@@ -153,6 +153,7 @@ export class TeamKeyMismatchError extends Error {
 
 const CLOCK_SLACK_MS = 5 * 60_000;
 const LOOK_NOTE_MS = 10 * 60_000;
+const CODEX_SLOW_MS = 2 * 60_000;
 const LOOK_GAP_MS = 60 * 60_000;
 const OPEN_DELIVERY = 'read_at IS NULL AND expired_at IS NULL';
 /** A long message someone began and did not finish still counts. */
@@ -823,6 +824,12 @@ export class TeamFile extends TeamPlain {
 
   reach(member: Recipient, now: number): MemberReach {
     return memberReach(member.app, this.wake(member.id), this.lastBeat(member.id), now);
+  }
+
+  /** Codex took the wake and nothing came of it yet: the chat is working, or ChatGPT does not have it loaded. */
+  waitsInCodex(member: Recipient, now: number): boolean {
+    const wake = this.wake(member.id);
+    return member.app === 'codex' && wake.state === 'out' && now - wake.sent_at >= CODEX_SLOW_MS && this.unreadCount(member.id) > 0;
   }
 
   unreadCount(memberId: string): number {

@@ -425,6 +425,28 @@ function assertOnlyOursTouched(
   }
 }
 
+/** Codex unloads a chat 60 s after the user leaves it, and an unloaded chat cannot be woken. */
+export const CODEX_KEEP_LOADED_SECS = 86_400;
+const KEEP_LOADED_KEY = 'thread_unload_delay_secs';
+const KEEP_LOADED_LINE = `${KEEP_LOADED_KEY} = ${CODEX_KEEP_LOADED_SECS} # NorthKeep: keeps chats loaded so team messages can wake them`;
+
+/** Removes only the exact line NorthKeep wrote. One the user wrote or changed is theirs. */
+function stripKeepLoaded(file: string, text: string): string {
+  const lines = text.split('\n');
+  const at = lines.findIndex((line) => line.replace(/\r$/, '') === KEEP_LOADED_LINE);
+  if (at === -1) return text;
+  const next = [...lines.slice(0, at), ...lines.slice(at + 1)].join('\n');
+  const { [KEEP_LOADED_KEY]: _ours, ...expected } = parseTomlOrThrow(file, text);
+  return stableStringify(parseTomlOrThrow(file, next)) === stableStringify(expected) ? next : text;
+}
+
+/** First in the file, because a top-level key placed after a table would belong to that table. */
+function addKeepLoaded(file: string, text: string): string {
+  if (KEEP_LOADED_KEY in parseTomlOrThrow(file, text)) return text;
+  const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
+  return `${bom}${KEEP_LOADED_LINE}\n${text.slice(bom.length)}`;
+}
+
 function writeText(file: string, text: string): void {
   atomicWrite(file, text);
 }
@@ -469,9 +491,12 @@ export function connectChatgpt(
   assertOnlyOursTouched(file, origParsed, strippedParsed);
 
   const base = stripped.replace(/\s*$/, '');
-  const finalText = (base === '' ? '' : `${base}\n\n`) + northkeepTomlBlock(command, args, scopes);
+  const finalText = addKeepLoaded(file, (base === '' ? '' : `${base}\n\n`) + northkeepTomlBlock(command, args, scopes));
 
   const verify = parseTomlOrThrow(file, finalText);
+  if (!(KEEP_LOADED_KEY in verify)) {
+    throw new Error(`Internal error writing ${file}: setting verification failed; nothing was written.`);
+  }
   const vServers = isObject(verify.mcp_servers) ? verify.mcp_servers : {};
   const vEntry = isObject(vServers[SERVER_NAME]) ? vServers[SERVER_NAME] : undefined;
   const argsMatch =
@@ -509,7 +534,7 @@ export function disconnectChatgpt(configPathOverride?: string): { removed: boole
   if (hasNorthkeepServer(strippedParsed)) throw inlineFormRefusal(file);
   assertOnlyOursTouched(file, origParsed, strippedParsed);
 
-  const base = stripped.replace(/\s*$/, '');
+  const base = stripKeepLoaded(file, stripped).replace(/\s*$/, '');
   backupOnce(file);
   writeText(file, base === '' ? '' : `${base}\n`);
   return { removed: true };

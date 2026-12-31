@@ -101,6 +101,19 @@ describe('waking (the reviewer\'s model, against the real store)', () => {
     expect(w.hosts.Astra.queued).toBe(1);
   });
 
+  it('says when a Codex wake has had no answer for two minutes, and only then', () => {
+    const ids = home.setUp(team);
+    const astra = { id: ids.Astra!, name: 'Astra', app: 'codex' as const };
+    const opus = { id: ids.Opus!, name: 'Opus', app: 'claude-code' as const };
+    expect(team.waitsInCodex(astra, T0 + DAY)).toBe(false);
+    team.send(P, OPUS, { to: 'Astra', body: 'Plant the beds' }, T0);
+    team.claimWake({ member_id: ids.Astra!, project: P, app: 'codex' }, T0);
+    team.wakeSent(ids.Astra!, true, T0);
+    expect(team.waitsInCodex(astra, T0 + 2 * MIN - 1)).toBe(false);
+    expect(team.waitsInCodex(astra, T0 + 2 * MIN)).toBe(true);
+    expect(team.waitsInCodex(opus, T0 + 2 * MIN)).toBe(false);
+  });
+
   it('a lost Codex wake does not leave the chat deaf', () => {
     const w = new World();
     w.hosts.Astra.lose = 1;

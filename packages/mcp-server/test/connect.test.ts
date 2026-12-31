@@ -342,6 +342,62 @@ function readCursor(): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(cursorPath, 'utf8'));
 }
 
+describe('Codex keeps chats loaded, so a team message can wake them (ADR 0113)', () => {
+  const KEY = 'thread_unload_delay_secs';
+  const OURS = `${KEY} = 86400 # NorthKeep: keeps chats loaded so team messages can wake them`;
+  const write = (text: string): void => {
+    fs.mkdirSync(path.dirname(codexPath), { recursive: true });
+    fs.writeFileSync(codexPath, text);
+  };
+  const read = (): string => fs.readFileSync(codexPath, 'utf8');
+
+  it('puts one line at the top, outside every table, however often you connect', () => {
+    write('model = "a"\n\n[mcp_servers.other]\ncommand = "x"\n');
+    connectChatgpt({}, codexPath);
+    connectChatgpt({ scopes: ['work'] }, codexPath);
+    expect(read().split('\n')[0]).toBe(OURS);
+    expect(read().split(KEY)).toHaveLength(2);
+    expect(parseToml(read())[KEY]).toBe(86400);
+  });
+
+  it('gives back the file as it was on disconnect', () => {
+    const before = '# mine\nmodel = "a"\n\n[mcp_servers.other]\ncommand = "x"\n';
+    write(before);
+    connectChatgpt({}, codexPath);
+    disconnectChatgpt(codexPath);
+    expect(read()).toBe(before);
+  });
+
+  it.each(['thread_unload_delay_secs = 300', '"thread_unload_delay_secs" = 0', 'thread_unload_delay_secs = 86400'])('keeps your own setting: %s', (line) => {
+    write(`${line}\nmodel = "a"\n`);
+    connectChatgpt({}, codexPath);
+    expect(read().split(KEY)).toHaveLength(2);
+    disconnectChatgpt(codexPath);
+    expect(read()).toBe(`${line}\nmodel = "a"\n`);
+  });
+
+  it('keeps the line once you have changed its number', () => {
+    connectChatgpt({}, codexPath);
+    write(read().replace('86400', '600'));
+    disconnectChatgpt(codexPath);
+    expect(parseToml(read())[KEY]).toBe(600);
+  });
+
+  it('adds the setting when the same name appears only inside a table', () => {
+    write('[profiles.x]\nthread_unload_delay_secs = 5\n');
+    connectChatgpt({}, codexPath);
+    expect(parseToml(read())[KEY]).toBe(86400);
+  });
+
+  it('leaves the same words alone inside a text of yours', () => {
+    const before = `note = """\n${OURS}\n"""\n`;
+    write(before);
+    connectChatgpt({}, codexPath);
+    disconnectChatgpt(codexPath);
+    expect(read()).toBe(before);
+  });
+});
+
 describe('Cursor config merge (ADR 0041)', () => {
   it('(a) creates a config with ONLY our entry (type: stdio) when none exists', () => {
     expect(fs.existsSync(cursorPath)).toBe(false);

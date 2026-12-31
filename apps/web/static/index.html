@@ -3349,7 +3349,7 @@
       const list = el('div', 'team-list');
       for (const member of team.members) {
         const row = el('div', 'team-row');
-        const state = team.paused ? '' : { closed:'. Closed, so messages wait until you open it.', unreachable:'. Could not be reached.' }[member.state] || '';
+        const state = team.paused ? '' : { closed:'. Closed, so messages wait until you open it.', unreachable:'. Could not be reached.', queued:'. If it isn’t working, open it once.' }[member.state] || '';
         row.append(teamWho(member.name, member.app, (member.unread ? ', ' + member.unread + ' unread' : '') + state),
           teamButton('Remove', '', 'remove-' + member.id, (button) => teamRemove(member, () => save('remove', { member:member.id }), page.show, button)));
         list.appendChild(row);
