@@ -27,10 +27,12 @@ describe('ADR 0065 conflict view text', () => {
     );
   });
 
-  it('lists every pass change and the Shared mark in the take theirs panel', () => {
-    const panel = functionSource('renderProjectDecision');
-    expect(panel).toContain("'Milestone changes if you take theirs'");
-    expect(panel).toContain('for (const p of passChanges) list.appendChild(el(\'li\', undefined, p.text));');
-    expect(panel).toContain("'Taking theirs also marks this project Shared, so your connected AI apps can read everything in it.'");
+  it('lists every pass change and the Shared mark before the button that uses the other version', () => {
+    const page = functionSource('renderProjectVersion');
+    const button = page.indexOf("'Use this one instead'");
+    for (const said of ["'Using this one changes your finished steps'", "for (const p of passes) list.appendChild(el('li', undefined, p.text));", "'Using this one also shares the project. Your web apps can then read everything in it.'"]) {
+      expect(page.indexOf(said)).toBeGreaterThan(0);
+      expect(page.indexOf(said)).toBeLessThan(button);
+    }
   });
 });
