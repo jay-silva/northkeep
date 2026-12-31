@@ -1,7 +1,7 @@
 export const CONVERSATIONS_SCOPE = 'conversations';
 
 export const JOURNAL_SEED_MEMORY = {
-  content: 'This scope holds automatic chat summaries from my AI apps.',
+  content: 'This folder holds notes my AI apps save about our chats.',
   type: 'semantic',
   scope: CONVERSATIONS_SCOPE,
 } as const;
@@ -16,11 +16,6 @@ export const JOURNAL_PATTERN_STANDING_INSTRUCTION =
   'each substantive conversation, write a concise summary of it to NorthKeep as one episodic ' +
   'memory in scope "conversations". Do this when the conversation is winding down, or ' +
   'whenever I say "log this".';
-
-export const JOURNAL_HONESTY_NOTE =
-  'these summaries live in a shared scope, so they sit on the connector encrypted at rest ' +
-  'until they sync into your vault. After a Sync you can unshare the scope any time; the ' +
-  'server copies delete and your vault keeps everything.';
 
 export function hasConversationsScope(entries: ReadonlyArray<{ scope: string }>): boolean {
   return entries.some((e) => e.scope === CONVERSATIONS_SCOPE);

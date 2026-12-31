@@ -73,7 +73,7 @@ export async function brainListCmd(
   }
   for (const b of list) {
     const status = b.revoked ? 'REVOKED' : `epoch ${b.current_epoch}`;
-    console.log(`${b.brain_id.slice(0, 12)}...  scope=${b.local_scope_name}  role=${b.role}  ${status}`);
+    console.log(`${b.brain_id}  scope=${b.local_scope_name}  role=${b.role}  ${status}`);
   }
 }
 

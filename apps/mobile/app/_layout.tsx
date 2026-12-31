@@ -131,11 +131,11 @@ export default function RootLayout() {
       >
         <StatusBar style="light" />
         <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 24, fontWeight: '700' }}>
-          NorthKeep cannot open a vault right now
+          NorthKeep can’t open your memories right now
         </Text>
         <Text style={{ color: colors.text, fontSize: 17, lineHeight: 25 }}>
-          If you have a vault on this phone, it is still here and has not been changed. Do not delete
-          the app, because that deletes the vault with it.
+          Anything saved on this phone is still here, unchanged. Don’t delete the app, because
+          that deletes it too.
         </Text>
         <Text style={{ color: colors.text, fontSize: 17, lineHeight: 25 }}>
           Close NorthKeep and open it again. If this comes back, update the app, or write to
@@ -167,13 +167,13 @@ export default function RootLayout() {
               >
                 <Stack.Screen name="index" options={{ headerShown: false }} />
                 <Stack.Screen name="onboarding" options={{ title: 'Back', headerShown: false }} />
-                <Stack.Screen name="device-link" options={{ title: 'Link your Mac' }} />
-                <Stack.Screen name="create-vault" options={{ title: 'Start a new vault' }} />
-                <Stack.Screen name="backup-secret" options={{ title: 'Recovery secret' }} />
-                <Stack.Screen name="sync-setup" options={{ title: 'Sync' }} />
+                <Stack.Screen name="device-link" options={{ title: 'Connect to my Mac' }} />
+                <Stack.Screen name="create-vault" options={{ title: 'Set up' }} />
+                <Stack.Screen name="backup-secret" options={{ title: 'Recovery key' }} />
+                <Stack.Screen name="sync-setup" options={{ title: 'Your devices' }} />
                 <Stack.Screen name="subscription" options={{ title: 'Subscription' }} />
-                <Stack.Screen name="delete-hosted" options={{ title: 'Delete hosted data' }} />
-                <Stack.Screen name="demo" options={{ title: 'Demo', headerBackVisible: false }} />
+                <Stack.Screen name="delete-hosted" options={{ title: 'Delete my online copy' }} />
+                <Stack.Screen name="demo" options={{ title: 'Sample', headerBackVisible: false }} />
                 <Stack.Screen name="unlock" options={{ title: 'Unlock', headerBackVisible: false }} />
                 <Stack.Screen name="memories" options={{ title: 'Memories', headerBackVisible: false }} />
                 <Stack.Screen name="memory/[id]" options={{ title: 'Memory' }} />
@@ -189,13 +189,13 @@ export default function RootLayout() {
                 <Stack.Screen name="devices" options={{ title: 'Your devices' }} />
                 <Stack.Screen name="advanced" options={{ title: 'Advanced' }} />
                 <Stack.Screen name="settings" options={{ title: 'Settings', headerBackVisible: false }} />
-                <Stack.Screen name="model-eval" options={{ title: 'On-device model eval' }} />
-                <Stack.Screen name="sharing/index" options={{ title: 'Cloud Connect' }} />
-                <Stack.Screen name="sharing/scopes" options={{ title: 'Manage sharing' }} />
-                <Stack.Screen name="sharing/pair" options={{ title: 'Pair an AI app' }} />
-                <Stack.Screen name="sharing/connection" options={{ title: 'Connection details' }} />
-                <Stack.Screen name="journal-setup" options={{ title: 'AI journal' }} />
-                <Stack.Screen name="brains" options={{ title: 'Shared folders' }} />
+                <Stack.Screen name="model-eval" options={{ title: 'Model test' }} />
+                <Stack.Screen name="sharing/scopes" options={{ title: 'Web and phone apps' }} />
+                <Stack.Screen name="sharing/pair" options={{ title: 'Connect an app' }} />
+                <Stack.Screen name="servers" options={{ title: 'Server addresses' }} />
+                <Stack.Screen name="help-code" options={{ title: 'Help code' }} />
+                <Stack.Screen name="journal-setup" options={{ title: 'Notes from my chats' }} />
+                <Stack.Screen name="brains" options={{ title: 'Shared with people' }} />
               </Stack>
             </View>
             <Toast />

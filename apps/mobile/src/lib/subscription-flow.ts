@@ -138,7 +138,7 @@ const day = (ms: number): string =>
   new Date(ms).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
 
 export function deletedMessage(view: SubscriptionView): string {
-  const gone = 'You deleted the hosted data for this vault, so';
+  const gone = 'You deleted your online copy, so';
   switch (view.kind) {
     case 'unavailable':
     case 'for-sale':
@@ -160,8 +160,8 @@ export function viewMessage(view: SubscriptionView): string {
   switch (view.kind) {
     case 'unavailable':
       return view.free
-        ? 'This vault does not need a subscription on this sync server.'
-        : 'There is nothing to buy here for this vault.';
+        ? 'Your server doesn’t need a subscription.'
+        : 'There is nothing to buy here.';
     case 'for-sale':
       return view.price === null
         ? 'The App Store did not answer. Try again in a moment.'
@@ -175,10 +175,10 @@ export function viewMessage(view: SubscriptionView): string {
       if (renews === false) {
         const ends = endsAt === null ? 'will not renew' : `ends on ${day(endsAt)}`;
         return view.webPaid
-          ? `Your Apple subscription ${ends}. Your other subscription keeps this vault syncing. Manage it in NorthKeep on your Mac.`
+          ? `Your Apple subscription ${ends}. Your other subscription keeps your devices the same. Manage it in NorthKeep on your Mac.`
           : `Your Apple subscription ${ends}. There is a problem with the payment for your other one. Fix it in NorthKeep on your Mac.`;
       }
-      return 'Two subscriptions are billing you for this vault. Cancel the Apple one below, or the other in NorthKeep on your Mac. You only need one. If you already cancelled the other, it stops when its paid month ends.';
+      return 'You’re paying twice. Cancel the Apple one below, or the other in NorthKeep on your Mac. You only need one. If you already cancelled the other, it stops when its paid month ends.';
     }
     case 'apple': {
       const { paid, renews, endsAt, refunded } = view.apple;
@@ -189,9 +189,9 @@ export function viewMessage(view: SubscriptionView): string {
             : renews === false
               ? 'It will not renew.'
               : 'Check with Apple whether it will renew.';
-        return `Apple refunded your last payment, so this vault is not syncing. ${next}`;
+        return `Apple refunded your last payment, so your devices have stopped matching. ${next}`;
       }
-      if (!paid) return 'Apple could not collect your last payment. Update your payment method with Apple to keep syncing.';
+      if (!paid) return 'Apple could not collect your last payment. Update your payment method with Apple to keep your devices the same.';
       if (endsAt === null) return 'Your subscription is active.';
       if (renews === false) return `Your subscription is active until ${day(endsAt)}. It will not renew.`;
       return renews === true
@@ -204,21 +204,21 @@ export function viewMessage(view: SubscriptionView): string {
 export function resultMessage(result: ActionResult): string | null {
   switch (result.kind) {
     case 'done':
-      return 'Your subscription is active for this vault.';
+      return 'Your subscription is on.';
     case 'pending':
       return 'Waiting for approval. Your subscription starts as soon as the purchase is approved.';
     case 'wait':
-      return `This subscription moved to another vault recently. You can move it again on ${day(result.until)}.`;
+      return `This subscription moved recently. You can move it again on ${day(result.until)}.`;
     case 'refunded':
-      return 'Apple refunded this purchase, so it no longer pays for a vault.';
+      return 'Apple refunded this purchase, so your subscription is off.';
     case 'not-paying':
-      return 'Apple has a NorthKeep subscription for you, but it is not paying for this vault right now. If you just fixed a payment, try again in a few minutes.';
+      return 'Apple has a NorthKeep subscription for you, but it isn’t paying for this phone’s memories right now. If you just fixed a payment, try again in a few minutes.';
     case 'nothing-found':
       return 'No NorthKeep subscription was found on this Apple Account.';
     case 'already':
       return result.seller === 'web'
-        ? 'This vault already has a subscription. Manage it in NorthKeep on your Mac.'
-        : 'This vault already has a subscription through Apple.';
+        ? 'You already have a subscription. Manage it in NorthKeep on your Mac.'
+        : 'You already have a subscription through Apple.';
     case 'paid-not-saved':
       return 'Apple took your payment, but NorthKeep could not confirm it yet. Do not buy it again. The app tries again each time you open it, or tap Restore Purchases.';
     case 'not-confirmed':

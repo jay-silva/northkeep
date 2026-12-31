@@ -473,6 +473,15 @@ export async function revokeAndRotateBrainClient(params: {
   }
 
   const chain = await syncBrainControlChain(params.vault, params.opts, params.identity, platform);
+  // Removing nobody must never read as success: the person would keep reading.
+  const others = chain.roster.filter((m) => m.role !== 'owner').map((m) => m.member_id);
+  const unknown = params.revokeMemberIds.filter((id) => !others.includes(id));
+  if (unknown.length > 0) {
+    throw new Error(
+      `Nobody was removed. ${unknown.join(', ')} is not someone you share this folder with. ` +
+        (others.length > 0 ? `Member ids in it: ${others.join(', ')}` : 'Nobody else is in it.'),
+    );
+  }
   const nextEpoch = chain.latestEpoch + 1;
   const revokeSet = new Set(params.revokeMemberIds);
   const nextRoster = chain.roster.filter((m) => m.role === 'owner' || !revokeSet.has(m.member_id));

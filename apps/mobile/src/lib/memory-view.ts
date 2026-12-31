@@ -38,7 +38,15 @@ export function folderName(scope: string, projectNames?: ReadonlyMap<string, str
     .split(/[-_.:\s]+/)
     .filter(Boolean)
     .map((part) => part[0]!.toUpperCase() + part.slice(1))
-    .join(' ');
+    .join(' ') || scope;
+}
+
+/** Friendly names for a list of folders. Two that would look the same also show their full names. */
+export function folderLabels(scopes: readonly string[]): Map<string, string> {
+  const all = [...new Set(scopes)];
+  const seen = new Map<string, number>();
+  for (const s of all) seen.set(folderName(s), (seen.get(folderName(s)) ?? 0) + 1);
+  return new Map(all.map((s) => [s, seen.get(folderName(s))! > 1 ? `${folderName(s)} (${s})` : folderName(s)]));
 }
 
 export function folderScope(name: string): string {
@@ -57,13 +65,15 @@ function plainLine(line: string): string {
 }
 
 /** One line for a list: the first sentence, without a leading date or markdown marks. */
+const ABBREVIATION = /(?:^|\s)(?:Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof|vs|Co|Inc|Ltd|Ave|Rd|Apt|[A-Z])$/;
+
 export function memoryTitle(text: string): string {
   const lines = text.split('\n').map(plainLine).filter(Boolean);
   for (const line of lines) {
     const body = line.replace(LEADING_DATE, '').trim();
     if (!/[\p{L}\p{N}]/u.test(body)) continue;
-    // Short first pieces such as "Dr." or "Done." say too little alone.
-    const end = [...body.matchAll(/[.!?](?=\s|$)/g)].map((m) => m.index).find((at) => at >= 12);
+    // Short first pieces such as "Done." say too little alone, and "Dr." ends nothing.
+    const end = [...body.matchAll(/[.!?](?=\s|$)/g)].map((m) => m.index).find((at) => at >= 12 && !(body[at] === '.' && ABBREVIATION.test(body.slice(0, at))));
     const sentence = (end === undefined ? body : body.slice(0, body[end] === '.' ? end : end + 1)).slice(0, 200);
     return sentence[0]!.toUpperCase() + sentence.slice(1);
   }

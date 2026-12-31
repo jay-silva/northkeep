@@ -34,7 +34,7 @@ describe('device phrase for the welcome and unlock dialogs', () => {
     expect(setup.length * unlock.length).toBeGreaterThan(0);
     expect(setup).not.toContain('Mac');
     expect(unlock).not.toContain('Mac');
-    expect(html).toContain("'Lose ' + devicePlace() + ' and you’ll need it.'");
+    expect(html).toContain("'Lose ' + devicePlace() + ' and you’ll need it, with your password.'");
   });
 });
 

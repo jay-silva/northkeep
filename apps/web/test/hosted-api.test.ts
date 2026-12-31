@@ -156,7 +156,7 @@ describe('Delete my hosted data on the Mac', () => {
     const { body } = await call('POST', '/api/hosted/prepare');
     expect(hosted.requests.filter((r) => !r.includes('mine.example'))).toEqual([]);
     expect(body.notice.closes).toEqual(['NorthKeep Cloud Connect', 'NorthKeep sync', 'Sync on mine.example']);
-    expect(body.notice.warnings.join(' ')).toContain('does not use NorthKeep Cloud Connect and NorthKeep sync now');
+    expect(body.notice.warnings.join(' ')).toContain('doesn’t use NorthKeep Cloud Connect and NorthKeep sync now');
   });
 
   it('stops advising Sync now once Cloud Connect is closed', async () => {

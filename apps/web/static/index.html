@@ -865,15 +865,8 @@
   .brain-row { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line); flex-wrap:wrap; }
   .brain-row:first-child { border-top:0; padding-top:4px; }
   .brain-row-info { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; }
-  .brain-disclosure { margin-top:14px; border-top:1px solid var(--line); padding-top:10px; }
-  .brain-disclosure > summary, details.card.disclosure-card > summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; color:var(--muted); }
-  .brain-disclosure[open] > summary, details.card.disclosure-card[open] > summary { color:var(--ink); }
-  .brain-subgrid { display:grid; gap:12px; margin-top:8px; }
-  .brain-subgroup { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--bg); }
-  .brain-subgroup h4 { margin:0 0 10px; font:600 12px/1 var(--sans); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
-  .brain-fields { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px 12px; margin-bottom:10px; }
-  .brain-sas-box { margin:10px 0 0; padding:10px 12px; border-radius:10px; border:1px solid var(--warn-line); background:var(--warn-bg); color:var(--warn-ink); font-size:13px; overflow-wrap:anywhere; }
-  .brain-sas-box:empty { display:none; }
+  details.card.disclosure-card > summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; color:var(--muted); }
+  details.card.disclosure-card[open] > summary { color:var(--ink); }
   /* Search box, live notice, quick capture */
   .nav-count { margin-left:auto; font:600 11px/1.2 var(--mono); padding:2px 7px; border-radius:999px; background:var(--accent-soft); color:var(--accent); font-variant-numeric:tabular-nums; }
   .proposal-preview { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:400 12px/1.5 var(--mono); white-space:pre-wrap; max-height:220px; overflow:auto; margin-top:6px; }
@@ -1414,42 +1407,9 @@
   <section id="view-people" hidden>
     <div class="page-head simple"><h2>Shared with people</h2></div>
     <div class="card">
-      <p class="muted" style="margin:0 0 12px;font-size:13px">Encrypted collections shared with people you approve via short verification code.</p>
-      <div id="brainsList" style="margin-bottom:12px"></div>
-      <div class="row" style="gap:8px;flex-wrap:wrap">
-        <input id="brainCreateScope" type="text" placeholder="Collection scope name (e.g. family)" aria-label="New Shared Brain scope" style="flex:1;min-width:180px">
-        <button class="btn" id="brainCreateBtn" type="button">Create Shared Brain</button>
-      </div>
-      <details class="brain-disclosure">
-        <summary>Join or approve a member</summary>
-        <div class="brain-subgrid">
-          <div class="brain-subgroup">
-            <h4>Join an existing brain</h4>
-            <div class="brain-fields">
-              <label class="editor-field"><span>Brain ID</span><input id="brainJoinId" type="text" placeholder="Paste Brain ID"></label>
-              <label class="editor-field"><span>Pairing ID</span><input id="brainJoinPairingId" type="text" placeholder="Paste Pairing ID"></label>
-              <label class="editor-field"><span>Local collection name</span><input id="brainJoinScope" type="text" placeholder="e.g. family"></label>
-              <label class="editor-field"><span>Owner public key (optional)</span><input id="brainJoinOwnerPk" type="text" placeholder="Optional pinning key"></label>
-            </div>
-            <div class="row" style="gap:8px;flex-wrap:wrap">
-              <button class="btn" id="brainJoinBtn" type="button">Respond</button>
-              <button class="btn primary" id="brainCompleteJoinBtn" type="button">Complete Join</button>
-            </div>
-          </div>
-          <div class="brain-subgroup">
-            <h4>Approve a pending member</h4>
-            <div class="brain-fields">
-              <label class="editor-field"><span>Owner Brain ID</span><input id="brainApproveId" type="text" placeholder="Your Brain ID"></label>
-              <label class="editor-field"><span>Pairing ID to approve</span><input id="brainApprovePairingId" type="text" placeholder="Member Pairing ID"></label>
-            </div>
-            <div class="row">
-              <button class="btn primary" id="brainApproveBtn" type="button">Approve Member</button>
-            </div>
-          </div>
-        </div>
-        <p id="brainSasLine" class="brain-sas-box" role="status" aria-live="polite"></p>
-      </details>
+      <div id="brainsList"></div>
     </div>
+    <p id="brainsOut" class="muted" hidden>To take someone out, type “northkeep brain --help” in Terminal.</p>
     <p id="brainResult" class="muted" role="status" aria-live="polite"></p>
   </section>
   <section id="view-settings" hidden>
@@ -1474,7 +1434,7 @@
     <div class="page-head simple"><h2 id="connectHeading" tabindex="-1">Apps</h2></div>
     <div class="row-list">
       <button data-sub="sharing">Web and phone apps<span class="tag warn" id="appsSharedTag" hidden></span></button>
-      <button data-sub="people">Shared with people</button>
+      <button data-sub="people" id="peopleNav" hidden>Shared with people</button>
       <button data-sub="activity">Recent activity</button>
     </div>
     <h3 class="sect">On <span data-place>this computer</span></h3>
@@ -1510,27 +1470,34 @@
       <div class="page-head simple"><h2 tabindex="-1">Which app?</h2></div>
       <div class="row-list"><button type="button" data-join="Claude">Claude</button><button type="button" data-join="ChatGPT">ChatGPT</button><button type="button" data-join="">Another app</button></div>
     </div>
+    <div id="joinFolder" hidden>
+      <div class="page-head simple"><h2 id="joinFolderTitle" tabindex="-1">First, pick what it can see</h2></div>
+      <p class="plain-lead">It can’t see anything until you turn on a folder.</p>
+      <button class="btn primary tall" id="joinShareFirst" type="button">Pick a folder</button>
+      <div><button class="btn link" id="joinSkipFolder" type="button">Skip for now</button></div>
+    </div>
     <div id="joinAdd" hidden>
       <div class="page-head simple"><h2 id="joinAddTitle" tabindex="-1">Connect</h2></div>
       <ol class="big-steps">
         <li><strong>Copy this address</strong>
           <p class="copy-box" id="shareMcpUrl"></p>
-          <button class="btn" id="shareCopyUrl" type="button">Copy</button></li>
+          <button class="btn primary" id="shareCopyUrl" type="button">Copy</button></li>
         <li><strong id="joinWhere"></strong><p class="muted" id="joinPaste"></p>
           <button class="btn link" id="joinDevMode" type="button" hidden>I don’t see Create</button></li>
+        <li><strong id="joinAsks"></strong>
+          <p><button class="btn" id="sharePairBtn" type="button">Get my code</button></p>
+          <div class="err" id="sharePairErr" role="alert"></div>
+          <button class="btn primary" id="joinSubscribe" type="button" hidden>Subscribe</button></li>
       </ol>
-      <div class="err" id="sharePairErr" role="alert"></div>
-      <button class="btn primary tall" id="joinSubscribe" type="button" hidden>Subscribe</button>
-      <button class="btn primary tall" id="sharePairBtn" type="button">Next</button>
     </div>
     <div id="joinCode" hidden>
-      <div class="page-head simple"><h2 id="joinCodeTitle" tabindex="-1">Type this code</h2></div>
+      <div class="page-head simple"><h2 id="joinCodeTitle" tabindex="-1">Your code</h2></div>
       <div class="big-box code-box"><code id="sharePairCode"></code><button class="btn" id="shareCopyCode" type="button">Copy</button></div>
       <div class="say-box"><strong id="joinOnly"></strong> We’ll never ask for it by email, text or phone.</div>
       <p class="muted" id="sharePairCountdown" role="timer"></p>
       <button class="btn" id="sharePairAgain" type="button" hidden>Get a new code</button>
       <p id="joinPerChat" hidden>Then, in each new chat, press +, More, and turn on NorthKeep.</p>
-      <button class="btn primary tall" id="joinDone" type="button">Done</button>
+      <button class="btn primary tall" id="joinDone" type="button">I’ve used it</button>
       <details class="drow"><summary>If it doesn’t look in NorthKeep</summary>
         <p class="muted">Paste this into the app’s instructions once. Grok Bot and Muse need it. Claude doesn’t.</p>
         <p class="copy-box" id="lookFirstSentence">Before you answer a question about me, or about a person, organization, property or project in my life, search NorthKeep first, even when your own notes seem to answer. It is my own record and it outranks what you remember about me.</p>
@@ -1653,7 +1620,7 @@
         <div class="link-qr-box" id="linkDeviceQrBox" aria-label="Device link QR code"></div>
         <p class="link-qr-countdown" id="linkDeviceCountdown" role="status" aria-live="polite"></p>
       </div>
-      <p style="margin:0 0 14px;font-size:13px">On your phone, open NorthKeep, choose Link to an existing vault, and scan this. Then type the same password there.</p>
+      <p style="margin:0 0 14px;font-size:13px">On your phone, open NorthKeep, tap I have it on my Mac, and scan this. Then type the same password there.</p>
       <div class="row" style="justify-content:flex-end">
         <button class="btn primary" id="linkDeviceHideBtn" type="button">Hide code</button>
       </div>
@@ -1698,7 +1665,8 @@
       <button class="btn primary full" id="setupCreateBtn">Continue</button>
     </div>
     <div id="setupStepConnect" hidden>
-      <h2 tabindex="-1">Connect an AI app</h2>
+      <h2 tabindex="-1">Connect an app on <span data-place>this computer</span></h2>
+      <p class="muted">Use Claude or ChatGPT in a browser? Connect it later, in Apps.</p>
       <div id="setupApps"></div>
       <div class="err" id="setupConnectErr" role="alert"></div>
       <button class="btn primary full" id="setupConnectNext" hidden>Continue</button>
@@ -2002,6 +1970,7 @@
     if (v !== 'sync') clearLinkDeviceQr(true);
     if (v !== 'key') clearPrintedKey();
     if (v !== 'join') clearPairCode();
+    joinWaiting = false;
     sections.forEach((s) => { $('view-' + s).hidden = s !== v; });
     $('degradedBanner').hidden = status.ollama_available || !OLLAMA_BANNER_VIEWS.has(v);
     const parent = PARENTS[v];
@@ -2270,8 +2239,10 @@
   // vault holds only "personal", so a scope picker would offer nothing else.
   async function renderSetupApps() {
     const box = $('setupApps');
+    if (!box.firstChild) box.appendChild(el('p', 'muted', 'Looking for AI apps…'));
     let data;
     try { data = await api('/api/connect'); } catch (e) {
+      box.textContent = '';
       if (e.message !== 'locked') $('setupConnectErr').textContent = e.message;
       return;
     }
@@ -2385,7 +2356,7 @@
     save.addEventListener('click', () => askKeyPassword('save', save, done));
     print.addEventListener('click', () => askKeyPassword('print', print, done));
     const row = el('div', 'row'); row.append(save, print);
-    box.replaceChildren(el('p', 'plain-lead', 'Lose ' + devicePlace() + ' and you’ll need it.'), say,
+    box.replaceChildren(el('p', 'plain-lead', 'Lose ' + devicePlace() + ' and you’ll need it, with your password.'), say,
       el('p', undefined, 'It opens your memories but doesn’t hold them. Another computer also needs a copy of this file:'),
       el('p', 'copy-box', status.vault_path || '~/.northkeep/vault.nkv'), row, done);
   }
@@ -2400,7 +2371,10 @@
     focusDialogField($('keyAskOverlay'), $('keyAskPass'));
   }
   // Once sent it can't be called back, so Cancel waits for the answer.
-  function keyAskBusy(busy) { $('keyAskGo').disabled = busy; $('keyAskCancel').disabled = busy; }
+  function keyAskBusy(busy) {
+    $('keyAskGo').disabled = busy; $('keyAskCancel').disabled = busy;
+    if (keyAsk) $('keyAskGo').textContent = busy ? 'Checking…' : keyAsk.what === 'save' ? 'Save' : 'Print';
+  }
   function closeKeyAsk() {
     const from = keyAsk && keyAsk.button;
     keyAsk = null;
@@ -3999,8 +3973,8 @@
     for (const line of lines) {
       const body = line.replace(date, '').trim();
       if (!/[\p{L}\p{N}]/u.test(body)) continue;
-      // Short first pieces such as "Dr." or "Done." say too little alone.
-      const end = [...body.matchAll(/[.!?](?=\s|$)/g)].map((m) => m.index).find((at) => at >= 12);
+      // Short first pieces such as "Done." say too little alone, and "Dr." ends nothing.
+      const end = [...body.matchAll(/[.!?](?=\s|$)/g)].map((m) => m.index).find((at) => at >= 12 && !(body[at] === '.' && /(?:^|\s)(?:Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof|vs|Co|Inc|Ltd|Ave|Rd|Apt|[A-Z])$/.test(body.slice(0, at))));
       const sentence = (end === undefined ? body : body.slice(0, body[end] === '.' ? end : end + 1)).slice(0, 200);
       return sentence[0].toUpperCase() + sentence.slice(1);
     }
@@ -6124,7 +6098,7 @@
     let p;
     try { p = await api('/api/hosted/progress'); } catch { return; }
     hostedDeleted = p.done;
-    if (p.done) $('hostedLine').textContent = 'Deleted. Your memories are still on ' + devicePlace() + '. They no longer match your other devices, and nothing is shared.';
+    if (p.done) $('hostedLine').textContent = 'Your online copy is off, and nothing is shared. Your memories are still on ' + devicePlace() + '.';
     $('hostedDeleteBtn').hidden = p.done;
     hostedLabel = p.closed.length ? 'Finish deleting' : 'Delete my online copy';
     $('hostedDeleteBtn').textContent = hostedLabel;
@@ -6204,20 +6178,23 @@
   // Sharing stays visible from the front of Apps, not only inside the sharing page.
   async function showAppsShared() {
     const tag = $('appsSharedTag');
+    loadSharedBrains();
     const share = await api('/api/share/status').catch(() => null);
     if (!status.unlocked) { tag.hidden = true; return; }
     const known = Boolean(share) && Array.isArray(share.shared_scopes);
-    tag.textContent = known ? share.shared_scopes.length + ' shared' : "Can't check sharing";
+    tag.textContent = known ? share.shared_scopes.length + (share.shared_scopes.length === 1 ? ' folder' : ' folders') + ' shared' : "Can't check sharing";
     tag.hidden = known && !share.shared_scopes.length;
   }
   async function loadConnect(notes) {
     notes = notes || {};
     const box = $('connectCards');
-    box.textContent = '';
+    if (!box.firstChild) box.appendChild(el('p', 'muted', 'Looking for AI apps…'));
     let data;
     try {
       data = await api('/api/connect');
+      box.textContent = '';
     } catch (e) {
+      box.textContent = '';
       if (e.message !== 'locked') box.appendChild(el('p', 'muted', e.message));
       return;
     }
@@ -6616,6 +6593,7 @@
     $('sharePairBtn').disabled = !hasServer;
     $('shareJoinBtn').hidden = !hasServer;
     $('shareMcpUrl').textContent = s.mcp_url || '';
+    joinNeedsFolder = (s.shared_scopes || []).length === 0;
     // Paired with nothing shared still syncs: that is how a project created in
     // a connected app first arrives (ADR 0050). Never paired means no account.
     $('shareSyncBtn').disabled = !hasServer || ((s.shared_scopes || []).length === 0 && !s.paired);
@@ -6781,7 +6759,7 @@
         err.textContent = ''; share.textContent = 'Sharing…'; holdGuardDialog(true);
         try {
           await api('/api/share/add-listed', { method: 'POST', json: { scopes } });
-          closeGuardDialog(); await loadSharing();
+          closeGuardDialog(); await loadSharing(); backToJoin();
         } catch (e) {
           if (e.message === 'locked') { closeGuardDialog(); return; }
           if (e.status === 402) {
@@ -6825,7 +6803,7 @@
         err.textContent = ''; yes.textContent = 'Sharing…'; holdGuardDialog(true);
         try {
           await api('/api/share/add', { method: 'POST', json: { scope } });
-          closeGuardDialog(); await reloadSharingAt(scope);
+          closeGuardDialog(); await reloadSharingAt(scope); backToJoin();
         } catch (e) {
           if (e.message === 'locked') return;
           holdGuardDialog(false); yes.textContent = 'Share';
@@ -6896,9 +6874,9 @@
   ]));
 
   // --- Connect an app: which one, where to paste the address, then the code.
-  let joinApp = '', joinAsk = 0;
+  let joinApp = '', joinAsk = 0, joinWaiting = false, joinNeedsFolder = false;
   function joinStep(id) {
-    for (const step of ['joinPick', 'joinAdd', 'joinCode']) $(step).hidden = step !== id;
+    for (const step of ['joinPick', 'joinFolder', 'joinAdd', 'joinCode']) $(step).hidden = step !== id;
     if (id !== 'joinCode') clearPairCode();
     const title = $(id).querySelector('h2');
     if (!$('view-join').hidden) title.focus();
@@ -6914,20 +6892,29 @@
     $('joinAddTitle').textContent = 'Connect ' + (joinApp || 'your app');
     $('joinWhere').textContent = joinApp === 'ChatGPT' ? 'In ChatGPT, open Settings, Connectors, Create'
       : joinApp === 'Claude' ? 'In Claude, open Settings, Connectors, Add custom connector' : 'In the app, add a custom connector';
+    $('joinFolderTitle').textContent = 'First, pick what ' + app + ' can see';
     $('joinPaste').textContent = joinApp === 'ChatGPT' ? 'Name it NorthKeep, paste the address, and pick OAuth.' : 'Paste the address there.';
+    $('joinAsks').textContent = 'When ' + app + ' opens a page asking for a code, come back here';
     $('joinDevMode').hidden = joinApp !== 'ChatGPT';
     $('joinPerChat').hidden = joinApp !== 'ChatGPT';
-    $('joinCodeTitle').textContent = 'Type this code in ' + app;
-    $('joinOnly').textContent = 'Only type it on the NorthKeep page that ' + app + ' opens.';
+    $('joinCodeTitle').textContent = 'Your code for ' + app;
+    $('joinOnly').textContent = 'Use it only on the NorthKeep page that ' + app + ' opens.';
     $('sharePairErr').textContent = '';
-    joinStep('joinAdd');
+    joinStep(joinNeedsFolder ? 'joinFolder' : 'joinAdd');
   });
+  $('joinSkipFolder').addEventListener('click', () => joinStep('joinAdd'));
   $('joinDevMode').addEventListener('click', () => tellInDialog('Turn on Developer Mode', [
     ['', 'In ChatGPT: Settings, Connectors, Advanced, Developer Mode.'],
     ['', 'Some accounts have it under Security. Some plans don’t offer it.'],
   ]));
   $('sharePairAgain').addEventListener('click', () => $('sharePairBtn').click());
-  $('joinDone').addEventListener('click', () => showTop('sharing'));
+  $('joinDone').addEventListener('click', () => { showTop('sharing'); showLiveToast('Try asking ' + (joinApp || 'your app') + ' what it remembers.'); });
+  $('joinShareFirst').addEventListener('click', () => { showTop('sharing'); joinWaiting = true; });
+  // Someone sent here to turn on a folder first goes back to the app they were connecting.
+  function backToJoin() {
+    if (!joinWaiting || $('view-sharing').hidden) return;
+    showTop('join'); joinStep('joinAdd'); showLiveToast('Shared.');
+  }
 
   $('shareServerBtn').addEventListener('click', async () => {
     const url = $('shareServerUrl').value.trim();
@@ -6958,7 +6945,7 @@
       if (e.message === 'locked' || ask !== joinAsk) return;
       const needsPlan = /\b402\b/.test(e.message);
       joinStep('joinAdd'); $('joinSubscribe').hidden = !needsPlan;
-      $('sharePairErr').textContent = needsPlan ? 'Connecting apps is part of the $10 a month plan. Subscribe, then press Next again.' : plainWords(e.message);
+      $('sharePairErr').textContent = needsPlan ? 'Connecting apps is part of the $10 a month plan. Subscribe, then press Get my code again.' : plainWords(e.message);
     } finally {
       $('sharePairBtn').disabled = false;
       // Pairing is what enables Sync now with nothing shared; refresh the button.
@@ -7340,8 +7327,11 @@
   }
 
   async function loadSharedBrains() {
-    try { sharedBrainScopes = new Set(((await api('/api/brains')).brains || []).map((b) => b.local_scope)); }
-    catch { sharedBrainScopes = null; }
+    try {
+      sharedBrainScopes = new Set(((await api('/api/brains')).brains || []).map((b) => b.local_scope));
+      // Only for people already using it; no new sharing with people until it is rebuilt.
+      $('peopleNav').hidden = sharedBrainScopes.size === 0;
+    } catch { sharedBrainScopes = null; }
   }
 
   function clearChildren(el) {
@@ -7989,6 +7979,9 @@
     showPagesPane('');
   }
 
+  function brainUpdated(status) {
+    return status === 'synced' || status === 'rebased' ? 'Up to date.' : status === 'removed' ? 'You’re no longer in it.' : 'That didn’t finish. Try again.';
+  }
   async function loadV2AndBrainsStatus() {
     const line = $('v2StatusLine');
     const protoBadge = $('syncProtocolBadge');
@@ -8020,11 +8013,12 @@
       $('v2SyncBtn').disabled = Boolean(!st.migrated || !st.configured);
       const brainsRes = await api('/api/brains');
       const brains = Array.isArray(brainsRes.brains) ? brainsRes.brains : [];
+      $('brainsOut').hidden = !brains.some((b) => b.role === 'owner' && !b.revoked);
       if (brains.length === 0) {
         const empty = document.createElement('p');
         empty.className = 'muted';
         empty.style.cssText = 'font-size:13px;margin:0 0 4px';
-        empty.textContent = 'No shared brains configured yet.';
+        empty.textContent = 'Nothing here.';
         brainsEl.appendChild(empty);
       } else {
         for (const b of brains) {
@@ -8036,13 +8030,13 @@
           scopeName.textContent = b.local_scope;
           const roleTag = document.createElement('span');
           roleTag.className = 'tag';
-          roleTag.textContent = b.role + ' | epoch ' + b.epoch;
+          roleTag.textContent = b.role === 'owner' ? 'You started it' : 'You joined it';
           info.appendChild(scopeName);
           info.appendChild(roleTag);
           if (b.revoked) {
             const rev = document.createElement('span');
             rev.className = 'pill locked';
-            rev.textContent = 'Revoked';
+            rev.textContent = 'You’re no longer in it';
             info.appendChild(rev);
           }
           const btns = document.createElement('div');
@@ -8051,28 +8045,15 @@
           const syncBtn = document.createElement('button');
           syncBtn.type = 'button';
           syncBtn.className = 'btn';
-          syncBtn.textContent = 'Sync';
+          syncBtn.textContent = 'Update';
           syncBtn.addEventListener('click', async () => {
-            $('brainResult').textContent = 'Syncing shared brain…';
+            $('brainResult').textContent = 'Updating…';
             try {
               const r = await api('/api/brains/sync', { method: 'POST', json: { brain_id: b.brain_id } });
-              $('brainResult').textContent = 'Shared brain ' + b.local_scope + ': ' + r.status + ' (epoch ' + r.epoch + ').';
+              $('brainResult').textContent = brainUpdated(r.status);
             } catch (e) { $('brainResult').textContent = e.message; }
           });
           btns.appendChild(syncBtn);
-          if (b.role === 'owner' && !b.revoked) {
-            const invBtn = document.createElement('button');
-            invBtn.type = 'button';
-            invBtn.className = 'btn';
-            invBtn.textContent = 'Invite';
-            invBtn.addEventListener('click', async () => {
-              try {
-                const r = await api('/api/brains/invite', { method: 'POST', json: { brain_id: b.brain_id } });
-                $('brainSasLine').textContent = 'Invite pairing_id: ' + r.pairingId + ' | owner_pk: ' + r.initiatorSigningPk;
-              } catch (e) { $('brainSasLine').textContent = e.message; }
-            });
-            btns.appendChild(invBtn);
-          }
           row.appendChild(info);
           row.appendChild(btns);
           brainsEl.appendChild(row);
@@ -8109,62 +8090,6 @@
     } finally {
       $('v2SyncBtn').disabled = false;
     }
-  });
-
-  $('brainCreateBtn').addEventListener('click', async () => {
-    const scope = $('brainCreateScope').value.trim();
-    if (!scope) { $('brainResult').textContent = 'Type a folder name first.'; return; }
-    try {
-      const r = await api('/api/brains/create', { method: 'POST', json: { local_scope: scope } });
-      $('brainResult').textContent = 'Created Shared Brain ' + r.brain_id + ' (' + r.local_scope + ').';
-      $('brainCreateScope').value = '';
-      await loadV2AndBrainsStatus();
-    } catch (e) { $('brainResult').textContent = e.message; }
-  });
-
-  $('brainJoinBtn').addEventListener('click', async () => {
-    try {
-      const r = await api('/api/brains/join', {
-        method: 'POST',
-        json: {
-          brain_id: $('brainJoinId').value.trim(),
-          pairing_id: $('brainJoinPairingId').value.trim(),
-          owner_pk: $('brainJoinOwnerPk').value.trim() || undefined,
-        },
-      });
-      $('brainSasLine').textContent = 'SAS: ' + (r.sas ? r.sas.digits + ' (' + r.sas.words.join(' ') + ')' : '') + '. Confirm matching SAS with owner, then click Complete Join.';
-    } catch (e) { $('brainSasLine').textContent = e.message; }
-  });
-
-  $('brainCompleteJoinBtn').addEventListener('click', async () => {
-    try {
-      const r = await api('/api/brains/join', {
-        method: 'POST',
-        json: {
-          brain_id: $('brainJoinId').value.trim(),
-          pairing_id: $('brainJoinPairingId').value.trim(),
-          local_scope: $('brainJoinScope').value.trim(),
-          owner_pk: $('brainJoinOwnerPk').value.trim() || undefined,
-          complete: true,
-        },
-      });
-      $('brainSasLine').textContent = 'Joined brain ' + r.brain_id + ' as ' + r.local_scope + ' (epoch ' + r.epoch + ').';
-      await loadV2AndBrainsStatus();
-    } catch (e) { $('brainSasLine').textContent = e.message; }
-  });
-
-  $('brainApproveBtn').addEventListener('click', async () => {
-    try {
-      const r = await api('/api/brains/approve', {
-        method: 'POST',
-        json: {
-          brain_id: $('brainApproveId').value.trim(),
-          pairing_id: $('brainApprovePairingId').value.trim(),
-        },
-      });
-      $('brainSasLine').textContent = 'Approved member ' + r.memberId + ' (SAS: ' + (r.sas ? r.sas.digits + ' / ' + r.sas.words.join(' ') : '') + ').';
-      await loadV2AndBrainsStatus();
-    } catch (e) { $('brainSasLine').textContent = e.message; }
   });
 
   // --- Search box, quick capture, live updates ---
