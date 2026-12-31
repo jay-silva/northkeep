@@ -36,6 +36,7 @@ describe('navigation UI', () => {
     expect([...settings.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1])).toEqual(['sync', 'key', 'import', 'tidy', 'subscription', 'advanced']);
     expect(settings).toContain('id="exportBtn"');
     expect(settings).toContain('id="lockBtn"');
+    expect([...html.matchAll(/<button type="button" data-look="(\w+)"/g)].map((m) => m[1])).toEqual(['light', 'dark', 'match']);
     const advanced = html.slice(html.indexOf('<section id="view-advanced"'), html.indexOf('<section id="view-servers"'));
     expect([...advanced.matchAll(/data-sub="(\w+)"/g)].map((m) => m[1])).toEqual(['models', 'servers', 'about', 'hosted']);
     const apps = html.slice(html.indexOf('<section id="view-connect"'), html.indexOf('<section id="view-sharing"'));

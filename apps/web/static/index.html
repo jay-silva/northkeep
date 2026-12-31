@@ -1063,7 +1063,25 @@
     #settingsNav button { width:100%; }
   }
   @media(max-width:430px) { #mainNav button { font-size:12px; letter-spacing:-.01em; } }
+  .look-row { margin:4px 0 22px; }
+  .look-row strong { display:block; margin:0 0 9px; font-size:17px; }
+  .look-row .kw-seg button { min-height:46px; font-size:15px; }
 </style>
+<script id="lookScript">
+  // Runs before anything is drawn. A chosen look settles every light or dark rule; "match" leaves them to the computer.
+  function applyLook(look) {
+    for (const rule of document.styleSheets[0].cssRules) {
+      if (!(rule instanceof CSSMediaRule)) continue;
+      const asked = rule.asked || rule.media.mediaText;
+      if (!asked.includes('prefers-color-scheme')) continue;
+      rule.asked = asked;
+      const forDark = !asked.startsWith('not');
+      rule.media.mediaText = look === 'match' ? asked : (look === 'dark') === forDark ? 'all' : 'not all';
+    }
+    document.documentElement.dataset.look = look;
+  }
+  applyLook(document.documentElement.dataset.look || 'match');
+</script>
 </head>
 <body>
 <header>
@@ -1460,6 +1478,10 @@
   </section>
   <section id="view-settings" hidden>
     <div class="page-head simple"><h2>Settings</h2></div>
+    <div class="look-row"><strong id="lookLabel">Light or dark</strong>
+      <div class="kw-seg" role="group" aria-labelledby="lookLabel" id="lookButtons"><button type="button" data-look="light">Light</button><button type="button" data-look="dark">Dark</button><button type="button" data-look="match">Match <span data-place="your">your computer</span></button></div>
+      <div class="err" id="lookErr" role="alert"></div>
+    </div>
     <nav id="settingsNav" class="row-list" aria-label="Settings">
       <button data-sub="sync">Your devices<span class="row-note" id="settingsSyncNote"></span></button>
       <button data-sub="key">Recovery key</button>
@@ -2011,6 +2033,25 @@
   $('kwForceOff').addEventListener('click', () => kwAction({ action: 'force_off' }, 'Waiting for your login password…'));
   $('kwRemoveHelper').addEventListener('click', () => kwAction({ action: 'remove_helper' }, 'Waiting for your login password…'));
   $('kwUpdateHelper').addEventListener('click', () => kwAction({ action: 'update_helper' }, 'Waiting for your login password…'));
+
+  function showLook() {
+    const look = document.documentElement.dataset.look || 'match';
+    document.querySelectorAll('#lookButtons button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.look === look)));
+  }
+  // The Mac window's title bar is outside the page, so the app is asked to match by opening this address, which goes nowhere.
+  function tellAppLook() {
+    if (status.desktop && !HUD_MODE) location.href = 'northkeep-look:' + document.documentElement.dataset.look;
+  }
+  async function chooseLook(look) {
+    const before = document.documentElement.dataset.look;
+    $('lookErr').textContent = '';
+    applyLook(look); showLook();
+    try { await api('/api/settings/look', { method: 'POST', json: { look } }); }
+    catch (e) { if (document.documentElement.dataset.look === look) { applyLook(before); showLook(); } $('lookErr').textContent = e.message; return; }
+    tellAppLook();
+  }
+  $('lookButtons').addEventListener('click', (e) => { const b = e.target.closest('button[data-look]'); if (b) chooseLook(b.dataset.look); });
+  showLook();
 
   function loadAbout() {
     $('aboutVersion').textContent = status.version || 'unknown';
@@ -9130,7 +9171,7 @@
     }
   }
 
-  refreshStatus().catch(() => { $('countPill').textContent = 'no connection'; $('countPill').hidden = false; });
+  refreshStatus().then(() => { if (document.documentElement.dataset.look !== 'match') tellAppLook(); }).catch(() => { $('countPill').textContent = 'no connection'; $('countPill').hidden = false; });
 })();
 </script>
 </body>
