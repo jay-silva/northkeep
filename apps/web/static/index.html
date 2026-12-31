@@ -658,7 +658,11 @@
   .team-row small, .team-switch small { display:block; color:var(--muted); font-size:13px; line-height:1.4; }
   .team-row .btn { flex:none; }
   .team-switch { display:flex; align-items:center; gap:12px; min-height:44px; cursor:pointer; }
-  .team-switch input { flex:none; width:24px; height:24px; accent-color:var(--accent); }
+  .team-switch input { appearance:none; flex:none; width:50px; height:30px; margin:0; border-radius:99px; background:color-mix(in srgb,var(--muted) 55%,var(--panel)); cursor:pointer; transition:background .15s ease; }
+  .team-switch input::before { content:''; display:block; width:24px; height:24px; margin:3px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgb(0 0 0 / .3); transition:transform .15s ease; }
+  .team-switch input:checked { background:var(--accent); }
+  .team-switch input:checked::before { transform:translateX(20px); }
+  @media (prefers-reduced-motion:reduce) { .team-switch input, .team-switch input::before { transition:none; } }
   .team-pass { display:grid; gap:6px; margin:14px 0; font-weight:600; }
   .team-pass input { min-height:44px; }
   .team-message { margin:0; }
