@@ -220,11 +220,19 @@ fn main() {
                 }
             });
 
-            // The page has no print command here (that needs app IPC, which it is
-            // not given), so it asks by opening this address, which goes nowhere.
+            // The page is not given app IPC, so it asks to print, or for a light or
+            // dark title bar, by opening one of these addresses, which go nowhere.
             let print_handle = app.handle().clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse()?))
                 .on_navigation(move |to| {
+                    if to.scheme() == "northkeep-look" {
+                        print_handle.set_theme(match to.path() {
+                            "light" => Some(tauri::Theme::Light),
+                            "dark" => Some(tauri::Theme::Dark),
+                            _ => None,
+                        });
+                        return false;
+                    }
                     if to.scheme() != "northkeep-print" {
                         return true;
                     }

@@ -202,6 +202,7 @@ import { handleTidyApi } from './tidyApi.js';
 import { handleProjectsApi } from './projectsApi.js';
 import { handleLocalSearchApi, type LocalSearchStatus } from './local-search.js';
 import { handleKeepWatchApi } from './keep-watch.js';
+import { isLook, writeLook } from './look.js';
 import { encodeDeviceLinkQr } from './qr.js';
 import { createSearchWarmer, type SearchWarmer } from './search-warm.js';
 
@@ -1484,6 +1485,13 @@ async function dispatch(
     session.connectorAutoPush.resume();
     if (input.enabled) await session.connectorAutoPush.wake();
     return ok(session.connectorAutoPush.status());
+  }
+
+  if (method === 'POST' && route === '/api/settings/look') {
+    const { look } = parseJson<{ look?: unknown }>(body);
+    if (!isLook(look)) return bad(400, 'look must be light, dark or match.');
+    writeLook(look);
+    return ok({ look });
   }
 
   if (method === 'POST' && route === '/api/settings/mcp-milestone-confirm') {
