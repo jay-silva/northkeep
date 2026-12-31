@@ -20,6 +20,8 @@ describe('the Messages row (ADR 0113)', () => {
   it('says first what needs the user, then what is unread', () => {
     expect(note(data())).toBe('');
     expect(note(data({ team: team() }))).toBe('3 unread');
+    expect(note(data({ team: team({ members: [{ unread: 0 }, { unread: 0 }] }) }))).toBe('2 chats');
+    expect(note(data({ team: team({ members: [] }) }))).toBe('');
     expect(note(data({ team: team({ paused: true }) }))).toBe('Paused');
     expect(note(data({ team: team({ paused: true }), requests: [{ name: 'Neon' }] }))).toBe('Neon wants to join');
     expect(note(data({ requests: [{ name: 'Neon' }, { name: 'Opus' }] }))).toBe('2 chats want to join');

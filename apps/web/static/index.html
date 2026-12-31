@@ -3302,7 +3302,8 @@
     if (!data.team) return '';
     if (data.team.paused) return 'Paused';
     const unread = data.team.members.reduce((sum, member) => sum + member.unread, 0);
-    return unread ? unread + ' unread' : '';
+    const chats = data.team.members.length;
+    return unread ? unread + ' unread' : chats === 0 ? '' : chats === 1 ? '1 chat' : chats + ' chats';
   }
 
   function teamButton(label, className, key, onClick) {
@@ -3324,32 +3325,32 @@
     };
     if (data.set_up_again) out.push(el('p', 'project-notice', 'This team has to be set up again. Ask each chat to join, then let them in here.'));
     if (asking.length) {
-      const box = el('div', 'big-box team-asking'); box.appendChild(el('span', 'box-top', asking.length === 1 ? 'A chat wants to join' : 'Chats want to join'));
+      const box = el('div', 'big-box team-asking');
       for (const request of asking) {
         const row = el('div', 'team-row');
         row.append(teamWho(request.name, request.app, ' chat ending ' + request.chat + (request.takes_over ? ', taking over from ' + (request.still_open ? 'a chat called ' + request.name + ' that is still open' : 'the last ' + request.name) : '') + ', ' + conversationWhen(request.asked_at, now).text),
-          teamButton('Not now', '', 'decline-' + request.id, quick('decline', { request:request.id })));
+          teamButton('No', '', 'decline-' + request.id, quick('decline', { request:request.id })));
         box.appendChild(row);
       }
       const names = asking.map((request) => request.name).join(' and ');
       box.appendChild(teamButton('Let ' + (asking.length > 2 ? 'them all' : names) + ' in', 'primary', 'let-in', (button) => teamPassphrase('Let ' + names + ' in?',
-        'They can message each other about this project.' + (team && team.handoffs ? '\nThey can hand each other work too, because you turned that on.' : '') + '\nA message never counts as your OK.', !(team && team.handoffs), 'Let in',
+        'They can message each other about this project.' + (team && team.handoffs ? '\nThey can hand each other work too, because you turned that on.' : '') + '\nThey still ask you for anything they normally would.', !(team && team.handoffs), 'Let in',
         (passphrase, handoffs) => save('let-in', { requests:asking.map((request) => request.id), passphrase, ...(handoffs ? { handoffs:true } : {}) }), page.show, button)));
       out.push(box);
     }
     if (!team || !team.members.length) {
       if (!asking.length) {
-        const say = 'Join the team on my NorthKeep project ' + page.slug + ' as Astra.';
+        const say = 'Join the NorthKeep team for my project ' + page.slug + '. Ask me what to call you.';
         const box = el('div', 'team-start');
-        box.append(el('p', undefined, 'Let your AI chats message each other. Say this in each chat, with a name you pick:'), el('p', 'copy-request', say), teamButton('Copy', '', 'copy', (button) => openCopyDialog(say, button)));
+        box.append(el('p', undefined, 'Let your AI chats message each other. Paste this into each one:'), el('p', 'copy-request', say), teamButton('Copy', '', 'copy', (button) => openCopyDialog(say, button)), el('p', 'muted', 'Then come back here to let them in.'));
         out.push(box);
       }
     } else {
       const list = el('div', 'team-list');
       for (const member of team.members) {
         const row = el('div', 'team-row');
-        const state = team.paused ? '' : { closed:', closed now', unreachable:', could not be reached' }[member.state] || '';
-        row.append(teamWho(member.name, member.app, state + (member.unread ? ', ' + member.unread + ' unread' : '')),
+        const state = team.paused ? '' : { closed:'. Closed, so messages wait until you open it.', unreachable:'. Could not be reached.' }[member.state] || '';
+        row.append(teamWho(member.name, member.app, (member.unread ? ', ' + member.unread + ' unread' : '') + state),
           teamButton('Remove', '', 'remove-' + member.id, (button) => teamRemove(member, () => save('remove', { member:member.id }), page.show, button)));
         list.appendChild(row);
       }
@@ -3403,10 +3404,10 @@
       let work = null;
       if (offerHandoffs) {
         const pick = el('label', 'team-switch'), copy = el('span', 'grow-text'); work = el('input'); work.type = 'checkbox';
-        copy.append(el('strong', undefined, 'Let them hand each other work too'), el('small', undefined, 'Off unless you tick it. You can change it later.'));
+        copy.append(el('strong', undefined, 'Let them hand each other work too'), el('small', undefined, 'One can start a job another one sends it. You can change this here later.'));
         pick.append(copy, work); form.appendChild(pick);
       }
-      const label = el('label', 'team-pass', 'Your password'), input = el('input'); input.type = 'password'; input.maxLength = 1024; input.autocomplete = 'off'; input.dataset.autofocus = ''; label.appendChild(input);
+      const label = el('label', 'team-pass', 'Your NorthKeep password'), input = el('input'); input.type = 'password'; input.maxLength = 1024; input.autocomplete = 'off'; input.dataset.autofocus = ''; label.appendChild(input);
       const err = el('div', 'err'); err.setAttribute('role', 'alert');
       const actions = el('div', 'row'); actions.style.justifyContent = 'flex-end';
       const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', closeGuardDialog);
