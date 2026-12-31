@@ -32,6 +32,9 @@ Old credential: `deriveConnectorToken(deviceSecret)`. New credential: `nk2_` and
 - "Delete my online copy" closes with the new credential, then the old one, and reports each. It says done when this vault's own accounts are closed. If the server says another is open, it adds: "Another online copy made with your key is still open." If this vault did not open the old account, it first warns that another vault may be using it.
 - Nothing about a swap is stored on the device: the server is asked each time, and any refusal other than "no such route" is an error, never read as an older server.
 - Looking, unsharing or fetching never opens an account. Only a push or a connecting code does.
+- Automatic updates that stopped on "moved" or "deleted" ask again on unlock, after ten minutes, and when the app next looks, because another device may have started a new copy.
+- A reply to this vault's new credential also says `left_open` when the old credential still reaches a different open account. That is how the question about the old copy survives a lost answer. The recovery key's credential is never told.
+- Closing the old copy asks where things stand first, so it can never close this vault's own.
 - Readable export then import makes a new vault with a new salt, so a new credential. It meets `moved_elsewhere` and is asked the same question.
 
 ## Still possible with only the key (say it plainly)
