@@ -73,4 +73,12 @@ A fresh reviewer attacked the changed-words view through a real app connection, 
 - The card did not say reliably where the text goes. It now names the summary and folder from the address, on every card, with the folder's full name when another could be drawn the same.
 - A replacement suggestion could appear under the pointer. The one being read keeps its place; if it goes, the card says so and waits.
 - Many waiting suggestions stalled the Mac. Only the one on screen is compared.
+Recheck by the same reviewer: four closed, two reopened with other characters, three smaller problems. Each now fixed:
+- Other quote look-alikes still closed the quotes. Only letters, digits, emoji and everyday punctuation now pass, so there is no list of quote marks to miss one from. The app's reason also has a box of its own, and an app's name is plain letters.
+- A hidden character made two memories look like the same source. Names are now compared as drawn, and each gets the words only it has and its number.
+- Hundreds of long sources stalled the Mac. They are now sorted once instead of compared in pairs.
+- On the phone, a Yes that failed let the next suggestion take the card's place. A failed answer no longer counts as an answer.
+- The card that says a suggestion changed also said nothing was saved, which was wrong when another device had said Yes. It no longer says so.
+
+Accepted: letters with more than three marks of their own, such as fully pointed Hebrew, are named as marked, and an invisible mark between two emoji is not named.
 Accepted: numbers beside right-to-left letters can appear in another order (KNOWN-LIMITS.md).

@@ -15,6 +15,8 @@ import {
   memzero,
   MEMORY_TYPES,
   parseLivingPageKey,
+  quoted,
+  quotedAppName,
   SummaryTextError,
   summaryChange,
   summaryPlace,
@@ -265,13 +267,21 @@ function withChange(vault: Vault, prop: LivingPageProposalView) {
   }
   const memories = new Map(vault.list({ includeSuperseded: true }).map((e) => [e.id, e]));
   const change = summaryChange(current, prop, (id) => memories.get(id)?.content ?? null);
-  return { ...prop, place: summaryPlace(prop.key, prop.scope), change };
+  return { ...prop, ...heading(prop), change };
+}
+
+/** `said` is the app's own words, already in quotes they cannot close. */
+function heading(prop: LivingPageProposalView) {
+  return {
+    place: summaryPlace(prop.key, prop.scope),
+    said: { app: quotedAppName(prop.proposed_by), title: quoted(prop.title || prop.key, 200), reason: prop.summary ? quoted(prop.summary, 200) : null },
+  };
 }
 
 /** Compares only the one on screen (`show`, else the first): a long queue must not stall every live update. */
 function proposalsToShow(vault: Vault, list: LivingPageProposalView[], show: string | null) {
   const at = Math.max(0, list.findIndex((p) => p.id === show));
-  return list.map((p, i) => (i === at ? withChange(vault, p) : { ...p, place: summaryPlace(p.key, p.scope), change: null }));
+  return list.map((p, i) => (i === at ? withChange(vault, p) : { ...p, ...heading(p), change: null }));
 }
 
 export async function handleSecondBrainApi(

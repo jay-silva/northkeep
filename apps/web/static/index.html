@@ -4117,8 +4117,6 @@
     return '';
   }
   const APP_NAMES = { 'claude-code': 'Claude Code', 'claude-desktop': 'Claude', 'claude-ai': 'Claude', claude: 'Claude', cursor: 'Cursor', codex: 'Codex', chatgpt: 'ChatGPT', grok: 'Grok', gemini: 'Gemini' };
-  // An app's own words, in quotes they cannot close.
-  function inQuotes(text) { return '“' + String(text || '').replace(/[“”„‟«»"＂〝〞〟❝❞‹›]/g, "'") + '”'; }
   function appName(host) {
     const id = String(host || '').replace(/^mcp:/, '').split('@')[0].trim();
     return APP_NAMES[id.toLowerCase()] || id || 'An AI app';
@@ -8240,10 +8238,10 @@
     $('reviewRows').replaceChildren(...waiting.reminders.map(renderReminder));
   }
   function renderWaitingGone() {
-    const box = el('div', 'big-box'), title = el('strong', 'box-title', 'This one changed while you were reading.'); title.tabIndex = -1; title.setAttribute('role', 'alert');
+    const box = el('div', 'big-box'), title = el('strong', 'box-title', 'This one changed or was answered somewhere else.'); title.tabIndex = -1; title.setAttribute('role', 'alert');
     const next = el('button', 'btn', 'See what’s waiting now'); next.type = 'button';
     next.addEventListener('click', () => { waitingShown = ''; renderWaiting(); const to = $('reviewNow').querySelector('.box-title'); if (to) to.focus(); });
-    box.append(title, el('p', 'muted', 'Nothing was saved.'), next);
+    box.append(title, next);
     return box;
   }
   function renderWaitingItem(item, at, count) {
@@ -8254,11 +8252,14 @@
     const title = el('strong', 'box-title'); title.tabIndex = -1;
     const body = [];
     if (item.kind === 'summary') {
-      const p = item.proposal;
-      top.appendChild(el('span', undefined, inQuotes(appName(p.proposed_by)) + ' (as the app reported) wants to ' + (p.base_revision === null ? 'add' : 'change') + ' a summary'));
-      title.textContent = inQuotes(p.title || p.key);
+      const p = item.proposal, known = APP_NAMES[String(p.proposed_by).replace(/^mcp:/, '').split('@')[0].trim().toLowerCase()];
+      top.appendChild(el('span', undefined, (known ? '“' + known + '”' : p.said.app) + ' (as the app reported) wants to ' + (p.base_revision === null ? 'add' : 'change') + ' a summary'));
+      title.textContent = p.said.title;
       body.push(el('p', 'muted', p.place));
-      if (p.summary) body.push(el('p', 'muted', 'The app’s reason: ' + inQuotes(p.summary)));
+      if (p.said.reason) {
+        // Its own box, so no character in it can look like the end of the app's words.
+        const reason = el('div', 'change-box'); reason.append(el('span', 'who', 'The app’s reason'), el('div', 'change-words', p.said.reason)); body.push(reason);
+      }
       if (p.change) body.push(renderChange(p.change));
       else { body.push(el('p', 'muted', 'One moment…')); setTimeout(refreshWaiting, 0); }
       const answer = async (path, said) => {

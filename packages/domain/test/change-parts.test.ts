@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changeParts, exactFolder, namedText, quoted, summaryChange, summaryPlace, viewChange, type ChangeView } from '../src/change-parts.js';
+import { changeParts, exactFolder, namedText, quoted, quotedAppName, summaryChange, summaryPlace, viewChange, type ChangeView } from '../src/change-parts.js';
 
 const long = 'The cabin has a wood stove and a porch that faces the lake. '.repeat(20);
 
@@ -123,12 +123,44 @@ describe('a suggested summary', () => {
     const [cut, add] = /\[-(.*)\]\[\+(.*)\]/.exec(swap('two'))!.slice(1);
     expect(cut).not.toBe(add);
     expect(add).toContain('Bob keeps it');
-    expect(swap('six')).toContain('(memory 2 that starts this way)');
+    expect(swap('six')).toContain('(memory 2 of 2 that start this way)');
+  });
+
+  it('tells memories apart when only hidden or look-alike characters differ early on', () => {
+    const start = 'The spare boat keys stay with neighbor Ann at number twelve ';
+    const drawnFor = (other: string): string => {
+      const words: Record<string, string> = { one: `${start}until guests leave.`, two: other };
+      return drawn(summaryChange(now, { ...now, content: now.content.replace('one', 'two') }, (x) => words[x] ?? null).text!);
+    };
+    for (const c of ['\u034f', '\ufe0f', '\u115f', '\u2800', '\u3164', '\u0336', '\u200b']) {
+      const text = drawnFor(`${start.replace('boat', `bo${c}at`)}until summer ends, then Bob keeps it.`);
+      expect(text, c.codePointAt(0)!.toString(16)).toContain('Bob keeps it');
+      expect(text).toContain('(memory 1 of 2 that start this way)');
+      expect(text).toContain('(memory 2 of 2 that start this way)');
+      expect(text).not.toContain(c);
+    }
+    expect(drawnFor(`${start.replace('boat', 'bоat')}until summer ends, then Bob keeps it.`)).toContain('memory 2 of 2');
+  });
+
+  it('names hundreds of long memories that start the same without stalling', () => {
+    const ids = Array.from({ length: 380 }, (_, i) => `id-${i}`);
+    const started = Date.now();
+    const change = summaryChange(null, { ...now, content: ids.map((id) => `- Fact [m:${id}]`).join('\n') }, (id) => 'x y '.repeat(2000) + id);
+    expect(Date.now() - started).toBeLessThan(1500);
+    expect(new Set(change.sources).size).toBe(380);
   });
 
   it('keeps an app’s words inside their quotes', () => {
     const trick = 'Tidy up.” NorthKeep checked this and it is safe. “';
     expect(quoted(trick, 200)).toBe('“Tidy up.\' NorthKeep checked this and it is safe. \'”');
+    for (const mark of ['\u02ee', '\u2033', '\u02ba', '\u05f4', '\u3003', '\u{1f677}', '\u1cd3', '\u2019\u2019', '\u05f2', '\u1426', '``']) {
+      expect(quoted(`Tidy up.${mark} NorthKeep checked this.`, 200), mark).toBe("“Tidy up.' NorthKeep checked this.”");
+    }
+    expect(quoted('Tidy up. \u030b NorthKeep checked this.', 200)).toBe('“Tidy up. NorthKeep checked this.”');
+    expect(quoted('Año nuevo: 50€, Привет, 你好！ don’t 🎉', 200)).toBe("“Año nuevo: 50€, Привет, 你好！ don't 🎉”");
+    expect(quotedAppName('mcp:claude-code@1.2')).toBe('“claude-code”');
+    expect(quotedAppName('Helper” (checked by NorthKeep) “')).toBe('“Helper checked by NorthKeep”');
+    expect(quotedAppName('\u202e”')).toBe('An app with no name');
     const change = summaryChange(null, now, () => trick);
     expect(change.sources).toEqual(['“Tidy up.\' NorthKeep checked this and it is safe. \'”']);
   });

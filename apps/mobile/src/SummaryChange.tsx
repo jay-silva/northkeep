@@ -1,13 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { LivingPageError, quoted, summaryChange, summaryPlace, type LivingPageProposalView, type LivingPageView } from '@northkeep/core';
+import { LivingPageError, quoted, quotedAppName, summaryChange, summaryPlace, type LivingPageProposalView, type LivingPageView } from '@northkeep/core';
 import { ChangeText, Pieces } from './ChangeText';
 import { showToast } from './lib/toast';
 import { useVaultSession } from './lib/vault-session';
 import { Button, ErrorNote, colors, type } from './ui';
 
 /** One suggested summary: every changed word, worked out here from both exact texts (ADR 0114 D7). */
-export function SummaryChange({ proposal, onAnswer, onDone }: { proposal: LivingPageProposalView; onAnswer?: () => void; onDone?: () => void }) {
+export function SummaryChange({ proposal, onAnswer, onDone }: { proposal: LivingPageProposalView; onAnswer?: (worked: boolean) => void; onDone?: () => void }) {
   const session = useVaultSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,12 +28,13 @@ export function SummaryChange({ proposal, onAnswer, onDone }: { proposal: Living
   async function answer(run: () => Promise<unknown>, said: string) {
     setBusy(true);
     setError(null);
-    onAnswer?.();
+    onAnswer?.(true);
     try {
       await run();
       showToast(said);
       onDone?.();
     } catch (err) {
+      onAnswer?.(false);
       const stale = err instanceof LivingPageError && err.code === 'stale_page';
       setError(stale ? 'This summary changed after the app suggested this, so it no longer fits. Press No.' : err instanceof Error ? err.message : String(err));
     } finally {
@@ -43,12 +44,17 @@ export function SummaryChange({ proposal, onAnswer, onDone }: { proposal: Living
 
   return (
     <View style={styles.card}>
-      <Text style={styles.small}>{quoted(proposal.proposed_by.replace(/^mcp:/, ''), 80)} (as the app reported) wants to {change.is_new ? 'add' : 'change'} a summary</Text>
+      <Text style={styles.small}>{quotedAppName(proposal.proposed_by)} (as the app reported) wants to {change.is_new ? 'add' : 'change'} a summary</Text>
       <Text style={styles.title} accessibilityRole="header">
         {quoted(proposal.title || proposal.key, 200)}
       </Text>
       <Text style={styles.small}>{summaryPlace(proposal.key, proposal.scope)}</Text>
-      {proposal.summary ? <Text style={styles.small}>The app’s reason: {quoted(proposal.summary, 200)}</Text> : null}
+      {proposal.summary ? (
+        <View style={styles.reason}>
+          <Text style={styles.small}>The app’s reason</Text>
+          <View style={styles.box}><Text style={styles.text}>{quoted(proposal.summary, 200)}</Text></View>
+        </View>
+      ) : null}
       {change.fields.map((field) => (
         <Text key={field.label} style={styles.text}>
           {field.label}: {field.before.length ? <Text style={styles.cut}><Pieces pieces={field.before} /></Text> : null}{' '}
@@ -76,6 +82,7 @@ const styles = StyleSheet.create({
   small: { ...type.footnote, color: colors.muted },
   cut: { color: colors.danger, textDecorationLine: 'line-through' },
   add: { color: colors.accent, fontWeight: '600' },
+  reason: { gap: 4 },
   box: { borderLeftWidth: 3, borderLeftColor: colors.border, backgroundColor: colors.bg, borderRadius: 6, paddingVertical: 8, paddingHorizontal: 10 },
   text: { ...type.body, color: colors.text },
   buttons: { flexDirection: 'row', gap: 10 },

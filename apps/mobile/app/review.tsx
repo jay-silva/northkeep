@@ -40,7 +40,7 @@ import { showToast } from '../src/lib/toast';
 import { classifyConnectorError } from '../src/lib/connect-flow';
 import { useVaultSession } from '../src/lib/vault-session';
 import { ChangeText, Pieces } from '../src/ChangeText';
-import { keepPlace } from '../src/lib/change-words';
+import { keepPlace, spoken } from '../src/lib/change-words';
 import { SummaryChange } from '../src/SummaryChange';
 import { Expand, SyncNotice, TextLink } from '../src/simple';
 import { Button, ErrorNote, colors, type, useAnnounce } from '../src/ui';
@@ -113,10 +113,14 @@ export default function Review() {
     setNotice(null);
     try {
       const result = await run();
-      if (result && result.kind !== 'done') setNotice(result.message);
+      if (result && result.kind !== 'done') {
+        answered.delete(id);
+        setNotice(result.message);
+      }
       else if (result && result.note) setNotice(result.note);
       await refresh();
     } catch (err) {
+      answered.delete(id);
       setError(classifyConnectorError(err).message);
     } finally {
       setBusyId(null);
@@ -147,6 +151,7 @@ export default function Review() {
       await session.editMemory(id, { dueAt: null });
       showToast('Done');
     } catch (err) {
+      answered.delete(id);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyId(null);
@@ -186,7 +191,7 @@ export default function Review() {
           return (
             <View key={box.label} style={styles.boxWrap}>
               <Text style={styles.boxLabel}>{box.label}</Text>
-              <View style={styles.box} accessible accessibilityLabel={`${box.label}: ${text}`}>
+              <View style={styles.box} accessible accessibilityLabel={`${box.label}: ${replace ? spoken(namedText(box.exact ?? box.text)) : text}`}>
                 <Text style={styles.boxText}>{replace ? <Pieces pieces={namedText(box.exact ?? box.text)} /> : text}</Text>
               </View>
             </View>
@@ -276,8 +281,7 @@ export default function Review() {
         {nothingWaits && !gone && error === null ? <Text style={styles.done}>{REVIEW_ALL_DONE}</Text> : null}
         {gone ? (
           <View style={styles.card} accessibilityRole="alert">
-            <Text style={styles.cardTitle}>This one changed while you were reading.</Text>
-            <Text style={styles.small}>Nothing was saved.</Text>
+            <Text style={styles.cardTitle}>This one changed or was answered somewhere else.</Text>
             <Button
               title="See what’s waiting now"
               kind="secondary"
@@ -289,7 +293,7 @@ export default function Review() {
           </View>
         ) : null}
         {current?.kind === 'change' ? renderChange(current.item) : null}
-        {current?.kind === 'summary' ? <SummaryChange key={current.id} proposal={current.proposal} onAnswer={() => answered.add(current.id)} /> : null}
+        {current?.kind === 'summary' ? <SummaryChange key={current.id} proposal={current.proposal} onAnswer={(worked) => (worked ? answered.add(current.id) : answered.delete(current.id))} /> : null}
         {current?.kind === 'reminder' ? renderReminder(current.id, current.reminder) : null}
         {current && current.kind !== 'change' && queue.length > 1 ? (
           <TextLink title="Skip for now" onPress={() => {

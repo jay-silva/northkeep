@@ -9,7 +9,7 @@ export * from './project-notes.js';
 export * from './project-notes-crypto.js';
 export * from './project-export.js';
 export * from './project-import.js';
-export { summaryChange, summaryPlace, exactFolder, quoted, viewChange, namedText, type ChangeView, type ShownChange, type ShownText, type SummaryChange } from '@northkeep/domain';
+export { summaryChange, summaryPlace, exactFolder, quoted, quotedAppName, viewChange, namedText, type ChangeView, type ShownChange, type ShownText, type SummaryChange } from '@northkeep/domain';
 export { flatLine, tameOneLine } from './text-safe.js';
 export * from './project-board.js';
 export * from './tidy.js';

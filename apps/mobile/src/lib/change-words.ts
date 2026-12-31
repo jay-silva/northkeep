@@ -16,7 +16,7 @@ export function keepPlace<T extends { id: string }>(queue: readonly T[], shown: 
   return { current: queue[0], gone: false };
 }
 
-const spoken = (pieces: ShownText[]): string => pieces.map((p) => `${p.text}${p.note ? ` (${p.note}) ` : ''}`).join('');
+export const spoken = (pieces: ShownText[]): string => pieces.map((p) => `${p.text}${p.note ? ` (${p.note}) ` : ''}`).join('');
 
 /** Colour and strike-through say nothing to someone listening, so the words do. */
 export function spokenChange(view: ChangeView, isNew = false): string {

@@ -1,4 +1,4 @@
-import { tameOneLine } from './text-safe.js';
+import { flatLine, tameOneLine } from './text-safe.js';
 
 /**
  * ADR 0114 D7: what an approval screen shows for a change. Worked out from the
@@ -295,9 +295,27 @@ export interface SummaryChange {
 
 const SOURCE = /\[m:([A-Za-z0-9_-]{2,80})\]/g;
 
+const all = (one: RegExp): RegExp => new RegExp(one.source, 'gu');
+const NEVER_DRAWN = [all(HIDDEN), all(STRIKE), /(?<![\p{L}\p{M}\p{N}])\p{M}+/gu, /(?<=\p{M}{3})\p{M}+/gu];
+/** Letters that are drawn like a quote mark. */
+const QUOTE_LETTER = /[\u05f2\u1426\u144a\ua78b\ua78c]/gu;
+/** Everything but letters, digits, emoji and everyday punctuation. A list of quote marks would always miss one. */
+const NOT_PLAIN = /[^\p{Lu}\p{Ll}\p{Lt}\p{Lo}\p{M}\p{N}\p{Sc}\p{Extended_Pictographic}\p{Emoji_Modifier} !#-_a-~–—…•·°×÷±⁄©®™§¿¡。、，！？：；（）]/gu;
+
+function plainOnly(text: string): string {
+  const drawn = NEVER_DRAWN.reduce((rest, gone) => rest.replace(gone, ''), flatLine(text));
+  return drawn.replace(QUOTE_LETTER, "'").replace(NOT_PLAIN, "'").replace(/'(?:\s*')+/g, "'").trim();
+}
+
 /** An app's own words, on one line inside quotes they cannot close. */
 export function quoted(text: string, max: number): string {
-  return `“${tameOneLine(text, max).replace(/[“”„‟«»"＂〝〞〟❝❞‹›]/gu, "'")}”`;
+  return `“${tameOneLine(plainOnly(text), max)}”`;
+}
+
+/** The name an app gives itself, in plain letters because our own words follow it. */
+export function quotedAppName(name: string): string {
+  const plain = tameOneLine(name.replace(/^mcp:/, '').split('@')[0]!.replace(/[^A-Za-z0-9 ._-]/g, ''), 40);
+  return plain === '' ? 'An app with no name' : `“${plain}”`;
 }
 
 const PAGE_KINDS: Record<string, string> = { person: 'Person', org: 'Company', property: 'Property', topic: 'Topic' };
@@ -319,37 +337,40 @@ export function exactFolder(scope: string): string {
 
 const SOURCE_NAME_MAX = 60;
 
-/** Two different memories never get the same name: what sets them apart is added, or a number when nothing would show. */
+const LOOKALIKES = new RegExp(`[${[...LOOKS_LIKE.keys()].join('')}]`, 'gu');
+
+/** Two different memories never get the same name: each gets the words only it has, and a number. */
 function sourceNames(ids: Iterable<string>, sourceText: (id: string) => string | null): Map<string, string> {
-  const drawnAs = (text: string): string => [...text.normalize('NFKC')].map((c) => oddLetter(c) ?? c).join('');
-  const names = new Map<string, string>();
-  const used: Array<{ whole: string; short: string }> = [];
+  const groups = new Map<string, Array<{ id: string; text: string; drawn: string }>>();
   for (const id of new Set(ids)) {
-    const text = tameOneLine(sourceText(id) ?? '', Number.MAX_SAFE_INTEGER);
-    if (text === '') continue;
-    const whole = drawnAs(text);
-    const short = drawnAs(tameOneLine(text, SOURCE_NAME_MAX));
-    const twins = used.filter((u) => u.short === short);
-    let name = quoted(text, SOURCE_NAME_MAX) + (tameOneLine(text, SOURCE_NAME_MAX) === text ? '' : ' …');
-    if (twins.length > 0) {
-      const apart = Math.min(...twins.map((t) => firstDifference(t.whole, whole)));
-      if (apart > 0 && twins.every((t) => t.whole !== whole)) {
-        const chars = [...text.normalize('NFKC')];
-        name += ` ${quoted(chars.slice(Math.max(0, apart - 10)).join('') || 'ends there', SOURCE_NAME_MAX)}`;
+    const source = sourceText(id);
+    if (source === null) continue;
+    const text = plainOnly(source.normalize('NFKC')) || 'no words that can be shown';
+    const drawn = text.replace(LOOKALIKES, (c) => LOOKS_LIKE.get(c)!);
+    const short = tameOneLine(drawn, SOURCE_NAME_MAX);
+    groups.set(short, [...(groups.get(short) ?? []), { id, text, drawn }]);
+  }
+  const names = new Map<string, string>();
+  for (const group of groups.values()) {
+    // Sorted, the longest start a text shares with any other is one it shares with a neighbour.
+    const sorted = [...group].sort((x, y) => (x.drawn < y.drawn ? -1 : x.drawn > y.drawn ? 1 : 0));
+    const apart = new Map(sorted.map((m, i) => [m.id, Math.max(...[sorted[i - 1], sorted[i + 1]].map((n) => (n ? sharedStart(m.drawn, n.drawn) : 0)))]));
+    group.forEach(({ id, text }, i) => {
+      let name = quoted(text, SOURCE_NAME_MAX) + (text.length > SOURCE_NAME_MAX ? ' …' : '');
+      if (group.length > 1) {
+        const at = apart.get(id)!;
+        if (at < text.length && at > 0) name += ` ${quoted(text.slice(Math.max(0, at - 10)), SOURCE_NAME_MAX)}`;
+        name += ` (memory ${i + 1} of ${group.length} that start this way)`;
       }
-      name += ` (memory ${twins.length + 1} that starts this way)`;
-    }
-    used.push({ whole, short });
-    names.set(id, name);
+      names.set(id, name);
+    });
   }
   return names;
 }
 
-function firstDifference(a: string, b: string): number {
-  const x = [...a];
-  const y = [...b];
+function sharedStart(a: string, b: string): number {
   let at = 0;
-  while (at < x.length && at < y.length && x[at] === y[at]) at += 1;
+  while (at < a.length && at < b.length && a.charCodeAt(at) === b.charCodeAt(at)) at += 1;
   return at;
 }
 
