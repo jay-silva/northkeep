@@ -9,6 +9,7 @@ import {
   claudeCodeAvailable,
   claudeCodeStatus,
   claudeDesktopStatus,
+  chatgptNeedsKeepLoaded,
   connectChatgpt,
   connectClaudeDesktop,
   connectCursor,
@@ -387,6 +388,33 @@ describe('Codex keeps chats loaded, so a team message can wake them (ADR 0113)',
     write('[profiles.x]\nthread_unload_delay_secs = 5\n');
     connectChatgpt({}, codexPath);
     expect(parseToml(read())[KEY]).toBe(86400);
+  });
+
+  it('gives back a file that starts with a byte-order mark', () => {
+    write('\uFEFFmodel = "a"\n');
+    connectChatgpt({}, codexPath);
+    expect(parseToml(read())[KEY]).toBe(86400);
+    disconnectChatgpt(codexPath);
+    expect(read()).toBe('\uFEFFmodel = "a"\n');
+  });
+
+  it('takes the line out even when the server entry is already gone', () => {
+    write('model = "a"\n');
+    connectChatgpt({}, codexPath);
+    write(`${OURS}\nmodel = "a"\n`);
+    expect(disconnectChatgpt(codexPath)).toEqual({ removed: true });
+    expect(read()).toBe('model = "a"\n');
+    expect(disconnectChatgpt(codexPath)).toEqual({ removed: false });
+  });
+
+  it('knows who connected before the setting existed', () => {
+    expect(chatgptNeedsKeepLoaded(codexPath)).toBe(false);
+    write('[mcp_servers.northkeep]\ncommand = "x"\nargs = []\n');
+    expect(chatgptNeedsKeepLoaded(codexPath)).toBe(true);
+    connectChatgpt({}, codexPath);
+    expect(chatgptNeedsKeepLoaded(codexPath)).toBe(false);
+    write('thread_unload_delay_secs = 0\n[mcp_servers.northkeep]\ncommand = "x"\nargs = []\n');
+    expect(chatgptNeedsKeepLoaded(codexPath)).toBe(false);
   });
 
   it('leaves the same words alone inside a text of yours', () => {

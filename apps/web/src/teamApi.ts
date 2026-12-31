@@ -5,7 +5,7 @@
  */
 import fs from 'node:fs';
 import { TeamError, memzero } from '@northkeep/core';
-import { TeamFile, TeamKeyMismatchError, isDamaged, teamFilePath } from '@northkeep/mcp-server';
+import { TeamFile, TeamKeyMismatchError, chatgptNeedsKeepLoaded, isDamaged, teamFilePath } from '@northkeep/mcp-server';
 import type { UiSession } from './session.js';
 
 interface Response { status: number; body: unknown }
@@ -43,6 +43,7 @@ function view(team: TeamFile, project: string, now: number) {
     team: policy === null ? null : {
       handoffs: policy.handoffs,
       paused: policy.paused,
+      reconnect_chatgpt: policy.members.some((m) => m.app === 'codex') && chatgptNeedsKeepLoaded(),
       members: policy.members.map((m) => ({ id: m.id, name: m.name, app: m.app, chat: m.chat_id.slice(-4), state: team.waitsInCodex(m, now) ? 'queued' : team.reach(m, now), unread: team.unreadCount(m.id) })),
     },
     requests: team.requests(project, now).map((r) => ({ id: r.id, name: r.name, app: r.app, chat: r.chat_id.slice(-4), asked_at: new Date(r.asked_at).toISOString(), takes_over: r.takes_over !== null,

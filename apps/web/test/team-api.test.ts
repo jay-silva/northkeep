@@ -8,7 +8,7 @@ import { handleProjectsApi } from '../src/projectsApi.js';
 import { UiSession } from '../src/session.js';
 
 const passphrase = 'synthetic team panel';
-const saved = { home: process.env.NORTHKEEP_HOME, keychain: process.env.NORTHKEEP_NO_KEYCHAIN };
+const saved = { home: process.env.NORTHKEEP_HOME, keychain: process.env.NORTHKEEP_NO_KEYCHAIN, codex: process.env.NORTHKEEP_CODEX_CONFIG };
 const OPUS = { app: 'claude-code' as const, chat_id: 'opus-session-0001' };
 const ASTRA = { app: 'codex' as const, chat_id: 'astra-thread-0001' };
 let dir: string;
@@ -18,7 +18,7 @@ let lineage: string[];
 
 beforeEach(async () => {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nk-web-team-')));
-  Object.assign(process.env, { NORTHKEEP_HOME: dir, NORTHKEEP_NO_KEYCHAIN: '1' });
+  Object.assign(process.env, { NORTHKEEP_HOME: dir, NORTHKEEP_NO_KEYCHAIN: '1', NORTHKEEP_CODEX_CONFIG: path.join(dir, 'codex.toml') });
   const deviceSecret = Buffer.alloc(32, 7);
   fs.writeFileSync(path.join(dir, 'device.secret'), `${deviceSecret.toString('hex')}\n`, { mode: 0o600 });
   const vaultPath = path.join(dir, 'vault.nkv');
@@ -37,7 +37,7 @@ afterEach(() => {
   session.autoSync.stop();
   session.connectorAutoPush.stop();
   session.lock();
-  for (const [name, value] of [['NORTHKEEP_HOME', saved.home], ['NORTHKEEP_NO_KEYCHAIN', saved.keychain]] as const) {
+  for (const [name, value] of [['NORTHKEEP_HOME', saved.home], ['NORTHKEEP_NO_KEYCHAIN', saved.keychain], ['NORTHKEEP_CODEX_CONFIG', saved.codex]] as const) {
     if (value === undefined) delete process.env[name]; else process.env[name] = value;
   }
   fs.rmSync(dir, { recursive: true, force: true });
@@ -116,6 +116,26 @@ describe('the team routes (ADR 0113)', () => {
     expect(after.body.team.members.map((m: { name: string }) => m.name)).toEqual(['Opus']);
     expect(after.body.messages[0]).toMatchObject({ from: null, text: expect.stringContaining('Astra is no longer on this team') });
     expect(after.body.messages[1].to[0].state).toBe('expired');
+  });
+
+  it('says when a Codex chat has not picked a message up, and when ChatGPT needs connecting again', async () => {
+    ask();
+    const { body } = await letIn();
+    expect(body.team.reconnect_chatgpt).toBe(false);
+    const server = '[mcp_servers.northkeep]\ncommand = "x"\nargs = []\n';
+    fs.writeFileSync(path.join(dir, 'codex.toml'), server);
+    const astra = body.team.members.find((m: { name: string }) => m.name === 'Astra').id;
+    const sent = Date.now() - 3 * 60_000;
+    store((t) => {
+      t.send('garden', OPUS, { to: 'Astra', body: 'Plant the beds' }, sent);
+      t.claimWake({ member_id: astra, project: 'garden', app: 'codex' }, sent);
+      t.wakeSent(astra, true, sent);
+    });
+    const { team } = (await call('GET')).body;
+    expect(team.reconnect_chatgpt).toBe(true);
+    expect(team.members.map((m: { name: string; state: string }) => [m.name, m.state])).toEqual([['Opus', 'closed'], ['Astra', 'queued']]);
+    fs.writeFileSync(path.join(dir, 'codex.toml'), `thread_unload_delay_secs = 86400\n${server}`);
+    expect((await call('GET')).body.team.reconnect_chatgpt).toBe(false);
   });
 
   it('never returns a whole chat id or a record stamp', async () => {

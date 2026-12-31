@@ -39,7 +39,7 @@ Builds on the rules of ADR 0072 and ADR 0079 and leaves their notes, claims and 
 
 1. The NorthKeep server, not a script, can post to its own Claude inbox. *Passed for a background chat: an MCP server woke its own idle chat, with and without the auth line. Not yet seen in a desktop Code tab chat.*
 2. A Codex chat with a question open for the user keeps the question when a message is queued. *Passed in part: the message ran and was not taken as the answer. Whether the question can still be answered afterwards was not seen.*
-3. A Codex chat left idle for hours in the ChatGPT app still wakes, or shows as closed. *Failed: after three hours the message stayed queued until the chat was opened. Codex unloads a chat 60 s after its last viewer leaves (`thread_unload_delay_secs`). On a private app-server, a chat left for 200 s woke in 9 s with the setting at 86400 and never with the default. Connect now writes that setting; the ChatGPT app after hours is still to prove.*
+3. A Codex chat left idle for hours in the ChatGPT app still wakes, or shows as closed. *Failed: after three hours the message stayed queued until the chat was opened. The ChatGPT app lets go of a chat 180 minutes after the user leaves it, or once more than 10 have been left (read from the app's own code), and Codex unloads it 60 s later (`thread_unload_delay_secs`). On a private app-server, a chat left for 200 s woke in 9 s with the setting at 86400 and never with the default. Connect now writes that setting; the ChatGPT app after hours is still to prove.*
 4. A sidecar can wake an Antigravity chat the user started by hand (the tests used chats the sidecar started), and one with a question open keeps the question. In the test, Antigravity cancelled the question before the message was sent. *Passed: a chat started by hand answered within 1 s of the wake. With a question card open, a message whose text named one of the choices changed nothing for 25 s; the card was then answered with the other choice, the answer counted, and the message arrived after it.*
 5. A Claude chat left idle for hours stays running. Today ordinary chats do; the app has a setting that could change that.
 
@@ -309,6 +309,18 @@ Both wounds above are closed on their own scripts, and 520 Keychain failure case
 |---|---|
 | Past 500 newer messages, one just read was cleared within the hour, so its reply was refused | The 500 cap is gone; the daily limit already keeps the file small |
 | A message read while the clock was far ahead was kept too long | Its read time is corrected like the others |
+
+### Review of the Codex setting (new reviewer): CLEARED WITH WOUNDS
+
+No other content in the file was harmed, and the real Codex honours the line. Three wounds, answered here:
+
+| Finding | Answer |
+|---|---|
+| In a file that starts with a byte-order mark, Disconnect left our line | The mark is set aside before comparing |
+| With the server entry already gone, Disconnect left our line | It removes the line anyway |
+| Someone connected before this version never got the setting or heard of it | The Messages page tells them to connect ChatGPT again; KNOWN-LIMITS says so too |
+
+Accepted: a kept chat can keep its own copy of other tool servers (10 chats, 10 copies of a test server); NorthKeep's own stayed at one.
 
 ### Review of the Antigravity add-on (new reviewer): CLEARED WITH WOUNDS, then CLEARED on the third recheck
 

@@ -425,17 +425,18 @@ function assertOnlyOursTouched(
   }
 }
 
-/** Codex unloads a chat 60 s after the user leaves it, and an unloaded chat cannot be woken. */
+/** ChatGPT lets go of a chat about 3 hours after the user leaves it. Codex then unloads it 60 s later, and nothing can wake it. */
 export const CODEX_KEEP_LOADED_SECS = 86_400;
 const KEEP_LOADED_KEY = 'thread_unload_delay_secs';
 const KEEP_LOADED_LINE = `${KEEP_LOADED_KEY} = ${CODEX_KEEP_LOADED_SECS} # NorthKeep: keeps chats loaded so team messages can wake them`;
 
 /** Removes only the exact line NorthKeep wrote. One the user wrote or changed is theirs. */
 function stripKeepLoaded(file: string, text: string): string {
-  const lines = text.split('\n');
+  const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const lines = text.slice(bom.length).split('\n');
   const at = lines.findIndex((line) => line.replace(/\r$/, '') === KEEP_LOADED_LINE);
   if (at === -1) return text;
-  const next = [...lines.slice(0, at), ...lines.slice(at + 1)].join('\n');
+  const next = bom + [...lines.slice(0, at), ...lines.slice(at + 1)].join('\n');
   const { [KEEP_LOADED_KEY]: _ours, ...expected } = parseTomlOrThrow(file, text);
   return stableStringify(parseTomlOrThrow(file, next)) === stableStringify(expected) ? next : text;
 }
@@ -445,6 +446,17 @@ function addKeepLoaded(file: string, text: string): string {
   if (KEEP_LOADED_KEY in parseTomlOrThrow(file, text)) return text;
   const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
   return `${bom}${KEEP_LOADED_LINE}\n${text.slice(bom.length)}`;
+}
+
+/** Connected before NorthKeep wrote the setting, so chats still get unloaded. A number the user set is their choice. */
+export function chatgptNeedsKeepLoaded(configPathOverride?: string): boolean {
+  const file = codexConfigPath(configPathOverride);
+  try {
+    const parsed = parseTomlOrThrow(file, readText(file));
+    return hasNorthkeepServer(parsed) && !(KEEP_LOADED_KEY in parsed);
+  } catch {
+    return false;
+  }
 }
 
 function writeText(file: string, text: string): void {
@@ -527,7 +539,14 @@ export function disconnectChatgpt(configPathOverride?: string): { removed: boole
   if (!fs.existsSync(file)) return { removed: false };
   const text = readText(file);
   const origParsed = parseTomlOrThrow(file, text);
-  if (!hasNorthkeepServer(origParsed)) return { removed: false };
+  if (!hasNorthkeepServer(origParsed)) {
+    // The entry was taken out by hand or by Codex itself; our setting must not outlive it.
+    const rest = stripKeepLoaded(file, text);
+    if (rest === text) return { removed: false };
+    backupOnce(file);
+    writeText(file, rest);
+    return { removed: true };
+  }
 
   const stripped = stripNorthkeepTables(text);
   const strippedParsed = reparseStripped(file, stripped);

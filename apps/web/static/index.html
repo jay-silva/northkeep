@@ -3355,6 +3355,7 @@
         list.appendChild(row);
       }
       out.push(list);
+      if (team.reconnect_chatgpt) out.push(el('p', 'muted', 'Codex chats can miss messages after a few hours. To fix it, connect ChatGPT again in Apps.'));
       const label = el('label', 'team-switch'), box = el('input'); box.type = 'checkbox'; box.checked = team.handoffs; box.dataset.key = 'handoffs';
       box.setAttribute('role', 'switch');
       box.addEventListener('change', async () => {

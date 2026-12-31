@@ -52,6 +52,7 @@ export {
   claudeDesktopStatus,
   codexConfigPath,
   connect,
+  chatgptNeedsKeepLoaded,
   connectChatgpt,
   connectClaudeCode,
   connectClaudeDesktop,
