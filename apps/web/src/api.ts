@@ -1258,6 +1258,8 @@ async function dispatch(
       forgetConnectorPush();
       session.connectorAutoPush.resume();
       const { bearer, old_open } = await startAgainConnector({ ...access, ...(entitlement ? { entitlement } : {}) });
+      // Again: an automatic push may have met the old answer while the request was out.
+      session.connectorAutoPush.resume();
       try {
         const push = await manualPush(session, config.server, deviceSecret, bearer, entitlement);
         return ok({ old_open, pushed: push?.pushed ?? 0 });
