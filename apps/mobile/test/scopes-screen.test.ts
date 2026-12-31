@@ -22,7 +22,7 @@ function syncButtonDisabled(): ts.Expression {
   const buttons = find((n): n is ts.JsxSelfClosingElement => ts.isJsxSelfClosingElement(n) && n.tagName.getText() === 'Button');
   const sync = buttons.find((b) =>
     b.attributes.properties.some(
-      (a) => ts.isJsxAttribute(a) && a.name.getText() === 'title' && a.initializer?.getText() === '"Sync app-written memories"',
+      (a) => ts.isJsxAttribute(a) && a.name.getText() === 'title' && a.initializer?.getText() === '"Sync now"',
     ),
   );
   expect(sync).toBeDefined();

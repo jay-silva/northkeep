@@ -1,33 +1,57 @@
-import React, { useEffect, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { Redirect } from 'expo-router';
+import { Redirect, router, useFocusEffect } from 'expo-router';
 import {
   DEFAULT_CONNECTOR_SERVER_URL,
   PAIRING_CODE_TTL_SECONDS,
   classifyConnectorError,
-  formatPairingCountdown,
   mcpUrlFor,
+  pairingTimeLeft,
   type ConnectorFailure,
 } from '../../src/lib/connect-flow';
+import { plainWords } from '../../src/lib/plain-words';
 import { loadConnectorServerUrl } from '../../src/lib/secure-store';
+import { showToast } from '../../src/lib/toast';
 import { useVaultSession } from '../../src/lib/vault-session';
-import { Button, ErrorNote, colors, type } from '../../src/ui';
+import { LineRow, Say, Step, TextLink } from '../../src/simple';
+import { Button, ErrorNote, colors, type, weight } from '../../src/ui';
 
-export default function PairApp() {
+type AppChoice = 'Claude' | 'ChatGPT' | 'your app';
+
+const WHERE: Record<AppChoice, { find: string; then: string }> = {
+  Claude: { find: 'In Claude, open Settings, Connectors, Add custom connector', then: 'Paste the address there.' },
+  ChatGPT: {
+    find: 'In ChatGPT, open Settings, Connectors, Create',
+    then: 'Name it NorthKeep, paste the address, and pick OAuth.',
+  },
+  'your app': { find: 'In the app, add a custom connector', then: 'Paste the address there.' },
+};
+
+export default function ConnectApp() {
   const session = useVaultSession();
-
-  const [savedServer, setSavedServer] = useState<string | null>(null);
+  const [server, setServer] = useState<string | null>(null);
+  const [app, setApp] = useState<AppChoice | null>(null);
   const [pair, setPair] = useState<{ code: string; expiresAt: number } | null>(null);
-  const [pairBusy, setPairBusy] = useState(false);
-  const [pairError, setPairError] = useState<ConnectorFailure | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<ConnectorFailure | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [copiedWhat, setCopiedWhat] = useState<string | null>(null);
+  const [help, setHelp] = useState(false);
+  const [nothingShared, setNothingShared] = useState(false);
+  const [skipFolder, setSkipFolder] = useState(false);
+  // A late answer must not show a code under another app's name.
+  const ask = useRef(0);
+
+  const scopeStore = session.connectorScopeStore;
+  // Checked on every return, since a folder may have been turned on meanwhile.
+  useFocusEffect(
+    useCallback(() => {
+      void scopeStore.load().then((scopes) => setNothingShared(scopes.length === 0));
+    }, [scopeStore]),
+  );
 
   useEffect(() => {
-    void (async () => {
-      setSavedServer(await loadConnectorServerUrl());
-    })();
+    void loadConnectorServerUrl().then((saved) => setServer(saved ?? DEFAULT_CONNECTOR_SERVER_URL));
   }, []);
 
   useEffect(() => {
@@ -39,85 +63,128 @@ export default function PairApp() {
   if (session.status === 'locked') return <Redirect href="/unlock" />;
   if (session.status === 'unlinked') return <Redirect href="/onboarding" />;
 
-  const effectiveServer = savedServer ?? DEFAULT_CONNECTOR_SERVER_URL;
-  const mcpUrl = mcpUrlFor(effectiveServer);
-  const pairSecondsLeft = pair ? Math.round((pair.expiresAt - nowMs) / 1000) : 0;
-  const pairExpired = pair !== null && pairSecondsLeft <= 0;
+  const url = server === null ? null : mcpUrlFor(server);
+  const left = pair ? Math.round((pair.expiresAt - nowMs) / 1000) : 0;
 
-  function copy(label: string, value: string) {
-    void Clipboard.setStringAsync(value);
-    setCopiedWhat(label);
+  function copy(value: string) {
+    void Clipboard.setStringAsync(value).then(() => showToast('Copied'));
   }
 
-  function onPair() {
-    setPairBusy(true);
-    setPairError(null);
+  function choose(next: AppChoice | null) {
+    ask.current += 1;
+    setApp(next);
+    setPair(null);
+    setFailure(null);
+    setBusy(false);
+    setHelp(false);
+    setSkipFolder(false);
+  }
+
+  function getCode() {
+    const mine = ++ask.current;
+    setBusy(true);
+    setFailure(null);
     void (async () => {
       try {
         const code = await session.connectorStartPairing();
+        if (mine !== ask.current) return;
         setNowMs(Date.now());
         setPair({ code, expiresAt: Date.now() + PAIRING_CODE_TTL_SECONDS * 1000 });
       } catch (err) {
-        setPairError(classifyConnectorError(err));
+        if (mine === ask.current) setFailure(classifyConnectorError(err));
       } finally {
-        setPairBusy(false);
+        if (mine === ask.current) setBusy(false);
       }
     })();
   }
 
+  const problem = failure ? (
+    <>
+      <ErrorNote message={plainWords(failure.message)} />
+      {failure.errorKind === 'subscription-required' ? (
+        <Button title="See the subscription" kind="secondary" onPress={() => router.push('/subscription')} />
+      ) : null}
+    </>
+  ) : null;
+
+  if (app === null) {
+    return (
+      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+        <Text accessibilityRole="header" style={styles.title}>Which app?</Text>
+        <View>
+          <LineRow title="Claude" onPress={() => choose('Claude')} />
+          <LineRow title="ChatGPT" onPress={() => choose('ChatGPT')} />
+          <LineRow title="Another app" onPress={() => choose('your app')} />
+        </View>
+      </ScrollView>
+    );
+  }
+
+  if (pair === null && nothingShared && !skipFolder) {
+    return (
+      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+        <Text accessibilityRole="header" style={styles.title}>First, pick what {app} can see</Text>
+        <Text style={styles.body}>It can’t see anything until you turn on a folder.</Text>
+        <Button title="Pick a folder" onPress={() => router.push('/sharing/scopes?then=connect')} />
+        <TextLink title="Skip for now" onPress={() => setSkipFolder(true)} />
+      </ScrollView>
+    );
+  }
+
+  if (pair === null) {
+    return (
+      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+        <Text accessibilityRole="header" style={styles.title}>Connect {app}</Text>
+        <Step n={1} title="Copy this address">
+          <Text style={styles.address} selectable>{url ?? ' '}</Text>
+          <Button title="Copy" disabled={url === null} onPress={() => url !== null && copy(url)} />
+        </Step>
+        <Step n={2} title={WHERE[app].find}>
+          <Text style={styles.muted}>{WHERE[app].then}</Text>
+          {app === 'ChatGPT' ? <TextLink title="I don’t see Create" expanded={help} onPress={() => setHelp((was) => !was)} /> : null}
+          {help ? (
+            <Text style={styles.muted}>
+              Turn on Developer Mode in ChatGPT: Settings, Connectors, Advanced. Some accounts have it under Security.
+              Some plans don’t offer it.
+            </Text>
+          ) : null}
+        </Step>
+        <Step n={3} title={`When ${app} opens a page asking for a code, come back here`}>
+          <Button title="Get my code" kind="secondary" busy={busy} onPress={getCode} />
+          {problem}
+        </Step>
+        <TextLink title="Pick another app" onPress={() => choose(null)} />
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Text style={styles.footnote}>
-        Generate a one-time code, then add NorthKeep as a connector in Claude, ChatGPT, or Manus.
-        You only do this once per app.
-      </Text>
-      <Button
-        title={pair ? 'New code' : 'Pair an AI app'}
-        kind={pair ? 'secondary' : 'primary'}
-        onPress={onPair}
-        busy={pairBusy}
-        style={styles.stackedButton}
-      />
-      {pairError ? <ErrorNote message={pairError.message} /> : null}
-      {pair ? (
-        <View style={styles.pairCard}>
-          <Text style={styles.pairLabel}>Pairing code</Text>
-          <Text style={styles.pairCode} selectable>
-            {pair.code}
-          </Text>
-          <Text style={styles.pairCountdown}>
-            {pairExpired
-              ? 'This code expired. Generate a new one.'
-              : `Expires in ${formatPairingCountdown(pairSecondsLeft)}`}
-          </Text>
-          <Pressable
-            onPress={() => copy('code', pair.code)}
-            accessibilityRole="button"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Text style={styles.copyLink}>{copiedWhat === 'code' ? 'Copied.' : 'Copy code'}</Text>
-          </Pressable>
-          <Text style={styles.pairLabel}>Connector URL</Text>
-          <Text style={styles.monoText} selectable>
-            {mcpUrl}
-          </Text>
-          <Pressable
-            onPress={() => copy('mcp2', mcpUrl)}
-            accessibilityRole="button"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Text style={styles.copyLink}>{copiedWhat === 'mcp2' ? 'Copied.' : 'Copy connector URL'}</Text>
-          </Pressable>
-          <Text style={styles.confirmBody}>
-            In your AI app, add a custom connector (an MCP server) with this URL. When the app
-            opens NorthKeep's consent page, enter this code and approve.
-          </Text>
-          <Text style={styles.pairWarning}>
-            Treat this pairing code like a key. Enter it only on the consent page your AI app
-            opens. NorthKeep will never ask you for it.
-          </Text>
-        </View>
+      <Text accessibilityRole="header" style={styles.title}>Your code for {app}</Text>
+      {left > 0 ? (
+        <>
+          <View style={styles.codeBox}>
+            <Text style={styles.code} selectable adjustsFontSizeToFit numberOfLines={1}>{pair.code}</Text>
+          </View>
+          <Button title="Copy" kind="secondary" onPress={() => copy(pair.code)} />
+        </>
       ) : null}
+      <Say strong={`Use it only on the NorthKeep page that ${app} opens.`}>
+        We’ll never ask for it by email, text or phone.
+      </Say>
+      <Text style={styles.muted}>{pairingTimeLeft(left)}</Text>
+      {problem}
+      {left <= 0 ? <Button title="Get a new code" kind="secondary" busy={busy} onPress={getCode} /> : null}
+      {app === 'ChatGPT' ? (
+        <Text style={styles.body}>Then, in each new chat, press +, More, and turn on NorthKeep.</Text>
+      ) : null}
+      <Button
+        title="I’ve used it"
+        onPress={() => {
+          showToast(`Try asking ${app} what it remembers.`);
+          router.back();
+        }}
+      />
     </ScrollView>
   );
 }
@@ -126,35 +193,11 @@ const mono = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 20, paddingBottom: 48 },
-  footnote: { ...type.footnote, color: colors.muted, marginBottom: 8 },
-  copyLink: { ...type.subhead, color: colors.accent, fontWeight: '600', paddingVertical: 12 },
-  monoText: { color: colors.text, fontSize: 13, lineHeight: 20, fontFamily: mono },
-  confirmBody: { ...type.subhead, color: colors.text, marginBottom: 8 },
-  stackedButton: { marginTop: 12 },
-  pairCard: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 16,
-    marginTop: 8,
-  },
-  pairLabel: {
-    ...type.caption,
-    color: colors.muted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginTop: 8,
-    marginBottom: 4,
-  },
-  pairCode: {
-    color: colors.text,
-    fontSize: 34,
-    fontWeight: '700',
-    letterSpacing: 4,
-    fontFamily: mono,
-  },
-  pairCountdown: { ...type.footnote, color: colors.warnText, fontWeight: '600', marginTop: 4 },
-  pairWarning: { ...type.footnote, color: colors.warnText, fontWeight: '600' },
+  content: { padding: 20, paddingBottom: 48, gap: 18 },
+  title: { ...type.title, color: colors.text },
+  body: { ...type.callout, fontWeight: weight.regular, color: colors.text },
+  muted: { ...type.callout, fontWeight: weight.regular, color: colors.muted },
+  address: { color: colors.text, fontSize: 15, lineHeight: 22, fontFamily: mono, backgroundColor: colors.card, borderRadius: 12, padding: 14 },
+  codeBox: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 14, padding: 20, alignItems: 'center' },
+  code: { color: colors.text, fontSize: 34, fontWeight: weight.bold, letterSpacing: 4, fontFamily: mono },
 });

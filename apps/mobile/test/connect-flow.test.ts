@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import {
   ConnectorPushUnknownError,
   ConnectorStalePushError,
-  holdMessage,
   LAPSED_UNSHARE_HINT,
   UNSHARE_FAILED_MESSAGE,
   UNSHARE_LOCAL_SAVE_FAILED_MESSAGE,
@@ -26,8 +25,9 @@ import {
   canSyncNow,
   classifyConnectorError,
   connectorSyncSummary,
-  formatPairingCountdown,
+  pairingTimeLeft,
   mcpUrlFor,
+  heldMessage,
   newlySharedMessage,
   phoneVaultStamp,
   runConnectorSyncNow,
@@ -46,7 +46,6 @@ import {
 } from '../src/lib/connect-flow.js';
 import {
   CONVERSATIONS_SCOPE,
-  JOURNAL_HONESTY_NOTE,
   JOURNAL_PATTERN_SCHEDULED_TASK,
   JOURNAL_PATTERN_STANDING_INSTRUCTION,
   JOURNAL_SEED_MEMORY,
@@ -139,13 +138,13 @@ describe('mcpUrlFor / defaults', () => {
   });
 });
 
-describe('formatPairingCountdown', () => {
-  it('renders m:ss and clamps at 0:00', () => {
-    expect(formatPairingCountdown(600)).toBe('10:00');
-    expect(formatPairingCountdown(61)).toBe('1:01');
-    expect(formatPairingCountdown(9)).toBe('0:09');
-    expect(formatPairingCountdown(0)).toBe('0:00');
-    expect(formatPairingCountdown(-5)).toBe('0:00');
+describe('pairingTimeLeft', () => {
+  it('says how long the code works, and when it stopped', () => {
+    expect(pairingTimeLeft(600)).toBe('Good for 10 minutes.');
+    expect(pairingTimeLeft(61)).toBe('Good for 2 minutes.');
+    expect(pairingTimeLeft(9)).toBe('Good for 9 seconds.');
+    expect(pairingTimeLeft(0)).toBe('This code ran out.');
+    expect(pairingTimeLeft(-5)).toBe('This code ran out.');
   });
 });
 
@@ -490,7 +489,7 @@ describe('runConnectorSyncNow', () => {
     });
     expect(outcome).toMatchObject({ kind: 'synced', added: 1, newlyShared: ['project:hosted-thing'] });
     expect(connectorSyncSummary(outcome as never)).toContain(newlySharedMessage('project:hosted-thing'));
-    expect(newlySharedMessage('project:hosted-thing')).toMatch(/now marked Shared\. Later edits to it are pushed/);
+    expect(newlySharedMessage('project:hosted-thing')).toBe('Hosted Thing came from a connected app, so it is shared. You can turn that off above.');
   });
 
   it('still refuses without a pairing, and never calls the connector', async () => {
@@ -522,7 +521,7 @@ describe('runConnectorSyncNow', () => {
       newlyShared: [],
     });
     const summary = connectorSyncSummary(outcome as never);
-    expect(summary).toContain(holdMessage('held-one'));
+    expect(summary).toContain(heldMessage('Held One'));
     expect(summary).not.toContain('project:project:');
     expectSteeringClean(summary);
   });
@@ -590,7 +589,7 @@ describe('phoneVaultStamp (ADR 0063 D5 on the phone)', () => {
     const outcome = await runShareScopes(ports);
     expect(outcome).toEqual({ kind: 'failed', errorKind: 'other', message: PHONE_NOT_IN_SYNC_MESSAGE });
     expect(PHONE_NOT_IN_SYNC_MESSAGE).toBe(
-      'This phone is not in sync with your other devices yet, so nothing was shared. Let sync finish, then share again.',
+      'This phone doesn’t match your other devices yet, so nothing was shared. Wait a minute, then share again.',
     );
     expect(saves).toEqual([]);
     expect(pushes).toBe(0);
@@ -700,7 +699,7 @@ describe('classifyConnectorError', () => {
       message: CONNECTOR_PRIVATE_BETA_MESSAGE,
     });
     expect(result.message).not.toContain('sync server');
-    expect(result.message).toContain('connector server');
+    expect(result.message).toContain('its owner has turned on');
     expectSteeringClean(result.message);
   });
 
@@ -744,16 +743,16 @@ describe('connectorSyncSummary', () => {
   it('reads naturally for the common cases', () => {
     expect(connectorSyncSummary({ added: 0, forgotten: 0, deduped: 0 })).toBe('No new memories from your AI apps.');
     expect(connectorSyncSummary({ added: 1, forgotten: 0, deduped: 0 })).toContain(
-      '1 new memory from your AI apps came into your vault.',
+      '1 new memory from your AI apps came in.',
     );
     const full = connectorSyncSummary({ added: 2, forgotten: 1, deduped: 3 });
-    expect(full).toContain('2 new memories from your AI apps came into your vault.');
-    expect(full).toContain('1 forget was applied.');
-    expect(full).toContain('3 were already in your vault.');
+    expect(full).toContain('2 new memories from your AI apps came in.');
+    expect(full).toContain('1 was deleted.');
+    expect(full).toContain('3 were already here.');
   });
 
   it('never claims the phone pushed anything back (ADR 0063 D1)', () => {
-    expect(connectorSyncSummary({ added: 2, forgotten: 0, deduped: 0 })).toBe('2 new memories from your AI apps came into your vault.');
+    expect(connectorSyncSummary({ added: 2, forgotten: 0, deduped: 0 })).toBe('2 new memories from your AI apps came in.');
   });
 });
 
@@ -763,7 +762,7 @@ describe('journal recipe (WS3) exact strings', () => {
     expect(CONVERSATIONS_SCOPE).toBe('conversations');
     expect(JOURNAL_SEED_MEMORY.type).toBe('semantic');
     expect(JOURNAL_SEED_MEMORY.content).toBe(
-      'This scope holds automatic chat summaries from my AI apps.',
+      'This folder holds notes my AI apps save about our chats.',
     );
   });
 
@@ -773,9 +772,6 @@ describe('journal recipe (WS3) exact strings', () => {
     );
     expect(JOURNAL_PATTERN_STANDING_INSTRUCTION).toBe(
       'Store this in NorthKeep as a procedural memory in scope "conversations": At the end of each substantive conversation, write a concise summary of it to NorthKeep as one episodic memory in scope "conversations". Do this when the conversation is winding down, or whenever I say "log this".',
-    );
-    expect(JOURNAL_HONESTY_NOTE).toBe(
-      'these summaries live in a shared scope, so they sit on the connector encrypted at rest until they sync into your vault. After a Sync you can unshare the scope any time; the server copies delete and your vault keeps everything.',
     );
   });
 
@@ -798,8 +794,7 @@ describe('the user-facing copy stays steering-clean and em-dash-free', () => {
       JOURNAL_SEED_MEMORY.content,
       JOURNAL_PATTERN_SCHEDULED_TASK,
       JOURNAL_PATTERN_STANDING_INSTRUCTION,
-      JOURNAL_HONESTY_NOTE,
-      connectorSyncSummary({ added: 2, forgotten: 1, deduped: 1 }),
+          connectorSyncSummary({ added: 2, forgotten: 1, deduped: 1 }),
     ]) {
       expectSteeringClean(s);
     }

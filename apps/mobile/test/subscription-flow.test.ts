@@ -80,7 +80,7 @@ describe('what the screen offers', () => {
 
   it('tells a vault on the free list it needs no subscription', async () => {
     expect(viewMessage(await view({ status: 404, body: {} }))).toBe(
-      'This vault does not need a subscription on this sync server.',
+      'Your server doesn’t need a subscription.',
     );
   });
 
@@ -90,7 +90,7 @@ describe('what the screen offers', () => {
     const w = world({ replies: { '/api/subscription': status({}) } });
     const none = await loadSubscription(w.server, null);
     expect(none).toEqual({ kind: 'unavailable', free: false });
-    expect(viewMessage(none)).toBe('There is nothing to buy here for this vault.');
+    expect(viewMessage(none)).toBe('There is nothing to buy here.');
   });
 
   it('never names a web price, a site or a link', async () => {
@@ -138,8 +138,8 @@ describe('a purchase that does not pay (review of ADR 0110)', () => {
     const endsAt = Date.UTC(2027, 0, 12, 12);
     const text = async (renews: boolean, webPaid: boolean) =>
       viewMessage(await view(status({ paid: true, may_bill: true, renews, ends_at: endsAt }, { paid: webPaid, may_bill: true })));
-    expect(await text(true, true)).toContain('Two subscriptions are billing you');
-    expect(await text(false, true)).toMatch(/^Your Apple subscription ends on .*2027\. Your other subscription keeps this vault syncing\./);
+    expect(await text(true, true)).toContain('You’re paying twice');
+    expect(await text(false, true)).toMatch(/^Your Apple subscription ends on .*2027\. Your other subscription keeps your devices the same\./);
     expect(await text(false, false)).toContain('There is a problem with the payment for your other one.');
   });
 });
@@ -153,7 +153,7 @@ describe('after the hosted data is deleted', () => {
     expect(await text({}, paid)).toContain('Cancel it in NorthKeep on your Mac.');
     expect(await text(paid, paid)).toContain('Cancel the Apple one below and the other in NorthKeep on your Mac.');
     expect(await text({ ...paid, renews: false }, paid)).toContain('The Apple one will not renew. Cancel the other in NorthKeep on your Mac.');
-    expect(await text({})).toBe('You deleted the hosted data for this vault, so there is nothing to subscribe to.');
+    expect(await text({})).toBe('You deleted your online copy, so there is nothing to subscribe to.');
   });
 });
 

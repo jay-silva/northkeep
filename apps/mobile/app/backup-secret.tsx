@@ -4,7 +4,6 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   View,
   type AppStateStatus,
@@ -20,7 +19,8 @@ import {
 } from '../src/lib/clipboard-clear';
 import { loadDeviceSecretHex } from '../src/lib/secure-store';
 import { useVaultSession } from '../src/lib/vault-session';
-import { Button, ErrorNote, FieldLabel, colors, type } from '../src/ui';
+import { Say, SwitchRow, TextLink } from '../src/simple';
+import { Button, ErrorNote, colors, type, weight } from '../src/ui';
 
 export default function BackupSecret() {
   const session = useVaultSession();
@@ -31,6 +31,7 @@ export default function BackupSecret() {
   );
   const [noDeviceAuth, setNoDeviceAuth] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showing, setShowing] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
 
   const onboardingRef = useRef(onboarding);
@@ -90,7 +91,7 @@ export default function BackupSecret() {
         const level = await LocalAuthentication.getEnrolledLevelAsync();
         if (level !== LocalAuthentication.SecurityLevel.NONE) {
           const result = await LocalAuthentication.authenticateAsync({
-            promptMessage: 'Show your recovery secret',
+            promptMessage: 'Show your recovery key',
           });
           if (!result.success) {
             setState('denied');
@@ -123,6 +124,7 @@ export default function BackupSecret() {
         wentBackground = true;
         setSecretHex(null);
         setCopied(false);
+        setShowing(false);
         setState('checking');
       } else if (next === 'active' && wentBackground) {
         wentBackground = false;
@@ -159,103 +161,75 @@ export default function BackupSecret() {
     })();
   }
 
-  function finishOnboarding(to: 'sync' | 'memories') {
+  function finishOnboarding() {
     session.consumeJustCreatedVault();
-    if (to === 'sync') {
-      router.replace({ pathname: '/sync-setup', params: { from: 'onboarding' } });
-    } else {
-      router.replace('/memories');
-    }
+    router.replace({ pathname: '/sync-setup', params: { from: 'onboarding' } });
   }
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Stack.Screen options={{ headerBackVisible: !onboarding, gestureEnabled: !onboarding }} />
 
-      <Text style={styles.title}>Save your recovery secret</Text>
-      <Text style={styles.body}>
-        This is your recovery secret. It pairs with your passphrase: you need both to open your
-        vault on a new phone. NorthKeep never sees either one and cannot recover them for you.
+      <Text accessibilityRole="header" style={styles.title}>
+        {onboarding ? 'Save your recovery key' : 'Recovery key'}
       </Text>
+      <Text style={styles.body}>Lose this phone and you’ll need it, with your password.</Text>
+      <Say strong="We don’t have a copy.">
+        Anyone who finds this key can read and change the folders you share, and delete your online copy. With your
+        password, they can read everything.
+      </Say>
       <Text style={styles.body}>
-        Save it in a password manager, or write it down and keep it somewhere safe. If you lose
-        this phone without a copy of this secret, your vault is gone.
+        It opens your memories but doesn’t hold them. Turn on Your devices to keep a copy too. A Mac also
+        needs the file vault.nkv.
       </Text>
 
-      {state === 'checking' ? <Text style={styles.body}>Preparing...</Text> : null}
+      {state === 'checking' ? <Text style={styles.muted}>One moment…</Text> : null}
 
       {state === 'denied' ? (
         <>
-          <ErrorNote message="Authentication is required to show the recovery secret." />
+          <ErrorNote message="Use Face ID or your passcode to see the key." />
           <Button title="Try again" onPress={() => void reveal()} />
         </>
       ) : null}
 
       {state === 'error' ? (
         <>
-          <ErrorNote message="Something went wrong while preparing your recovery secret." />
-          <Button title="Retry" onPress={() => void reveal()} />
+          <ErrorNote message="Something went wrong getting your key." />
+          <Button title="Try again" onPress={() => void reveal()} />
         </>
       ) : null}
 
-      {state === 'missing' ? (
-        <ErrorNote message="There is no device secret on this phone yet. Create or link a vault first." />
-      ) : null}
+      {state === 'missing' ? <ErrorNote message="This phone has no recovery key yet. Set up NorthKeep first." /> : null}
 
       {state === 'ready' && secretHex ? (
         <>
           {noDeviceAuth ? (
-            <Text style={styles.warnNote}>
-              This phone has no passcode or biometrics set up, so the secret is shown without an
-              authentication check. Anyone who can open this phone could view it.
-            </Text>
+            <Text style={styles.warn}>This phone has no passcode, so anyone holding it can see this key.</Text>
           ) : null}
-          <FieldLabel>Your recovery secret</FieldLabel>
-          <View style={styles.secretCard}>
-            <Text style={styles.secretText} selectable>
-              {formatDeviceSecretGroups(secretHex)}
-            </Text>
-          </View>
-          <Button title="Copy secret" kind="secondary" onPress={onCopy} />
+          <Button title="Copy" onPress={onCopy} />
           {copied ? (
             <Text style={styles.notice}>
-              Copied. Paste it into your password manager now. NorthKeep clears the secret from
-              this phone's clipboard after about a minute.
+              Copied. Paste it somewhere safe now. We clear it from this phone’s clipboard after about a minute.
             </Text>
           ) : null}
-
+          {showing ? (
+            <View style={styles.keyBox}>
+              <Text style={styles.key} selectable>
+                {formatDeviceSecretGroups(secretHex)}
+              </Text>
+            </View>
+          ) : null}
+          <TextLink
+            title={showing ? 'Hide the key' : 'Show the key to write it down'}
+            expanded={showing}
+            onPress={() => setShowing((was) => !was)}
+          />
           {onboarding ? (
             <>
-              <View style={styles.switchRow}>
-                <Text style={styles.switchLabel}>I saved my recovery secret</Text>
-                <Switch
-                  value={confirmed}
-                  onValueChange={setConfirmed}
-                  accessibilityLabel="I saved my recovery secret"
-                  accessibilityHint="Required before you can continue"
-                />
-              </View>
-              <Text style={styles.footnote}>
-                Next, you can turn on sync to keep an end-to-end encrypted copy of your vault on
-                your account.
-              </Text>
-              <Button
-                title="Turn on sync"
-                onPress={() => finishOnboarding('sync')}
-                disabled={!confirmed}
-                style={styles.stackedButton}
-              />
-              <Button
-                title="Not now"
-                kind="secondary"
-                onPress={() => finishOnboarding('memories')}
-                disabled={!confirmed}
-                style={styles.stackedButton}
-              />
+              <SwitchRow title="I keep a copy somewhere else" value={confirmed} onValueChange={setConfirmed} />
+              <Button title="Continue" onPress={finishOnboarding} disabled={!confirmed} />
             </>
-          ) : (
-            <Button title="Done" onPress={() => router.back()} style={styles.stackedButton} />
-          )}
+          ) : null}
         </>
       ) : null}
     </ScrollView>
@@ -264,34 +238,12 @@ export default function BackupSecret() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 20, paddingBottom: 48 },
-  title: { ...type.title, color: colors.text, marginBottom: 8 },
-  body: { ...type.subhead, color: colors.muted, marginBottom: 8 },
-  warnNote: { ...type.footnote, color: colors.warnText, marginBottom: 12 },
-  secretCard: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 10,
-    padding: 14,
-    marginBottom: 12,
-  },
-  secretText: {
-    color: colors.text,
-    fontSize: 16,
-    lineHeight: 26,
-    letterSpacing: 0.5,
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-  },
-  notice: { ...type.footnote, color: '#4cc38a', marginTop: 8 },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginVertical: 16,
-    gap: 12,
-  },
-  switchLabel: { ...type.subhead, color: colors.text, flex: 1 },
-  footnote: { ...type.footnote, color: colors.muted, marginBottom: 12 },
-  stackedButton: { marginTop: 12 },
+  content: { padding: 20, paddingBottom: 48, gap: 16 },
+  title: { ...type.title, color: colors.text },
+  body: { ...type.callout, fontWeight: weight.regular, color: colors.text },
+  muted: { ...type.subhead, color: colors.muted },
+  warn: { ...type.subhead, color: colors.warnText },
+  notice: { ...type.subhead, color: colors.success, fontWeight: weight.medium },
+  keyBox: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: 16 },
+  key: { color: colors.text, fontSize: 18, lineHeight: 30, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
 });

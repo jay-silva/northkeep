@@ -12,20 +12,20 @@ export default function Apps() {
   const { shared, loading } = useSharedScopes();
   if (session.status === 'locked') return <Redirect href="/unlock" />;
   if (session.status === 'unlinked') return <Redirect href="/onboarding" />;
+  // Only for people already using it; no new sharing with people until it is rebuilt.
+  const withPeople = session.listSharedBrains().length > 0;
   const count = shared?.size ?? 0;
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View>
         <LineRow
-          title="What apps can read"
+          title="Web and phone apps"
           note={!loading && shared === null ? SHARING_UNKNOWN : null}
-          tags={count > 0 ? [{ text: `${count} shared`, warn: true }] : []}
+          tags={count > 0 ? [{ text: `${count} ${count === 1 ? 'folder' : 'folders'} shared`, warn: true }] : []}
           onPress={() => router.push('/sharing/scopes')}
         />
-        <LineRow title="Connect an app" onPress={() => router.push('/sharing/pair')} />
-        <LineRow title="How sharing works" onPress={() => router.push('/sharing')} />
-        <LineRow title="Keep a journal" onPress={() => router.push('/journal-setup')} />
-        <LineRow title="Shared folders" onPress={() => router.push('/brains')} />
+        <LineRow title="Save notes from my chats" onPress={() => router.push('/journal-setup')} />
+        {withPeople ? <LineRow title="Shared with people" onPress={() => router.push('/brains')} /> : null}
       </View>
     </ScrollView>
   );

@@ -347,31 +347,31 @@ export function deletionNotice(preview: HostedPreview, opts: NoticeOptions): Del
   const warnings: string[] = [];
   const total = preview.waiting === null ? null : waitingTotal(preview.waiting);
   if (total === null) {
-    warnings.push(`We could not check whether your AI apps saved anything that has not reached ${here}. Anything still waiting will be erased.`);
+    warnings.push(`We couldn’t check for new notes from your AI apps. Any that haven’t reached ${here} will be erased.`);
   } else if (total > 0) {
     warnings.push(
       `${waitingWords(preview.waiting!)} your AI apps saved ${total === 1 ? 'has' : 'have'} not reached ${here} and will be erased. ${keepHint(preview.waiting!, opts)}`.trim(),
     );
   }
-  if (opts.behind === true) warnings.push(`The synced copy has changes that are not on ${here}. Sync first if you want to keep them.`);
-  if (opts.behind === null) warnings.push(`We could not check whether ${here} has the newest copy of your vault.`);
+  if (opts.behind === true) warnings.push(`The online copy has changes that aren’t on ${here}. Update this device first to keep them.`);
+  if (opts.behind === null) warnings.push(`We couldn’t check whether ${here} has your newest memories.`);
   if (preview.brains_owned === null) {
-    warnings.push('We could not check whether you own any shared brains. Any you own will end for every member.');
+    warnings.push('We couldn’t check whether you share brains with people. Any you own will end for everyone in them.');
   } else if (preview.brains_owned > 0) {
-    warnings.push(`You own ${many(preview.brains_owned, 'shared brain')}. ${preview.brains_owned === 1 ? 'It' : 'They'} will end for every member.`);
+    warnings.push(`You own ${many(preview.brains_owned, 'shared brain')}. ${preview.brains_owned === 1 ? 'It' : 'They'} will end for everyone in ${preview.brains_owned === 1 ? 'it' : 'them'}.`);
   }
   if (opts.unasked !== undefined && opts.unasked.length > 0) {
     const names = opts.unasked.map(serverName).join(' and ');
     const them = opts.unasked.length === 1 ? 'it' : 'them';
     warnings.push(
-      `${here[0]!.toUpperCase()}${here.slice(1)} does not use ${names} now, so we have not asked ${them} anything. We close ${them} in case you used ${them} before.${opts.unasked.some((s) => s.service === 'sync') ? ' Any shared brains you own there will end for every member.' : ''}`,
+      `${here[0]!.toUpperCase()}${here.slice(1)} doesn’t use ${names} now. We delete there too, in case you did before.${opts.unasked.some((s) => s.service === 'sync') ? ' Any shared brains you own there will end for everyone in them.' : ''}`,
     );
   }
   warnings.push(
-    `If ${here} is your only device, it will hold the only copy of your vault.`,
-    'Syncing stops on all your devices now. Our copy is erased in about an hour. The recovery history our database provider keeps lasts longer than that.',
-    `This cannot be undone. This vault and the devices linked to it can never use hosted sync or Cloud Connect again${opts.device === 'computer' ? ', even with a new vault' : ''}.`,
-    'This does not cancel a subscription.',
+    `If ${here} is your only device, it will hold your only copy.`,
+    'Your devices stop matching right away. Our copy is erased in about an hour. Our database provider’s backups last longer.',
+    `This can’t be undone. These devices can never use our online copy or web apps again${opts.device === 'computer' ? ', even if you start over' : ''}.`,
+    'This doesn’t cancel your subscription.',
   );
   return {
     goes: ['The synced copy of your vault', 'Everything you share through Cloud Connect', 'The sign-ins of your connected AI apps'],

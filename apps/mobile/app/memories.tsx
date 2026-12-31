@@ -171,7 +171,7 @@ export default function Memories() {
           </View>
         }
         ListEmptyComponent={
-          query !== null && query.trim() === '' ? null : <Text style={styles.empty}>{query !== null ? 'Nothing found.' : 'Nothing here yet.'}</Text>
+          query !== null && query.trim() === '' ? null : <Text style={styles.empty}>{query !== null ? 'Nothing found.' : tab === 'memories' ? 'Nothing here yet. Type something above and save it.' : 'Nothing here yet.'}</Text>
         }
       />
     </View>
