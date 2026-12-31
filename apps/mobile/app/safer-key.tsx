@@ -15,7 +15,7 @@ export default function SaferKey() {
   const insets = useSafeAreaInsets();
   // `server`: after "Delete my online copy", the one whose answer named another copy.
   const { page, server } = useLocalSearchParams<{ page?: string; server?: string }>();
-  const [step, setStep] = useState<KeyStep>(page === 'moved' || page === 'close' ? page : 'safer');
+  const [step, setStep] = useState<KeyStep>(page === 'moved' || page === 'close' || page === 'empty' ? page : 'safer');
   const [then, setThen] = useState<KeyStep | null>(null);
   const [closed, setClosed] = useState(false);
   const [busy, setBusy] = useState(false);

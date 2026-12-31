@@ -82,7 +82,7 @@ import {
   type VaultStamp,
 } from '@northkeep/sync';
 import { setAppBadge } from './app-badge';
-import { DEFAULT_CONNECTOR_SERVER_URL, allowlistHashFromToken, phoneVaultStamp, PhoneNotInSyncError, phoneVaultStampV2, vaultServerHashForPhone } from './connect-flow';
+import { DEFAULT_CONNECTOR_SERVER_URL, allowlistHashFromToken, phoneVaultStamp, PhoneNotInSyncError, phoneVaultStampV2, vaultServerHashForPhone, keyRow, type KeyRow } from './connect-flow';
 import {
   noReview,
   notNowReview,
@@ -116,8 +116,10 @@ import {
   loadSyncServerUrl,
   saveSyncServerUrl,
   readCachedMasterKeyHex,
+  loadFoldersUnsent,
   loadSaferKeyPutOff,
   saveConnectorPairedAt,
+  saveFoldersUnsent,
   saveSaferKeyPutOff,
   saveDeviceSecretHex,
   saveHostedRecord,
@@ -168,8 +170,8 @@ export type SessionStatus = 'loading' | 'unlinked' | 'locked' | 'unlocked';
 
 /** The four pages of ADR 0116 and what their buttons do. */
 export interface OnlineKey {
-  /** Which page this vault should see now, if any. `old`: an earlier copy is still open. `refused`: the server has just turned a share down, so ask even if nothing is shared. */
-  page(refused?: boolean): Promise<'safer' | 'moved' | 'old' | null>;
+  /** Which page this vault should see now, if any. `unsent`: the new copy is still empty. `old`: an earlier copy is still open. `refused`: the server has just turned a share down, so ask even if nothing is shared. */
+  page(refused?: boolean): Promise<KeyRow | null>;
   putOff(): Promise<boolean>;
   later(): Promise<void>;
   safer(): Promise<SwapResult>;
@@ -1226,6 +1228,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
           entitlement,
           ...(vaultStamp ? { vaultStamp } : {}),
         });
+        if (snapshot.sharedScopeRows().every((row) => scopes.includes(row.scope))) await saveFoldersUnsent(false).catch(() => {});
         return { pushed: result.pushed };
       } finally {
         memzero(secret);
@@ -1572,12 +1575,19 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         const server = (await loadConnectorServerUrl()) ?? DEFAULT_CONNECTOR_SERVER_URL;
         if ((await loadHostedRecord()).closed.some((c) => sameServer(c, { service: 'cloud', url: server }))) return null;
         const standing = await withAccess(connectorStanding);
-        return keyPage(standing, sharing) ?? (standing.kind === 'ready' && standing.old_open ? 'old' : null);
+        return keyRow(keyPage(standing, sharing), {
+          ready: standing.kind === 'ready',
+          sharing,
+          unsent: await loadFoldersUnsent(),
+          old_open: standing.kind === 'ready' && standing.old_open,
+        });
       },
       putOff: loadSaferKeyPutOff,
       later: saveSaferKeyPutOff,
       safer: () => withAccess(swapConnector),
       startAgain: async () => {
+        // First, so a new copy whose answer is lost still leaves the way back.
+        await saveFoldersUnsent(true);
         const { old_open } = await withAccess(startAgainConnector);
         const scopes = sharedNow();
         try {

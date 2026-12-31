@@ -171,6 +171,13 @@ export function afterStartAgain(r: { old_open: boolean; sent: boolean }): { step
   return r.old_open ? { step: 'close', then: ready } : { step: ready, then: null };
 }
 
+/** Which way back the sharing page offers. Unsent folders come before the old copy: until they go up, apps find nothing. */
+export type KeyRow = 'safer' | 'moved' | 'unsent' | 'old';
+export function keyRow(page: 'safer' | 'moved' | null, at: { ready: boolean; sharing: boolean; unsent: boolean; old_open: boolean }): KeyRow | null {
+  if (page !== null || !at.ready) return page;
+  return at.sharing && at.unsent ? 'unsent' : at.old_open ? 'old' : null;
+}
+
 /** True when a refused share, code or sync means the online copy was moved or closed. */
 export async function isMovedAway(failure: Pick<ConnectorFailure, 'errorKind'>, page: (refused: boolean) => Promise<string | null>): Promise<boolean> {
   if (failure.errorKind !== 'moved' && failure.errorKind !== 'deleted') return false;
