@@ -10,7 +10,7 @@ import {
   pairingTimeLeft,
   type ConnectorFailure,
 } from '../../src/lib/connect-flow';
-import { folderLabels } from '../../src/lib/memory-view';
+import { folderLabels, folderName } from '../../src/lib/memory-view';
 import { plainWords } from '../../src/lib/plain-words';
 import { loadConnectorServerUrl } from '../../src/lib/secure-store';
 import { showToast } from '../../src/lib/toast';
@@ -137,7 +137,7 @@ export default function ConnectApp() {
     return (
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={styles.title}>Connect {app}</Text>
-        <Step n={1} title="Copy this address">
+        <Step n={1} title="Copy this address, or type it on your computer">
           <Text style={styles.address} selectable>{url ?? ' '}</Text>
           <Button title="Copy" disabled={url === null} onPress={() => url !== null && copy(url)} />
         </Step>
@@ -164,7 +164,8 @@ export default function ConnectApp() {
     return (
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={styles.title}>Now ask {app} something</Text>
-        <Text style={styles.body}>Try “What do you remember about me?” in a new chat.</Text>
+        <Text style={styles.body}>{tryAsking(seen ?? [])}</Text>
+        {app === 'ChatGPT' ? <Text style={styles.body}>{CHATGPT_EACH_CHAT}</Text> : null}
         <Text style={[styles.body, styles.strong]}>{sharedLine(seen ?? [], session.entries.map((e) => e.scope))}</Text>
         <Button title="Done" onPress={() => router.back()} />
       </ScrollView>
@@ -189,11 +190,18 @@ export default function ConnectApp() {
       {problem}
       {left <= 0 ? <Button title="Get a new code" kind="secondary" busy={busy} onPress={getCode} /> : null}
       {app === 'ChatGPT' ? (
-        <Text style={styles.body}>Then, in each new chat, press +, More, and turn on NorthKeep.</Text>
+        <Text style={styles.body}>{CHATGPT_EACH_CHAT}</Text>
       ) : null}
       <Button title="I’ve used it" onPress={() => setFinished(true)} />
     </ScrollView>
   );
+}
+
+const CHATGPT_EACH_CHAT = 'In each new chat, press +, More, and turn on NorthKeep.';
+
+function tryAsking(scopes: string[]): string {
+  const folder = scopes.find((s) => !s.startsWith('project:'));
+  return folder ? `Try “What’s in my ${folderName(folder)} folder?”` : 'Try “What do you remember about me?”';
 }
 
 /** Named against every folder, so a private one can't pass for one already shared. */
