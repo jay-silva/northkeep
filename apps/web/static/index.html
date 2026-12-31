@@ -1039,6 +1039,8 @@
   .version-detail { white-space:normal; display:block; color:var(--muted); font:400 14px/1.4 var(--sans); }
   .version-list-title { margin:26px 0 4px; font:600 17px/1.35 var(--sans); }
   .version-lines p { margin:0; padding:12px 0; border-bottom:1px solid var(--line); font-size:16px; overflow-wrap:anywhere; }
+  .ver-row .kept-line { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .project-announce .btn { display:block; margin-top:10px; }
   .version-btns { max-width:420px; }
   .full-record { white-space:pre-wrap; overflow-wrap:anywhere; font-size:16px; line-height:1.6; }
   .full-record mark { background:color-mix(in srgb, var(--accent) 20%, transparent); color:inherit; border-radius:3px; padding:0 2px; }
@@ -3826,7 +3828,8 @@
     }
     for (const row of kept) {
       const item = el('div', 'ver-row'), copy = el('p', undefined, versionWriter(row)), read = el('button', 'btn', 'Read'); read.type = 'button';
-      copy.appendChild(el('small', undefined, 'You kept yours instead'));
+      const said = projectSections(row.content)['Current Status'];
+      copy.appendChild(el('small', 'kept-line', said ? projectFirstSentence(said) : 'You kept yours instead'));
       read.addEventListener('click', () => openGuardDialog(versionWriter(row), 'record-dialog', (dialog) => {
         const close = el('button', 'btn', 'Close'); close.type = 'button'; close.addEventListener('click', closeGuardDialog);
         const foot = el('div', 'stack-btns'); foot.appendChild(close);
@@ -4068,9 +4071,13 @@
   }
 
   function versionWriter(c) { return 'From ' + (c.app ? appName(c.app) : 'a web app'); }
-  function versionBase(c) {
+  // Two versions from the same day read alike, so those say the time too.
+  function versionBase(c, rows, local) {
     if (c.base_revision === 'new') return 'Started new';
-    return c.base_updated_at ? 'Based on your ' + shortDay(c.base_updated_at) + ' version' : '';
+    if (!c.base_updated_at) return '';
+    const day = shortDay(c.base_updated_at);
+    const alike = [local && local.updated_at, ...rows.filter((row) => row !== c).map((row) => row.base_updated_at)].some((other) => other && shortDay(other) === day);
+    return 'Based on your ' + (alike ? projectDate(c.base_updated_at) : day) + ' version';
   }
   function decisionScreen(back, backLabel, ...nodes) {
     const button = el('button', 'btn link sub-back', '‹ ' + backLabel); button.type = 'button'; button.addEventListener('click', back);
@@ -4099,13 +4106,13 @@
     const err = el('div'); err.setAttribute('role', 'alert');
     keep.addEventListener('click', () => settleProjectVersion(slug, rows, local, 'keep-mine', [keep], err));
     mine.appendChild(keep);
-    const safe = el('p'); safe.append(el('strong', undefined, 'Nothing is lost.'), document.createTextNode(many ? ' The other ' + rows.length + ' are saved in this project.' : ' The other one is saved in this project.'));
+    const safe = el('p'); safe.append(el('strong', undefined, 'Nothing is lost.'), document.createTextNode(many ? ' The other ' + rows.length + ' stay in this project, under Saved versions.' : ' The other one stays in this project, under Saved versions.'));
     const list = el('div', 'row-list');
     for (const c of rows) {
       const row = el('button'); row.type = 'button';
       const extra = linesOnlyIn(c.content, local ? local.content : '').length;
       const copy = el('span', 'grow-text', versionWriter(c));
-      copy.appendChild(el('small', 'version-detail', [versionBase(c), extra ? 'has ' + plural(extra, 'line', 'lines') + ' yours doesn’t' : 'has nothing yours doesn’t'].filter(Boolean).join(', ').replace(/^h/, 'H')));
+      copy.appendChild(el('small', 'version-detail', [versionBase(c, rows, local), extra ? 'has ' + plural(extra, 'line', 'lines') + ' yours doesn’t' : 'has nothing yours doesn’t'].filter(Boolean).join(', ').replace(/^h/, 'H')));
       row.appendChild(copy);
       row.addEventListener('click', () => renderProjectVersion(slug, rows, local, c));
       list.appendChild(row);
@@ -4117,7 +4124,7 @@
   function renderProjectVersion(slug, rows, local, c) {
     const status = projectSections(c.content)['Current Status'], only = linesOnlyIn(c.content, local ? local.content : '');
     const nodes = [el('h2', 'project-title', versionWriter(c))];
-    if (versionBase(c)) nodes.push(el('p', 'muted', versionBase(c)));
+    const base = versionBase(c, rows, local); if (base) nodes.push(el('p', 'muted', base));
     if (status) nodes.push(el('p', 'plain-lead', projectFirstSentence(status)));
     if (c.in_history) nodes.push(el('p', 'muted', 'This one is already in your saved versions.'));
     // ADR 0065: name every pass this version would add, change or remove.
@@ -4170,15 +4177,22 @@
       });
       closeGuardDialog();
       if (!await projectWriteCurrent(slug, requestId)) return;
-      $('projectDecision').replaceChildren();
       await refreshProjectDecisions();
       if (!await projectWriteCurrent(slug, requestId)) return;
+      currentProject = null; // so the page that still asks for a decision does not flash by
       await loadProject(slug, !keeping);
       if (currentProjectSlug !== slug || !status.unlocked || $('view-projects').hidden) return;
-      const done = !keeping ? 'That version is in place. Yours is in Saved versions below.'
-        : 'Your version is in place. ' + (rows.length > 1 ? 'The other ' + rows.length + ' are' : 'The other one is') + ' in Saved versions below.';
+      const done = !keeping ? 'That version is in place. Yours is in Saved versions.'
+        : 'Your version is in place. ' + (rows.length > 1 ? 'The other ' + rows.length + ' are' : 'The other one is') + ' in Saved versions.';
       projectAnnounce(done, false, result.push_error ? 'Your connected apps did not get this change. ' + pushErrorText(result.push_error, result.push_oversize) : '', result.push_oversize);
       $('projectAnnounce').classList.toggle('done', true);
+      const see = el('button', 'btn', 'See saved versions'); see.type = 'button';
+      see.addEventListener('click', () => {
+        const history = $('projectHistory');
+        for (let row = history; row; row = row.parentElement && row.parentElement.closest('details')) row.open = true;
+        history.scrollIntoView({ block:'start' }); history.querySelector('summary').focus({ preventScroll:true });
+      });
+      $('projectAnnounce').appendChild(see);
     } catch (ex) {
       if (ex.message === 'locked' || !projectWriteViewCurrent(slug, requestId)) { closeGuardDialog(); return; }
       for (const b of buttons) b.disabled = false;
@@ -4188,7 +4202,7 @@
         const reload = el('button', 'btn', 'Look again'); reload.type = 'button';
         reload.addEventListener('click', () => { closeGuardDialog(); pendingDecisionSlug = slug; loadProject(slug); });
         notice.appendChild(reload);
-      } else notice.append(el('strong', undefined, 'That didn’t finish. Try again.'), document.createTextNode(' ' + ex.message));
+      } else notice.append(el('strong', undefined, 'That didn’t finish.'), document.createTextNode(' ' + ex.message));
       err.appendChild(notice); buttons[0].focus();
     }
   }
@@ -4559,7 +4573,8 @@
     $('addMemForm').hidden = memSearching || Boolean(memPicked);
     if (memPicked) { $('memPickCount').textContent = memPicked.size + ' chosen'; $('memPickDelete').disabled = !memPicked.size; }
   }
-  $('memPickBtn').addEventListener('click', () => {
+  $('memPickBtn').addEventListener('click', (e) => {
+    if (memPicked && e.detail > 1) return; // a double click on Select must not also press Choose all
     const rows = memRows.filter((m) => !memGoing.has(m.id));
     memPicked = !memPicked || memPicked.size === rows.length ? new Set() : new Set(rows.map((m) => m.id));
     renderMemoryRows();
@@ -4577,12 +4592,12 @@
     openGuardDialog('Delete ' + plural(chosen.length, 'memory', 'memories') + '?', 'memory-dialog', (body) => {
       const list = el('div', 'version-lines'); for (const m of chosen.slice(0, 3)) list.appendChild(el('p', undefined, memoryTitle(m.content)));
       if (chosen.length > 3) list.appendChild(el('p', 'muted', 'And ' + (chosen.length - 3) + ' more'));
-      const del = el('button', 'btn danger', 'Delete ' + chosen.length), keep = el('button', 'btn', 'Keep them');
+      const del = el('button', 'btn danger', 'Delete ' + chosen.length), keep = el('button', 'btn', chosen.length > 1 ? 'Keep them' : 'Keep it');
       for (const b of [del, keep]) b.type = 'button';
       keep.setAttribute('data-autofocus', ''); keep.addEventListener('click', closeGuardDialog);
       del.addEventListener('click', () => { del.disabled = true; closeGuardDialog(); void startMemoryDelete(chosen.map((m) => m.id)); });
       const foot = el('div', 'stack-btns'); foot.append(del, keep);
-      body.replaceChildren(list, el('p', undefined, 'You get 10 seconds to undo. After that they’re gone for good, though an older backup may still hold a copy.'), foot);
+      body.replaceChildren(list, el('p', undefined, 'You get 10 seconds to undo. After that ' + (chosen.length > 1 ? 'they’re' : 'it’s') + ' gone for good, though an older backup may still hold a copy.'), foot);
     }, $('memPickDelete'));
   });
   // Deleting wipes the text at once, so the only honest undo is to wait before asking for it.
@@ -8715,7 +8730,7 @@
       }
     } else if (item.kind === 'project') {
       const known = projectIndex.find((project) => project.project === item.slug);
-      top.appendChild(el('span', undefined, 'Two versions of a project'));
+      top.appendChild(el('span', undefined, 'More than one version of a project'));
       title.textContent = (known && known.title) || projectName(item.slug);
       act('Choose one', ' primary', () => reviewProjectDecision(item.slug));
     } else {
