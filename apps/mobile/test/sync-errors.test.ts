@@ -151,9 +151,9 @@ describe('classifySyncError: other kinds', () => {
 
   it('says what happened when a copy cannot be read or the server fails', () => {
     for (const m of ['Snapshot decryption failed.', 'Downloaded snapshot SHA-256 mismatch.', 'Invalid NKV2 snapshot magic header.', 'Missing scope key for scope abc epoch 2.']) {
-      expect(classifySyncError(new Error(m)).message).toMatch(/^This phone couldn’t read the newest copy/);
+      expect(classifySyncError(new Error(m)).message).toMatch(/Update NorthKeep on each of your devices/);
     }
-    expect(classifySyncError(new Error('Sync server returned HTTP 503 on push.')).message).toMatch(/^Our server had a problem/);
+    expect(classifySyncError(new Error('Sync server returned HTTP 503 on push.')).message).toMatch(/^Our server is having trouble/);
     expect(classifySyncError(new Error('Sync server returned HTTP 402 on push.')).kind).toBe('subscription-required');
     const advice = 'Only the Shared Brain owner can approve members.';
     expect(classifySyncError(new Error(advice)).message).toBe(advice);

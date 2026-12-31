@@ -1792,8 +1792,8 @@
 
   // The same wording as the phone's sync-errors.ts.
   function plainError(message) {
-    if (/^(snapshot (decryption|kdf|sha-256)|invalid nk\S+ snapshot|downloaded snapshot|unexpected snapshot payload|missing (scope|epoch|active epoch|local epoch|unwrapped scope) |unable to decrypt pending op)/i.test(message)) return 'This computer couldn’t read the newest copy from your other devices. Everything here is safe. Update NorthKeep on each device, then try again.';
-    if (/server returned HTTP (5\d\d|429)\b/.test(message)) return 'Our server had a problem. Everything here is safe. Try again in a few minutes.';
+    if (/^(snapshot (decryption|kdf|sha-256)|invalid nk\S+ snapshot|downloaded snapshot|unexpected snapshot payload|missing (scope|epoch|active epoch|local epoch|unwrapped scope) |unable to decrypt pending op)/i.test(message)) return 'Everything here is safe. Update NorthKeep on each of your devices.';
+    if (/server returned HTTP (5\d\d|429)\b/.test(message)) return 'Our server is having trouble. Try again in a few minutes.';
     return message;
   }
 

@@ -67,8 +67,8 @@ describe('Command Center UI (M2)', () => {
   it('puts copy and server failures in plain words and leaves advice alone', () => {
     const start = script.indexOf('function plainError(');
     const plain = new Function(`${script.slice(start, script.indexOf('async function api(route', start))}; return plainError;`)() as (m: string) => string;
-    expect(plain('Snapshot decryption failed.')).toMatch(/^This computer couldn’t read the newest copy/);
-    expect(plain('Sync server returned HTTP 503 on push.')).toMatch(/^Our server had a problem/);
+    expect(plain('Snapshot decryption failed.')).toMatch(/Update NorthKeep on each of your devices/);
+    expect(plain('Sync server returned HTTP 503 on push.')).toMatch(/^Our server is having trouble/);
     expect(plain('Unlock the vault first.')).toBe('Unlock the vault first.');
   });
 

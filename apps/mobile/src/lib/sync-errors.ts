@@ -32,10 +32,10 @@ export const REDIRECT_REFUSED_MESSAGE =
   'On shared Wi-Fi, sign in to that network and try again. Otherwise check the server address in Advanced.';
 
 export const UNREADABLE_COPY_MESSAGE =
-  'This phone couldn’t read the newest copy from your other devices. Everything here is safe. Update NorthKeep on each device, then try again.';
+  'Everything here is safe. Update NorthKeep on each of your devices.';
 
 export const SERVER_TROUBLE_MESSAGE =
-  'Our server had a problem. Everything here is safe. Try again in a few minutes.';
+  'Our server is having trouble. Try again in a few minutes.';
 
 /** Failures to open a downloaded copy. Matched by words, because other VaultAuthErrors carry advice worth showing. */
 const UNREADABLE_COPY =
