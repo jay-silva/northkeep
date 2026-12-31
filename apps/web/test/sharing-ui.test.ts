@@ -75,7 +75,7 @@ describe('Sharing: Sync now button (ADR 0050 Decision 5)', () => {
     const $ = (id: string) => {
       if (!nodes.has(id)) {
         nodes.set(id, {
-          value: '', textContent: '', hidden: false, disabled: false, style: {},
+          value: '', textContent: '', hidden: false, disabled: false, style: {}, dataset: {},
           addEventListener: (_: string, fn: () => Promise<void>) => { listeners.set(id, fn); },
         });
       }
@@ -343,5 +343,24 @@ describe('while sharing is under way', () => {
     vm.runInContext('holdGuardDialog(false); escape();', context);
     expect(buttons.map((b) => b.disabled)).toEqual([false, false, true]);
     expect(overlay.hidden).toBe(true);
+  });
+});
+
+describe('Subscribe from sharing', () => {
+  it('leads to Your devices when sync was never set up, instead of a dead end', async () => {
+    const events: string[] = [];
+    const btn = { disabled: false, textContent: 'Subscribe', dataset: {} as Record<string, string> };
+    const err = { textContent: '' };
+    const context = vm.createContext({
+      btn, err,
+      api: async () => { throw new Error('Sync is not configured.'); },
+      closeGuardDialog: () => { events.push('close'); },
+      showTop: (page: string) => { events.push(page); },
+    });
+    vm.runInContext(functionSource('subscribeToShare'), context);
+    await vm.runInContext('subscribeToShare(btn, err)', context);
+    expect([btn.textContent, btn.disabled, err.textContent]).toEqual(['Open Your devices', false, 'First turn on sync in Your devices. You can subscribe there.']);
+    await vm.runInContext('subscribeToShare(btn, err)', context);
+    expect(events).toEqual(['close', 'sync']);
   });
 });

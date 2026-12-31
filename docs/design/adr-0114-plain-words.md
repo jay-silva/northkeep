@@ -61,4 +61,5 @@ All five key wounds are closed, with no regression. Every D2 line shows without 
 - In Share several, a private folder could show the same name as one already shared. Names are now compared with every folder, and a name made only of dashes shows as it is.
 - "We'll never ask you for it" was untrue on the page that asks for the code. It now says we never ask by email, text or phone.
 Also taken in: real names are left alone when words are swapped, a missing plan offers Subscribe, a late code cannot appear under another app, and the server's view of sizes is stated.
+Second recheck, same day: all three closed. One low wound, fixed: Subscribe did nothing for someone who had not set up Your devices. It now says so and opens that page.
 Accepted: a code or printed key stays on the page until its next request when another app locks the vault.

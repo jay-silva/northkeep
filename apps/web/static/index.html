@@ -6835,7 +6835,9 @@
       row.append(yes, subscribe, no); body.append(err, row);
     }, returnTo);
   }
+  // Subscribing needs the account that Your devices sets up, so without it this leads there.
   async function subscribeToShare(btn, errNode) {
+    if (btn.dataset.setup) { closeGuardDialog(); showTop('sync'); return; }
     btn.disabled = true;
     try {
       const r = await api('/api/sync/subscribe', { method: 'POST' });
@@ -6843,7 +6845,10 @@
       if (typeof r.url === 'string' && /^https:\/\//i.test(r.url)) openExternal(r.url);
       else errNode.textContent = 'The server returned an unexpected checkout link. Not opening it.';
     } catch (e) {
-      if (e.message !== 'locked') errNode.textContent = e.message;
+      if (/Sync is not configured/.test(e.message)) {
+        btn.dataset.setup = '1'; btn.textContent = 'Open Your devices';
+        errNode.textContent = 'First turn on sync in Your devices. You can subscribe there.';
+      } else if (e.message !== 'locked') errNode.textContent = e.message;
     } finally {
       btn.disabled = false;
     }
@@ -6943,6 +6948,7 @@
   $('sharePairBtn').addEventListener('click', async () => {
     const ask = joinAsk;
     $('sharePairErr').textContent = ''; $('joinSubscribe').hidden = true;
+    delete $('joinSubscribe').dataset.setup; $('joinSubscribe').textContent = 'Subscribe';
     $('sharePairBtn').disabled = true;
     try {
       const r = await api('/api/share/pair', { method: 'POST' });
