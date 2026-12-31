@@ -91,6 +91,9 @@ export function keyPage(standing: Standing, sharing: boolean): 'safer' | 'moved'
   return standing.kind === 'before' && standing.can_swap && sharing ? 'safer' : null;
 }
 
+/** Can someone with only the recovery key still read what is shared? The recovery key page says so while it is true. */
+export const keyAloneOpens = (standing: Standing): boolean => standing.kind !== 'ready';
+
 /**
  * The bearer for one piece of work. `open: true` for a push or a connecting
  * code, which may start an online copy. Anything else gets null when there is none.

@@ -1,6 +1,6 @@
 # Design record: connecting an app needs the password (ADR 0116)
 
-Server part: `apps/connector-server/src/accounts.ts`, behind `SWAPS_ON` in `src/index.ts`, which is off. Nothing below is live until that is on.
+Server part: `apps/connector-server/src/accounts.ts`, behind `SWAPS_ON` in `src/index.ts`, on since the release that carries this line.
 
 ## Names
 Old credential: `deriveConnectorToken(deviceSecret)`. New credential: `nk2_` and the base64url of `generichash('nk-connector-token-v2', masterKey)`, made like `deriveVaultSyncKey`. The server takes only that shape as the new one and never as the old one, so the recovery key's credential cannot be passed off as one that needs the password. Phone and Mac both hold the master key only while the vault is open, and every send already needs that.
@@ -47,8 +47,8 @@ Old credential: `deriveConnectorToken(deviceSecret)`. New credential: `nk2_` and
 - Get in the way before the swap by swapping first. The owner starts again.
 - Before the swap, everything ADR 0114 says today.
 
-## Wording that must change with it
-The deletion page and the privacy page say that a scrambled id of the key and a date are kept after deletion, and why.
+## Wording that changed with it
+The deletion page and the privacy page say that a scrambled id of the key and a date are kept after deletion, and why. The recovery key page drops its line about shared folders only when the server says the account needs the password. Until then, or when it can't be asked, the ADR 0114 words stay, because they are still true.
 
 ## Switching on
 - Look once afterwards for open accounts whose own id has a credential row pointing at a different account. An older app's first share in the same few milliseconds as a create, answered by a server not yet switched on, can leave one: nobody can open or delete it. Never act on "accounts no credential points at": every healthy account from before the switch is on that list.

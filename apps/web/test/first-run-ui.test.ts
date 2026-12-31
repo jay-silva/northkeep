@@ -55,6 +55,8 @@ describe('the recovery key step stays mandatory (ADR 0114 D2, D5)', () => {
       'With your password, they can read everything.',
       'It opens your memories but doesn’t hold them. Another computer also needs a copy of this file:',
     ]) expect(panel).toContain(line);
+    // The softer words replace the harsher ones only on a plain "no" from the server.
+    expect(panel).toMatch(/if \(k\.key_alone === false\) risk\.textContent = ' Someone who finds this key can delete your online copy\. They still need your password to read it\.'; \}\)\.catch\(\(\) => \{\}\)/);
     expect(panel).not.toMatch(/details|summary/);
     expect(setupJs).toContain("renderKeyPanel($('setupKeyPanel'))");
     expect(script).toContain("else if (v === 'key') renderKeyPanel($('keyPanel'))");

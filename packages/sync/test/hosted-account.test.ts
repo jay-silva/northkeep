@@ -248,6 +248,7 @@ describe('what the person reads', () => {
   it('warns about a new vault only on a computer, where it keeps the same identity', () => {
     expect(text({}, { device: 'computer' })).toContain('even if you start over');
     expect(text({})).not.toContain('even if you start over');
+    expect(text({})).toMatch(/We keep a scrambled ID and a date, so this copy stays closed\.$/);
     expect(text({ brains_owned: 2 })).toContain('You own 2 shared brains. They will end for everyone in them.');
   });
 

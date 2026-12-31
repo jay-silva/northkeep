@@ -114,11 +114,11 @@ describe('an online copy from before', () => {
   it('keeps working, asks once, then every action uses the new credential', async () => {
     expect((await call('POST', '/api/share/push', {})).status).toBe(200);
     expect(await held(OLD)).toEqual(['notes']);
-    expect((await call('GET', '/api/share/key')).body).toEqual({ page: 'safer', put_off: false });
+    expect((await call('GET', '/api/share/key')).body).toEqual({ page: 'safer', key_alone: true, put_off: false });
     await act('later');
-    expect((await call('GET', '/api/share/key')).body).toEqual({ page: 'safer', put_off: true });
+    expect((await call('GET', '/api/share/key')).body).toEqual({ page: 'safer', key_alone: true, put_off: true });
     expect((await act('safer')).body.page).toBe('done');
-    expect(await page()).toBe(null);
+    expect((await call('GET', '/api/share/key')).body).toEqual({ page: null, key_alone: false, old_open: false });
     expect(await accounts()).toBe(1);
     for (const [m, r, b] of [
       ['POST', '/api/share/push', {}],

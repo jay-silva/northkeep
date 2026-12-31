@@ -436,6 +436,7 @@ export function deletionNotice(preview: HostedPreview, opts: NoticeOptions): Del
     'Your devices stop matching right away. Our copy is erased in about an hour. Our database provider’s backups last longer.',
     `This can’t be undone. These devices can never use our online copy or web apps again${opts.device === 'computer' ? ', even if you start over' : ''}.`,
     'This doesn’t cancel your subscription.',
+    'We keep a scrambled ID and a date, so this copy stays closed.',
   );
   return {
     goes: ['The synced copy of your vault', 'Everything you share through Cloud Connect', 'The sign-ins of your connected AI apps'],

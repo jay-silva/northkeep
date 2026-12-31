@@ -62,6 +62,7 @@ import {
   closeOldConnector,
   connectorBearer,
   connectorStanding,
+  keyAloneOpens,
   keyPage,
   startAgainConnector,
   swapConnector,
@@ -172,6 +173,8 @@ export type SessionStatus = 'loading' | 'unlinked' | 'locked' | 'unlocked';
 export interface OnlineKey {
   /** Which page this vault should see now, if any. `unsent`: the new copy is still empty. `old`: an earlier copy is still open. `refused`: the server has just turned a share down, so ask even if nothing is shared. */
   page(refused?: boolean): Promise<KeyRow | null>;
+  /** Can someone with only the recovery key still read what is shared? Throws when the server can't be asked. */
+  aloneOpens(): Promise<boolean>;
   putOff(): Promise<boolean>;
   later(): Promise<void>;
   safer(): Promise<SwapResult>;
@@ -1568,12 +1571,17 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       }
     };
     const sharedNow = (): string[] => vaultRef.current?.sharedScopes() ?? [];
+    /** Nothing is asked of the server for someone who never shared, or has deleted their online copy. */
+    const nothingOnline = async (refused = false): Promise<boolean> => {
+      if (isDemoRef.current || (sharedNow().length === 0 && !refused && (await loadConnectorPairedAt()) === null)) return true;
+      const server = (await loadConnectorServerUrl()) ?? DEFAULT_CONNECTOR_SERVER_URL;
+      return (await loadHostedRecord()).closed.some((c) => sameServer(c, { service: 'cloud', url: server }));
+    };
     return {
+      aloneOpens: async () => !(await nothingOnline()) && keyAloneOpens(await withAccess(connectorStanding)),
       page: async (refused = false) => {
+        if (await nothingOnline(refused)) return null;
         const sharing = sharedNow().length > 0;
-        if (isDemoRef.current || (!sharing && !refused && (await loadConnectorPairedAt()) === null)) return null;
-        const server = (await loadConnectorServerUrl()) ?? DEFAULT_CONNECTOR_SERVER_URL;
-        if ((await loadHostedRecord()).closed.some((c) => sameServer(c, { service: 'cloud', url: server }))) return null;
         const standing = await withAccess(connectorStanding);
         return keyRow(keyPage(standing, sharing), {
           ready: standing.kind === 'ready',

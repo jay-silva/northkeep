@@ -33,6 +33,16 @@ export default function BackupSecret() {
   const [copied, setCopied] = useState(false);
   const [showing, setShowing] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  // The harsher words stay until the server says the key alone no longer opens what is shared.
+  const [aloneOpens, setAloneOpens] = useState(!onboarding);
+  const { onlineKey } = session;
+  useEffect(() => {
+    let active = true;
+    if (!onboarding) onlineKey.aloneOpens().then((yes) => active && setAloneOpens(yes), () => {});
+    return () => {
+      active = false;
+    };
+  }, [onboarding, onlineKey]);
 
   const onboardingRef = useRef(onboarding);
   onboardingRef.current = onboarding;
@@ -175,8 +185,9 @@ export default function BackupSecret() {
       </Text>
       <Text style={styles.body}>Lose this phone and you’ll need it, with your password.</Text>
       <Say strong="We don’t have a copy.">
-        Anyone who finds this key can read and change the folders you share, and delete your online copy. With your
-        password, they can read everything.
+        {aloneOpens
+          ? 'Anyone who finds this key can read and change the folders you share, and delete your online copy. With your password, they can read everything.'
+          : 'Someone who finds this key can delete your online copy. They still need your password to read it.'}
       </Say>
       <Text style={styles.body}>
         It opens your memories but doesn’t hold them. Turn on Your devices to keep a copy too. A Mac also

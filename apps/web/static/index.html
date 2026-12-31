@@ -2517,7 +2517,10 @@
   // --- recovery key (ADR 0114 D2, D5). Setup and Settings show the same words.
   function renderKeyPanel(box) {
     const say = el('div', 'say-box');
-    say.append(el('strong', undefined, 'We don’t have a copy.'), document.createTextNode(' Anyone who finds this key can read and change the folders you share, and delete your online copy. With your password, they can read everything.'));
+    const risk = el('span', undefined, ' Anyone who finds this key can read and change the folders you share, and delete your online copy. With your password, they can read everything.');
+    say.append(el('strong', undefined, 'We don’t have a copy.'), risk);
+    // The harsher words stay until the server says the key alone no longer opens what is shared.
+    api('/api/share/key').then((k) => { if (k.key_alone === false) risk.textContent = ' Someone who finds this key can delete your online copy. They still need your password to read it.'; }).catch(() => {});
     const save = el('button', 'btn primary tall', 'Save'); save.type = 'button';
     const print = el('button', 'btn tall', 'Print'); print.type = 'button';
     const done = el('p', 'key-done'); done.setAttribute('role', 'status'); done.hidden = true;
