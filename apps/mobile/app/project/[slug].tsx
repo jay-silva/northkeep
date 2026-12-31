@@ -14,7 +14,7 @@ import {
 import type { ProjectFileReference } from '@northkeep/core';
 import { MilestoneTrack } from '../../src/MilestoneTrack';
 import { useSharedScopes } from '../../src/hooks';
-import { VERSIONS_ROW_NOTE, savedVersions, versionsTitle } from '../../src/lib/version-view';
+import { savedVersions, versionsNote, versionsTitle } from '../../src/lib/version-view';
 import { useVaultSession } from '../../src/lib/vault-session';
 import { CopyBox, Expand, LineRow, Tag, TextLink } from '../../src/simple';
 import { Button, colors, editorialFont, type } from '../../src/ui';
@@ -71,7 +71,7 @@ export default function ProjectDetailScreen() {
           {notice.tooLong && session.getMemory(notice.tooLong) ? <TextLink title="Open that memory" onPress={() => router.push(`/memory/${notice.tooLong}`)} /> : null}
         </View>
       ) : null}
-      {waiting ? <LineRow title={versionsTitle(waiting)} note={VERSIONS_ROW_NOTE} onPress={() => router.push({ pathname: '/versions', params: { slug: d.slug } })} /> : null}
+      {waiting ? <LineRow title={versionsTitle(waiting)} note={versionsNote(waiting)} onPress={() => router.push({ pathname: '/versions', params: { slug: d.slug } })} /> : null}
 
       {readMore ? <Blocks blocks={d.status} empty="Nothing written yet." /> : <Text style={styles.lead}>{d.lead}</Text>}
       {readMore ? (

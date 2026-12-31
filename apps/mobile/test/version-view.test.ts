@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MemoryEntry } from '@northkeep/core';
 import type { WaitingVersion, WaitingVersions } from '@northkeep/sync';
-import { extraLine, linesOnlyIn, markedRuns, savedVersions, savedWhen, statusSentence, versionBase, versionDone, versionWriter, versionsLead, versionsTitle } from '../src/lib/version-view';
+import { extraLine, linesOnlyIn, linesToList, markedRuns, savedVersions, savedWhen, statusSentence, versionBase, versionDone, versionWriter, versionsLead, versionsNote, versionsTitle } from '../src/lib/version-view';
 
 const doc = (status: string, more = '') => `## What & Why\nA dock.\n\n## Current Status\n${status}\n${more}`;
 const row = (over: Partial<WaitingVersion> = {}): WaitingVersion => ({
@@ -19,7 +19,21 @@ describe('choosing a version on the phone', () => {
   it('does not lead with Keep mine when an app wrote on the current version', () => {
     expect(versionsTitle(w(row({ base_revision: 'r9', reason: 'milestones_changed' })))).toBe('Which version do you want?');
   });
-  it('adds the time only when two versions share a day', () => {
+  it('gives the project row a count that matches the page', () => {
+    expect([versionsNote(w(row())), versionsNote(w(row(), row({ server_id: 'c2' }))), versionsNote(w(row({ base_revision: 'r9' })))]).toEqual([
+      'An app saved another version',
+      'Your apps saved 2 other versions',
+      'An app saved a newer version',
+    ]);
+  });
+  it('lists what else is new without repeating the status sentence', () => {
+    expect(linesToList(['The ramp is closed. It opens in May.', '- Ask the town'], 'The ramp is closed.')).toEqual(['It opens in May.', '- Ask the town']);
+    expect(linesToList(['The ramp is closed.'], 'The ramp is closed.')).toEqual([]);
+  });
+  it('says the time for one from today', () => {
+    expect(versionBase(row(), w(row()), new Date(row().base_updated_at!))).toMatch(/^based on \d{1,2}:\d\d (AM|PM) today$/);
+  });
+  it('adds the time when two versions share a day', () => {
     expect(versionBase(row(), w(row()), now)).toBe('based on October 16');
     const one = row();
     expect(versionBase(one, w(one, row({ server_id: 'c2', base_updated_at: '2026-10-16T18:30:00.000Z' })), now)).toMatch(/^based on October 16, \d{1,2}:00 (AM|PM)$/);

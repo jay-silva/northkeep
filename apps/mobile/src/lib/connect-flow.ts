@@ -420,8 +420,8 @@ export function connectorSyncSummary(
   if (forMac > 0) {
     parts.push(
       forMac === 1
-        ? '1 change from your AI apps would replace or remove something here. Review on your Mac.'
-        : `${forMac} changes from your AI apps would replace or remove something here. Review on your Mac.`,
+        ? '1 change from your AI apps would replace or remove something here. Look in Review.'
+        : `${forMac} changes from your AI apps would replace or remove something here. Look in Review.`,
     );
   }
   if ((r.skipped ?? 0) > 0) {

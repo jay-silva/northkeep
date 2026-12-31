@@ -3,7 +3,6 @@ import { APP_UNKNOWN, appValue, type VersionChoice, type WaitingVersion, type Wa
 import { firstSentence } from './projects';
 
 export const VERSIONS_ROW = 'Keep your version?';
-export const VERSIONS_ROW_NOTE = 'Your apps changed older versions';
 export const USE_CONFIRM_TITLE = 'Use this one instead?';
 export const USE_CONFIRM_BODY = 'It becomes the current version. Yours is kept, and you can bring it back on your Mac.';
 
@@ -24,6 +23,12 @@ export function versionsLead(w: WaitingVersions): string {
   const older = w.rows.every((row) => row.reason === 'moved' || row.reason === 'stale');
   if (older) return `Your apps changed ${n === 1 ? 'an older version' : `${n} older versions`} of this project.`;
   return `Your apps saved ${n === 1 ? 'another version' : `${n} other versions`} of this project.`;
+}
+
+/** The one short line under the project's row. */
+export function versionsNote(w: WaitingVersions): string {
+  if (hasNewerWork(w)) return 'An app saved a newer version';
+  return w.rows.length === 1 ? 'An app saved another version' : `Your apps saved ${w.rows.length} other versions`;
 }
 
 export function othersSafe(count: number): string {
@@ -52,11 +57,12 @@ export function savedWhen(iso: string, now: Date): string {
   return at.toDateString() === now.toDateString() ? `today at ${time(at)}` : day(at, now);
 }
 
-/** Null when the start is unknown. Two versions from the same day read alike, so those say the time too. */
+/** Null when the start is unknown. Today's, and two from the same day, say the time too. */
 export function versionBase(row: WaitingVersion, w: WaitingVersions, now: Date): string | null {
   if (row.base_revision === 'new') return 'started new';
   if (row.base_updated_at === null) return null;
   const at = new Date(row.base_updated_at);
+  if (at.toDateString() === now.toDateString()) return `based on ${time(at)} today`;
   const others = [w.local.updated_at, ...w.rows.filter((r) => r.server_id !== row.server_id).map((r) => r.base_updated_at)];
   const alike = others.some((iso) => iso !== null && new Date(iso).toDateString() === at.toDateString());
   return `based on ${day(at, now)}${alike ? `, ${time(at)}` : ''}`;
@@ -76,6 +82,12 @@ export function linesOnlyIn(text: string, other: string): string[] {
       .filter((line) => line !== '' && !/^#{1,6}\s/.test(line));
   const known = new Set(split(other));
   return [...new Set(split(text))].filter((line) => !known.has(line));
+}
+
+/** The same lines for a list under the status sentence, without saying that sentence twice. */
+export function linesToList(only: readonly string[], status: string | null): string[] {
+  if (status === null) return [...only];
+  return only.map((line) => (line.startsWith(status) ? line.slice(status.length).trim() : line)).filter((line) => line !== '');
 }
 
 export function extraLine(count: number): string {

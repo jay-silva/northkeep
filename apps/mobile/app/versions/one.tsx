@@ -4,7 +4,7 @@ import { Redirect, Stack, router, useLocalSearchParams } from 'expo-router';
 import { namedText } from '@northkeep/core';
 import { classifyConnectorError } from '../../src/lib/connect-flow';
 import { memoryTitle } from '../../src/lib/memory-view';
-import { USE_CONFIRM_BODY, USE_CONFIRM_TITLE, linesOnlyIn, statusSentence, versionBase, versionWriter } from '../../src/lib/version-view';
+import { USE_CONFIRM_BODY, USE_CONFIRM_TITLE, linesOnlyIn, linesToList, statusSentence, versionBase, versionWriter } from '../../src/lib/version-view';
 import { useVaultSession } from '../../src/lib/vault-session';
 import { Pieces } from '../../src/ChangeText';
 import { Sheet } from '../../src/simple';
@@ -58,6 +58,7 @@ export default function OneVersion() {
   const base = versionBase(row, w, new Date());
   const status = statusSentence(row.content);
   const only = linesOnlyIn(row.content, w.local.content);
+  const listed = linesToList(only, status);
   return (
     <View style={styles.screen}>
       <Stack.Screen options={{ title: 'Version' }} />
@@ -82,23 +83,23 @@ export default function OneVersion() {
             ))}
           </View>
         ) : null}
-        {only.length > 0 ? (
+        {listed.length > 0 ? (
           <View>
             <Text style={styles.section} accessibilityRole="header">
               Only in this one
             </Text>
-            {only.slice(0, LINES_SHOWN).map((line, i) => (
+            {listed.slice(0, LINES_SHOWN).map((line, i) => (
               <Text key={i} style={styles.line}>
                 <Pieces pieces={namedText(memoryTitle(line))} />
               </Text>
             ))}
-            {only.length > LINES_SHOWN ? (
+            {listed.length > LINES_SHOWN ? (
               <Text style={styles.more}>
-                {only.length - LINES_SHOWN} more {only.length - LINES_SHOWN === 1 ? 'line' : 'lines'} in the full record
+                {listed.length - LINES_SHOWN} more {listed.length - LINES_SHOWN === 1 ? 'line' : 'lines'} in the full record
               </Text>
             ) : null}
           </View>
-        ) : (
+        ) : only.length > 0 ? null : (
           <Text style={styles.lead}>It has nothing yours doesn’t.</Text>
         )}
         <Button title="Use this one instead" kind="secondary" disabled={busy} onPress={() => setAsking(true)} />
