@@ -18,6 +18,7 @@ const SYNC_LAST_GENERATION_KEY = 'nk.sync_last_generation';
 const CONNECTOR_SERVER_KEY = 'nk.connector_server_url';
 const CONNECTOR_SHARED_SCOPES_KEY = 'nk.connector_shared_scopes';
 const CONNECTOR_PAIRED_AT_KEY = 'nk.connector_paired_at';
+const SAFER_KEY_PUT_OFF_KEY = 'nk.safer_key_put_off';
 const HOSTED_RECORD_KEY = 'nk.hosted_record';
 const JOURNAL_CARD_DISMISSED_KEY = 'nk.journal_card_dismissed';
 
@@ -168,7 +169,10 @@ export async function loadLastSyncGeneration(): Promise<number | null> {
 
 export async function saveConnectorServerUrl(url: string): Promise<void> {
   const current = (await SecureStore.getItemAsync(CONNECTOR_SERVER_KEY, BASE_OPTIONS)) ?? DEFAULT_CONNECTOR_SERVER_URL;
-  if (current !== url) await clearConnectorPairedAt();
+  if (current !== url) {
+    await clearConnectorPairedAt();
+    await SecureStore.deleteItemAsync(SAFER_KEY_PUT_OFF_KEY, BASE_OPTIONS);
+  }
   await rememberServerMove('cloud', CONNECTOR_SERVER_KEY, url);
   await SecureStore.setItemAsync(CONNECTOR_SERVER_KEY, url, BASE_OPTIONS);
 }
@@ -183,6 +187,15 @@ export async function loadConnectorPairedAt(): Promise<string | null> {
 
 export async function clearConnectorPairedAt(): Promise<void> {
   await SecureStore.deleteItemAsync(CONNECTOR_PAIRED_AT_KEY, BASE_OPTIONS);
+}
+
+/** Whether "Make your key safer" was put off on this phone (ADR 0116). */
+export async function saveSaferKeyPutOff(): Promise<void> {
+  await SecureStore.setItemAsync(SAFER_KEY_PUT_OFF_KEY, '1', BASE_OPTIONS);
+}
+
+export async function loadSaferKeyPutOff(): Promise<boolean> {
+  return (await SecureStore.getItemAsync(SAFER_KEY_PUT_OFF_KEY, BASE_OPTIONS)) === '1';
 }
 
 export async function loadConnectorServerUrl(): Promise<string | null> {
@@ -237,7 +250,7 @@ export async function clearServerSettings(services: readonly HostedServer['servi
     SYNC_SYNCED_AT_KEY,
     SYNC_LOCAL_DIRTY_KEY,
   ];
-  const cloud = [CONNECTOR_SERVER_KEY, CONNECTOR_PAIRED_AT_KEY];
+  const cloud = [CONNECTOR_SERVER_KEY, CONNECTOR_PAIRED_AT_KEY, SAFER_KEY_PUT_OFF_KEY];
   for (const service of services) {
     for (const key of service === 'sync' ? sync : cloud) await SecureStore.deleteItemAsync(key);
   }
@@ -296,6 +309,7 @@ export async function wipeAllSecrets(): Promise<void> {
   await SecureStore.deleteItemAsync(CONNECTOR_SERVER_KEY);
   await SecureStore.deleteItemAsync(CONNECTOR_SHARED_SCOPES_KEY);
   await SecureStore.deleteItemAsync(CONNECTOR_PAIRED_AT_KEY);
+  await SecureStore.deleteItemAsync(SAFER_KEY_PUT_OFF_KEY);
   await SecureStore.deleteItemAsync(HOSTED_RECORD_KEY);
   await SecureStore.deleteItemAsync(JOURNAL_CARD_DISMISSED_KEY);
 }

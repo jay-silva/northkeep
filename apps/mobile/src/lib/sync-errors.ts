@@ -3,6 +3,7 @@ export type SyncErrorKind =
   | 'upgrade-required'
   | 'not-enabled'
   | 'deleted'
+  | 'moved'
   | 'network'
   | 'redirect-refused'
   | 'other';
@@ -109,6 +110,7 @@ export function classifySyncError(err: unknown): UserFacingSyncError {
     return { kind: 'upgrade-required', message: UPGRADE_REQUIRED_MESSAGE };
   }
   if (err instanceof Error && err.name === 'HostedDataDeletedError') return { kind: 'deleted', message: msg };
+  if (err instanceof Error && err.name === 'ConnectorMovedError') return { kind: 'moved', message: msg };
   if (/\bHTTP 403\b/.test(msg)) {
     return { kind: 'not-enabled', message: PRIVATE_BETA_MESSAGE };
   }

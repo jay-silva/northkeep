@@ -98,6 +98,16 @@ export function setConnectorAutoPush(enabled: boolean): void {
   writeRaw({ ...raw, auto_push: enabled });
 }
 
+/** Whether "Make your key safer" was already put off on this device for this server (ADR 0116). */
+export function saferKeyPutOff(): boolean {
+  return readRaw()?.safer_key_put_off === true;
+}
+
+export function putOffSaferKey(): void {
+  const raw = readRaw();
+  if (raw !== null) writeRaw({ ...raw, safer_key_put_off: true });
+}
+
 /** When this device last pushed its shared scopes to the configured server, or null. */
 export function connectorLastPushedAt(): string | null {
   try {
@@ -192,6 +202,7 @@ export function setConnectorServer(serverUrl: string): ConnectorConfig {
     next.paired_at = null;
     delete next.last_pushed_at;
     delete next.auto_push_fingerprint;
+    delete next.safer_key_put_off;
   }
   const target = connectorConfigPath();
   fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });

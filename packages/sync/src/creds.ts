@@ -4,6 +4,7 @@ import { getPlatform } from '@northkeep/core';
 const ACCOUNT_LABEL = Buffer.from('nk-sync-account-v1', 'utf8');
 const TOKEN_LABEL = Buffer.from('nk-sync-token-v1', 'utf8');
 const CONNECTOR_TOKEN_LABEL = Buffer.from('nk-connector-token-v1', 'utf8');
+const CONNECTOR_TOKEN_V2_LABEL = Buffer.from('nk-connector-token-v2', 'utf8');
 const HOSTED_RECORD_LABEL = Buffer.from('nk-hosted-record-v1', 'utf8');
 
 export interface SyncCreds {
@@ -28,6 +29,14 @@ export function deriveConnectorToken(deviceSecret: Buffer): string {
     throw new Error('device secret must be 32 bytes');
   }
   return keyedHash(CONNECTOR_TOKEN_LABEL, deviceSecret);
+}
+
+/** ADR 0116: needs the password as well as the recovery key, because the master key does. */
+export function deriveConnectorTokenV2(masterKey: Buffer): string {
+  if (masterKey.length !== 32) {
+    throw new Error('master key must be 32 bytes');
+  }
+  return keyedHash(CONNECTOR_TOKEN_V2_LABEL, masterKey);
 }
 
 /** Says which identity a device's deletion record belongs to. Kept on the device, never sent. */

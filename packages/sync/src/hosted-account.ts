@@ -72,11 +72,20 @@ export class HostedDataDeletedError extends Error {
   }
 }
 
-/** Throws if this refusal says the account was deleted. Any other refusal is the caller's to report. */
+/** Another vault, or someone with the recovery key, now holds the Cloud Connect copy (ADR 0116). */
+export class ConnectorMovedError extends Error {
+  constructor() {
+    super(`Your online copy was moved, and not from ${thisDevicePhrase()}. Your memories here are safe. Open Web and phone apps to start a new online copy.`);
+    this.name = 'ConnectorMovedError';
+  }
+}
+
+/** Throws if this refusal says the account was deleted or moved. Any other refusal is the caller's to report. */
 export async function throwIfDeleted(res: { status: number; json(): Promise<unknown> }): Promise<void> {
   if (res.status !== 403) return;
-  const body = await res.json().catch(() => null);
-  if (body !== null && typeof body === 'object' && (body as { deleted?: unknown }).deleted === true) throw new HostedDataDeletedError();
+  const body = (await res.json().catch(() => null)) as { deleted?: unknown; moved?: unknown } | null;
+  if (body?.deleted === true) throw new HostedDataDeletedError();
+  if (body?.moved === true) throw new ConnectorMovedError();
 }
 
 export const waitingTotal = (w: Waiting): number => w.entries + w.page_edits + w.answers + w.replaces;
@@ -152,8 +161,15 @@ export function serversToClose(saved: { cloud: string | null; sync: string | nul
   return out;
 }
 
-async function call(server: HostedServer, deviceSecret: Buffer, method: 'GET' | 'DELETE', query = ''): Promise<{ status: number; body: Record<string, unknown> }> {
-  const token = server.service === 'cloud' ? deriveConnectorToken(deviceSecret) : deriveSyncCreds(deviceSecret).token;
+interface Reply {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+const keyToken = (server: HostedServer, deviceSecret: Buffer): string =>
+  server.service === 'cloud' ? deriveConnectorToken(deviceSecret) : deriveSyncCreds(deviceSecret).token;
+
+async function call(server: HostedServer, token: string, method: 'GET' | 'DELETE', query = ''): Promise<Reply> {
   const path = server.service === 'cloud' ? '/client/account' : '/api/account';
   const res = await fetch(`${canonicalServer(server.url)}${path}${query}`, {
     method,
@@ -189,11 +205,33 @@ function statusIn(body: Record<string, unknown>): HostedStatus | null {
   };
 }
 
-/** Null when the server could not be asked, or does not offer deletion. */
-export async function hostedStatus(server: HostedServer, deviceSecret: Buffer): Promise<HostedStatus | null> {
+/**
+ * Which credential reaches this vault's own Cloud Connect account (ADR 0116).
+ * `cloudToken` is the one that needs the password, or null while the vault is
+ * locked. `moved`: the account the recovery key reaches is not this vault's.
+ */
+type Mine = { kind: 'use'; token: string; reply: Reply } | { kind: 'moved' } | { kind: 'locked' };
+
+async function mine(server: HostedServer, deviceSecret: Buffer, cloudToken: string | null): Promise<Mine> {
+  const key = keyToken(server, deviceSecret);
+  const old = await call(server, key, 'GET');
+  const useOld: Mine = { kind: 'use', token: key, reply: old };
+  // A busy server must not be taken for an older one: the key's credential could close someone else's copy.
+  if (server.service === 'cloud' && ![200, 404, 405].includes(old.status)) throw new Error(`HTTP ${old.status}`);
+  if (server.service === 'sync' || typeof old.body.known !== 'boolean') return useOld;
+  if (old.body.known && old.body.role === 'full') return useOld;
+  if (cloudToken === null) return old.body.known && old.body.state !== 'open' ? useOld : { kind: 'locked' };
+  const reply = await call(server, cloudToken, 'GET');
+  if (reply.status !== 200) throw new Error(`HTTP ${reply.status}`);
+  if (reply.body.known === true) return { kind: 'use', token: cloudToken, reply };
+  return old.body.known && old.body.state === 'open' ? { kind: 'moved' } : useOld;
+}
+
+/** Null when the server could not be asked, does not offer deletion, or needs the vault open to answer. */
+export async function hostedStatus(server: HostedServer, deviceSecret: Buffer, cloudToken: string | null = null): Promise<HostedStatus | null> {
   try {
-    const reply = await call(server, deviceSecret, 'GET');
-    return reply.status === 200 ? statusIn(reply.body) : null;
+    const own = await mine(server, deviceSecret, cloudToken);
+    return own.kind === 'use' && own.reply.status === 200 ? statusIn(own.reply.body) : null;
   } catch {
     return null;
   }
@@ -201,10 +239,14 @@ export async function hostedStatus(server: HostedServer, deviceSecret: Buffer): 
 
 export type CloseResult = HostedServer &
   (
-    | { outcome: 'closed'; closed_at: string; deleted_at: string | null }
+    /**
+     * `other_open`: another copy made with the same recovery key is still open.
+     * `reachable` when this device can close it, once the person says it is theirs.
+     */
+    | { outcome: 'closed'; closed_at: string; deleted_at: string | null; other_open?: 'reachable' | 'out_of_reach' }
     /** More saves are waiting than the person was shown. Nothing was closed here. */
     | { outcome: 'waiting'; waiting: Waiting }
-    | { outcome: 'failed'; reason: 'unreachable' | 'unsupported' | 'refused' }
+    | { outcome: 'failed'; reason: 'unreachable' | 'unsupported' | 'refused' | 'moved' | 'locked' }
   );
 
 /**
@@ -215,13 +257,15 @@ export type CloseResult = HostedServer &
 export async function closeHosted(opts: {
   servers: readonly HostedServer[];
   deviceSecret: Buffer;
+  /** Cloud Connect's credential that needs the password. Null while the vault is locked. */
+  cloudToken?: string | null;
   shown: number | 'any';
   countedAt?: HostedServer | null;
 }): Promise<CloseResult[]> {
   const results: CloseResult[] = [];
   for (const server of opts.servers) {
     const counted = opts.shown === 'any' || opts.countedAt === undefined || (opts.countedAt !== null && sameServer(opts.countedAt, server));
-    const result = await closeOne(server, opts.deviceSecret, counted ? opts.shown : 0);
+    const result = await closeOne(server, opts.deviceSecret, opts.cloudToken ?? null, counted ? opts.shown : 0);
     results.push({ ...server, ...result } as CloseResult);
     if (result.outcome === 'waiting') break;
   }
@@ -230,20 +274,40 @@ export async function closeHosted(opts: {
 
 type Outcome = CloseResult extends infer R ? (R extends HostedServer ? Omit<R, keyof HostedServer> : never) : never;
 
-async function closeOne(server: HostedServer, deviceSecret: Buffer, shown: number | 'any'): Promise<Outcome> {
-  let reply: Awaited<ReturnType<typeof call>>;
+async function closeOne(server: HostedServer, deviceSecret: Buffer, cloudToken: string | null, shown: number | 'any'): Promise<Outcome> {
+  const key = keyToken(server, deviceSecret);
+  let token = key;
+  let reply: Reply;
+  let left: Reply | null = null;
   try {
-    reply = await call(server, deviceSecret, 'DELETE', server.service === 'cloud' ? `?waiting=${shown}` : '');
+    if (server.service === 'cloud') {
+      const own = await mine(server, deviceSecret, cloudToken);
+      if (own.kind !== 'use') return { outcome: 'failed', reason: own.kind };
+      token = own.token;
+    }
+    reply = await call(server, token, 'DELETE', server.service === 'cloud' ? `?waiting=${shown}` : '');
+    if (token !== key && reply.status === 200) {
+      left = await call(server, key, 'GET').catch(() => null);
+      // The same account, now closed: asking again closes nothing more, and says whether others are open.
+      if (left !== null && left.body.known === true && left.body.state !== 'open') left = await call(server, key, 'DELETE', '?waiting=any').catch(() => null);
+    }
   } catch {
     return { outcome: 'failed', reason: 'unreachable' };
   }
-  if (server.service === 'cloud' && reply.status === 409 && reply.body.waiting !== undefined) {
+  if (server.service === 'cloud' && reply.status === 409 && reply.body.waiting !== undefined && reply.body.own_closed !== true) {
     return { outcome: 'waiting', waiting: waitingIn(reply.body.waiting) };
   }
   if (reply.status === 404 || reply.status === 405) return { outcome: 'failed', reason: 'unsupported' };
-  const status = reply.status === 200 ? statusIn(reply.body) : null;
+  const status = reply.status === 200 || (reply.status === 409 && reply.body.own_closed === true) ? statusIn(reply.body) : null;
   if (status === null || status.state === 'open') return { outcome: 'failed', reason: 'refused' };
-  return { outcome: 'closed', closed_at: status.closed_at!, deleted_at: status.deleted_at };
+  const reachable = left?.body.known === true && left.body.state === 'open';
+  const others = reply.body.other_account_open === true || left?.body.other_account_open === true;
+  return {
+    outcome: 'closed',
+    closed_at: status.closed_at!,
+    deleted_at: status.deleted_at,
+    ...(reachable ? { other_open: 'reachable' as const } : others ? { other_open: 'out_of_reach' as const } : {}),
+  };
 }
 
 export function recordResults(record: HostedRecord, results: readonly CloseResult[]): HostedRecord {
@@ -266,10 +330,10 @@ export function recordResults(record: HostedRecord, results: readonly CloseResul
 export const hostedDone = (record: HostedRecord): boolean => NORTHKEEP_SERVERS.every((n) => record.closed.some((c) => sameServer(c, n)));
 
 /** Ask every closed server how far it is. A server that says open belongs to an older vault, so it is dropped. */
-export async function refreshClosed(record: HostedRecord, deviceSecret: Buffer): Promise<{ record: HostedRecord; unanswered: HostedServer[] }> {
+export async function refreshClosed(record: HostedRecord, deviceSecret: Buffer, cloudToken: string | null = null): Promise<{ record: HostedRecord; unanswered: HostedServer[] }> {
   const unanswered: HostedServer[] = [];
   const closed: ClosedServer[] = [];
-  const answers = await Promise.all(record.closed.map((s) => hostedStatus(s, deviceSecret)));
+  const answers = await Promise.all(record.closed.map((s) => hostedStatus(s, deviceSecret, cloudToken)));
   record.closed.forEach((server, i) => {
     const status = answers[i]!;
     if (status === null) {
@@ -290,8 +354,8 @@ export interface HostedPreview {
 }
 
 /** What closing these servers would end, read before the person is asked. */
-export async function previewClose(servers: readonly HostedServer[], deviceSecret: Buffer): Promise<HostedPreview> {
-  const answers = await Promise.all(servers.map((s) => hostedStatus(s, deviceSecret)));
+export async function previewClose(servers: readonly HostedServer[], deviceSecret: Buffer, cloudToken: string | null = null): Promise<HostedPreview> {
+  const answers = await Promise.all(servers.map((s) => hostedStatus(s, deviceSecret, cloudToken)));
   let brains: number | null = 0;
   let waiting: Waiting | null = { entries: 0, page_edits: 0, answers: 0, replaces: 0 };
   servers.forEach((server, i) => {
@@ -405,5 +469,7 @@ export function failedLine(r: Extract<CloseResult, { outcome: 'failed' }>): stri
     case 'unreachable': return 'Could not be reached. Nothing was deleted there.';
     case 'unsupported': return 'This server does not offer deletion. Ask whoever runs it.';
     case 'refused': return 'The server did not confirm it. Try again.';
+    case 'moved': return 'This online copy was moved, and not from this device. It was not deleted.';
+    case 'locked': return 'Open NorthKeep with your password first, then try again.';
   }
 }

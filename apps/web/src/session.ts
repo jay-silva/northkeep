@@ -120,6 +120,12 @@ export class UiSession {
     return this.heldKey.toString('hex');
   }
 
+  /** A copy. The caller wipes it. */
+  masterKeyCopy(): Buffer {
+    if (!this.isUnlocked()) throw new LockedError();
+    return Buffer.from(this.heldKey!);
+  }
+
   notesKey(): Buffer {
     if (!this.isUnlocked()) throw new LockedError();
     return deriveNotesKey(this.heldKey!);

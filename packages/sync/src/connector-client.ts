@@ -53,7 +53,7 @@ export const UNSHARE_LOCAL_SAVE_FAILED_MESSAGE =
 export const LAPSED_UNSHARE_HINT = 'You can still unshare scopes, which deletes them from the connector.';
 
 /** Status-only error for a refused connector call; a 402 carries the unshare hint. */
-function httpError(status: number, op: string): Error {
+export function httpError(status: number, op: string): Error {
   const base = `Connector server returned HTTP ${status} on ${op}.`;
   return new Error(status === 402 ? `${base} ${LAPSED_UNSHARE_HINT}` : base);
 }
@@ -111,9 +111,11 @@ export interface PushSharedResult {
   scopes: string[];
 }
 
-function authHeaders(deviceSecret: Buffer, entitlement?: string): Record<string, string> {
-  const headers: Record<string, string> = { authorization: `Bearer ${deriveConnectorToken(deviceSecret)}` };
-  if (entitlement) headers['x-nb-entitlement'] = entitlement;
+/** `bearer` is what `connectorBearer` chose; null means there is no online copy to ask. Without it, the credential made from the recovery key alone. */
+function authHeaders(opts: { deviceSecret: Buffer; bearer?: string | null; entitlement?: string }): Record<string, string> {
+  if (opts.bearer === null) throw new Error('There is no online copy yet.');
+  const headers: Record<string, string> = { authorization: `Bearer ${opts.bearer ?? deriveConnectorToken(opts.deviceSecret)}` };
+  if (opts.entitlement) headers['x-nb-entitlement'] = opts.entitlement;
   return headers;
 }
 
@@ -233,6 +235,7 @@ function neverConnected(err: unknown): boolean {
 export async function marksToUndo(opts: {
   server: string;
   deviceSecret: Buffer;
+  bearer?: string | null;
   entitlement?: string;
   error: unknown;
   added: readonly string[];
@@ -327,6 +330,7 @@ export function oversizeSharedEntries(
 export async function pushSharedScopes(opts: {
   server: string;
   deviceSecret: Buffer;
+  bearer?: string | null;
   scopes: string[];
   /** An open vault, or a snapshot of one taken under the vault lock (ADR 0063 D5). */
   vault: PushSource;
@@ -367,7 +371,7 @@ export async function pushSharedScopes(opts: {
   const answers = opts.vault.answerStatesForPush?.(scopes) ?? null;
   const request: RequestInit = {
     method: 'PUT',
-    headers: { ...authHeaders(opts.deviceSecret, opts.entitlement), 'content-type': 'application/json' },
+    headers: { ...authHeaders(opts), 'content-type': 'application/json' },
     body: JSON.stringify({
       scopes,
       entries,
@@ -415,12 +419,14 @@ export async function pushSharedScopes(opts: {
 export async function unshareScope(opts: {
   server: string;
   deviceSecret: Buffer;
+  bearer?: string | null;
   scope: string;
 }): Promise<{ deleted: number }> {
+  if (opts.bearer === null) return { deleted: 0 };
   const server = normalizeServer(opts.server);
   const res = await fetch(`${server}/client/scope/${encodeURIComponent(opts.scope)}`, {
     method: 'DELETE',
-    headers: authHeaders(opts.deviceSecret),
+    headers: authHeaders(opts),
     redirect: 'error',
     signal: timeoutSignal(TIMEOUT_MS),
   });
@@ -431,7 +437,7 @@ export async function unshareScope(opts: {
 }
 
 /** The server's current shared-scope manifest for this account (for diffing/status). */
-export async function getManifest(opts: { server: string; deviceSecret: Buffer }): Promise<ManifestEntry[]> {
+export async function getManifest(opts: { server: string; deviceSecret: Buffer; bearer?: string | null }): Promise<ManifestEntry[]> {
   return (await getConnectorManifest(opts)).entries;
 }
 
@@ -443,11 +449,12 @@ export async function getManifest(opts: { server: string; deviceSecret: Buffer }
 export async function getConnectorManifest(opts: {
   server: string;
   deviceSecret: Buffer;
+  bearer?: string | null;
   entitlement?: string;
 }): Promise<{ entries: ManifestEntry[]; tombstone_enforce: boolean }> {
   const server = normalizeServer(opts.server);
   const res = await fetch(`${server}/client/manifest`, {
-    headers: authHeaders(opts.deviceSecret, opts.entitlement),
+    headers: authHeaders(opts),
     redirect: 'error',
     signal: timeoutSignal(TIMEOUT_MS),
   });
@@ -671,7 +678,8 @@ const APP_NAME_MAX = 80;
  * device that takes Cloud answers in; `tidies: true` for `?v=5` (ADR 0093). Side effects on the server are idempotent
  * and touch no vault.
  */
-export async function fetchPending(opts: { server: string; deviceSecret: Buffer; entitlement?: string; replaces?: boolean; answers?: boolean; tidies?: boolean; pages?: boolean }): Promise<PendingSnapshot> {
+export async function fetchPending(opts: { server: string; deviceSecret: Buffer; bearer?: string | null; entitlement?: string; replaces?: boolean; answers?: boolean; tidies?: boolean; pages?: boolean }): Promise<PendingSnapshot> {
+  if (opts.bearer === null) return { entries: [], forgets: [], replaces: [] };
   const wantReplaces = opts.replaces !== false;
   const wantAnswers = wantReplaces && opts.answers === true;
   const wantTidies = wantAnswers && opts.tidies === true;
@@ -692,12 +700,12 @@ export async function fetchPending(opts: { server: string; deviceSecret: Buffer;
 }
 
 async function fetchPendingVersion(
-  opts: { server: string; deviceSecret: Buffer; entitlement?: string },
+  opts: { server: string; deviceSecret: Buffer; bearer?: string | null; entitlement?: string },
   version: 2 | 3 | 4 | 5 | 6,
 ): Promise<{ entries: PendingRow[]; forgets: string[]; replaces: QueuedReplace[] | null; answers: CloudAnswerIn[] | null; tidies: CloudTidyIn[] | null }> {
   const server = normalizeServer(opts.server);
   const res = await fetch(`${server}/client/pending?v=${version}`, {
-    headers: authHeaders(opts.deviceSecret, opts.entitlement),
+    headers: authHeaders(opts),
     redirect: 'error',
     signal: timeoutSignal(TIMEOUT_MS),
   });
@@ -1210,10 +1218,10 @@ function firstLine(text: string): string {
   return line.length > 120 ? `${line.slice(0, 117)}...` : line;
 }
 
-async function postJson(opts: { server: string; deviceSecret: Buffer; entitlement?: string }, route: string, body: unknown, op: string): Promise<Record<string, unknown>> {
+async function postJson(opts: { server: string; deviceSecret: Buffer; bearer?: string | null; entitlement?: string }, route: string, body: unknown, op: string): Promise<Record<string, unknown>> {
   const res = await fetch(`${normalizeServer(opts.server)}${route}`, {
     method: 'POST',
-    headers: { ...authHeaders(opts.deviceSecret, opts.entitlement), 'content-type': 'application/json' },
+    headers: { ...authHeaders(opts), 'content-type': 'application/json' },
     body: JSON.stringify(body),
     redirect: 'error',
     signal: timeoutSignal(TIMEOUT_MS),
@@ -1229,7 +1237,7 @@ async function postJson(opts: { server: string; deviceSecret: Buffer; entitlemen
 }
 
 /** Delete exactly these pending rows by id (ADR 0063 `/client/discard`). */
-export async function discardPending(opts: { server: string; deviceSecret: Buffer; entitlement?: string; server_ids: string[] }): Promise<void> {
+export async function discardPending(opts: { server: string; deviceSecret: Buffer; bearer?: string | null; entitlement?: string; server_ids: string[] }): Promise<void> {
   if (opts.server_ids.length === 0) return;
   await postJson(opts, '/client/discard', { server_ids: opts.server_ids }, 'discard');
 }
@@ -1244,6 +1252,7 @@ export async function discardPending(opts: { server: string; deviceSecret: Buffe
 export async function applyDownSync(opts: {
   server: string;
   deviceSecret: Buffer;
+  bearer?: string | null;
   vault: Vault;
   entitlement?: string;
   /** `replace_ids`: the cloud replaces (ADR 0085 D4) the user approved, by replace_id. */
@@ -1280,6 +1289,7 @@ export async function applyDownSync(opts: {
 export async function ackPending(opts: {
   server: string;
   deviceSecret: Buffer;
+  bearer?: string | null;
   entitlement?: string;
   acked?: Array<{ server_id: string; local_entry_id: string }>;
   forgets?: string[];
@@ -1299,6 +1309,7 @@ export async function ackPending(opts: {
 export async function ackHeldAfterPush(opts: {
   server: string;
   deviceSecret: Buffer;
+  bearer?: string | null;
   entitlement?: string;
   held: Pick<DownSyncResult, 'held_replace_acks' | 'held_answer_acks'>;
 }): Promise<{ replaces: number; answers: number }> {
@@ -1321,6 +1332,7 @@ export async function ackHeldAfterPush(opts: {
 export async function ackTidiesAfterPush(opts: {
   server: string;
   deviceSecret: Buffer;
+  bearer?: string | null;
   entitlement?: string;
   held: Pick<DownSyncResult, 'held_tidy_acks'>;
 }): Promise<number> {
@@ -1330,7 +1342,7 @@ export async function ackTidiesAfterPush(opts: {
 }
 
 /** Send replace acknowledgements applyDownSync held back, once the vault push has landed. Returns how many the connector dropped. */
-export async function ackCloudReplaces(opts: { server: string; deviceSecret: Buffer; entitlement?: string; replace_ids: string[] }): Promise<number> {
+export async function ackCloudReplaces(opts: { server: string; deviceSecret: Buffer; bearer?: string | null; entitlement?: string; replace_ids: string[] }): Promise<number> {
   if (opts.replace_ids.length === 0) return 0;
   const reply = await postJson(opts, '/client/ack', { acked: [], forgets: [], replaces: opts.replace_ids }, 'ack');
   return typeof reply.replaces === 'number' ? reply.replaces : 0;
@@ -1351,6 +1363,7 @@ export class OlderConnectorError extends Error {
 export async function declineCloudRequest(opts: {
   server: string;
   deviceSecret: Buffer;
+  bearer?: string | null;
   entitlement?: string;
   request: { kind: 'replace'; replace_id: string } | { kind: 'forget'; entry_id: string };
 }): Promise<{ settled: boolean }> {
@@ -1640,6 +1653,7 @@ export interface ResolveResult {
 export async function resolveConflict(opts: {
   server: string;
   deviceSecret: Buffer;
+  bearer?: string | null;
   vault: Vault;
   entitlement?: string;
   project?: string;
@@ -1768,12 +1782,13 @@ export async function resolveConflict(opts: {
 export async function startPairing(opts: {
   server: string;
   deviceSecret: Buffer;
+  bearer?: string | null;
   entitlement?: string;
 }): Promise<string> {
   const server = normalizeServer(opts.server);
   const res = await fetch(`${server}/pair/start`, {
     method: 'POST',
-    headers: { ...authHeaders(opts.deviceSecret, opts.entitlement), 'content-type': 'application/json' },
+    headers: { ...authHeaders(opts), 'content-type': 'application/json' },
     body: '{}',
     redirect: 'error',
     signal: timeoutSignal(TIMEOUT_MS),

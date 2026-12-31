@@ -59,6 +59,15 @@ import {
   marksToUndo,
   pushSharedScopes,
   startPairing,
+  closeOldConnector,
+  connectorBearer,
+  connectorStanding,
+  keyPage,
+  startAgainConnector,
+  swapConnector,
+  type AccessOptions,
+  type SwapResult,
+  deriveConnectorTokenV2,
   undoAnswerInVault,
   unshareScope,
   UpgradeRequiredError,
@@ -107,7 +116,9 @@ import {
   loadSyncServerUrl,
   saveSyncServerUrl,
   readCachedMasterKeyHex,
+  loadSaferKeyPutOff,
   saveConnectorPairedAt,
+  saveSaferKeyPutOff,
   saveDeviceSecretHex,
   saveHostedRecord,
   saveLastSyncedAt,
@@ -154,6 +165,18 @@ import {
 import { vaultGate } from './vault-gate';
 
 export type SessionStatus = 'loading' | 'unlinked' | 'locked' | 'unlocked';
+
+/** The four pages of ADR 0116 and what their buttons do. */
+export interface OnlineKey {
+  /** Which page this vault should see now, if any. */
+  page(): Promise<'safer' | 'moved' | null>;
+  putOff(): Promise<boolean>;
+  later(): Promise<void>;
+  safer(): Promise<SwapResult>;
+  /** `sent: false`: the new copy exists and is still empty, so offer Send again. */
+  startAgain(): Promise<{ old_open: boolean; sent: boolean }>;
+  closeOld(): Promise<void>;
+}
 
 export interface VaultSession {
   status: SessionStatus;
@@ -223,6 +246,7 @@ export interface VaultSession {
    */
   connectorDownSync(): Promise<DownSyncResult>;
   connectorStartPairing(): Promise<string>;
+  onlineKey: OnlineKey;
   review: {
     refresh(opts?: { looked?: boolean }): Promise<ReviewView>;
     yes(item: NeedsYesItem, opened: boolean): Promise<ReviewResult>;
@@ -1140,6 +1164,20 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
+  /** The credential to use now (ADR 0116). `open`: this work may start an online copy; otherwise null when there is none. */
+  const connectorAccess = useCallback(
+    (server: string, deviceSecret: Buffer, entitlement?: string) => ({
+      server,
+      deviceSecret,
+      masterKey: (): Buffer => {
+        if (!masterKeyRef.current) throw new Error('Unlock NorthKeep first.');
+        return Buffer.from(masterKeyRef.current);
+      },
+      ...(entitlement ? { entitlement } : {}),
+    }),
+    [],
+  );
+
   const connectorShareStamp = useCallback(async (): Promise<VaultStamp | undefined> => {
     if (!vaultRef.current) throw new Error('Unlock NorthKeep first.');
     // First, so a phone that may not send (its hosted data was deleted) marks nothing.
@@ -1177,9 +1215,11 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
           };
         });
         const entitlement = await maybeConnectorEntitlement(secret);
+        const bearer = await connectorBearer({ ...connectorAccess(server, secret, entitlement), open: true });
         const result = await pushSharedScopes({
           server,
           deviceSecret: secret,
+          bearer,
           scopes,
           vault: snapshot as Pick<Vault, 'list' | 'sharedScopeRows'>,
           entitlement,
@@ -1190,19 +1230,20 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         memzero(secret);
       }
     },
-    [connectorContext, maybeConnectorEntitlement],
+    [connectorContext, connectorAccess, maybeConnectorEntitlement],
   );
 
   const connectorUnshareScope = useCallback(
     async (scope: string): Promise<{ deleted: number }> => {
       const { secret, server } = await connectorContext();
       try {
-        return await unshareScope({ server, deviceSecret: secret, scope });
+        const bearer = await connectorBearer(connectorAccess(server, secret));
+        return await unshareScope({ server, deviceSecret: secret, bearer, scope });
       } finally {
         memzero(secret);
       }
     },
-    [connectorContext],
+    [connectorContext, connectorAccess],
   );
 
   const saveMarks = useCallback(async (scopes: string[]): Promise<void> => {
@@ -1260,12 +1301,13 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       const { secret, server } = await connectorContext();
       try {
         const entitlement = await maybeConnectorEntitlement(secret);
-        return await marksToUndo({ server, deviceSecret: secret, ...(entitlement ? { entitlement } : {}), error, added });
+        const bearer = await connectorBearer(connectorAccess(server, secret, entitlement)).catch(() => null);
+        return await marksToUndo({ server, deviceSecret: secret, bearer, ...(entitlement ? { entitlement } : {}), error, added });
       } finally {
         memzero(secret);
       }
     },
-    [connectorContext, maybeConnectorEntitlement],
+    [connectorContext, connectorAccess, maybeConnectorEntitlement],
   );
 
   const connectorScopeStore = useMemo(
@@ -1323,11 +1365,12 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     let result: DownSyncResult;
     try {
       const entitlement = await maybeConnectorEntitlement(secret);
+      const bearer = await connectorBearer(connectorAccess(server, secret, entitlement));
       result = await vaultGate.run(async () => {
         const vault = vaultRef.current;
         if (!vault) throw new Error('Unlock NorthKeep first.');
         await saveLocalDirty(true);
-        return applyDownSync({ server, deviceSecret: secret, vault, entitlement, additiveOnly: true });
+        return applyDownSync({ server, deviceSecret: secret, bearer, vault, entitlement, additiveOnly: true });
       });
     } finally {
       memzero(secret);
@@ -1335,16 +1378,17 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     reloadEntries();
     if (result.added > 0) await pushAfterSave();
     return result;
-  }, [connectorContext, maybeConnectorEntitlement, reloadEntries, pushAfterSave]);
+  }, [connectorContext, connectorAccess, maybeConnectorEntitlement, reloadEntries, pushAfterSave]);
 
   const [reviewCount, setReviewCount] = useState<number | null>(null);
   const reviewRefreshedAtRef = useRef(0);
   const reviewPorts = useMemo((): ReviewPorts => {
-    const withConnector = async <T,>(fn: (conn: { server: string; deviceSecret: Buffer; entitlement?: string }) => Promise<T>): Promise<T> => {
+    const withConnector = async <T,>(fn: (conn: { server: string; deviceSecret: Buffer; bearer: string | null; entitlement?: string }) => Promise<T>): Promise<T> => {
       const { secret, server } = await connectorContext();
       try {
         const entitlement = await maybeConnectorEntitlement(secret);
-        return await fn({ server, deviceSecret: secret, ...(entitlement ? { entitlement } : {}) });
+        const bearer = await connectorBearer(connectorAccess(server, secret, entitlement));
+        return await fn({ server, deviceSecret: secret, bearer, ...(entitlement ? { entitlement } : {}) });
       } finally {
         memzero(secret);
       }
@@ -1459,7 +1503,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       },
       setBadge: async (count) => setReviewCount(count),
     };
-  }, [connectorContext, maybeConnectorEntitlement, reloadEntries, trackPush, runPushSequence, connectorPushScopes]);
+  }, [connectorContext, connectorAccess, maybeConnectorEntitlement, reloadEntries, trackPush, runPushSequence, connectorPushScopes]);
 
   const review = useMemo(
     () => ({
@@ -1501,13 +1545,49 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     const { secret, server } = await connectorContext();
     try {
       const entitlement = await maybeConnectorEntitlement(secret);
-      const code = await startPairing({ server, deviceSecret: secret, entitlement });
+      const bearer = await connectorBearer({ ...connectorAccess(server, secret, entitlement), open: true });
+      const code = await startPairing({ server, deviceSecret: secret, bearer, entitlement });
       await saveConnectorPairedAt();
       return code;
     } finally {
       memzero(secret);
     }
-  }, [connectorContext, maybeConnectorEntitlement]);
+  }, [connectorContext, connectorAccess, maybeConnectorEntitlement]);
+
+  const onlineKey = useMemo<OnlineKey>(() => {
+    const withAccess = async <T,>(fn: (access: AccessOptions) => Promise<T>): Promise<T> => {
+      const { secret, server } = await connectorContext();
+      try {
+        return await fn(connectorAccess(server, secret, await maybeConnectorEntitlement(secret)));
+      } finally {
+        memzero(secret);
+      }
+    };
+    const sharedNow = (): string[] => vaultRef.current?.sharedScopes() ?? [];
+    return {
+      page: async () => {
+        const sharing = sharedNow().length > 0;
+        if (isDemoRef.current || (!sharing && (await loadConnectorPairedAt()) === null)) return null;
+        const server = (await loadConnectorServerUrl()) ?? DEFAULT_CONNECTOR_SERVER_URL;
+        if ((await loadHostedRecord()).closed.some((c) => sameServer(c, { service: 'cloud', url: server }))) return null;
+        return keyPage(await withAccess(connectorStanding), sharing);
+      },
+      putOff: loadSaferKeyPutOff,
+      later: saveSaferKeyPutOff,
+      safer: () => withAccess(swapConnector),
+      startAgain: async () => {
+        const { old_open } = await withAccess(startAgainConnector);
+        const scopes = sharedNow();
+        try {
+          if (scopes.length > 0) await connectorPushScopes(scopes, await connectorShareStamp());
+          return { old_open, sent: true };
+        } catch {
+          return { old_open, sent: false };
+        }
+      },
+      closeOld: () => withAccess(closeOldConnector),
+    };
+  }, [connectorContext, connectorAccess, maybeConnectorEntitlement, connectorPushScopes, connectorShareStamp]);
 
   const deletionPorts = useMemo<DeletionPorts>(() => {
     const openVault = (): Vault => {
@@ -1523,6 +1603,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         if (!hex) throw new Error('This phone has no vault yet.');
         return Buffer.from(hex, 'hex');
       },
+      cloudToken: async () => (masterKeyRef.current ? deriveConnectorTokenV2(masterKeyRef.current) : null),
       saved: async () => ({ cloud: await loadConnectorServerUrl(), sync: await loadSyncServerUrl() }),
       usesDefaultCloud: async () =>
         (await loadConnectorPairedAt()) !== null || (await vaultGate.run(() => openVault().sharedScopes().length > 0)),
@@ -1744,6 +1825,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       connectorScopeStore,
       connectorDownSync,
       connectorStartPairing,
+      onlineKey,
       waitingCount,
       review,
       listLivingPages,
@@ -1799,6 +1881,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       connectorScopeStore,
       connectorDownSync,
       connectorStartPairing,
+      onlineKey,
       waitingCount,
       review,
       listLivingPages,

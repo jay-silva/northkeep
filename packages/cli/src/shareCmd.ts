@@ -7,6 +7,7 @@ import {
   assertDeviceCanPush,
   cloudReplaceLine,
   connectorAutoPushEnabled,
+  connectorBearer,
   connectorPaired,
   deriveConnectorToken,
   deriveSyncCreds,
@@ -76,9 +77,26 @@ async function maybeEntitlement(deviceSecret: Buffer): Promise<string | undefine
   }
 }
 
+/** The credential this device should use now (ADR 0116). Asks for the password only when the account needs it. */
+async function bearerOrFail(
+  cfg: ConnectorConfig,
+  deviceSecret: Buffer,
+  entitlement: string | undefined,
+  masterKey: () => Promise<Buffer>,
+  fail: (m: string) => never,
+  opts: { open?: boolean; lead?: string } = {},
+): Promise<string | null> {
+  try {
+    return await connectorBearer({ server: cfg.server, deviceSecret, masterKey, ...(entitlement ? { entitlement } : {}), ...(opts.open ? { open: true } : {}) });
+  } catch (err) {
+    fail(`${opts.lead ?? ''}${message(err)}`);
+  }
+}
+
 async function pushNow(
   cfg: ConnectorConfig,
   deviceSecret: Buffer,
+  bearer: string | null,
   entitlement: string | undefined,
   deps: ShareDeps,
   reset = false,
@@ -89,6 +107,7 @@ async function pushNow(
     return await manualConnectorPush({
       server: cfg.server,
       deviceSecret,
+      bearer,
       vaultPath: deps.vaultPath,
       masterKey,
       withVault: deps.withVault,
@@ -140,6 +159,7 @@ export async function shareAddCmd(
     fail(`Nothing was shared. ${message(err)}`);
   }
   const entitlement = await maybeEntitlement(deviceSecret);
+  const bearer = await bearerOrFail(cfg, deviceSecret, entitlement, deps.masterKey, fail, { open: true, lead: 'Nothing was shared. ' });
   const marks = await deps.withVault((vault) => {
     foldSidecarScopesIntoVault(vault);
     const added = vault.markScopesShared([scope]);
@@ -148,11 +168,12 @@ export async function shareAddCmd(
   });
   let result: PushSharedResult | null;
   try {
-    result = await pushNow(cfg, deviceSecret, entitlement, deps);
+    result = await pushNow(cfg, deviceSecret, bearer, entitlement, deps);
   } catch (err) {
     const undo = await marksToUndo({
       server: cfg.server,
       deviceSecret,
+      bearer,
       ...(entitlement ? { entitlement } : {}),
       error: err,
       added: marks.map((m) => m.scope),
@@ -176,10 +197,15 @@ export async function sharePushCmd(options: { resetOrder?: boolean }, deps: Shar
   const cfg = requireConfig(fail);
   const deviceSecret = deviceSecretOrFail(fail);
   const entitlement = await maybeEntitlement(deviceSecret);
-  await deps.withVault((vault) => foldSidecarScopesIntoVault(vault));
+  const shared = await deps.withVault((vault) => {
+    foldSidecarScopesIntoVault(vault);
+    return vault.sharedScopes();
+  });
+  // Nothing shared still syncs the vault below, and sends Cloud Connect nothing.
+  const bearer = shared.length === 0 ? null : await bearerOrFail(cfg, deviceSecret, entitlement, deps.masterKey, fail, { open: true });
   let result: PushSharedResult | null;
   try {
-    result = await pushNow(cfg, deviceSecret, entitlement, deps, options.resetOrder === true);
+    result = await pushNow(cfg, deviceSecret, bearer, entitlement, deps, options.resetOrder === true);
   } catch (err) {
     fail(message(err));
   }
@@ -275,7 +301,8 @@ export async function shareSyncCmd(options: { yes?: boolean }, deps: ShareDeps, 
     fail(`Nothing was changed. ${message(err)}`);
   }
   const entitlement = await maybeEntitlement(deviceSecret);
-  const conn = { server: cfg.server, deviceSecret, ...(entitlement ? { entitlement } : {}) };
+  const bearer = await bearerOrFail(cfg, deviceSecret, entitlement, deps.masterKey, fail, { open: before.length > 0 });
+  const conn = { server: cfg.server, deviceSecret, bearer, ...(entitlement ? { entitlement } : {}) };
   const pending = await fetchPending({ ...conn, replaces: true, answers: true, tidies: true, pages: true });
   const plan = await deps.withVault((vault) => planDownSync({ vault, pending }));
   const described = describePlan(plan);
@@ -327,7 +354,7 @@ export async function shareSyncCmd(options: { yes?: boolean }, deps: ShareDeps, 
   for (const scope of down.held_scopes) console.log(`  ${holdMessage(heldSlug(scope))}`);
   let push: PushSharedResult | null;
   try {
-    push = await pushNow(cfg, deviceSecret, entitlement, deps, false, async () => {
+    push = await pushNow(cfg, deviceSecret, bearer, entitlement, deps, false, async () => {
       await ackHeldAfterPush({ ...conn, held: down });
     });
     await ackTidiesAfterPush({ ...conn, held: down }).catch(() => 0);
@@ -365,7 +392,8 @@ export async function shareConflictsCmd(options: { show?: string; scope?: string
   const cfg = requireConfig(fail);
   const deviceSecret = deviceSecretOrFail(fail);
   const entitlement = await maybeEntitlement(deviceSecret);
-  const pending = await fetchPending({ server: cfg.server, deviceSecret, ...(entitlement ? { entitlement } : {}), replaces: true, answers: true, tidies: true, pages: true });
+  const bearer = await bearerOrFail(cfg, deviceSecret, entitlement, deps.masterKey, fail);
+  const pending = await fetchPending({ server: cfg.server, deviceSecret, bearer, ...(entitlement ? { entitlement } : {}), replaces: true, answers: true, tidies: true, pages: true });
   const isPageQuery = options.show !== undefined && (options.scope !== undefined || (parseLivingPageKey(options.show) !== null && options.show.includes(':')));
   const report = await deps.withVault((vault) => {
     const plan = planDownSync({ vault, pending });
@@ -461,6 +489,7 @@ export async function shareResolveCmd(
     fail(`Nothing was changed. ${message(err)}`);
   }
   const entitlement = await maybeEntitlement(deviceSecret);
+  const bearer = await bearerOrFail(cfg, deviceSecret, entitlement, deps.masterKey, fail, { lead: 'Nothing was changed. ' });
   const choice = options.takeTheirs ? 'take-theirs' : 'keep-mine';
   let resolved: Awaited<ReturnType<typeof resolveConflict>>;
   const now = new Date();
@@ -469,6 +498,7 @@ export async function shareResolveCmd(
       resolveConflict({
         server: cfg.server,
         deviceSecret,
+        bearer,
         vault,
         ...(isPage ? { kind: 'page' as const, page: slug, ...(targetScope ? { scope: targetScope } : {}) } : { project: slug }),
         choice,
@@ -494,7 +524,7 @@ export async function shareResolveCmd(
     );
   }
   try {
-    await pushNow(cfg, deviceSecret, entitlement, deps);
+    await pushNow(cfg, deviceSecret, bearer, entitlement, deps);
     console.log('✓ Cloud Connect updated.');
   } catch (err) {
     fail(`Resolved on this device, but Cloud Connect was not updated: ${message(err)}`);
@@ -520,7 +550,7 @@ export function shareAutoCmd(setting: string | undefined, fail: (m: string) => n
 
 export async function shareRemoveCmd(
   scope: string,
-  withVault: WithVault,
+  { withVault, masterKey }: Pick<ShareDeps, 'withVault' | 'masterKey'>,
   fail: (m: string) => never,
 ): Promise<void> {
   const cfg = requireConfig(fail);
@@ -531,7 +561,8 @@ export async function shareRemoveCmd(
     const wasShared = vault.sharedScopes().includes(scope);
     let deleted: number;
     try {
-      ({ deleted } = await unshareScope({ server: cfg.server, deviceSecret, scope }));
+      const bearer = await connectorBearer({ server: cfg.server, deviceSecret, masterKey });
+      ({ deleted } = await unshareScope({ server: cfg.server, deviceSecret, bearer, scope }));
     } catch (err) {
       return { error: message(err), stage: 'server' as const };
     }
@@ -586,13 +617,14 @@ export function shareIdCmd(fail: (m: string) => never): void {
   console.log('  It identifies your account but reveals nothing about your memories.');
 }
 
-export async function shareCodeCmd(fail: (m: string) => never): Promise<void> {
+export async function shareCodeCmd(deps: Pick<ShareDeps, 'masterKey'>, fail: (m: string) => never): Promise<void> {
   const cfg = requireConfig(fail);
   const deviceSecret = deviceSecretOrFail(fail);
   const entitlement = await maybeEntitlement(deviceSecret);
+  const bearer = await bearerOrFail(cfg, deviceSecret, entitlement, deps.masterKey, fail, { open: true });
   let code: string;
   try {
-    code = await startPairing({ server: cfg.server, deviceSecret, entitlement });
+    code = await startPairing({ server: cfg.server, deviceSecret, bearer, entitlement });
   } catch (err) {
     fail(message(err));
   }
