@@ -80,5 +80,12 @@ Recheck by the same reviewer: four closed, two reopened with other characters, t
 - On the phone, a Yes that failed let the next suggestion take the card's place. A failed answer no longer counts as an answer.
 - The card that says a suggestion changed also said nothing was saved, which was wrong when another device had said Yes. It no longer says so.
 
+Second recheck by the same reviewer: three closed, two still open for one unusual kind of text each. Both fixed, with tests:
+- A hidden character between a letter and its accent still made two memories look like the same source. Names are now made plain again until nothing changes, and only then compared.
+- A few characters grow up to eighteenfold when made plain, and a memory full of them still stalled the Mac. At most 20,000 characters of a source, and a million across one change, are now read.
+Also taken in: three more letters that draw like a quote mark, and an app that calls itself a built-in word such as "constructor".
+Accepted: other rare letters may still resemble a quote mark. The real closing mark always follows, and the app's reason has a section of its own.
+Accepted: two sources alike for as far as they are read are told apart by number only.
+
 Accepted: letters with more than three marks of their own, such as fully pointed Hebrew, are named as marked, and an invisible mark between two emoji is not named.
 Accepted: numbers beside right-to-left letters can appear in another order (KNOWN-LIMITS.md).

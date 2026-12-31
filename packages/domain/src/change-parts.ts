@@ -298,7 +298,7 @@ const SOURCE = /\[m:([A-Za-z0-9_-]{2,80})\]/g;
 const all = (one: RegExp): RegExp => new RegExp(one.source, 'gu');
 const NEVER_DRAWN = [all(HIDDEN), all(STRIKE), /(?<![\p{L}\p{M}\p{N}])\p{M}+/gu, /(?<=\p{M}{3})\p{M}+/gu];
 /** Letters that are drawn like a quote mark. */
-const QUOTE_LETTER = /[\u05f2\u1426\u144a\ua78b\ua78c]/gu;
+const QUOTE_LETTER = /[\u05f2\u141f\u1420\u1425\u1426\u144a\ua78b\ua78c]/gu;
 /** Everything but letters, digits, emoji and everyday punctuation. A list of quote marks would always miss one. */
 const NOT_PLAIN = /[^\p{Lu}\p{Ll}\p{Lt}\p{Lo}\p{M}\p{N}\p{Sc}\p{Extended_Pictographic}\p{Emoji_Modifier} !#-_a-~–—…•·°×÷±⁄©®™§¿¡。、，！？：；（）]/gu;
 
@@ -337,15 +337,32 @@ export function exactFolder(scope: string): string {
 
 const SOURCE_NAME_MAX = 60;
 
+/** How much is read of one source, and of all in one change. Some characters grow eighteenfold when made plain. */
+const SOURCE_READ_MAX = 20_000;
+const SOURCES_READ_MAX = 1_000_000;
+
+/** Made plain until nothing more changes: taking out a hidden character can join a letter to its accent. */
+function sourceWords(source: string, max: number): string {
+  let text = source.slice(0, max);
+  for (let pass = 0; pass < 4; pass += 1) {
+    const next = plainOnly(text.normalize('NFKC').slice(0, max));
+    if (next === text) break;
+    text = next;
+  }
+  return text || 'no words that can be shown';
+}
+
 const LOOKALIKES = new RegExp(`[${[...LOOKS_LIKE.keys()].join('')}]`, 'gu');
 
 /** Two different memories never get the same name: each gets the words only it has, and a number. */
 function sourceNames(ids: Iterable<string>, sourceText: (id: string) => string | null): Map<string, string> {
   const groups = new Map<string, Array<{ id: string; text: string; drawn: string }>>();
-  for (const id of new Set(ids)) {
+  const unique = new Set(ids);
+  const max = Math.min(SOURCE_READ_MAX, Math.floor(SOURCES_READ_MAX / unique.size));
+  for (const id of unique) {
     const source = sourceText(id);
     if (source === null) continue;
-    const text = plainOnly(source.normalize('NFKC')) || 'no words that can be shown';
+    const text = sourceWords(source, max);
     const drawn = text.replace(LOOKALIKES, (c) => LOOKS_LIKE.get(c)!);
     const short = tameOneLine(drawn, SOURCE_NAME_MAX);
     groups.set(short, [...(groups.get(short) ?? []), { id, text, drawn }]);

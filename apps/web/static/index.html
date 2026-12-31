@@ -4119,7 +4119,7 @@
   const APP_NAMES = { 'claude-code': 'Claude Code', 'claude-desktop': 'Claude', 'claude-ai': 'Claude', claude: 'Claude', cursor: 'Cursor', codex: 'Codex', chatgpt: 'ChatGPT', grok: 'Grok', gemini: 'Gemini' };
   function appName(host) {
     const id = String(host || '').replace(/^mcp:/, '').split('@')[0].trim();
-    return APP_NAMES[id.toLowerCase()] || id || 'An AI app';
+    return (Object.hasOwn(APP_NAMES, id.toLowerCase()) && APP_NAMES[id.toLowerCase()]) || id || 'An AI app';
   }
   function isStandingInstruction(m) { return m.type === 'procedural' && String(m.source).startsWith('connector'); }
   function renderMemoryRows() {
@@ -8252,12 +8252,12 @@
     const title = el('strong', 'box-title'); title.tabIndex = -1;
     const body = [];
     if (item.kind === 'summary') {
-      const p = item.proposal, known = APP_NAMES[String(p.proposed_by).replace(/^mcp:/, '').split('@')[0].trim().toLowerCase()];
+      const p = item.proposal, appId = String(p.proposed_by).replace(/^mcp:/, '').split('@')[0].trim().toLowerCase(), known = Object.hasOwn(APP_NAMES, appId) ? APP_NAMES[appId] : null;
       top.appendChild(el('span', undefined, (known ? '“' + known + '”' : p.said.app) + ' (as the app reported) wants to ' + (p.base_revision === null ? 'add' : 'change') + ' a summary'));
       title.textContent = p.said.title;
       body.push(el('p', 'muted', p.place));
       if (p.said.reason) {
-        // Its own box, so no character in it can look like the end of the app's words.
+        // Its own section, so no character in it can look like the end of the app's words.
         const reason = el('div', 'change-box'); reason.append(el('span', 'who', 'The app’s reason'), el('div', 'change-words', p.said.reason)); body.push(reason);
       }
       if (p.change) body.push(renderChange(p.change));
