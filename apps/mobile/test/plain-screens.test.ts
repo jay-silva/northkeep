@@ -20,6 +20,8 @@ describe('the lines that protect people stay on the iPhone screens (ADR 0114 D2 
       [
         'We don’t have a copy.',
         'Anyone who finds this key can read and change the folders you share, and delete your online copy. With your password, they can read everything.',
+        'Someone who finds this key can delete your online copy. They still need your password to read it.',
+        'onlineKey.needsPassword().then((yes) => active && setNeedsPassword(yes), () => active && setNeedsPassword(false))',
         'It opens your memories but doesn’t hold them.',
         'the file vault.nkv',
         'We clear it from this phone’s clipboard after about a minute.',

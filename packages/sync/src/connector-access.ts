@@ -2,7 +2,7 @@ import { timeoutSignal } from './abort.js';
 import { httpError } from './connector-client.js';
 import { assertConnectorUrl } from './connector-config.js';
 import { deriveConnectorToken, deriveConnectorTokenV2 } from './creds.js';
-import { ConnectorMovedError, HostedDataDeletedError, canonicalServer } from './hosted-account.js';
+import { ConnectorMovedError, HostedDataDeletedError, canonicalServer, isNorthKeeps, type HostedRecord } from './hosted-account.js';
 
 /** Which credential to use with a Cloud Connect server (ADR 0116). The design record is docs/design/connecting-needs-the-password.md. */
 export type Standing =
@@ -90,6 +90,14 @@ export function keyPage(standing: Standing, sharing: boolean): 'safer' | 'moved'
   if (standing.kind === 'moved' || standing.kind === 'closed') return 'moved';
   return standing.kind === 'before' && standing.can_swap && sharing ? 'safer' : null;
 }
+
+/**
+ * True only when nothing shared is known to open without the password: this
+ * server says so, no other copy is open, and none was left on another server.
+ * The recovery key page keeps its stronger warning for everything else.
+ */
+export const keyNeedsPassword = (standing: Standing, server: string, record: HostedRecord): boolean =>
+  standing.kind === 'ready' && !standing.old_open && isNorthKeeps({ service: 'cloud', url: server }) && !record.moved_from.some((s) => s.service === 'cloud');
 
 /**
  * The bearer for one piece of work. `open: true` for a push or a connecting

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KDF_INTERACTIVE, Vault, setPlatform } from '@northkeep/core';
 import { nodePlatform } from '@northkeep/platform-node';
-import { NORTHKEEP_SERVERS, deriveConnectorToken, deriveConnectorTokenV2, deriveSyncCreds, setConnectorServer, setSyncServer, startAgainConnector, swapConnector } from '@northkeep/sync';
+import { NORTHKEEP_SERVERS, deriveConnectorToken, deriveConnectorTokenV2, deriveSyncCreds, keyNeedsPassword, loadHostedRecord, saveHostedRecord, setConnectorServer, setSyncServer, startAgainConnector, swapConnector } from '@northkeep/sync';
 import { startHostedServers, type HostedServers } from '../../../packages/sync/test/hosted-servers.js';
 import { handleApi } from '../src/api.js';
 import { UiSession } from '../src/session.js';
@@ -87,6 +87,49 @@ describe('a server without swaps', () => {
   });
 });
 
+describe('the softer words on the recovery key page', () => {
+  const soft = async () => (await call('GET', '/api/share/key')).body.needs_password === true;
+  const ready = async () => {
+    await start(true);
+    expect((await call('POST', '/api/share/push', {})).status).toBe(200);
+    expect(await soft()).toBe(true);
+  };
+
+  it('show only when this server says the password is needed', async () => {
+    await ready();
+    fs.rmSync(path.join(dir, 'connector.json'));
+    expect((await call('GET', '/api/share/key')).body).toEqual({ page: null });
+  });
+
+  it('stay away when nothing here is marked shared, because the server is not asked', async () => {
+    await start(true, false);
+    expect((await call('GET', '/api/share/key')).body).toEqual({ page: null });
+  });
+
+  it('stay away while a copy may be open on an earlier server', async () => {
+    await ready();
+    saveHostedRecord({ ...loadHostedRecord(), moved_from: [{ service: 'cloud', url: 'https://old.example' }] });
+    expect(await soft()).toBe(false);
+  });
+
+  it('stay away while a copy someone else moved is still open', async () => {
+    await start(true);
+    await openAsBefore();
+    await cloud(OLD, 'POST', '/client/account/swap', { new: OTHER });
+    await act('start_again');
+    expect(await soft()).toBe(false);
+    await act('close_old');
+    expect(await soft()).toBe(true);
+  });
+
+  it('never show for a self-hosted server, where a copy at NorthKeep may be open too', async () => {
+    await start(true);
+    const record = { moved_from: [], closed: [] }, at = { kind: 'ready', old_open: false } as const;
+    expect(keyNeedsPassword(at, CLOUD, record)).toBe(true);
+    expect(keyNeedsPassword(at, 'https://mine.example', record)).toBe(false);
+  });
+});
+
 describe('a vault that never shared', () => {
   it('opens an account the recovery key alone cannot use', async () => {
     await start(true, false);
@@ -114,11 +157,11 @@ describe('an online copy from before', () => {
   it('keeps working, asks once, then every action uses the new credential', async () => {
     expect((await call('POST', '/api/share/push', {})).status).toBe(200);
     expect(await held(OLD)).toEqual(['notes']);
-    expect((await call('GET', '/api/share/key')).body).toEqual({ page: 'safer', put_off: false });
+    expect((await call('GET', '/api/share/key')).body).toEqual({ page: 'safer', needs_password: false, put_off: false });
     await act('later');
-    expect((await call('GET', '/api/share/key')).body).toEqual({ page: 'safer', put_off: true });
+    expect((await call('GET', '/api/share/key')).body).toEqual({ page: 'safer', needs_password: false, put_off: true });
     expect((await act('safer')).body.page).toBe('done');
-    expect(await page()).toBe(null);
+    expect((await call('GET', '/api/share/key')).body).toEqual({ page: null, needs_password: true, old_open: false });
     expect(await accounts()).toBe(1);
     for (const [m, r, b] of [
       ['POST', '/api/share/push', {}],

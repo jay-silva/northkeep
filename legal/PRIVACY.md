@@ -400,9 +400,16 @@ UK, the GDPR's 72-hour notification rule, without undue delay.
   delete from also marks every scope private; other devices may still show
   scopes as Shared, but nothing is sent. You can also ask us at
   support@northkeep.ai.
-- **What we keep after that deletion:** the hash of your account token, the time
-  you asked, the time we erased, whether there was data, and a count of erase
-  attempts, so the account stays closed. If you ever started a purchase in the
+- **What we keep after that deletion:** scrambled IDs made from your recovery
+  key and, if your apps connect with your password too, one made from both; a
+  random account ID; the dates we recorded them; for a short time, a fingerprint
+  of your last subscription check; the time you asked, the time we erased,
+  whether there was data, and a count of erase attempts, so the account stays
+  closed. If you ever used Cloud Connect
+  with a subscription, we also keep the scrambled ID of your recovery key and
+  the date we first saw that, so no one else can use up your subscription's
+  place. None of these can be turned back into your key, your password or your
+  memories. If you ever started a purchase in the
   iPhone app, we also keep the random ID made for it, so a later charge can
   still be shown to you, and the date your first test purchase reached us, if
   you made one. The registration details an AI app sent when it connected, such

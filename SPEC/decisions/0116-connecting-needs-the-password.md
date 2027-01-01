@@ -1,6 +1,6 @@
 # ADR 0116: Connecting an app needs the password as well as the recovery key
 
-Status: Accepted 2026-12-31 (Jay: "Okay, let's build it. It's worth the trouble."), built but switched off until the apps that understand it are released · Review: three drafts NOT CLEARED, then CLEARED WITH WOUNDS, each since answered in the design
+Status: Accepted 2026-12-31 (Jay: "Okay, let's build it. It's worth the trouble."), switched on with the apps that understand it · Review: three drafts NOT CLEARED, then CLEARED WITH WOUNDS, each since answered in the design
 
 ## Context
 The credential for our sharing server comes from the recovery key alone (`packages/sync/src/creds.ts`, `deriveConnectorToken`). Whoever finds the key can connect their own app, read shared folders, change them and delete the online copy. ADR 0114 made the screens say so. Jay chose on 2026-12-30 to say it plainly now and fix it in its own design.

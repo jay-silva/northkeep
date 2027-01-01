@@ -99,6 +99,7 @@ import {
   ConnectorMovedError,
   closeOldConnector,
   connectorStanding,
+  keyNeedsPassword,
   keyPage,
   loadHostedRecord,
   putOffSaferKey,
@@ -1239,7 +1240,8 @@ async function dispatch(
     const page = keyPage(standing, sharing);
     // Another device may have moved to a new copy since the automatic push stopped.
     if (standing.kind === 'ready') void session.connectorAutoPush.wake();
-    return ok(page === 'safer' ? { page, put_off: saferKeyPutOff() } : { page, ...(standing.kind === 'ready' ? { old_open: standing.old_open } : {}) });
+    const needs_password = keyNeedsPassword(standing, config.server, loadHostedRecord());
+    return ok(page === 'safer' ? { page, needs_password, put_off: saferKeyPutOff() } : { page, needs_password, ...(standing.kind === 'ready' ? { old_open: standing.old_open } : {}) });
   }
 
   if (method === 'POST' && route === '/api/share/key') {

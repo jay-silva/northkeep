@@ -14,6 +14,7 @@ export {
   closeOldConnector,
   connectorBearer,
   connectorStanding,
+  keyNeedsPassword,
   keyPage,
   startAgainConnector,
   swapConnector,

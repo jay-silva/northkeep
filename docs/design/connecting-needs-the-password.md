@@ -1,6 +1,6 @@
 # Design record: connecting an app needs the password (ADR 0116)
 
-Server part: `apps/connector-server/src/accounts.ts`, behind `SWAPS_ON` in `src/index.ts`, which is off. Nothing below is live until that is on.
+Server part: `apps/connector-server/src/accounts.ts`, behind `SWAPS_ON` in `src/index.ts`, on since the release that carries this line.
 
 ## Names
 Old credential: `deriveConnectorToken(deviceSecret)`. New credential: `nk2_` and the base64url of `generichash('nk-connector-token-v2', masterKey)`, made like `deriveVaultSyncKey`. The server takes only that shape as the new one and never as the old one, so the recovery key's credential cannot be passed off as one that needs the password. Phone and Mac both hold the master key only while the vault is open, and every send already needs that.
@@ -41,14 +41,14 @@ Old credential: `deriveConnectorToken(deviceSecret)`. New credential: `nk2_` and
 
 ## Still possible with only the key (say it plainly)
 - Download the locked vault and guess the password offline. About 0.73 s a guess was measured on this Mac; a short password is at risk. The key page keeps a warning.
-- Close the online copy that existed when the key was in use (before or after its swap). Saves from AI apps that no device has taken in are lost with it. The owner can start again, and the found key cannot touch the new one. Without the password, neither can the owner.
+- Close the online copy that existed when the key was in use (before or after its swap). Saves from AI apps that no device has taken in are lost with it. The owner can start again, unless the sync copy was deleted too, and the found key cannot touch the new one. Without the password, neither can the owner.
 - Open accounts of their own under the owner's subscription. They hold only what the thief puts there. The owner cannot close them, and is told they exist when deleting.
 - Take the first ever subscription pass, if the owner has never shared, and keep the owner from starting until the thief stops.
 - Get in the way before the swap by swapping first. The owner starts again.
 - Before the swap, everything ADR 0114 says today.
 
-## Wording that must change with it
-The deletion page and the privacy page say that a scrambled id of the key and a date are kept after deletion, and why.
+## Wording that changed with it
+The deletion page and the privacy page say that a scrambled id of the key and a date are kept after deletion, and why. The recovery key page drops its line about shared folders only when NorthKeep's own server was asked and says the account needs the password, no other copy made with the key is open, and this device knows of no copy on another server. In every other case, including a vault that never shared and a server that can't be asked, the ADR 0114 words stay, because they may still be true. One gap: a copy another device left on a self-hosted server is not known here.
 
 ## Switching on
 - Look once afterwards for open accounts whose own id has a credential row pointing at a different account. An older app's first share in the same few milliseconds as a create, answered by a server not yet switched on, can leave one: nobody can open or delete it. Never act on "accounts no credential points at": every healthy account from before the switch is on that list.
@@ -71,5 +71,7 @@ Adversarial reviews of the design, 2026-12-30, on a model of the real routes. Wh
 The built server, 2026-12-31, CLEARED WITH WOUNDS by a fresh reviewer: 96 answers matched the released server with the switch off; a live upgrade with 20,000 accounts, 38 crash points and 2,400 random three-way rounds stranded nobody. Two wounds, one cause: the recovery key's credential could be sent as the new one, which let a thief tie the owner's account to another origin, or reopen a deleted one. The `nk2_` shape closes both. The three smaller limits are under Switching on. The recheck the same day found both closed and nothing new: 2,404 more three-way rounds, 2,732 switch-on rounds and 115 switched-off answers. Neon's own driver and Vercel's handover between versions could not be tested there. Left for later: a push that overlaps a swap can answer 500 instead of 503, and a password change will need the server to accept a swap from one `nk2_` credential to another, which it now refuses.
 
 The built apps, 2026-12-31, CLEARED WITH WOUNDS by a second fresh reviewer: with the switch off, 15 scenarios matched the released apps and the new credential was never sent. Five wounds, all in getting going again: automatic updates stayed paused for good, the page was missing once a closed copy was erased, the old copy could not be closed after deleting, a lost answer hid it, and a failed first upload looked finished. The recheck the same day closed all five in 19 scenarios with no regression, and found one more way into the last: the new copy stayed empty when the answer to creating it was lost. The record of what was sent is now cleared before the request, with a test. A last recheck of that fix found it closed and nothing else open. The reviewer could not reach the live server or a real phone.
+
+The wording, 2026-12-31, checked against the code by a fresh reviewer: NOT CLEARED, because the known limits, privacy policy and security notes left out harms and kept data, and the key page used the shorter words where they could be false. Fixed: the key page asks the server first, and the owner approved the fuller wording the same day ("The wording is okay."). The recheck the same day was CLEARED WITH WOUNDS.
 
 `apps/connector-server/test/accounts-race.test.ts` repeats the races on a real Postgres. CI has none, so it is run by hand.

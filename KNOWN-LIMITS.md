@@ -397,12 +397,26 @@ These claims hold only on devices running a K1 or later build. Vault sync replac
   stores opaque bytes + a version number and never gets a key. That data does
   live on managed infrastructure (Neon Postgres): encrypted, but hosted. Want
   full custody? The server is self-hostable.
-- **The device secret alone opens what you share.** Someone who gets
-  `device.secret`, without your passphrase, can read and change the folders you
-  share with web and phone apps, and delete your online copy. Private memories
-  are then locked by your passphrase alone. If you sync, they can download the
-  locked copy and guess at it with no limit, so a weak passphrase is not enough.
-  Keep the backup somewhere only you can reach.
+- **The device secret alone can still do some harm.** Once you have used Make
+  your key safer, or if you first shared from an app that has it, connecting an
+  AI app, and reading or changing what you share, take your passphrase as well
+  as `device.secret`. Before that, `device.secret` alone is enough. Someone who
+  gets it without your passphrase can still:
+  - delete your online copy for good. Your devices keep your memories, but this
+    key can't sync with us again, and sharing stops within a week, even if you
+    have paid for longer. Any shared brains you own end for everyone. Anything an
+    AI app saved that no device has taken in is lost, and your subscription keeps
+    billing until you cancel;
+  - replace your synced copy, or a shared brain you are in, with junk;
+  - open your billing page, if you subscribed on the web, and cancel there;
+  - download the locked copy, if you sync, and guess at the passphrase with no
+    limit, so a weak passphrase is not enough;
+  - open a sharing account of their own on your subscription. It does not show
+    them your memories, and you usually cannot close it;
+  - keep you from starting to share, if you have never shared before, until they
+    stop.
+
+  If you forget your passphrase, you cannot reach the online copy either.
 - **A second machine needs your `device.secret` file (or offline QR on mobile).**
   It's the account root: sync derives your identity from it. A second computer
   needs `~/.northkeep/device.secret` copied over by hand. The Mac app also needs
@@ -1549,7 +1563,7 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   hold the key in the clear, and a printer or its computer may keep what it
   printed. NorthKeep does not remove the file from Downloads: move it
   somewhere safe yourself. Alone, the key does what is described under "The
-  device secret alone opens what you share".
+  device secret alone can still do some harm".
 - **The setup backup step takes your word for it.** First-run setup asks you
   to save your recovery key (the `device.secret` file) as its last step, and will
   not finish, or let you set a sync server in the app, until you tick "I

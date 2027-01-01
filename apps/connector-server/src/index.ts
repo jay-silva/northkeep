@@ -16,8 +16,8 @@ const neonStorage = databaseUrl ? new NeonConnectorStorage(databaseUrl) : null;
 const storage: ConnectorStorage = neonStorage ?? missingDbStorage();
 const closed =
   databaseUrl && neonStorage ? new ClosedAccounts(neon(databaseUrl), () => neonStorage.ensureSchema()) : undefined;
-/** ADR 0116: turn on only once the apps that understand it are released. */
-const SWAPS_ON = false;
+/** ADR 0116. Turning this off again is safe: swaps already made still hold. */
+const SWAPS_ON = true;
 const accounts =
   databaseUrl && neonStorage ? new Accounts(neon(databaseUrl), () => neonStorage.ensureSchema(), SWAPS_ON) : undefined;
 
