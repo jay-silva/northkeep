@@ -1,6 +1,6 @@
 # Design record: ADR 0117, choosing a version on the phone
 
-Status: Proposed. Code references are names, not line numbers.
+Status: Accepted 2027-01-01. Code references are names, not line numbers.
 
 ## Which versions the phone offers
 
@@ -111,4 +111,4 @@ Third, the same day, on the finished code, CLEARED WITH WOUNDS: no text lost. Ea
 
 Tests now also run the phone's real session code: lock and unlock, the hold being set and lifted, and a refresh finishing a clear.
 
-Fourth and last recheck, the same day, CLEARED WITH WOUNDS: all five closed, no text lost, one older wound found. The hold was saved after the upload it guards, so a failed save lost it and the other device's work left the apps without a word. It is now saved before, and a failure stops the upload. A test fails that save.
+Fourth and last recheck, the same day, CLEARED WITH WOUNDS: all five closed, no text lost, one older wound found. The hold was saved after the upload it guards, so a failed save lost it and the other device's work left the apps without a word. It is now saved before, and a failure stops the upload. A test fails that save. No reviewer rechecked that last fix; their own scripts for it now pass. The owner was told this, and the backup-file limit above, before approving the merge.
