@@ -1,6 +1,6 @@
 # ADR 0117: The phone can settle waiting project versions, one shown choice at a time
 
-Status: Proposed · Review: first draft NOT CLEARED, second CLEARED WITH WOUNDS, 2026-12-31, each answered in the design
+Status: Accepted by the owner 2027-01-01 ("Merge") · Design review: NOT CLEARED, then CLEARED WITH WOUNDS · Code review: CLEARED WITH WOUNDS twice; the last wound was fixed but not rechecked by a reviewer
 
 ## Context
 When a connected app saves a project on top of an older version, that version waits for the person (ADR 0063). Only the Mac could settle it; the phone said "Review on your Mac", because the founder kept the phone to additions "until it has a preview screen". Jay approved that screen, shown for Mac and iPhone, on 2026-12-31 ("Yeah, much better."). The Mac page shipped in PR 190.
