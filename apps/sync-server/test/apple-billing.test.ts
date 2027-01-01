@@ -15,7 +15,8 @@ const ANA = 'ana-token-'.padEnd(40, 'a');
 const BEN = 'ben-token-'.padEnd(40, 'b');
 const CAL = 'cal-token-'.padEnd(40, 'c');
 const hash = (token: string): string => createHash('sha256').update(token, 'utf8').digest('hex');
-const START = Date.parse('2027-01-01T00:00:00Z');
+/** Today: the stand-in certificates are made now, and a purchase signed before them is refused. */
+const START = Math.floor(Date.now() / 1000) * 1000;
 
 let signer: Signer;
 let db: PGlite;
