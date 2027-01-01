@@ -218,6 +218,10 @@ export default function RootLayout() {
                 <Stack.Screen name="memory/[id]" options={{ title: 'Memory' }} />
                 <Stack.Screen name="projects" options={{ title: 'Projects', headerBackVisible: false }} />
                 <Stack.Screen name="project/[slug]" options={{ title: 'Project' }} />
+                <Stack.Screen name="versions/index" options={{ title: 'Versions' }} />
+                <Stack.Screen name="versions/one" options={{ title: 'Version' }} />
+                <Stack.Screen name="versions/full" options={{ title: 'Full record' }} />
+                <Stack.Screen name="versions/saved" options={{ title: 'Saved versions' }} />
                 <Stack.Screen name="review" options={{ title: REVIEW_TITLE, headerBackVisible: false }} />
                 <Stack.Screen name="project-update" options={{ title: 'Update' }} />
                 <Stack.Screen name="summary/index" options={{ title: 'Summary' }} />

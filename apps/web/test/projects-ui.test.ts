@@ -404,9 +404,10 @@ describe('Conflict view comparison (ADR 0063 D1)', () => {
     return context as unknown as { linesOnlyIn: (a: string, b: string) => string[]; diffUnits: (a: string, b: string) => Array<Array<{ text: string; only: boolean }>> };
   };
 
-  it('counts only the lines yours lacks, once each, and never a heading', () => {
+  it('counts only the lines yours lacks, once each, and never one of our own headings', () => {
     const lines = load().linesOnlyIn('## Log\n\n- One.\n- Two.\n- Two.\n  - Three.', '## Status\n\n-  One.');
     expect([...lines]).toEqual(['- Two.', '- Three.']);
+    expect([...load().linesOnlyIn('## Log\n### Wire the deposit today', '')]).toEqual(['### Wire the deposit today']);
   });
 
   it('marks only the sentences one version lacks, and never splits a numbered line', () => {

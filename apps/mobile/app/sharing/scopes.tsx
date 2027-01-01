@@ -196,6 +196,7 @@ export default function ManageScopes() {
       });
       setConnectorBusy(null);
       if (outcome.kind === 'failed' && (await movedAway(outcome))) return;
+      if (outcome.kind === 'synced') void session.review.refresh().catch(() => undefined);
       await applySyncOutcome(outcome, {
         reloadShared: () => store.load(),
         setSharedScopes,
@@ -266,7 +267,7 @@ export default function ManageScopes() {
           <Expand title="Updates">
             <View style={styles.group}>
               <Text style={styles.muted}>
-                Brings in what your apps saved. If an app wants to replace or delete something, your Mac asks you.
+                Brings in what your apps saved. If an app wants to replace or delete something, NorthKeep asks you first.
               </Text>
               {!paired ? (
                 <Text style={styles.muted}>To get projects your apps start, connect an app from this phone.</Text>

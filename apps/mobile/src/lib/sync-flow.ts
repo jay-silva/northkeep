@@ -177,6 +177,8 @@ export interface SyncAfterSavePorts {
   applyConflictRepushGeneration(nextGeneration: number): void | Promise<void>;
   stashRemote(): void;
   displacedRemoteWasOwnUpload?(): boolean | Promise<boolean>;
+  /** Runs before another device's newer copy is replaced. If it throws, nothing is replaced. */
+  beforeReplacingRemote?(): Promise<void>;
   saveBaseVersion(version: number, sha256?: string, generation?: number): Promise<void>;
   adoptGeneration?(generation: number): void;
 }
@@ -209,6 +211,7 @@ export async function runSyncAfterSave(ports: SyncAfterSavePorts): Promise<SyncE
   }
   ports.stashRemote();
   const displacedOwnUpload = (await ports.displacedRemoteWasOwnUpload?.()) === true;
+  if (!displacedOwnUpload) await ports.beforeReplacingRemote?.();
   const nextGen = conflictRepushSyncGeneration(await ports.localSyncGeneration(), ports.remoteSyncGeneration());
   await ports.applyConflictRepushGeneration(nextGen);
   const base2 = conflictRepushBaseVersion(push1, base);

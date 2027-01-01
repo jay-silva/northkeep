@@ -4185,7 +4185,7 @@
   }
 
   function linesOnlyIn(text, other) {
-    const lines = (value) => String(value || '').split('\n').map((line) => line.trim().replace(/\s+/g, ' ')).filter((line) => line && !/^#{1,6}\s/.test(line));
+    const lines = (value) => String(value || '').split('\n').map((line) => line.trim().replace(/\s+/g, ' ')).filter((line) => line && !/^## (?:What & Why|Current Status|Milestones|Next Actions|Decisions|Open Questions|Files|For the Next Agent|Log)$/.test(line));
     const known = new Set(lines(other));
     return [...new Set(lines(text))].filter((line) => !known.has(line));
   }
@@ -4269,7 +4269,7 @@
     if (c.shares_scope) nodes.push(el('p', 'project-notice', 'Using this one also shares the project. Your web apps can then read everything in it.'));
     if (only.length) {
       nodes.push(el('h3', 'version-list-title', 'Only in this one'));
-      const list = el('div', 'version-lines'); for (const line of only.slice(0, 3)) list.appendChild(el('p', undefined, memoryTitle(line)));
+      const list = el('div', 'version-lines'); for (const line of only.slice(0, 3)) list.appendChild(el('p', undefined, memoryTitle(line, true)));
       if (only.length > 3) list.appendChild(el('p', 'muted', plural(only.length - 3, 'more line', 'more lines') + ' in the full record'));
       nodes.push(list);
     } else nodes.push(el('p', undefined, 'It has nothing yours doesn’t.'));
@@ -4540,7 +4540,7 @@
   }
 
   // One line for a list: the first sentence, without a leading date or markdown marks.
-  function memoryTitle(text) {
+  function memoryTitle(text, markCut) {
     const lines = String(text || '').split('\n').map((line) => line
       .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/, '')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '').trim()).filter(Boolean);
@@ -4552,7 +4552,8 @@
       // Short first pieces such as "Done." say too little alone, and "Dr." ends nothing.
       const end = [...body.matchAll(/[.!?](?=\s|$)/g)].map((m) => m.index).find((at) => at >= 12 && !(body[at] === '.' && /(?:^|\s)(?:Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof|vs|Co|Inc|Ltd|Ave|Rd|Apt|[A-Z])$/.test(body.slice(0, at))));
       const sentence = (end === undefined ? body : body.slice(0, body[end] === '.' ? end : end + 1)).slice(0, 200);
-      return sentence[0].toUpperCase() + sentence.slice(1);
+      const cut = markCut === true && (body !== line || /\]\([^)]/.test(String(text)) || /[\p{L}\p{N}]/u.test(body.slice(sentence.length)));
+      return sentence[0].toUpperCase() + sentence.slice(1) + (cut ? '…' : '');
     }
     return lines[0] || 'Untitled';
   }

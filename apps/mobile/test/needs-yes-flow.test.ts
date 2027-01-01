@@ -73,7 +73,7 @@ function world(over: Partial<{ sync: 'in-sync' | 'behind' | 'no-server'; push: V
       calls.push('fetch');
       return { entries: [], forgets: [], replaces: [] };
     },
-    list: async () => ({ items: over.items ?? [], waiting_on_mac: 2 }),
+    list: async () => ({ items: over.items ?? [], versions: [], waiting_on_mac: 2 }),
     accepted: async (records) => [
       ...records.map((r): AcceptedLine => ({ id: r.id, kind: r.kind, at: r.at, state: r.undone_at ? 'undone' : 'applied', box: null, retired: null, can_undo: r.kind === 'replace' && !r.undone_at, hash: `line ${r.id}` })),
       ...(over.lines ?? []),

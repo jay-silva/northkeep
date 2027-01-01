@@ -27,6 +27,7 @@ import {
   type TidyItem,
   type MemoryEntry,
   type MemoryType,
+  type ProjectView,
   type Vault,
   isProjectPaperwork,
   isRestoredCopy,
@@ -1646,6 +1647,51 @@ export interface ResolveResult {
   pass_changes: MilestonePassChange[];
 }
 
+/** *Use this one*, the vault half: writes the version over the revision the person was shown, and saves. */
+export function takeVersionInVault(opts: { vault: Vault; project: string; row: DownSyncConflict; expected_revision: string | null; clientLabel: string }): ProjectView {
+  const scope = projectScope(opts.project);
+  const view = opts.vault.replaceProjectContent({
+    project: opts.project,
+    expected_revision: opts.expected_revision,
+    content: opts.row.content,
+    source: `connector:${opts.clientLabel}`,
+    metadata: { connector: { server_id: opts.row.server_id } },
+  }, { actor: 'owner' });
+  if (opts.row.shares_scope && !opts.vault.sharedScopes().includes(scope)) opts.vault.setScopeShared(scope, true);
+  opts.vault.save();
+  return view;
+}
+
+/** *Keep mine*, the vault half: each version not kept becomes one memory, however often this runs, and saves. */
+export function keepVersionsInVault(opts: { vault: Vault; scope: string; rows: DownSyncConflict[]; clientLabel: string; now?: Date }): string[] {
+  const now = opts.now ?? new Date();
+  const existing = new Map<string, string>();
+  for (const e of opts.vault.list({ scope: opts.scope })) {
+    const discarded = (e.metadata?.connector as { discarded?: unknown } | undefined)?.discarded;
+    if (typeof discarded === 'string') existing.set(discarded, e.id);
+  }
+  const memoryIds: string[] = [];
+  let wrote = false;
+  for (const row of opts.rows) {
+    const kept = existing.get(row.server_id);
+    if (kept !== undefined) {
+      memoryIds.push(kept);
+      continue;
+    }
+    const memory = opts.vault.remember({
+      content: `# ${keptCloudVersionTitle(now)}\n\n${row.content}`,
+      type: 'episodic',
+      scope: opts.scope,
+      source: `connector:${opts.clientLabel}`,
+      metadata: { connector: { discarded: row.server_id, ...(row.app ? { app: row.app } : {}) } },
+    });
+    memoryIds.push(memory.id);
+    wrote = true;
+  }
+  if (wrote || opts.vault.lastSaveFailed) opts.vault.save();
+  return memoryIds;
+}
+
 /**
  * Resolve the conflicts D1 held for one project. Take theirs writes the cloud
  * text over the head the user was shown (refusing if it moved), saves, acks.
@@ -1743,44 +1789,12 @@ export async function resolveConflict(opts: {
     }
     const head = localHead(opts.vault, opts.project!);
     const expected = opts.expected_revision !== undefined ? opts.expected_revision : head.kind === 'one' ? head.id : null;
-    const view = opts.vault.replaceProjectContent({
-      project: opts.project!,
-      expected_revision: expected,
-      content: row.content,
-      source: `connector:${clientLabel}`,
-      metadata: { connector: { server_id: row.server_id } },
-    }, { actor: 'owner' });
-    if (row.shares_scope && !opts.vault.sharedScopes().includes(targetScope)) opts.vault.setScopeShared(targetScope, true);
-    opts.vault.save();
+    const view = takeVersionInVault({ vault: opts.vault, project: opts.project!, row, expected_revision: expected, clientLabel });
     await postJson(opts, '/client/ack', { acked: [{ server_id: row.server_id, local_entry_id: view.revision }], forgets: [] }, 'ack');
     return { choice: 'take-theirs', server_ids: [row.server_id], revision: view.revision, memory_ids: [], pass_changes: row.pass_changes };
   }
 
-  const now = opts.now ?? new Date();
-  const existing = new Map<string, string>();
-  for (const e of opts.vault.list({ scope: targetScope })) {
-    const discarded = (e.metadata?.connector as { discarded?: unknown } | undefined)?.discarded;
-    if (typeof discarded === 'string') existing.set(discarded, e.id);
-  }
-  const memoryIds: string[] = [];
-  let wrote = false;
-  for (const row of waiting) {
-    const kept = existing.get(row.server_id);
-    if (kept !== undefined) {
-      memoryIds.push(kept);
-      continue;
-    }
-    const memory = opts.vault.remember({
-      content: `# ${keptCloudVersionTitle(now)}\n\n${row.content}`,
-      type: 'episodic',
-      scope: targetScope,
-      source: `connector:${clientLabel}`,
-      metadata: { connector: { discarded: row.server_id, ...(row.app ? { app: row.app } : {}) } },
-    });
-    memoryIds.push(memory.id);
-    wrote = true;
-  }
-  if (wrote || opts.vault.lastSaveFailed) opts.vault.save();
+  const memoryIds = keepVersionsInVault({ vault: opts.vault, scope: targetScope, rows: waiting, clientLabel, now: opts.now });
   const serverIds = waiting.map((c) => c.server_id);
   await discardPending({ ...opts, server_ids: serverIds });
   return { choice: 'keep-mine', server_ids: serverIds, revision: null, memory_ids: memoryIds, pass_changes: [] };

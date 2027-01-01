@@ -115,12 +115,14 @@ export {
   getConnectorManifest,
   getManifest,
   holdMessage,
+  keepVersionsInVault,
   keptCloudVersionTitle,
   planDownSync,
   planNeedsConfirmation,
   pushSharedScopes,
   resolveConflict,
   startPairing,
+  takeVersionInVault,
   unshareScope,
   stalePushMessage,
   type ConflictChoice,
@@ -146,6 +148,18 @@ export {
   UNSHARE_LOCAL_SAVE_FAILED_MESSAGE,
   LAPSED_UNSHARE_HINT,
 } from './connector-client.js';
+export {
+  newerUpdateWaits,
+  settleVersionsInVault,
+  settledIds,
+  settledVersions,
+  waitingVersions,
+  type SettleOutcome,
+  type SettledVersions,
+  type VersionChoice,
+  type WaitingVersion,
+  type WaitingVersions,
+} from './versions.js';
 export { cloudRowKeepsPasses, milestonePassChanges, type MilestonePassChange } from './milestone-changes.js';
 export {
   APP_UNKNOWN,

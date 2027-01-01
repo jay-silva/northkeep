@@ -20,6 +20,7 @@ const CONNECTOR_SHARED_SCOPES_KEY = 'nk.connector_shared_scopes';
 const CONNECTOR_PAIRED_AT_KEY = 'nk.connector_paired_at';
 const SAFER_KEY_PUT_OFF_KEY = 'nk.safer_key_put_off';
 const FOLDERS_UNSENT_KEY = 'nk.folders_unsent';
+const PUSH_HELD_KEY = 'nk.push_replaced_newer';
 const HOSTED_RECORD_KEY = 'nk.hosted_record';
 const JOURNAL_CARD_DISMISSED_KEY = 'nk.journal_card_dismissed';
 
@@ -206,6 +207,16 @@ export async function saveFoldersUnsent(unsent: boolean): Promise<void> {
   else await SecureStore.deleteItemAsync(FOLDERS_UNSENT_KEY, BASE_OPTIONS);
 }
 
+/** The last push replaced another device's newer copy, so a version choice must not send this phone's projects to the apps (ADR 0117). */
+export async function savePushHeld(held: boolean): Promise<void> {
+  if (held) await SecureStore.setItemAsync(PUSH_HELD_KEY, '1', BASE_OPTIONS);
+  else await SecureStore.deleteItemAsync(PUSH_HELD_KEY, BASE_OPTIONS);
+}
+
+export async function loadPushHeld(): Promise<boolean> {
+  return (await SecureStore.getItemAsync(PUSH_HELD_KEY, BASE_OPTIONS)) === '1';
+}
+
 export async function loadFoldersUnsent(): Promise<boolean> {
   return (await SecureStore.getItemAsync(FOLDERS_UNSENT_KEY, BASE_OPTIONS)) === '1';
 }
@@ -261,6 +272,7 @@ export async function clearServerSettings(services: readonly HostedServer['servi
     SYNC_LAST_GENERATION_KEY,
     SYNC_SYNCED_AT_KEY,
     SYNC_LOCAL_DIRTY_KEY,
+    PUSH_HELD_KEY,
   ];
   const cloud = [CONNECTOR_SERVER_KEY, CONNECTOR_PAIRED_AT_KEY, SAFER_KEY_PUT_OFF_KEY, FOLDERS_UNSENT_KEY];
   for (const service of services) {
@@ -323,6 +335,7 @@ export async function wipeAllSecrets(): Promise<void> {
   await SecureStore.deleteItemAsync(CONNECTOR_PAIRED_AT_KEY);
   await SecureStore.deleteItemAsync(SAFER_KEY_PUT_OFF_KEY);
   await SecureStore.deleteItemAsync(FOLDERS_UNSENT_KEY);
+  await SecureStore.deleteItemAsync(PUSH_HELD_KEY);
   await SecureStore.deleteItemAsync(HOSTED_RECORD_KEY);
   await SecureStore.deleteItemAsync(JOURNAL_CARD_DISMISSED_KEY);
 }

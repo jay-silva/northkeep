@@ -1303,7 +1303,21 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   Saved versions, and there is no button that puts one of them in place.
   "Use this one instead" on a single version is take theirs. The page shows a
   short summary: the first sentence of the status and the first three lines
-  yours does not have. Read the full record shows all of it.
+  yours does not have; a shortened line ends in "…". It does not list what
+  yours has and the other lacks. Read the full record shows all of it.
+- **The iPhone offers the same choice, with fewer cases (ADR 0117), from the
+  next phone build.** The phone's Keep mine and Use this one work only for a
+  shared project with one current document on that phone. These wait for the
+  Mac: a project that also has a newer update waiting, one with two current
+  documents, one deleted on this device, one that would start being shared,
+  and every summary page. The phone lists the versions set aside under Saved
+  versions. After Use this one your own text is kept among the newest five
+  saves, and only the Mac can bring it back. A Mac may still offer a version
+  the phone settled until the phone has synced; both texts are kept either
+  way. If the phone's save replaced another device's newer copy, a version
+  you chose to use reaches your apps only after your devices next sync. If another device then replaces your synced copy with changes it had
+  not synced, the version you set aside may remain only in that device's
+  `.conflict.bak` file, because the connector's copy is already gone.
 - **Sync now asks before it replaces a project or forgets a memory (ADR 0063
   D3).** `northkeep share sync` lists both and asks; `--yes` skips the
   question, and with no terminal it changes nothing. The app's Sync now
@@ -1318,7 +1332,8 @@ In the Mac app this is Settings, Advanced, Delete my online copy. Releases up to
   Connect after its sync; your Mac updates Cloud Connect once it is in sync.
   This still describes the phone's "Sync app-written memories". A build with
   the Review tab (ADR 0095) adds one-at-a-time replacements and deletions
-  there, which you start and confirm; see that section.
+  there, which you start and confirm; see that section. The build after that
+  adds the choice between project versions (ADR 0117), above.
   Sharing a scope on that phone pushes only while the phone holds exactly
   the copy on your sync server, and otherwise asks you to let sync finish.
   Build 28 and earlier still apply replacements and deletions; the connector
