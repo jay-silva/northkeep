@@ -74,7 +74,7 @@
 <p>Setup offers to connect the first one. Add more, or one you skipped, here.</p>
 <ol>
   <li>Open <strong>Apps</strong>.</li>
-  <li>Click Connect next to <strong>Claude Desktop</strong>, <strong>Claude Code</strong>, <strong>Cursor</strong>, or <strong>ChatGPT</strong>. Pick which folders of memories the app may see.</li>
+  <li>Click Connect next to <strong>Claude Desktop</strong>, <strong>Claude Code</strong>, <strong>Cursor</strong>, or <strong>ChatGPT</strong>. Pick what the app may see: everything, or one folder.</li>
   <li>Restart that app. Ask it "what do you know about me?" and watch it answer from your vault.</li>
 </ol>
 </section>
@@ -86,11 +86,11 @@
 <div class="body">
 <p>The <strong>Sync + Cloud Connect</strong> subscription ($10/month) adds the two hosted pieces:</p>
 <ul>
-  <li><strong>Turn on sync on your Mac:</strong> open <strong>Settings → Your devices</strong> and click <strong>Turn on</strong>.</li>
+  <li><strong>Turn on sync on your Mac:</strong> open <strong>Settings → Your devices</strong>, click <strong>Turn on</strong>, then <strong>Subscribe</strong> if it asks.</li>
   <li><strong>Delta Sync (v2)</strong> syncs encrypted operations across your devices and merges concurrent edits per entry. Our server holds ciphertext it cannot read. If you created a vault in 0.33.0 or earlier, see <a href="#upgrade-v2">Upgrade an older vault</a>.</li>
   <li><strong>Link your iPhone with the offline QR code:</strong> on your Mac, open <strong>Settings → Your devices</strong>, click <strong>Add my iPhone</strong>, and type your password. In NorthKeep on your iPhone, choose to use the vault from your Mac and scan the QR code. It hides after 90 seconds. Then type the same password on your phone. Nothing crosses any NorthKeep server during linking.</li>
   <li><strong>Add another Mac:</strong> follow <a href="#second-mac">Add another Mac</a> before you create a vault there.</li>
-  <li><strong>Cloud Connect (Beta)</strong> shares chosen folders with Claude and ChatGPT wherever you use them, including your phone. Open <strong>Apps → Web and phone apps</strong>, turn on a folder (you confirm exactly what leaves), then click <strong>Connect an app</strong> and follow the address and one-time code shown. One exception to confirming: a new project that a paired app creates arrives on your devices already shared, so that app can keep it updated; turning sharing off revokes it.</li>
+  <li><strong>Cloud Connect (Beta)</strong> shares chosen folders with Claude and ChatGPT wherever you use them, including your phone. Open <strong>Apps → Web and phone apps</strong>, click <strong>Set up</strong> the first time, turn on a folder (you confirm exactly what leaves), then click <strong>Connect an app</strong> and follow the address and one-time code shown. One exception to confirming: a new project that a paired app creates arrives on your devices already shared, so that app can keep it updated; turning sharing off revokes it.</li>
 </ul>
 <p class="tip">Invited beta testers: sync and Cloud Connect are free for you, so do not subscribe. Email support@northkeep.ai when you reach this step and we will turn both on.</p>
 </div>
@@ -100,7 +100,7 @@
 <div class="body">
 <p>Another Mac needs two files from your first one: your vault and your recovery key file. Copy them before you set up NorthKeep on the new Mac. A vault created there separately cannot join your sync.</p>
 <ol>
-  <li>On your first Mac, turn on <strong>Settings → Your devices</strong> and click <strong>Send changes</strong>. Then open <strong>Settings → Advanced → Server addresses → Sync version</strong> and click <strong>Use the newer sync</strong>, so changes made on both Macs merge.</li>
+  <li>On your first Mac, turn on <strong>Settings → Your devices</strong> and click <strong>Send changes</strong> if it is shown. Then open <strong>Settings → Advanced → Server addresses → Sync version</strong> and click <strong>Use the newer sync</strong>, so changes made on both Macs merge.</li>
   <li>Quit NorthKeep and your connected AI apps on both Macs.</li>
   <li>On the first Mac, choose <strong>Go → Go to Folder</strong> in Finder and enter <code>~/.northkeep</code>. Copy <code>vault.nkv</code> and <code>device.secret</code> to the same folder on the new Mac, creating the folder if it is not there. Use AirDrop or a USB drive, not email or a shared folder. If the new Mac already has either file, stop: replacing them loses the vault that is there.</li>
   <li>Open NorthKeep on the new Mac and unlock it with the same password.</li>
@@ -118,7 +118,8 @@
   <li><strong>Update every synced device first:</strong> fully quit NorthKeep and every connected local AI app (Claude Desktop, Claude Code, Codex, Cursor), install Mac 0.37.0 in Applications, and install the 0.35.0 TestFlight build on iPhone. Builds <code>0.32.0</code> and older stop syncing once an account upgrades to v2.</li>
   <li><strong>Run one v1 sync:</strong> on your Mac, open <strong>Settings → Your devices</strong> and click <strong>Get changes</strong> or <strong>Send changes</strong> if either is shown, until it says Up to date.</li>
   <li><strong>Upgrade on one device:</strong> on Mac, open <strong>Settings → Advanced → Server addresses → Sync version</strong> and click <strong>Use the newer sync</strong> (or on iPhone, <strong>Settings</strong>, then <strong>Sync</strong>, then <strong>Upgrade to Delta Sync (v2)</strong>).</li>
-  <li><strong>Wake your other devices:</strong> open NorthKeep on your iPhone (or second Mac), unlock, and tap <strong>Sync now</strong>. It upgrades automatically and shows <code>Sync protocol: Delta Sync (v2)</code>.</li>
+  <li><strong>Wake your iPhone:</strong> open NorthKeep on it, unlock, and tap <strong>Sync now</strong>. It upgrades automatically and shows <code>Sync protocol: Delta Sync (v2)</code>.</li>
+  <li><strong>Already syncing a second Mac?</strong> Write to support@northkeep.ai before you upgrade. It does not switch by itself.</li>
   <li><strong>Update the project note (Mac):</strong> open <strong>Apps</strong>. If it says the note has changed, click <strong>Update it</strong>.</li>
 </ol>
 <p class="tip">New vault in 0.34.0 or later? It starts on the v2 schema already. After turning on sync, click <strong>Use the newer sync</strong> as in step 4. Changes your AI apps suggest wait for you in <strong>Review</strong>. A newly linked iPhone downloads and decrypts the v2 snapshot automatically. For another Mac, follow <a href="#second-mac">Add another Mac</a>.</p>
@@ -148,7 +149,7 @@
 <p>Once Cloud Connect is paired, your AI apps can write back as well as read. That gives you one record of your conversations across every app. Manus, Claude, and ChatGPT scheduled tasks can all see their own session history and push summaries automatically.</p>
 <p><strong>One-time setup:</strong></p>
 <ol>
-  <li>In <strong>Memories</strong>, save one memory in a new folder named <code>conversations</code>. Something like: "This folder holds automatic chat summaries from my AI apps."</li>
+  <li>In <strong>Memories</strong>, save one memory, open it, and choose <strong>New folder…</strong> to put it in a folder named <code>conversations</code>. Something like: "This folder holds automatic chat summaries from my AI apps."</li>
   <li>In <strong>Apps → Web and phone apps</strong>, turn on the <code>conversations</code> folder.</li>
 </ol>
 <p><strong>Pattern 1: a nightly scheduled task</strong> (works in apps whose tasks can see session history, like Manus and ChatGPT):</p>
@@ -180,7 +181,7 @@
   <li>Let each chat in when Messages asks you. You type your password.</li>
   <li>To let one chat start work in another, turn on <strong>Let chats hand each other work</strong>. It covers every project.</li>
 </ol>
-<p class="tip">With that switch on, a bad instruction one agent picks up can reach the others. Each app still asks you for what it normally would. <strong>Pause</strong> stops all of it. Messages stay in an encrypted file on this Mac, and the apps still send what they read to the companies that make them.</p>
+<p class="tip">A bad instruction one agent picks up can reach the others in a message. With the switch off, chats are told not to act on messages, but NorthKeep can't force that. With it on, they may start the work. Each app still asks you for what it normally would. <strong>Pause all messages</strong> stops new messages, not work already started. Messages stay in an encrypted file on this Mac, and the apps still send what they read to the companies that make them.</p>
 </div>
 </details>
 </div>

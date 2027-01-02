@@ -33,7 +33,7 @@ Cloud Memory Review remain.
 
 ## Local workspace
 
-The Mac app has five places. **Memories** opens first: one line per memory, a box to add one, search, folders, and your summaries (Living Pages: `brain_brief`, `page_list`, `page_get`, `page_update`). **Projects** lists each project with its next step; open one to continue it in an AI app, update it, or see its steps, messages, decisions, files and saved versions. Projects that need you to choose between saved versions come first. Local project saves check for newer changes before writing and keep saved versions. File references do not open or verify their targets. **Review** shows what needs your answer, one at a time. **Apps** connects your AI apps and shows what is shared. **Settings** holds your devices, import, tidy up, export and AI models.
+The Mac app has these places. **Memories** opens first: one line per memory, a box to add one, search, folders, and your summaries (Living Pages: `brain_brief`, `page_list`, `page_get`, `page_update`). **Projects** lists each project with its next step; open one to continue it in an AI app, update it, or see its steps, messages, decisions, files and saved versions. Projects that need you to choose between saved versions come first. Local project saves check for newer changes before writing and keep saved versions. File references do not open or verify their targets. **Messages** is where you let AI chats on this Mac message each other and hand work over. **Review** shows what needs your answer, one at a time. **Apps** connects your AI apps and shows what is shared. **Keep awake** keeps a MacBook running with the lid closed. **Settings** holds your devices, import, tidy up, export and AI models.
 
 Local project saves and the hosted connector's project updates check the revision they started from. On the phone, attention currently covers conflicting local documents; cloud versions waiting for a decision are reviewed on the Mac.
 
@@ -101,7 +101,7 @@ someone else's app.
 
 ## Bring your memory with you
 
-Easiest: open the app, go to Settings, then Import, and **drop your whole ChatGPT or Claude
+Easiest: open the app, go to Settings, then Bring in memories, and **drop your whole ChatGPT or Claude
 export**, the folder or the .zip. NorthKeep finds the conversation files (even
 when a big export is split into `conversations-000.json`, `-001.json`, …),
 ignores the rest, and figures out which service it came from.
