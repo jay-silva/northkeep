@@ -59,4 +59,21 @@ describe('light or dark', () => {
     expect(now('light')).toEqual(['not all', 'all', '(max-width: 720px)']);
     expect(now('match')).toEqual(['(prefers-color-scheme: dark)', 'not (prefers-color-scheme: dark)', '(max-width: 720px)']);
   });
+
+  it('pins something new at the top when light or dark changes, so the Mac title bar changes too, then clears it', () => {
+    const pinned: string[] = [];
+    let changed = () => {};
+    let clear = () => {};
+    vm.runInNewContext(/ {2}matchMedia\('\(prefers-color-scheme: dark\)'\)[\s\S]*?\n {2}\}\);/.exec(html)![0], {
+      matchMedia: () => ({ addEventListener: (_: string, run: () => void) => { changed = run; } }),
+      el: (_: string, name: string) => ({ name, setAttribute() {}, remove: () => pinned.splice(pinned.indexOf(name), 1) }),
+      document: { body: { appendChild: (added: { name: string }) => pinned.push(added.name) } },
+      setTimeout: (run: () => void) => { clear = run; },
+    });
+    expect(pinned).toEqual([]);
+    changed();
+    expect(pinned).toEqual(['bar-tint']);
+    clear();
+    expect(pinned).toEqual([]);
+  });
 });
